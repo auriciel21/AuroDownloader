@@ -693,3 +693,41 @@ dirigé vers lui pour ce seul passage) ; poste de travail ouvert. 512 Mio, médi
   non mesurée plus avant ici. À suivre seulement si un essai réel (serveur lointain) le
   montre.
 - Processeur de la machine : toujours indicatif sous Windows (poste ouvert, ±30 %).
+
+## 2026-11-30 : première campagne dans la CI (Linux, runner GitHub)
+
+Travail `performance (Linux)` de `.github/workflows/ci.yml`, lancé par sa programmation du
+lundi, sur f3d3d64 ; runner `ubuntu-latest` de GitHub (machine partagée, modèle de
+processeur non relevé ici), Rust stable, aria2 du paquet Ubuntu. 512 Mio, médiane de 5.
+Chiffres recopiés du journal de l'exécution 46423444188.
+
+| Scénario | Outil | Débit (Mio/s) | Débit auro / aria2 | Processus et vidage, auro / aria2 | Processus seul | Machine (indicatif) | Cœur à 1 Gbit/s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| local, sans bridage | auro -c 4 | 263,5 | 1,50 | 0,36 | 0,36 | 0,36 | 4,2 % |
+| local, sans bridage | aria2c -x 4 | 175,5 | | | | | 11,6 % |
+| local, sans bridage | curl (disque) | 174,1 | | | | | 8,1 % |
+| local, sans bridage | curl (sans disque) | 4 122,8 | | | | | 2,0 % |
+| local HTTPS, sans bridage | auro -c 4 | 262,3 | 1,50 | 0,53 | 0,53 | 0,53 | 6,9 % |
+| local HTTPS, sans bridage | aria2c -x 4 | 174,4 | | | | | 13,0 % |
+| local HTTPS, sans bridage | curl (disque) | 172,2 | | | | | 10,5 % |
+| local HTTPS, sans bridage | curl (sans disque) | 3 304,1 | | | | | 3,6 % |
+| local, 8 Mio/s par connexion | auro -c 16 | 119,7 | 1,54 | 0,48 | 0,48 | 0,52 | 6,9 % |
+| local, 8 Mio/s par connexion | auro (automatique) | 75,5 | 0,97 | 0,51 | 0,51 | 0,57 | 7,3 % |
+| local, 8 Mio/s par connexion | aria2c -x 16 | 77,8 | | | | | 14,4 % |
+| local HTTPS, 8 Mio/s par connexion | auro -c 16 | 118,4 | 1,40 | 0,59 | 0,59 | 0,61 | 9,7 % |
+| local HTTPS, 8 Mio/s par connexion | auro (automatique) | 75,0 | 0,89 | 0,62 | 0,62 | 0,67 | 10,3 % |
+| local HTTPS, 8 Mio/s par connexion | aria2c -x 16 | 84,4 | | | | | 16,5 % |
+
+**Lecture :**
+- Porte de N-01 tenue sur une machine qui n'est pas celle du développement : processeur
+  par octet (processus et vidage) de 0,36 à 0,62 fois celui d'aria2, en HTTP et en HTTPS.
+- À nombre de connexions égal, débit de 1,40 à 1,54 fois celui d'aria2. Sans bridage, auro
+  dépasse curl écrivant sur le disque (263 Mio/s contre 174) ; aria2 et curl plafonnent
+  tous deux vers 175 Mio/s, cause non mesurée ici.
+- Mode automatique : 0,97 et 0,89 face à `aria2c -x 16`, comme sous Windows le
+  2026-11-25 (0,96 et 0,89) ; hors de la porte (pas à nombre de connexions égal), même
+  lecture : montée progressive des connexions sur moins de 7 s de mesure. Le banc le
+  marque d'un avertissement, sans échec.
+- Premier relevé de la « validation sur Linux natif ou en intégration continue dédiée »
+  demandée par la décision du 2026-11-06 (CLAUDE.md) : machine partagée, chiffres d'une
+  seule exécution ; à confirmer par les lundis suivants.
