@@ -388,7 +388,10 @@ mod tests {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .unwrap();
         writing
-            .execute("UPDATE tasks SET display_name = 'g.iso' WHERE id = ?1", [&id])
+            .execute(
+                "UPDATE tasks SET display_name = 'g.iso' WHERE id = ?1",
+                [&id],
+            )
             .unwrap();
         let adding = {
             let id = id.clone();
