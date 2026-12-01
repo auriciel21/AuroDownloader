@@ -28,7 +28,7 @@ use crate::linkscan::robots::Robots;
 use crate::linkscan::{MAX_INPUT, PAGE_EXTENSIONS, extension};
 use crate::net::auth::Auth;
 use crate::net::filename::{NameRules, name_from_url, sanitize};
-use crate::net::{Client, NetError, Opened};
+use crate::net::{Client, NetError, Opened, reach};
 use crate::store::claims::ClaimKind;
 use crate::store::now_ms;
 use crate::store::site::{
@@ -60,6 +60,70 @@ const PAGES_DIR: &str = ".auro-pages";
 /// Mise à jour : fichiers changés téléchargés à côté (un sous-dossier par lancement), puis
 /// mis à la place de l'ancien (SPEC §7.18 quater).
 const UPDATE_DIR: &str = ".auro-maj";
+
+/// Garde du réseau local (audit G1, décision de l'utilisateur du 2026-12-01) : quand la page
+/// de départ est sur le réseau public, une adresse d'un autre hôte qui désigne le réseau
+/// local, écrite telle quelle ou résolue ici, n'est pas lue (élément en échec,
+/// `ADDRESS_FORBIDDEN`, lien en ligne) : une page publique ne fait pas envoyer de requêtes à
+/// la box ou à l'imprimante de l'utilisateur. Une copie d'un site du réseau local garde
+/// l'accès au réseau local ; celle d'une connexion à jeton a déjà le client restreint. Une
+/// redirection d'une adresse publique vers le réseau local n'est pas vue ici (risque
+/// résiduel, `docs/SECURITE.md`) : le proxy de l'utilisateur reste suivi.
+struct LocalGuard {
+    start_host: String,
+    /// Réponse déjà trouvée pour un hôte, le temps d'une exécution.
+    hosts: std::sync::Mutex<HashMap<String, bool>>,
+}
+
+impl LocalGuard {
+    /// La garde d'une copie partie de `start`, s'il en faut une.
+    async fn new(start: &Url, public_only: bool, start_public: bool) -> Option<LocalGuard> {
+        if public_only {
+            return None;
+        }
+        if !start_public
+            && matches!(
+                reach::check_public(start).await,
+                Err(NetError::AddressForbidden)
+            )
+        {
+            return None;
+        }
+        Some(LocalGuard {
+            start_host: start.host_str().unwrap_or_default().to_owned(),
+            hosts: std::sync::Mutex::default(),
+        })
+    }
+
+    /// L'adresse peut-elle être lue ? Un nom introuvable passe : sa lecture échouera.
+    async fn allows(&self, url: &Url) -> bool {
+        let Some(host) = url.host_str() else {
+            return false;
+        };
+        if host == self.start_host {
+            return true;
+        }
+        let known = |hosts: &std::sync::Mutex<HashMap<String, bool>>| {
+            hosts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(host)
+                .copied()
+        };
+        if let Some(ok) = known(&self.hosts) {
+            return ok;
+        }
+        let ok = !matches!(
+            reach::check_public(url).await,
+            Err(NetError::AddressForbidden)
+        );
+        self.hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(host.to_owned(), ok);
+        ok
+    }
+}
 
 /// Ce dont une exécution a besoin.
 pub struct Context<'a> {
@@ -459,6 +523,19 @@ async fn fetch(client: Client, throttle: Throttle, request: Request) -> Fetch {
     }
 }
 
+/// Les identifiants enregistrés pour le site de `url`, lus dans le coffre ; aucun si le
+/// coffre ne répond pas.
+async fn site_auth(
+    conn: &mut Connection,
+    vault: &crate::secrets::Vault,
+    url: &Url,
+) -> Option<Auth> {
+    let row = transfer::login_for(conn, url.as_str(), false)
+        .ok()
+        .flatten();
+    transfer::reveal_auth(row, vault).await.ok().flatten()
+}
+
 /// Octets lus au plus pour reconnaître une page sans type annoncé.
 const SNIFF_BYTES: usize = 1024;
 
@@ -524,7 +601,11 @@ struct Explorer {
     retried: HashSet<i64>,
     not_before: HashMap<i64, Instant>,
     net_failures: u32,
+    /// Identifiants des sites déjà lus dans le coffre, par identifiant.
     logins: HashMap<String, Option<Arc<Auth>>>,
+    /// Garde du réseau local, une fois la page de départ lue.
+    guard: Option<LocalGuard>,
+    start_public: bool,
     stopped: bool,
     /// Derniers nombres d'éléments annoncés, et quand ils ont été relevés.
     counts: Option<(Instant, site::Counts)>,
@@ -601,6 +682,8 @@ impl Explorer {
             not_before: HashMap::new(),
             net_failures: 0,
             logins: HashMap::new(),
+            guard: None,
+            start_public: ctx.opts.site_start_public,
             stopped: false,
             counts: None,
             ignored_seen: HashSet::new(),
@@ -617,6 +700,7 @@ impl Explorer {
         };
         let delay = robots.crawl_delay.unwrap_or_default().min(MAX_CRAWL_DELAY);
         self.spacing = self.spacing.max(delay);
+        self.guard = LocalGuard::new(start, self.public_only, self.start_public).await;
         self.judge = Some(Arc::new(Judge::new(
             start,
             self.job.settings.depth,
@@ -639,24 +723,26 @@ impl Explorer {
         Ok(counts)
     }
 
-    /// Identifiants du site d'une adresse : canal local seulement (SPEC §7.18 bis).
+    /// Identifiants du site d'une adresse : canal local seulement (SPEC §7.18 bis et ter).
     async fn login(&mut self, conn: &mut Connection, url: &Url) -> Option<Arc<Auth>> {
-        if self.public_only {
+        if self.public_only || !self.job.logins {
             return None;
         }
-        let host = url.host_str()?.to_owned();
-        if let Some(known) = self.logins.get(&host) {
-            return known.clone();
-        }
+        // Les identifiants valent pour un site ou un chemin (SPEC §7.14) : cherchés pour
+        // chaque adresse, gardés lus par identifiant (audit G14).
         let row = transfer::login_for(conn, url.as_str(), false)
             .ok()
-            .flatten();
-        let auth = transfer::reveal_auth(row, &self.vault)
+            .flatten()?;
+        if let Some(known) = self.logins.get(&row.id) {
+            return known.clone();
+        }
+        let id = row.id.clone();
+        let auth = transfer::reveal_auth(Some(row), &self.vault)
             .await
             .ok()
             .flatten()
             .map(Arc::new);
-        self.logins.insert(host, auth.clone());
+        self.logins.insert(id, auth.clone());
         auth
     }
 
@@ -835,6 +921,20 @@ impl Explorer {
             )?;
             return Ok(None);
         };
+        // Une adresse du réseau local citée par un site public (audit G1).
+        if item.seq != 0
+            && let Some(guard) = &self.guard
+            && !guard.allows(&url).await
+        {
+            site::give_up(
+                conn,
+                &self.task_id,
+                item.seq,
+                ItemState::Failed,
+                Some("ADDRESS_FORBIDDEN"),
+            )?;
+            return Ok(None);
+        }
         let content = match item.kind {
             ItemKind::Page => layout::Content::Html,
             ItemKind::Style => layout::Content::Css,
@@ -1241,12 +1341,18 @@ async fn files(
         .into_iter()
         .filter(|i| i.kind == ItemKind::File && i.state == ItemState::Queued)
         .collect();
+    let start = job.start_url.as_deref().unwrap_or(&job.page_url);
+    let guard = match Url::parse(start) {
+        Ok(start) => LocalGuard::new(&start, task.public_only, ctx.opts.site_start_public).await,
+        Err(_) => None,
+    };
     for item in waiting {
         let base = written(conn, task_id)?;
         let place = Place {
             task: &task,
             job: &job,
             root,
+            guard: guard.as_ref(),
         };
         if let Some(end) = file(conn, ctx, &place, &item, stop, base, on_progress).await? {
             return Ok(Some(end));
@@ -1260,6 +1366,8 @@ struct Place<'a> {
     task: &'a TaskRow,
     job: &'a site::SiteJob,
     root: &'a Path,
+    /// Garde du réseau local (audit G1).
+    guard: Option<&'a LocalGuard>,
 }
 
 impl Place<'_> {
@@ -1321,6 +1429,18 @@ async fn file(
         )?;
         return Ok(None);
     };
+    if let Some(guard) = place.guard
+        && !guard.allows(&url).await
+    {
+        site::give_up(
+            conn,
+            &task.id,
+            item.seq,
+            ItemState::Failed,
+            Some("ADDRESS_FORBIDDEN"),
+        )?;
+        return Ok(None);
+    }
     let child = match &item.child_id {
         Some(id) => Some(load_task(conn, id)?),
         None => None,
@@ -1338,7 +1458,13 @@ async fn file(
     if !updating {
         let sized = place.job.filters.as_ref().filter(|f| f.sized());
         if sized.is_some() || previous.is_some() {
-            let probe = match ctx.client.probe(&item.url, &[]).await {
+            // Avec les identifiants du site, comme son téléchargement (audit G13).
+            let auth = if task.public_only || !place.job.logins {
+                None
+            } else {
+                site_auth(conn, &ctx.opts.vault, &url).await
+            };
+            let probe = match ctx.client.probe_as(&item.url, &[], auth.as_ref()).await {
                 Ok(probe) => probe,
                 Err(e) if e.retryable() => {
                     return Ok(Some(End::RetryLater {

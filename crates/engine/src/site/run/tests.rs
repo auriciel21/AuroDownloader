@@ -989,3 +989,208 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out.sort();
     out
 }
+
+/// Garde du réseau local (audit G1, décision du 2026-12-01) : une page de départ publique
+/// (simulée : `site_start_public`) qui cite une ressource ou un fichier coché sur une
+/// adresse locale d'un autre hôte (`localhost`) ne fait envoyer aucune requête vers eux ;
+/// ils restent en ligne, en échec `ADDRESS_FORBIDDEN`. Ceux de son propre hôte se copient.
+#[tokio::test]
+async fn a_public_page_never_makes_the_engine_read_the_local_network() {
+    let site = Site::new(&[
+        (
+            "/",
+            HTML,
+            br#"<html><body><img src="/img/ici.png"><img src="{other}/box/reboot.png">
+<a href="{other}/box/config.zip">c</a></body></html>"#,
+        ),
+        ("/img/ici.png", "image/png", PNG),
+        ("/box/reboot.png", "image/png", PNG),
+        ("/box/config.zip", "application/zip", b"PK"),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            site_spacing: Duration::from_millis(5),
+            site_start_public: true,
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning::default(),
+    })
+    .unwrap();
+    let other_file = site
+        .url("/box/config.zip")
+        .replace("127.0.0.1", "localhost");
+    let id = add(
+        &engine,
+        dir.path(),
+        SiteRequest {
+            files: vec![other_file],
+            ..request(&site, 1, &[])
+        },
+    )
+    .await;
+    let task = finished(&engine, &id).await;
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    assert_eq!(site.asked("/box/reboot.png"), 0);
+    assert_eq!(site.asked("/box/config.zip"), 0);
+    assert_eq!(site.asked("/img/ici.png"), 1);
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    let refused: Vec<_> = store_site::items(&conn, &id)
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.url.contains("/box/"))
+        .map(|i| (i.state, i.error))
+        .collect();
+    assert_eq!(
+        refused,
+        vec![(ItemState::Failed, Some("ADDRESS_FORBIDDEN".to_owned())); 2]
+    );
+    let (main, _) = site.hosts();
+    let index = read(&dir.path().join(&main).join(&main).join("index.html"));
+    assert!(index.contains(r#"src="img/ici.png""#), "{index}");
+    assert!(
+        index.contains("http://localhost:"),
+        "lien resté en ligne : {index}"
+    );
+    crate::testing::stop(&engine).await;
+}
+
+/// Un faux site dont `/prive/` demande les identifiants (Digest, `moi` et `secret`) ; il
+/// note chaque requête qui en portait.
+fn protected_site() -> (Site, Arc<Mutex<Vec<String>>>) {
+    let with_auth: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&with_auth);
+    let site = Site::with(
+        &[
+            (
+                "/",
+                HTML,
+                br#"<html><body><a href="/prive/index.html">p</a> <a href="/prive/doc.pdf">d</a></body></html>"#,
+            ),
+            ("/prive/index.html", HTML, b"<html>page protegee</html>"),
+            ("/prive/doc.pdf", "application/pdf", b"%PDF-1.7 protege"),
+        ],
+        move |r| {
+            if r.header("authorization").is_some() {
+                seen.lock().unwrap().push(r.path.clone());
+            }
+            if !r.path.starts_with("/prive/") {
+                return None;
+            }
+            let ok = r.header("authorization").is_some_and(|v| {
+                crate::net::auth::digest_valid(v, &r.method, "moi", "secret", "n1")
+            });
+            (!ok).then(|| {
+                reply(
+                    "401 Unauthorized",
+                    &[
+                        (
+                            "WWW-Authenticate",
+                            r#"Digest realm="essai", qop="auth", nonce="n1", algorithm=MD5"#,
+                        ),
+                        ("Content-Length", "0"),
+                    ],
+                    b"",
+                )
+            })
+        },
+    );
+    (site, with_auth)
+}
+
+async fn save_login(engine: &Engine, site: &Site) {
+    engine
+        .set_login(crate::scheduler::LoginChange {
+            id: None,
+            site: site.url("/prive/"),
+            username: "moi".into(),
+            password: Some("secret".into()),
+            allow_plain: None,
+            key_path: None,
+        })
+        .await
+        .unwrap();
+}
+
+/// Identifiants des sites (SPEC §7.18 ter, audit G2) : une copie ajoutée par une connexion à
+/// jeton lit le site sans eux, même avec le réseau privé ouvert (`remote.allowPrivate`),
+/// fichier coché compris ; sur le canal local, la page et le fichier protégés se copient.
+#[tokio::test]
+async fn a_copy_added_with_a_token_never_uses_the_site_logins() {
+    let (site, with_auth) = protected_site();
+    let dir = tempfile::tempdir().unwrap();
+    let downloads = dir.path().join("telechargements");
+    std::fs::create_dir(&downloads).unwrap();
+    let engine = engine(dir.path());
+    save_login(&engine, &site).await;
+    engine
+        .set_download_dir(Some(downloads.to_string_lossy().into_owned()))
+        .await
+        .unwrap();
+
+    let remote = engine.restricted(true).unwrap();
+    let id = remote
+        .add(AddTask {
+            site: Some(request(&site, 1, &["/prive/doc.pdf"])),
+            ..AddTask::default()
+        })
+        .await
+        .unwrap();
+    let task = finished(&engine, &id).await;
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    assert!(with_auth.lock().unwrap().is_empty(), "{with_auth:?}");
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    let states: Vec<_> = store_site::items(&conn, &id)
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.url.contains("/prive/"))
+        .map(|i| i.state)
+        .collect();
+    assert_eq!(states, vec![ItemState::Failed; 2]);
+
+    let local = add(&engine, dir.path(), request(&site, 1, &["/prive/doc.pdf"])).await;
+    let task = finished(&engine, &local).await;
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    let root = dir.path().join(task.file_name.as_deref().unwrap());
+    let (main, _) = site.hosts();
+    assert!(read(&root.join(&main).join("prive/index.html")).contains("protegee"));
+    assert_eq!(
+        std::fs::read(root.join(&main).join("prive/doc.pdf")).unwrap(),
+        b"%PDF-1.7 protege"
+    );
+    crate::testing::stop(&engine).await;
+}
+
+/// La taille d'un fichier protégé se lit avec les identifiants du site, comme son
+/// téléchargement (audit G13) : un filtre de taille le garde.
+#[tokio::test]
+async fn a_size_filter_reads_a_protected_file_with_the_site_login() {
+    let (site, _) = protected_site();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    save_login(&engine, &site).await;
+    let id = add(
+        &engine,
+        dir.path(),
+        SiteRequest {
+            files_only: true,
+            filters: Some(store_site::Filters {
+                min_size: Some(4),
+                ..store_site::Filters::default()
+            }),
+            ..request(&site, 1, &[])
+        },
+    )
+    .await;
+    let task = finished(&engine, &id).await;
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    let root = dir.path().join(task.file_name.as_deref().unwrap());
+    assert_eq!(
+        std::fs::read(root.join("doc.pdf")).unwrap(),
+        b"%PDF-1.7 protege"
+    );
+    crate::testing::stop(&engine).await;
+}

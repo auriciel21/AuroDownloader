@@ -26,7 +26,7 @@ d'abord, correctifs choisis ensuite.
 | --- | --- |
 | Critique | 0 |
 | Majeure (sécurité) | 2 |
-| Mineure | 5 |
+| Mineure | 7 (dont G13 et G14, trouvées au lot G-a) |
 | Performance (à mesurer avant tout changement) | 2 |
 | Tests qui manquent | 2 |
 | Nettoyage | 1 |
@@ -73,6 +73,8 @@ d'abord, correctifs choisis ensuite.
 | G4 | `linkscan/robots.rs:194` (`matches`), `crawl.rs:683` | Un robots.txt hostile (10 000 règles, motifs de 2 048 octets pleins de `*`) coûte jusqu'à des milliards de comparaisons par lien jugé ; l'exploration juge les liens en tenant le verrou de ses résultats (`Shared::update`). Le site doit être choisi par l'utilisateur. | Borner le total des motifs (par exemple 64 Kio) et le nombre de `*` par motif ; juger hors du verrou. |
 | G5 | `site/run.rs:1534` (`put_in_place`) | Mise à jour d'une copie : un fichier ouvert ailleurs (Windows refuse de le remplacer) fait échouer toute la copie en `DISK_IO`, au lieu du seul élément. | Élément en échec (`DISK_IO`), nouvelle version laissée dans `.auro-maj`, copie qui continue. |
 | G6 | `site/run.rs:1494` (`done_file`) | `strip_prefix(...).unwrap_or_default()` peut enregistrer un chemin vide ; « Retirer et effacer » tenterait alors d'effacer le dossier de la copie comme un fichier, et s'arrêterait. Théorique (le dossier est toujours sous la copie). | Refuser le chemin vide (élément en échec). |
+| G13 | `site/run.rs:1341` (`file`) | La taille d'un fichier (filtres de taille d'un projet, mise à jour) se lisait sans les identifiants du site : un fichier protégé finissait en échec. | `probe_as` avec les identifiants permis à la copie. Test : `a_size_filter_reads_a_protected_file_with_the_site_login`. |
+| G14 | `site/run.rs:643` (`login`) | Les identifiants lus étaient gardés par hôte : la page de départ, sans identifiants, faisait retenir « aucun » pour tout le site ; des identifiants enregistrés pour un chemin (`/prive/`) n'étaient jamais donnés. Trouvée par le test de G2. | Cherchés pour chaque adresse, gardés par identifiant, comme l'exploration. |
 | G7 | `scheduler/projects.rs:47` (`next_run_of`) | Un projet enregistré pendant l'heure répétée du passage à l'heure d'hiver peut recevoir une date déjà passée : un lancement de plus, aussitôt. Théorique. | Prendre la date suivante si la conversion tombe avant maintenant. |
 
 ## 3. Performance (à mesurer avant tout changement)
@@ -120,4 +122,20 @@ après ; D3, oui, sur une copie.
 
 ## 8. Suivi des correctifs
 
-(à remplir au fil des lots)
+- **G11, fait le 2026-12-01** : copie cohérente de la base réelle prise par l'API de
+  sauvegarde de SQLite (connexion en lecture seule, moteur de l'utilisateur en marche), puis
+  `auro db migrate` sur la copie : version 7 (application installée le 2026-11-10) vers 20,
+  migration 18 comprise. Les 35 tâches identiques colonne par colonne, sources, en-têtes,
+  files et historique au même nombre ; `integrity_check` bon, `foreign_key_check` vide,
+  contrainte `site` posée. Copie effacée ensuite ; base réelle intacte (date inchangée).
+  Aucun moteur n'a été démarré sur la copie : elle partage l'espace de noms du coffre de la
+  base réelle, et le ramassage des secrets du démarrage pourrait effacer les vrais.
+- **Lot G-a, fait le 2026-12-01** : G1 (garde du réseau local, `LocalGuard`, réglage d'essai
+  `transfer::Options::site_start_public`), G2 (migration 21, `site_jobs.logins`,
+  `store::site::logins_allowed` lu aussi par `transfer` pour les fichiers cochés), G13
+  (`probe_as`), G14 (identifiants gardés par identifiant). Tests nouveaux :
+  `a_public_page_never_makes_the_engine_read_the_local_network`,
+  `a_copy_added_with_a_token_never_uses_the_site_logins`,
+  `a_size_filter_reads_a_protected_file_with_the_site_login`. SPEC 5 et 7.18 ter,
+  `docs/SECURITE.md`. Vérifié sous Windows et Linux : fmt, clippy, tous les tests (709 et
+  706 du moteur), `crash_resume` 300 cycles, `crash_daemon` et `crash_site` 150 cycles.

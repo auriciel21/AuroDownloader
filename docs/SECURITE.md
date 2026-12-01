@@ -263,6 +263,62 @@ Constats de sécurité de l'audit, corrigés avec un test qui échouait avant le
 - **C5, fichiers jamais ouverts.** Liste complétée (scripts Python, aide compilée, consoles,
   raccourcis, images de disque montées par Windows). Test étendu.
 
+## Complément du 2026-12-01 : exploration, copie de site et projets (`docs/AUDIT-GRABBER.md`)
+
+Le « Grabber » (F-42 à F-44, SPEC 7.18 bis à quater) fait lire au moteur des pages et des
+ressources choisies par un site, écrit sur le disque des fichiers dont le chemin vient de
+leurs adresses, réécrit du HTML et du CSS ouverts ensuite dans le navigateur, et lance des
+copies à heure fixe. Menaces ajoutées au modèle : un **site hostile** que l'utilisateur
+explore ou copie ; un **détenteur d'un jeton** qui explore, copie ou lance un projet.
+
+Points vérifiés sans défaut :
+
+- **Chemins** : chaque partie d'une adresse décodée puis nettoyée par `sanitize` (jamais
+  `..`, séparateur ni point en tête), propriété vérifiée par proptest ; noms réservés par
+  `claims` ; un dossier par hôte sous le dossier de la copie, qui ne peut tomber dans
+  `.auro-pages` ni `.auro-maj`. « Ouvrir » (bureau, `files::site_page`) n'ouvre qu'une page
+  HTML existante, chemin canonique sous le dossier de la copie.
+- **Réécriture** : seules les valeurs des liens changent, échappées (`&`, `"`, `<`, `>`,
+  `'`) ; les adresses en ligne sérialisées par `Url` ; `<meta charset>` filtré. Rien ne
+  sort d'un attribut ni d'un bloc `<style>`. Les pages copiées portent la marque « venu
+  d'Internet » sous Windows ; leurs scripts, copiés tels quels, tournent dans le navigateur
+  comme ceux de toute page HTML téléchargée.
+- **Jetons** : exploration et copie par le client restreint au réseau public (sauf
+  `remote.allowPrivate`), tâches internes comprises ; dossier sous celui des
+  téléchargements ; `project.set` et `project.delete` en portée `admin`, `project.run` en
+  `control` (le projet garde son propre réseau) ; `linkscan.crawl` refusé par `POST /rpc`.
+- **Limites** : 4 explorations à la fois, 256 Mio et 2 000 pages par exploration ; copie :
+  20 Gio au plus, 50 Mio par ressource, 20 000 éléments, 10 000 liens ignorés enregistrés ;
+  expressions par `rules::compile` (automate borné).
+
+Constats corrigés (lot G-a, avec un test qui échouait avant le correctif) :
+
+- **G1, réseau local.** Une page publique qui citait une image ou un style sur une adresse
+  du réseau local (box, imprimante, `127.0.0.1`) faisait envoyer au moteur des `GET` vers
+  elle. Quand la page de départ est publique, une adresse d'un autre hôte qui désigne le
+  réseau local, écrite ou résolue, n'est plus lue (`ADDRESS_FORBIDDEN`, lien en ligne) ;
+  décision de l'utilisateur du 2026-12-01. Test :
+  `a_public_page_never_makes_the_engine_read_the_local_network`.
+- **G2, identifiants et `remote.allowPrivate`.** La copie décidait des identifiants des
+  sites par `tasks.public_only`, faux pour une connexion à jeton quand ce réglage ouvre le
+  réseau privé : elle lisait alors les pages protégées, dont `task.get` rendait les liens à
+  l'appareil ; ses fichiers cochés partaient avec les identifiants dans tous les cas. La
+  copie porte désormais sa propre marque (`site_jobs.logins`, migration 21), lue pour ses
+  pages, ses ressources et ses fichiers. Test :
+  `a_copy_added_with_a_token_never_uses_the_site_logins`.
+
+Risques résiduels acceptés :
+
+- **Redirection vers le réseau local** : la garde de G1 juge l'adresse demandée, pas celles
+  des redirections, pour laisser au proxy de l'utilisateur (souvent celui du système) le
+  chemin des requêtes ; un site public qui redirige une ressource vers le réseau local fait
+  encore envoyer ce `GET`. De même, un nom dont la réponse change entre la vérification et
+  la connexion (rebinding).
+- **Tailles des liens** (`linkscan.probe`, SPEC 7.18) : demandées par le client pour les
+  adresses qu'il choisit, réseau local compris sur le canal local, comme avant le Grabber.
+- **robots.txt hostile** : voir G4 dans `docs/AUDIT-GRABBER.md` (coût du calcul borné au
+  lot G-b).
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

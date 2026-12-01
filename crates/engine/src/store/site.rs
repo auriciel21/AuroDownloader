@@ -266,6 +266,9 @@ pub struct NewSite<'a> {
     pub keep_tree: bool,
     /// Filtres d'un projet : les fichiers sont pris pendant l'exploration.
     pub filters: Option<&'a Filters>,
+    /// Identifiants des sites permis : faux pour une copie ajoutée par une connexion à jeton
+    /// (SPEC §7.18 ter, audit G2), même avec le réseau privé ouvert.
+    pub logins: bool,
 }
 
 /// Crée une copie `queued`, sa source (la page de départ), sa ligne `site_jobs` et ses
@@ -312,8 +315,8 @@ pub fn create_site_task(
     tx.execute(
         "INSERT INTO site_jobs (task_id, page_url, depth, max_pages, max_bytes, exclude,
                                 same_folder, ignore_robots, mode, keep_tree, filter_ext,
-                                filter_regex, filter_min, filter_max)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                                filter_regex, filter_min, filter_max, logins)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             task_id,
             new.page_url,
@@ -328,7 +331,8 @@ pub fn create_site_task(
             new.filters.map(Filters::extensions_sql),
             new.filters.and_then(|f| f.regex.clone()),
             size(new.filters.and_then(|f| f.min_size))?,
-            size(new.filters.and_then(|f| f.max_size))?
+            size(new.filters.and_then(|f| f.max_size))?,
+            new.logins
         ],
     )?;
     insert_first_items(&tx, &task_id, new.page_url, new.files)?;
@@ -378,6 +382,8 @@ pub struct SiteJob {
     pub filters: Option<Filters>,
     /// Numéro du lancement (1, puis un de plus à chaque mise à jour).
     pub run: i64,
+    /// Identifiants des sites permis ([`NewSite::logins`]).
+    pub logins: bool,
 }
 
 fn bad(task_id: &str, what: &str) -> StoreError {
@@ -389,7 +395,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<SiteJob, StoreError>
         .query_row(
             "SELECT page_url, start_url, start_path, depth, max_pages, max_bytes, exclude,
                     same_folder, ignore_robots, phase, stop, mode, keep_tree, filter_ext,
-                    filter_regex, filter_min, filter_max, run
+                    filter_regex, filter_min, filter_max, run, logins
              FROM site_jobs WHERE task_id = ?1",
             [task_id],
             |r| {
@@ -418,6 +424,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<SiteJob, StoreError>
                         r.get::<_, Option<i64>>(16)?,
                         r.get::<_, i64>(17)?,
                     ),
+                    r.get::<_, bool>(18)?,
                 ))
             },
         )
@@ -451,6 +458,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<SiteJob, StoreError>
         keep_tree,
         filters,
         run,
+        logins: row.5,
     })
 }
 
@@ -1032,6 +1040,22 @@ pub fn set_child(
         params![task_id, seq, child_id],
     )?;
     Ok(())
+}
+
+/// Les identifiants des sites sont-ils permis à la tâche `task_id` ? Non pour une copie
+/// ajoutée par une connexion à jeton, ni pour ses fichiers cochés (tâches internes) ; oui
+/// pour toute autre tâche (SPEC §7.18 ter, audit G2).
+pub fn logins_allowed(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
+    let refused: Option<bool> = conn
+        .query_row(
+            "SELECT logins = 0 FROM site_jobs
+             WHERE task_id = ?1
+                OR task_id = (SELECT parent_id FROM tasks WHERE id = ?1)",
+            [task_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(refused != Some(true))
 }
 
 /// Tâches HTTP internes d'une copie.

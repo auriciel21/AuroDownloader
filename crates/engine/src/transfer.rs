@@ -120,6 +120,9 @@ pub struct Options {
     /// Temps entre deux débuts de lecture d'une copie de site sur un même hôte (SPEC
     /// §7.18 ter : 250 ms ; plus court dans les tests).
     pub site_spacing: Duration,
+    /// Essais seulement : la page de départ d'une copie de site comptée comme publique,
+    /// pour exercer la garde du réseau local sur un serveur de test local (audit G1).
+    pub site_start_public: bool,
     /// Cause qu'enregistre la pause d'un arrêt demandé : `user` par défaut ; le
     /// planificateur la règle avant d'arrêter l'exécution pour une plage ou le réseau.
     pub stop_cause: StopCause,
@@ -167,6 +170,7 @@ impl Default for Options {
             torrent: crate::torrent::Options::default(),
             media: crate::media::Options::default(),
             site_spacing: crate::linkscan::crawl::SPACING,
+            site_start_public: false,
             stop_cause: StopCause::default(),
         }
     }
@@ -715,8 +719,14 @@ async fn execute(
         Ok(list) => list,
         Err(stop) => return Ok(Err(stop)),
     };
-    // Identifiants du site (SPEC §7.14), sauf si la tâche porte son propre `Authorization`.
-    let login = site_login(conn, &source.url, &task_headers)?;
+    // Identifiants du site (SPEC §7.14), sauf si la tâche porte son propre `Authorization`,
+    // ou si c'est le fichier coché d'une copie ajoutée par une connexion à jeton (SPEC
+    // §7.18 ter, audit G2).
+    let login = if crate::store::site::logins_allowed(conn, task_id)? {
+        site_login(conn, &source.url, &task_headers)?
+    } else {
+        None
+    };
     let mut auth = match reveal_login(login, &opts.vault).await? {
         Ok(auth) => auth.map(Arc::new),
         Err(stop) => return Ok(Err(stop)),

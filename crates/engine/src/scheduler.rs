@@ -4397,6 +4397,8 @@ impl Scheduler {
                 },
                 keep_tree: request.keep_tree || !request.files_only,
                 filters: filters.as_ref(),
+                // Identifiants des sites : canal local seulement (SPEC §7.18 ter, audit G2).
+                logins: !task.remote,
             },
             start,
         )?;

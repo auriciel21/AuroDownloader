@@ -31,6 +31,7 @@ fn create(conn: &mut Connection, files: &[String]) -> String {
             mode: Mode::Copy,
             keep_tree: true,
             filters: None,
+            logins: true,
         },
         tasks::Start::default(),
     )
