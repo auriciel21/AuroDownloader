@@ -26,7 +26,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNCMjAwMkY3ODhGNjg5QTcKUldTbmlmYUk5d0lnTzE3cmc4SVBEbDlnTlN5ejM3T1V4VVV0QVdha3lmYzk4ZTBlQ2xNb2IyQ2YK",
       "endpoints": ["https://github.com/auriciel21/AuroDownloader/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
