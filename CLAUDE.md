@@ -832,7 +832,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   émulateur Android, ARM64 construits non essayés, signature SignPath (facultative depuis le 2026-11-18, non retenue le 2026-11-26 : installateurs Windows non signés, utilisateurs avertis dans les notes de publication, le README et le guide ; Google Play exclu), mise à jour Tauri
   signée proposée puis installée sur accord ; 9. guide de l'utilisateur en français et en
   anglais (`docs/guide`), page de manuel, README ; 10. porte (banc de 1 000 reprises sur
-  1 Gio, performance, tout le 9.1).
+  1 Gio, performance, tout le 9.1), franchie le 2026-12-01, déclarée par l'utilisateur après
+  la campagne du 2026-11-25 et celle des reprises refaite le 2026-12-01 sur le commit 374028b
+  (SPEC 9.1 et 9.3).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,
