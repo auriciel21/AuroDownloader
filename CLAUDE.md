@@ -353,8 +353,8 @@ téléchargement.
   Linux et ARM64 natif, page, extension et scripts, licences, Android sur l'émulateur ;
   banc de performance le lundi) ; `release.yml` (8c : étiquette `v0.x.y`, paquets de toutes
   les plateformes, SignPath facultatif, signature des mises à jour après Authenticode, APK
-  signé, brouillon de publication avec `latest.json` et `SHA256SUMS`). Jamais encore lancés :
-  dépôt GitHub `auriciel21/AuroDownloader` (public, créé vide par l'utilisateur le
+  signé, brouillon de publication avec `latest.json` et `SHA256SUMS` ; premier passage réussi
+  avec `v0.1.0`, publiée le 2026-12-02 ; publications immuables). Dépôt GitHub `auriciel21/AuroDownloader` (public, créé vide par l'utilisateur le
   2026-11-25 ; poussé par lui seul). `scripts/version.sh` (version des cinq
   fichiers, `--check` pour la publication), `scripts/latest-json.mjs` (tests dans
   `scripts/tests`). Procédure du mainteneur (dépôt, clés, secrets, SignPath, publication) :
@@ -834,7 +834,11 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   anglais (`docs/guide`), page de manuel, README ; 10. porte (banc de 1 000 reprises sur
   1 Gio, performance, tout le 9.1), franchie le 2026-12-01, déclarée par l'utilisateur après
   la campagne du 2026-11-25 et celle des reprises refaite le 2026-12-01 sur le commit 374028b
-  (SPEC 9.1 et 9.3).
+  (SPEC 9.1 et 9.3). Audit du Grabber avant la publication (`docs/AUDIT-GRABBER.md`,
+  lots G-a et G-b, 2026-12-01). **Version 0.1.0 publiée le 2026-12-02** (étiquette `v0.1.0`,
+  commit 36eeca4 ; `docs/PUBLICATION.md`, section 6) ; installée par l'utilisateur sur sa
+  propre installation (base migrée de 7 à 21). Reste : essai de bout en bout de la mise à
+  jour à la version suivante ; G8 à G10 de l'audit.
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,

@@ -209,8 +209,11 @@ jobs:
           "$tools/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/aligned.apk"
           mkdir -p dist
           apk="dist/AuroDownloader_${version}_arm64.apk"
+          # Sans signature v4 (fichier `.idsig` à côté, utile aux seules installations par adb,
+          # publié de trop avec 0.1.0) : v2 et v3 suffisent.
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/auro.jks" --ks-pass env:AURO_KEYSTORE_PASSWORD \
             --ks-key-alias "$AURO_KEY_ALIAS" --key-pass env:AURO_KEY_PASSWORD \
+            --v4-signing-enabled false \
             --out "$apk" "$RUNNER_TEMP/aligned.apk"
           rm -f "$RUNNER_TEMP/auro.jks" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --print-certs "$apk"

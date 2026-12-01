@@ -162,22 +162,38 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
 6. Une fois publiée, elle devient la « dernière publication » : les applications installées
    la trouvent dans la journée (au plus une recherche par jour), et la proposent.
 
-Une publication ratée : supprimer le brouillon et l'étiquette (`git push origin
-:refs/tags/v0.2.0`, puis `git tag -d v0.2.0`), corriger, recommencer.
+Un brouillon raté : le supprimer, ainsi que l'étiquette (`git push origin
+:refs/tags/v0.2.0`, puis `git tag -d v0.2.0`), corriger, recommencer. Une version
+**publiée**, elle, ne change plus : les publications du dépôt sont immuables (ni étiquette
+ni fichier modifiables après « Publish release »). Un défaut trouvé ensuite se corrige par
+une nouvelle version (0.2.1…).
 
-## 6. À vérifier au premier passage
+La page du brouillon ne montre plus de case « Set as the latest release » : la « dernière
+version » est celle au numéro le plus haut. Laisser « Release label » à « None » (pas
+« Pre-release »).
 
-La CI (`ci.yml`) tourne sur GitHub depuis le premier envoi, verte au 2026-12-01 :
-machines ARM `windows-11-arm` et `ubuntu-24.04-arm` (moteur et bureau), émulateur Android
-(tests instrumentés), banc de performance du lundi. Le workflow de publication, lui, n'a jamais
-tourné ; à son premier passage, vérifier :
+## 6. Premier passage (version 0.1.0, 2026-12-02)
 
-- les constructions de publication : installateurs NSIS x64 et ARM64, paquets Linux sur
-  `ubuntu-22.04` et `ubuntu-22.04-arm` (machine que la CI n'utilise pas) ;
-- l'AppImage aarch64 (outil de Tauri pour cette architecture) ;
-- l'APK signé et le certificat affiché par `apksigner verify --print-certs` ;
-- l'avertissement des installateurs non signés à la fin des notes du brouillon.
+La CI (`ci.yml`) tourne sur GitHub depuis le premier envoi : machines ARM `windows-11-arm` et
+`ubuntu-24.04-arm` (moteur et bureau), émulateur Android (tests instrumentés), banc de
+performance du lundi. Le workflow de publication a réussi dès son premier passage
+(étiquette `v0.1.0`, commit 36eeca4) : installateurs NSIS x64 et ARM64, `.deb` et AppImage
+amd64 et aarch64 (`ubuntu-22.04` et `ubuntu-22.04-arm`), APK signé, brouillon avec
+`latest.json`, `SHA256SUMS` et l'avertissement des installateurs non signés.
 
-La première version publiée sert d'essai de bout en bout de la mise à jour : installer la
-version précédente, publier la suivante, vérifier que l'application la propose, l'installe et
-redémarre.
+Vérifié avant « Publish release » :
+
+- empreintes de l'installateur x64 et de l'APK face à `SHA256SUMS` ;
+- certificat de l'APK `CN=AuroDownloader`, RSA 4096 bits (signatures v2 et v3) ;
+- installateur x64 lancé par le mainteneur sur sa propre installation (version du
+  2026-11-10, base en version 7 migrée en 21 sans perte ; dossier des données copié avant).
+
+Une fois publiée, « Rechercher maintenant » répond « à jour (version 0.1.0) ».
+
+Un fichier de trop, `AuroDownloader_0.1.0_arm64.apk.idsig` (signature v4 d'`apksigner`, sans
+danger), reste dans 0.1.0, puisque la publication est immuable ; le workflow ne le produit
+plus.
+
+Reste à faire à la prochaine version : l'essai de bout en bout de la mise à jour. Une
+installation en 0.1.0 doit proposer la suivante, vérifier sa signature, l'installer sur accord
+et redémarrer.
