@@ -2,7 +2,9 @@
 
 Procédure du mainteneur (phase 7, étape 8 ; SPEC 4.6). Tout ce qui crée un dépôt, une clé
 ou un secret, et tout envoi vers GitHub, se fait par le mainteneur lui-même : jamais par
-Claude. Les clés privées ne quittent pas sa machine, sauf vers les secrets GitHub.
+Claude. Les clés privées ne quittent pas sa machine, sauf vers les secrets GitHub. Elles se
+rangent hors du dossier du projet : le `.gitignore` ne couvre ni `.key` ni `.jks`, et un
+`git add` trop large les enverrait. Les commandes ci-dessous sont pour PowerShell.
 
 Vue d'ensemble :
 
@@ -38,20 +40,31 @@ Vue d'ensemble :
 Elle signe chaque mise à jour du bureau ; l'application refuse une mise à jour qui n'est pas
 signée par elle.
 
-1. Créer la clé, avec un mot de passe solide :
+1. Créer la clé, avec un mot de passe solide (demandé par la commande) :
 
    ```
-   cargo tauri signer generate -w %USERPROFILE%\.tauri\aurodownloader.key
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.tauri"
+   cargo tauri signer generate -w "$env:USERPROFILE\.tauri\aurodownloader.key"
    ```
 
    Deux fichiers : `aurodownloader.key` (privée) et `aurodownloader.key.pub` (publique).
+   (`%USERPROFILE%` est la syntaxe de cmd : sous PowerShell, il ferait un dossier de ce nom.)
 2. Copier le contenu de `aurodownloader.key.pub` dans `apps/desktop/tauri.conf.json`, à la
-   place de la valeur vide de `plugins.updater.pubkey` ; faire un commit et le pousser. Tant
-   que cette valeur est vide, la mise à jour reste « non configurée » et la publication
-   refuse de démarrer.
+   place de la valeur vide de `plugins.updater.pubkey`, sur une seule ligne ; faire un commit
+   et le pousser, puis attendre le vert de la CI. Tant que cette valeur est vide, la mise à
+   jour reste « non configurée » et la publication refuse de démarrer. La variante d'essai
+   garde une clé vide (`tauri.essai.json`) : elle ne se met jamais à jour. Les constructions
+   locales (`bundle.ps1`, `bundle.sh`) n'ont pas besoin de la clé privée : seule la
+   publication signe.
+
+   ```
+   Get-Content -Raw "$env:USERPROFILE\.tauri\aurodownloader.key.pub" | Set-Clipboard
+   ```
+
 3. Dans le dépôt, « Settings », « Secrets and variables », « Actions », « New repository
    secret » :
-   - `TAURI_SIGNING_PRIVATE_KEY` : tout le contenu du fichier `aurodownloader.key` ;
+   - `TAURI_SIGNING_PRIVATE_KEY` : tout le contenu du fichier `aurodownloader.key`
+     (`Get-Content -Raw "$env:USERPROFILE\.tauri\aurodownloader.key" | Set-Clipboard`) ;
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` : son mot de passe.
 4. **Sauvegarde** : garder la clé privée et son mot de passe en deux endroits sûrs (par
    exemple un gestionnaire de mots de passe et une copie hors ligne). Perdue, plus aucune
@@ -63,23 +76,29 @@ signée par elle.
 Il signe l'APK. Android n'installe une nouvelle version par-dessus l'ancienne que si elle est
 signée par la même clé.
 
-1. Créer le magasin (le `keytool` du JDK) :
+1. Créer le magasin (le `keytool` d'un JDK 17 ou plus) :
 
    ```
-   keytool -genkeypair -v -keystore aurodownloader.jks -alias aurodownloader -keyalg RSA -keysize 4096 -validity 10000
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.android-keys"
+   keytool -genkeypair -v -keystore "$env:USERPROFILE\.android-keys\aurodownloader.jks" -alias aurodownloader -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=AuroDownloader"
    ```
 
-2. Son contenu en base64, copié dans le presse-papiers (PowerShell) :
+   `-dname` : sans lui, keytool demande nom, organisation et ville, et les écrit dans le
+   certificat ; or ce certificat se lit dans chaque APK publié, et la publication l'affiche
+   dans son journal public (`apksigner verify --print-certs`). Rien de personnel n'y entre
+   ainsi. Le magasin est au format PKCS12 (par défaut depuis le JDK 9) : un seul mot de
+   passe, demandé une fois, vaut pour le magasin et pour la clé.
+2. Son contenu en base64, copié dans le presse-papiers :
 
    ```
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("aurodownloader.jks")) | Set-Clipboard
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android-keys\aurodownloader.jks")) | Set-Clipboard
    ```
 
 3. Secrets du dépôt :
    - `ANDROID_KEYSTORE_BASE64` : ce texte ;
    - `ANDROID_KEYSTORE_PASSWORD` : le mot de passe du magasin ;
    - `ANDROID_KEY_ALIAS` : `aurodownloader` ;
-   - `ANDROID_KEY_PASSWORD` : le mot de passe de la clé (souvent le même).
+   - `ANDROID_KEY_PASSWORD` : le même mot de passe (PKCS12).
 4. **Sauvegarde** : comme pour la clé des mises à jour. Perdu, les utilisateurs devront
    désinstaller l'application pour installer une version signée d'une autre clé.
 
@@ -148,12 +167,15 @@ Une publication ratée : supprimer le brouillon et l'étiquette (`git push origi
 
 ## 6. À vérifier au premier passage
 
-Écrit et essayé en local autant que possible, mais jamais lancé sur GitHub :
+La CI (`ci.yml`) tourne sur GitHub depuis le premier envoi, verte au 2026-12-01 :
+machines ARM `windows-11-arm` et `ubuntu-24.04-arm` (moteur et bureau), émulateur Android
+(tests instrumentés), banc de performance du lundi. Le workflow de publication, lui, n'a jamais
+tourné ; à son premier passage, vérifier :
 
-- les machines ARM (`windows-11-arm`, `ubuntu-24.04-arm`, `ubuntu-22.04-arm`) : la
-  compilation d'aws-lc sous Windows ARM64 peut demander un outil de plus (clang, NASM) ;
-- l'émulateur Android de la CI (tests instrumentés) ;
+- les constructions de publication : installateurs NSIS x64 et ARM64, paquets Linux sur
+  `ubuntu-22.04` et `ubuntu-22.04-arm` (machine que la CI n'utilise pas) ;
 - l'AppImage aarch64 (outil de Tauri pour cette architecture) ;
+- l'APK signé et le certificat affiché par `apksigner verify --print-certs` ;
 - l'avertissement des installateurs non signés à la fin des notes du brouillon.
 
 La première version publiée sert d'essai de bout en bout de la mise à jour : installer la
