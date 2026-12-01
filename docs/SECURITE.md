@@ -316,8 +316,9 @@ Risques résiduels acceptés :
   la connexion (rebinding).
 - **Tailles des liens** (`linkscan.probe`, SPEC 7.18) : demandées par le client pour les
   adresses qu'il choisit, réseau local compris sur le canal local, comme avant le Grabber.
-- **robots.txt hostile** : voir G4 dans `docs/AUDIT-GRABBER.md` (coût du calcul borné au
-  lot G-b).
+- **robots.txt hostile** : corrigé au lot G-b (G4) : les règles se comparent en temps
+  linéaire, quel que soit le nombre d'étoiles (test `a_hostile_robots_file_is_judged_quickly`,
+  et un test de propriété qui compare au filtre d'avant).
 
 ## 5. Vérifications
 

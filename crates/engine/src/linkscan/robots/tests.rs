@@ -143,3 +143,81 @@ proptest! {
         prop_assert!(!allowed(&robots, &path));
     }
 }
+
+/// L'ancien filtre (retour à la dernière étoile), gardé comme référence de [`matches`].
+fn matches_by_backtracking(pattern: &str, target: &str) -> bool {
+    let (pattern, anchored) = match pattern.strip_suffix('$') {
+        Some(p) => (p.as_bytes(), true),
+        None => (pattern.as_bytes(), false),
+    };
+    let target = target.as_bytes();
+    let (mut p, mut t) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    loop {
+        if p == pattern.len() {
+            if !anchored || t == target.len() {
+                return true;
+            }
+        } else if pattern[p] == b'*' {
+            star = Some((p, t));
+            p += 1;
+            continue;
+        } else if t < target.len() && pattern[p] == target[t] {
+            p += 1;
+            t += 1;
+            continue;
+        }
+        match star {
+            Some((sp, st)) if st < target.len() => {
+                star = Some((sp, st + 1));
+                p = sp + 1;
+                t = st + 1;
+            }
+            _ => return false,
+        }
+    }
+}
+
+proptest! {
+    /// Le filtre linéaire (audit G4) répond comme l'ancien, sur tout motif et toute adresse.
+    #[test]
+    fn the_linear_filter_agrees_with_the_backtracking_one(
+        pattern in r"[ab/*]{0,12}\$?",
+        target in "[ab/]{0,16}",
+    ) {
+        prop_assert_eq!(
+            matches(&pattern, &target),
+            matches_by_backtracking(&pattern, &target),
+            "{} sur {}", pattern, target
+        );
+    }
+}
+
+/// Un robots.txt hostile (2 000 règles pleines d'étoiles, le pire cas de l'ancien filtre,
+/// des milliards de comparaisons par adresse) se juge vite (audit G4).
+#[test]
+fn a_hostile_robots_file_is_judged_quickly() {
+    let pattern = format!("/{}b", "*a".repeat(1000));
+    let text: String = (0..2_000)
+        .map(|_| {
+            format!(
+                "Disallow: {pattern}
+"
+            )
+        })
+        .collect();
+    let robots = Robots::parse(&format!(
+        "User-agent: *
+{text}"
+    ));
+    let path = format!("/{}", "a".repeat(2000));
+    let started = std::time::Instant::now();
+    for _ in 0..5 {
+        assert!(allowed(&robots, &path));
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+}

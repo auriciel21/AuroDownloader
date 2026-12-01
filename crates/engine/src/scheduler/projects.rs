@@ -44,10 +44,22 @@ impl Scheduler {
 
     /// Prochain lancement d'un programme, en millisecondes Unix, d'après l'heure locale du
     /// moteur (horloge des plages, réglable dans les tests).
+    /// Toujours à venir : pendant l'heure répétée du passage à l'heure d'hiver, l'heure
+    /// locale suivante peut tomber, en UTC, avant maintenant ; c'est alors la suivante
+    /// (audit G7).
     fn next_run_of(&self, schedule: Schedule) -> i64 {
         let now = self.now_local();
-        let local = crate::schedule::next_at(schedule.minute, schedule.days, now.local_ms());
-        now.utc_of(&self.conn, local)
+        let mut after = now.local_ms();
+        let mut at = now.utc_ms;
+        for _ in 0..3 {
+            let local = crate::schedule::next_at(schedule.minute, schedule.days, after);
+            at = now.utc_of(&self.conn, local);
+            if at > now.utc_ms {
+                break;
+            }
+            after = local;
+        }
+        at
     }
 
     /// Crée (sans `project_id`) ou remplace un projet, vérifié comme la copie qu'il lancera ;

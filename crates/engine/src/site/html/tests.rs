@@ -170,6 +170,26 @@ fn bytes_that_are_not_utf8_are_kept_and_utf16_is_not_rewritten() {
     assert!(!rewritable(&[b'<', 0, b'p', 0]));
 }
 
+/// Une page en encodage ancien (windows-1252) : un attribut `style` ou `srcset` réécrit ne
+/// change que ses adresses, ses autres octets restent (audit G3).
+#[test]
+fn rewritten_style_and_srcset_keep_their_other_bytes() {
+    let html = b"<p style=\"font-family:'Caf\xe9'; background:url(i.png)\">x</p>\
+<img srcset=\"i.png 1x,  \xe9t\xe9.png 2x\">"
+        .to_vec();
+    let out = rewrite(&html, &page(), None, &mut local_of);
+    // Une adresse en ligne devient absolue : ses octets anciens, illisibles, y sont encodés.
+    let expected =
+        b"<p style=\"font-family:'Caf\xe9'; background:url(&quot;../img/i%20x.png&quot;)\">x</p>\
+<img srcset=\"../img/i%20x.png 1x,  https://exemple.org/doc/%EF%BF%BDt%EF%BF%BD.png 2x\">"
+            .to_vec();
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        String::from_utf8_lossy(&expected)
+    );
+    assert_eq!(out, expected);
+}
+
 #[test]
 fn script_contents_are_never_rewritten() {
     let html = r##"<script>var a = '<img src="i.png">';</script><img src="i.png">"##;

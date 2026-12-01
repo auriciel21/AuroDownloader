@@ -1626,6 +1626,18 @@ fn done_file(
                 .join("/")
         })
         .unwrap_or_default();
+    // Jamais un chemin vide : « Retirer et effacer » prendrait le dossier de la copie pour
+    // un fichier (audit G6).
+    if relative.is_empty() {
+        site::give_up(
+            conn,
+            &place.task.id,
+            item.seq,
+            ItemState::Failed,
+            Some("DISK_IO"),
+        )?;
+        return Ok(None);
+    }
     let size = child.total_bytes.unwrap_or(child.done_bytes);
     let (etag, last_modified) = child_validators(conn, &child.id);
     site::set_path(conn, &place.task.id, item.seq, &relative)?;
@@ -1657,11 +1669,20 @@ fn put_in_place(
     let fresh = Path::new(&child.dest_dir).join(child.file_name.as_deref().unwrap_or_default());
     let target = on_disk(place.root, item.path.as_deref().unwrap_or_default());
     if fresh.is_file() {
-        let moved = std::fs::rename(&fresh, &target)
-            .map_err(|e| e.to_string())
-            .and_then(|()| sync_parent_dir(&target).map_err(|e| e.to_string()));
-        if let Err(e) = moved {
-            return Ok(Some(failed("DISK_IO", e)));
+        // Un ancien fichier ouvert ailleurs (Windows refuse de le remplacer) : ce fichier
+        // seul échoue, la nouvelle version reste à côté et la copie continue (audit G5).
+        if std::fs::rename(&fresh, &target).is_err() {
+            site::give_up(
+                conn,
+                &place.task.id,
+                item.seq,
+                ItemState::Failed,
+                Some("DISK_IO"),
+            )?;
+            return Ok(None);
+        }
+        if let Err(e) = sync_parent_dir(&target) {
+            return Ok(Some(failed("DISK_IO", e.to_string())));
         }
         crate::io::mark_from_internet(&target);
     }

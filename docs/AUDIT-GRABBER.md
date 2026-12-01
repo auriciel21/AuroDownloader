@@ -139,3 +139,13 @@ après ; D3, oui, sur une copie.
   `a_size_filter_reads_a_protected_file_with_the_site_login`. SPEC 5 et 7.18 ter,
   `docs/SECURITE.md`. Vérifié sous Windows et Linux : fmt, clippy, tous les tests (709 et
   706 du moteur), `crash_resume` 300 cycles, `crash_daemon` et `crash_site` 150 cycles.
+- **Lot G-b, fait le 2026-12-01** : G3 (`style` sans entité et `srcset` entre guillemets
+  réécrits dans leurs octets d'origine, `css::rewrite_tokens`, test
+  `rewritten_style_and_srcset_keep_their_other_bytes`), G4 (comparaison gloutonne et
+  linéaire des règles de robots.txt, tests `the_linear_filter_agrees_with_the_backtracking_one`
+  et `a_hostile_robots_file_is_judged_quickly` ; le jugement sous le verrou de l'exploration
+  n'a plus de coût notable et reste tel quel), G5 (ce fichier seul en échec `DISK_IO`), G6
+  (chemin vide refusé), G7 (prochain lancement toujours à venir), G12 (`Engine::update_site`
+  réservé aux tests). G5, G6 et G7 sans test dédié : un fichier verrouillé au bon instant, un
+  chemin hors de la copie et un changement d'heure ne se provoquent pas dans les tests (le
+  fuseau des tests est fixe).

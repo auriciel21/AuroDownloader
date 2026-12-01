@@ -190,39 +190,34 @@ fn normalize(text: &str) -> String {
 }
 
 /// Le motif couvre-t-il le début de `target` (tout `target` s'il finit par `$`) ? `*` vaut
-/// toute suite d'octets.
+/// toute suite d'octets. Glouton : le premier morceau est un préfixe, chaque morceau suivant
+/// est pris à sa première place, le dernier finit `target` avec `$`. C'est exact pour des
+/// motifs qui n'ont que `*`, et linéaire : un robots.txt hostile (motifs pleins d'étoiles)
+/// ne coûte pas plus qu'un autre (audit G4).
 fn matches(pattern: &str, target: &str) -> bool {
     let (pattern, anchored) = match pattern.strip_suffix('$') {
-        Some(p) => (p.as_bytes(), true),
-        None => (pattern.as_bytes(), false),
+        Some(p) => (p, true),
+        None => (pattern, false),
     };
-    let target = target.as_bytes();
-    // Glob classique, avec retour à la dernière étoile ; sans ancre, le motif finit par
-    // une étoile implicite.
-    let (mut p, mut t) = (0usize, 0usize);
-    let mut star: Option<(usize, usize)> = None;
-    loop {
-        if p == pattern.len() {
-            if !anchored || t == target.len() {
-                return true;
-            }
-        } else if pattern[p] == b'*' {
-            star = Some((p, t));
-            p += 1;
-            continue;
-        } else if t < target.len() && pattern[p] == target[t] {
-            p += 1;
-            t += 1;
-            continue;
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = target.strip_prefix(first) else {
+        return false;
+    };
+    let others: Vec<&str> = parts.collect();
+    let Some((last, middle)) = others.split_last() else {
+        return !anchored || rest.is_empty();
+    };
+    for part in middle {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
         }
-        match star {
-            Some((sp, st)) if st < target.len() => {
-                star = Some((sp, st + 1));
-                p = sp + 1;
-                t = st + 1;
-            }
-            _ => return false,
-        }
+    }
+    if anchored {
+        rest.ends_with(last)
+    } else {
+        rest.contains(last)
     }
 }
 

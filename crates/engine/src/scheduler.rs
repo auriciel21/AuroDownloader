@@ -945,6 +945,7 @@ enum Command {
         delete_files: bool,
         reply: Reply<()>,
     },
+    #[cfg(test)]
     UpdateSite {
         task_id: String,
         reply: Reply<()>,
@@ -1832,8 +1833,10 @@ impl Engine {
     }
 
     /// Met à jour une copie de site finie ou en échec, dans son dossier (SPEC §7.18 quater) :
-    /// ce qui n'a pas changé sur le serveur est gardé.
-    pub async fn update_site(&self, task_id: &str) -> Result<(), EngineError> {
+    /// ce qui n'a pas changé sur le serveur est gardé. Les projets passent par le
+    /// planificateur (`run_project`) ; ceci sert aux tests (audit G12).
+    #[cfg(test)]
+    pub(crate) async fn update_site(&self, task_id: &str) -> Result<(), EngineError> {
         let task_id = task_id.to_owned();
         self.ask(|reply| Command::UpdateSite { task_id, reply })
             .await
@@ -3432,6 +3435,7 @@ impl Scheduler {
                         .and_then(|()| self.restart(&task_id, delete_files)),
                 );
             }
+            #[cfg(test)]
             Command::UpdateSite { task_id, reply } => {
                 let _ = reply.send(
                     self.visible(&task_id)

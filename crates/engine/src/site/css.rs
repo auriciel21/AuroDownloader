@@ -226,6 +226,15 @@ fn quoted(url: &str) -> String {
 /// Le style avec chaque adresse que `map` remplace (`map(adresse, import)` rend la
 /// nouvelle, ou `None` pour la garder) ; le reste est gardé octet pour octet.
 pub fn rewrite(css: &[u8], map: &mut dyn FnMut(&str, bool) -> Option<String>) -> Vec<u8> {
+    rewrite_tokens(css, map, &|token| token.into_bytes())
+}
+
+/// [`rewrite`], chaque jeton neuf passé par `wrap` (échappé pour un attribut `style`).
+pub fn rewrite_tokens(
+    css: &[u8],
+    map: &mut dyn FnMut(&str, bool) -> Option<String>,
+    wrap: &dyn Fn(String) -> Vec<u8>,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(css.len() + 64);
     let mut at = 0;
     for r in refs(css) {
@@ -238,7 +247,7 @@ pub fn rewrite(css: &[u8], map: &mut dyn FnMut(&str, bool) -> Option<String>) ->
         } else {
             format!("url({})", quoted(&new))
         };
-        out.extend_from_slice(token.as_bytes());
+        out.extend_from_slice(&wrap(token));
         at = r.span.end;
     }
     out.extend_from_slice(&css[at..]);

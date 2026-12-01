@@ -508,6 +508,18 @@ pub fn rewrite(
                 }
                 None => None,
             },
+            // Dans ses octets d'origine (audit G3) : seules les adresses changent.
+            Use::Srcset if a.quoted => {
+                let mut is_local = false;
+                let new = srcset_bytes(&bytes[a.value.clone()], &base, local, &mut is_local);
+                if is_local {
+                    local_tags.insert(a.tag);
+                }
+                if let Some(new) = new {
+                    edits.push((a.value.clone(), new));
+                }
+                None
+            }
             Use::Srcset => {
                 let candidates: Vec<String> = srcset(&a.text)
                     .into_iter()
@@ -533,6 +545,17 @@ pub fn rewrite(
                 Some(candidates.join(", "))
             }
             Use::Style if css::refs(a.text.as_bytes()).is_empty() => None,
+            // Sans entité, dans ses octets d'origine (audit G3) : seules les adresses
+            // changent, échappées pour l'attribut.
+            Use::Style if a.quoted && !bytes[a.value.clone()].contains(&b'&') => {
+                let css = css::rewrite_tokens(
+                    &bytes[a.value.clone()],
+                    &mut |url, _| rewritten(&base, url, local).map(|(text, _)| text),
+                    &|token| attr_value(&token, true),
+                );
+                edits.push((a.value.clone(), css));
+                None
+            }
             Use::Style => {
                 let css = css::rewrite(a.text.as_bytes(), &mut |url, _| {
                     rewritten(&base, url, local).map(|(text, _)| text)
@@ -583,6 +606,51 @@ pub fn rewrite(
     }
     out.extend_from_slice(&bytes[at..]);
     out
+}
+
+/// Un `srcset` entre guillemets réécrit dans ses octets d'origine : l'adresse de chaque
+/// candidat devient son chemin local ou son adresse absolue, échappée pour l'attribut ;
+/// espaces, descripteurs et octets d'un encodage ancien restent (audit G3). `None` si
+/// aucune adresse ne change. `is_local` : une adresse devenue locale.
+fn srcset_bytes(
+    raw: &[u8],
+    base: &Url,
+    local: &mut dyn FnMut(&Url) -> Option<String>,
+    is_local: &mut bool,
+) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(raw.len() + 32);
+    let mut changed = false;
+    for (i, candidate) in raw.split(|&b| b == b',').enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        let start = candidate
+            .iter()
+            .position(|b| !b.is_ascii_whitespace())
+            .unwrap_or(candidate.len());
+        let end = candidate[start..]
+            .iter()
+            .position(u8::is_ascii_whitespace)
+            .map_or(candidate.len(), |e| start + e);
+        out.extend_from_slice(&candidate[..start]);
+        let url = &candidate[start..end];
+        let new = if url.is_empty() {
+            None
+        } else {
+            rewritten(base, &decode_entities(url), local)
+        };
+        match new {
+            Some((text, local_one)) => {
+                *is_local |= local_one;
+                changed = true;
+                // Une virgule dans une adresse en ligne couperait le candidat.
+                out.extend_from_slice(&attr_value(&text.replace(',', "%2C"), true));
+            }
+            None => out.extend_from_slice(url),
+        }
+        out.extend_from_slice(&candidate[end..]);
+    }
+    changed.then_some(out)
 }
 
 /// Une valeur d'attribut à mettre à la place de la valeur brute : entre ses guillemets
