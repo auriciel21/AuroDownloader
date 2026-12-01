@@ -1176,6 +1176,7 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     $("tb-projects").click();
     await settle();
     assert.ok($("projects-dialog").open);
+    assert.equal($("pj-box").hidden, false);
     const cells = [...$("pj-table").tBodies[0].rows[0].cells].map((c) => c.textContent);
     assert.equal(cells[0], "Docs");
     assert.equal(cells[1], "https://exemple.org/docs/");
@@ -1243,6 +1244,7 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     await settle();
     assert.equal($("pj-table").tBodies[0].rows.length, 0);
     assert.match($("pj-status").textContent, /^Aucun projet/);
+    assert.ok($("pj-box").hidden, "tableau vide masqué");
     // Sans son projet, la copie reprend le nom d'une copie, jusqu'à son avancement.
     assert.equal(row("projtache").querySelector(".name .text").textContent, "Site : exemple.org");
     listeners.engine({ payload: { kind: "message", message: { method: "task.progress", params: { rev, items: [{

@@ -696,8 +696,8 @@ html[data-platform="linux"] .map .part.receiving .fill::after { animation: none;
   border-radius: 4px;
   margin-bottom: 8px;
 }
-#h-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-#h-table th {
+#h-table, #pj-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#h-table th, #pj-table th {
   position: sticky;
   top: 0;
   background: var(--bg);
@@ -706,7 +706,12 @@ html[data-platform="linux"] .map .part.receiving .fill::after { animation: none;
   padding: 2px 8px;
   white-space: nowrap;
 }
-#h-table td { padding: 2px 8px; border-top: 1px solid var(--row-line); vertical-align: top; }
+#h-table td, #pj-table td { padding: 2px 8px; border-top: 1px solid var(--row-line); vertical-align: top; }
+/* Projets (F-44) : six colonnes dans la largeur de la boîte, sans défilement de côté :
+   en-têtes et adresse coupés, boutons les uns sous les autres s'il le faut. */
+#pj-table th { white-space: normal; }
+#pj-table td.path { overflow-wrap: anywhere; }
+#pj-table td.actions button { margin: 2px 4px 2px 0; }
 #h-table td.when, #h-table td.size { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #h-table td.size { text-align: right; }
 #h-table td.name { overflow-wrap: anywhere; }

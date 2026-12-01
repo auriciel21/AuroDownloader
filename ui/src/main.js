@@ -3682,7 +3682,7 @@ function renderProjects() {
     cell(projectScheduleText(p.schedule));
     cell(p.nextRunAt ? dateText(p.nextRunAt) : "—");
     cell(projectLastText(p));
-    const actions = cell("");
+    const actions = cell("", "actions");
     for (const [action, label, named, needs] of [
       ["run", t("Lancer"), t("Lancer {0}", p.name), "control"],
       ["edit", t("Modifier"), t("Modifier {0}", p.name), "admin"],
@@ -3702,6 +3702,8 @@ function renderProjects() {
     return row;
   }));
   markNeeds(body);
+  // Sans projet, l'en-tête seul se tasserait : le message de `pj-status` suffit.
+  $("pj-box").hidden = !list.length;
   const status = list.length
     ? t("{0} projet(s)", list.length)
     : t("Aucun projet : enregistrez une exploration depuis la boîte « Liens », ou créez-en un avec « Nouveau projet… ».");
