@@ -9,11 +9,13 @@ const vm = require("node:vm");
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
 
 /// Un arrière-plan chargé ; `cancelFails` : le navigateur refuse l'annulation (téléchargement
-/// déjà fini).
-function background({ cancelFails = false, stored = {} } = {}) {
+/// déjà fini) ; `found` : ce que `downloads.search` rend (Chrome : pas encore de nom).
+function background({ cancelFails = false, stored = {}, found = [] } = {}) {
   const calls = [];
   let onCreated;
   let onMessage;
+  const changeListeners = new Set();
+  const timers = [];
   const note = (name, value) => (...args) => {
     calls.push([name, ...args]);
     return Promise.resolve(value);
@@ -31,6 +33,11 @@ function background({ cancelFails = false, stored = {} } = {}) {
     contextMenus: { removeAll() {}, create() {}, onClicked: { addListener() {} } },
     downloads: {
       onCreated: { addListener: (fn) => { onCreated = fn; } },
+      onChanged: {
+        addListener: (fn) => changeListeners.add(fn),
+        removeListener: (fn) => changeListeners.delete(fn),
+      },
+      search: note("search", found),
       pause: note("pause"),
       resume: note("resume"),
       cancel: (...args) => {
@@ -43,7 +50,8 @@ function background({ cancelFails = false, stored = {} } = {}) {
   const context = vm.createContext({
     chrome,
     navigator: { userAgent: "essai" },
-    setTimeout: () => 0,
+    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    clearTimeout: () => {},
     console,
     URL,
   });
@@ -55,8 +63,20 @@ function background({ cancelFails = false, stored = {} } = {}) {
     new Promise((resolve) => {
       if (!onMessage(msg, sender, resolve)) resolve(undefined);
     });
-  return { calls, created: (item) => onCreated(item), message };
+  return {
+    calls,
+    created: (item) => onCreated(item),
+    message,
+    /// Changement d'un téléchargement annoncé par le navigateur.
+    changed: (delta) => [...changeListeners].forEach((fn) => fn(delta)),
+    /// Fait passer les minuteries de ce délai.
+    elapse: (ms) => timers.filter((t) => t.ms === ms).forEach((t) => t.fn()),
+    listening: () => changeListeners.size,
+  };
 }
+
+/// Laisse tourner les promesses en attente.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const ITEM = {
   id: 7,
@@ -102,4 +122,52 @@ test("lien magnet d'une fenêtre privée : selon captureIncognito", async () => 
   const on = background({ stored: { captureIncognito: true } });
   assert.deepEqual(plain(await on.message(magnet, { tab: { incognito: true } })), { ok: true, giveBack: false });
   assert.equal(relayed(on), 1);
+});
+
+// Filtre par type (décision du 2026-12-02) : Chrome et Edge ne donnent le nom choisi
+// qu'après la création ; l'arrière-plan l'attend avant de trier.
+const relayed = (bg) => bg.calls.filter((c) => c[0] === "relay").length;
+const ONLY_VIDEO = { typeMode: "only", typeCategories: ["video"] };
+const NAMELESS = { ...ITEM, url: "https://exemple.org/get.php?id=3" };
+
+test("filtre par type : nom attendu puis trié (Chrome, Edge)", async () => {
+  const bg = background({ stored: ONLY_VIDEO });
+  const done = bg.created(NAMELESS);
+  await settle();
+  assert.equal(relayed(bg), 0, "rien avant le nom");
+  assert.equal(bg.listening(), 1);
+  bg.changed({ id: 8, filename: { current: "/tmp/autre.mkv" } });
+  bg.changed({ id: 7, filename: { current: String.raw`C:\Users\moi\Downloads\film.mkv` } });
+  await done;
+  assert.equal(relayed(bg), 1);
+  assert.equal(bg.listening(), 0, "écoute retirée");
+
+  const pdf = background({ stored: ONLY_VIDEO });
+  const left = pdf.created(NAMELESS);
+  await settle();
+  pdf.changed({ id: 7, filename: { current: "/tmp/notice.pdf" } });
+  await left;
+  assert.equal(relayed(pdf), 0, "type non choisi : laissé au navigateur");
+});
+
+test("filtre par type : nom déjà connu, ou jamais venu", async () => {
+  // Firefox : le nom est là dès la création, rien n'est attendu.
+  const firefox = background({ stored: ONLY_VIDEO });
+  await firefox.created({ ...NAMELESS, filename: "/home/moi/film.webm" });
+  assert.equal(relayed(firefox), 1);
+  assert.ok(!firefox.calls.some((c) => c[0] === "search"));
+
+  // Nom fixé avant que l'écoute ne commence : rendu par `downloads.search`.
+  const early = background({ stored: ONLY_VIDEO, found: [{ id: 7, filename: "/tmp/film.mp4", state: "in_progress" }] });
+  await early.created(NAMELESS);
+  assert.equal(relayed(early), 1);
+
+  // Jamais venu (« Enregistrer sous » ouvert) : le type annoncé par le serveur décide.
+  const late = background({ stored: ONLY_VIDEO });
+  const done = late.created({ ...NAMELESS, mime: "video/mp4" });
+  await settle();
+  late.elapse(3000);
+  await done;
+  assert.equal(relayed(late), 1);
+  assert.equal(late.listening(), 0);
 });

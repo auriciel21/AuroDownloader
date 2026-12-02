@@ -169,3 +169,92 @@ test("lien magnet refusé : rendu au navigateur seulement si AuroDownloader est 
   assert.equal(givesBackMagnet({ ok: false, code: "INVALID_PARAMS" }), false);
   assert.equal(givesBackMagnet({ ok: false, code: "BAD_MESSAGE" }), false);
 });
+
+// Filtre par type (décision de l'utilisateur du 2026-12-02).
+test("filtre par type : désactivé par défaut, réglages nettoyés", () => {
+  const s = settings({});
+  assert.equal(s.typeMode, "all");
+  assert.deepEqual(s.typeCategories, []);
+  assert.deepEqual(s.typeExtensions, []);
+  const odd = settings({ typeMode: "parfois", typeCategories: ["video", "other", "x"], typeExtensions: [" .ISO", "*.Zip", "tar.gz", "a/b", "", "iso"] });
+  assert.equal(odd.typeMode, "all");
+  assert.deepEqual(odd.typeCategories, ["video"]);
+  assert.deepEqual(odd.typeExtensions, ["iso", "zip", "tar.gz"]);
+  assert.deepEqual(globalThis.AuroDecide.normalizeExtensions("dmg, apk;  .deb"), ["dmg", "apk", "deb"]);
+});
+
+test("types identiques à ceux de l'application de bureau", async () => {
+  const path = require("node:path");
+  const { pathToFileURL } = require("node:url");
+  const model = await import(pathToFileURL(path.join(__dirname, "../../ui/src/model.js")).href);
+  const { CATEGORIES, category } = globalThis.AuroDecide;
+  assert.deepEqual(CATEGORIES, model.CATEGORIES);
+  const names = ["a.ZIP", "b.7z.001", "c.r00", "d.pdf", "e.jpeg", "f.flac", "g.iso", "h.mkv", "i.bin", "sans", ".cache", "j.tar.gz", "k.webm"];
+  for (const name of names) assert.equal(category(name), model.category(name), name);
+});
+
+test("filtre par type : seulement les types choisis", () => {
+  const only = { typeMode: "only", typeCategories: ["video", "compressed"], typeExtensions: ["dmg"] };
+  const named = (filename, extra = {}) => item({ filename, ...extra });
+  assert.equal(decide(named("/home/moi/film.MKV"), only).capture, true);
+  assert.equal(decide(named(String.raw`C:\Users\moi\Téléchargements\a.b\archive.7z.001`), only).capture, true);
+  assert.equal(decide(named("/tmp/app.dmg"), only).capture, true);
+  assert.equal(decide(named("/tmp/livre.pdf"), only).reason, "type non choisi");
+  // Type inconnu : laissé au navigateur avec « seulement ».
+  assert.equal(decide(named("/tmp/donnees.bin"), only).reason, "type non choisi");
+  // Aucun type choisi : rien n'est confié, hormis un .torrent.
+  const none = { typeMode: "only" };
+  assert.equal(decide(named("/tmp/film.mkv"), none).capture, false);
+  assert.equal(decide(item({ url: "https://exemple.org/a.torrent", totalBytes: 2000 }), none).torrent, true);
+});
+
+test("filtre par type : tous sauf les types choisis", () => {
+  const except = { typeMode: "except", typeCategories: ["documents"], typeExtensions: ["tar.gz"] };
+  const named = (filename) => item({ filename });
+  assert.equal(decide(named("/tmp/livre.PDF"), except).reason, "type exclu");
+  assert.equal(decide(named("/tmp/src.tar.gz"), except).reason, "type exclu");
+  // `.gz` seul reste une archive, non exclue.
+  assert.equal(decide(named("/tmp/journal.gz"), except).capture, true);
+  // Type inconnu : confié avec « tous sauf ».
+  assert.equal(decide(named("/tmp/donnees.bin"), except).capture, true);
+  // La taille minimale s'applique d'abord.
+  assert.equal(decide(item({ filename: "/tmp/a.iso", totalBytes: 1000 }), except).reason, "trop petit");
+});
+
+test("filtre par type : nom attendu (Chrome, Edge), puis adresse et type annoncé", () => {
+  const only = { typeMode: "only", typeCategories: ["video"] };
+  // Sans nom choisi : l'arrière-plan l'attend d'abord.
+  const first = decide(item({ url: "https://exemple.org/get.php?id=3" }), only);
+  assert.equal(first.waitName, true);
+  assert.equal(first.capture, false);
+  // Rien d'autre ne l'attend : filtre inactif, ou déjà refusé pour une autre raison.
+  assert.equal(decide(item(), {}).waitName, undefined);
+  assert.equal(decide(item({ totalBytes: 10 }), only).waitName, undefined);
+  // Nom toujours inconnu après l'attente : le chemin de l'adresse, puis le type annoncé.
+  const after = { nameAwaited: true };
+  assert.equal(decide(item({ url: "https://exemple.org/v/film%20libre.mp4?t=1" }), only, after).capture, true);
+  assert.equal(decide(item({ url: "https://exemple.org/get.php?id=3", mime: "video/webm" }), only, after).capture, true);
+  assert.equal(decide(item({ url: "https://exemple.org/get.php?id=3", mime: "application/octet-stream" }), only, after).reason, "type non choisi");
+  // Le nom choisi l'emporte sur l'adresse.
+  assert.equal(decide(item({ url: "https://exemple.org/film.mp4", filename: "/tmp/notice.pdf" }), only).reason, "type non choisi");
+});
+
+test("type annoncé par le serveur", () => {
+  const { mimeCategory } = globalThis.AuroDecide;
+  const cases = {
+    "video/mp4": "video",
+    "audio/flac; charset=binary": "music",
+    "image/webp": "images",
+    "application/zip": "compressed",
+    "application/x-7z-compressed": "compressed",
+    "application/x-msdownload": "programs",
+    "application/vnd.android.package-archive": "programs",
+    "application/x-iso9660-image": "programs",
+    "application/pdf": "documents",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "documents",
+    "text/csv": "documents",
+    "application/octet-stream": "other",
+    "": "other",
+  };
+  for (const [mime, cat] of Object.entries(cases)) assert.equal(mimeCategory(mime), cat, mime);
+});

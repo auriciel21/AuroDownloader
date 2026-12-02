@@ -38,8 +38,9 @@ downloads before AuroDownloader.
 
 ## What it does
 
-- **Downloads**: those over 1 MiB (adjustable) go to AuroDownloader. The browser keeps its own
-  until AuroDownloader has accepted it; the icon shows "✓" or "!".
+- **Downloads**: those over 1 MiB (adjustable), of any type (adjustable too), go to
+  AuroDownloader. The browser keeps its own until AuroDownloader has accepted it; the icon
+  shows "✓" or "!".
 - **Click with Alt**: leaves that download, or that magnet link, to the browser.
 - **Magnet links**: a click hands them to AuroDownloader (option on by default). Downloaded
   `.torrent` files become torrents.
@@ -53,6 +54,12 @@ downloads before AuroDownloader.
 Icon window, "Settings":
 
 - Hand downloads to AuroDownloader, only from a given size;
+- **File types handed over**: "All types" (the default), "Only the chosen types" or "All but
+  the chosen types". The chosen types are categories (Archives, Documents, Images, Music,
+  Programs, Videos) and, in "Other extensions", extensions typed by hand (`dmg, apk, tar.gz`).
+  The type is read from the file name, otherwise from the one the server announces; a file of
+  an unknown type stays in the browser with "Only", and goes to AuroDownloader with "All
+  but". `.torrent` files, magnet links and the context menu are not affected;
 - Excluded sites (one per line; their subdomains too);
 - In private browsing too (downloads and magnet links of private windows);
 - **Send the page's cookies and address**: for downloads that require signing in;

@@ -309,7 +309,8 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   lancer un), et vérifier sa ligne de commande ; jamais avec un `aurod` qui pourrait
   éteindre la machine de l'utilisateur.
 - `extension` : extension navigateur (SPEC 4.5, F-37), Manifest V3 pour Firefox, Chrome et
-  Edge ; `decide.js` (décision de capture, `.torrent` et liens magnet, testée par
+  Edge ; `decide.js` (décision de capture, `.torrent` et liens magnet, filtre par type : catégories
+  recopiées de `ui/src/model.js`, nom attendu par `background.js` sous Chrome et Edge ; testée par
   `node --test extension/tests/*.test.cjs`), `background.js`, `content.js` (clic avec Alt, clic sur un
   lien magnet), `popup.*` et `video.js` (fenêtre de l'icône : vidéo de la page ; qualités
   recopiées de `ui/src/model.js`, comparées par les tests), `options.*`, `_locales` (en, fr).

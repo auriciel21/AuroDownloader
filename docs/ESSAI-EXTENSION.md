@@ -127,3 +127,24 @@ Pendant l'essai, la « Protection bancaire » de la suite de sécurité de l'uti
 (cadre vert) coupait le réseau des autres programmes, et un port réservé par Windows
 (plage de WSL et Hyper-V) a fait servir la page d'essai sur le port 18765. Firefox et
 Chrome repasseront à la porte de la phase 5.
+
+## 6. Filtre par type (2026-12-02)
+
+Options de l'extension, « Types de fichiers confiés ». Fichiers d'essai (Debian, plus de
+1 Mio) : l'archive `https://deb.debian.org/debian/dists/stable/main/Contents-all.gz` et le
+document `https://www.debian.org/doc/manuals/debian-reference/debian-reference.en.pdf`.
+Ouvrir chaque adresse dans un onglet ; ce qui arrive dans AuroDownloader peut y être
+retiré aussitôt. Sous Chrome et Edge, le tri attend le nom du fichier : quelques dixièmes
+de seconde, jusqu'à 3 s si « Demander où enregistrer » est activé.
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 18 | Par défaut | Options : « Tous les types » est coché, « Types choisis » est grisé | Les deux fichiers vont à AuroDownloader |
+| 19 | Seulement | « Seulement les types choisis », cocher « Archives » | L'archive va à AuroDownloader ; le PDF reste au navigateur |
+| 20 | Tous sauf | « Tous sauf les types choisis », décocher « Archives », cocher « Documents » | Le PDF reste au navigateur ; l'archive va à AuroDownloader |
+| 21 | Extension écrite | « Seulement les types choisis », tout décocher : l'avertissement « Aucun type choisi… » s'affiche ; écrire `pdf` dans « Autres extensions », quitter le champ | L'avertissement disparaît ; le PDF va à AuroDownloader ; l'archive reste au navigateur |
+| 22 | Retour | Remettre « Tous les types » et vider « Autres extensions » | Comme l'essai 18 |
+
+Avec un lecteur d'écran : les trois choix se lisent comme un groupe « Types de fichiers
+confiés », les cases comme un groupe « Types choisis », et l'avertissement de l'essai 21
+est annoncé.

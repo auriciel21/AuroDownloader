@@ -40,8 +40,9 @@ sinon il prend les téléchargements avant AuroDownloader.
 
 ## Ce qu'elle fait
 
-- **Téléchargements** : ceux de plus de 1 Mio (réglable) vont à AuroDownloader. Le navigateur
-  garde le sien tant qu'AuroDownloader ne l'a pas accepté ; l'icône montre « ✓ » ou « ! ».
+- **Téléchargements** : ceux de plus de 1 Mio (réglable), de tout type (réglable aussi), vont à
+  AuroDownloader. Le navigateur garde le sien tant qu'AuroDownloader ne l'a pas accepté ;
+  l'icône montre « ✓ » ou « ! ».
 - **Clic avec Alt** : laisse ce téléchargement, ou ce lien magnet, au navigateur.
 - **Liens magnet** : un clic les confie à AuroDownloader (option active par défaut). Les
   fichiers `.torrent` téléchargés deviennent des torrents.
@@ -55,6 +56,13 @@ sinon il prend les téléchargements avant AuroDownloader.
 Fenêtre de l'icône, « Réglages » :
 
 - Confier les téléchargements à AuroDownloader, seulement à partir d'une taille ;
+- **Types de fichiers confiés** : « Tous les types » (par défaut), « Seulement les types
+  choisis » ou « Tous sauf les types choisis ». Les types choisis sont des catégories
+  (Archives, Documents, Images, Musique, Programmes, Vidéos) et, dans « Autres extensions »,
+  des extensions écrites à la main (`dmg, apk, tar.gz`). Le type se lit sur le nom du
+  fichier, sinon sur celui qu'annonce le serveur ; un fichier de type inconnu reste au
+  navigateur avec « Seulement », et part vers AuroDownloader avec « Tous sauf ». Les fichiers
+  `.torrent`, les liens magnet et le menu contextuel ne sont pas concernés ;
 - Sites exclus (un par ligne ; leurs sous-domaines aussi) ;
 - Aussi en navigation privée (téléchargements et liens magnet des fenêtres privées) ;
 - **Transmettre les cookies et la page d'origine** : pour les téléchargements qui demandent

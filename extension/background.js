@@ -26,6 +26,36 @@ const freshKey = (kind) => `${kind}-${Date.now()}-${Math.random().toString(36).s
 /// Dernier clic avec Alt dans une page (`content.js`).
 let altClickAt = 0;
 
+/// Attente du nom choisi par le navigateur, pour le filtre par type.
+const NAME_WAIT_MS = 3000;
+
+/// Le téléchargement avec le nom que le navigateur lui a choisi : Chrome et Edge ne le
+/// fixent qu'après l'avoir créé (Firefox le donne d'emblée). Attendu `NAME_WAIT_MS` au
+/// plus (boîte « Enregistrer sous » restée ouverte…) ; sinon l'élément tel quel, et le
+/// filtre se contente de l'adresse et du type annoncé.
+function named(item) {
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = 0;
+    const finish = (found) => {
+      if (done) return;
+      done = true;
+      chrome.downloads.onChanged.removeListener(listen);
+      clearTimeout(timer);
+      resolve(found);
+    };
+    function listen(delta) {
+      if (delta.id === item.id && delta.filename?.current) finish({ ...item, filename: delta.filename.current });
+    }
+    chrome.downloads.onChanged.addListener(listen);
+    timer = setTimeout(() => finish(item), NAME_WAIT_MS);
+    chrome.downloads.search({ id: item.id }).then(
+      ([found]) => { if (found?.filename) finish({ ...item, ...found }); },
+      () => {},
+    );
+  });
+}
+
 /// Badge de l'icône, quelques secondes : « ✓ » envoyé, « ! » refusé.
 function flash(text, color) {
   chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
@@ -161,9 +191,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
-chrome.downloads.onCreated.addListener(async (item) => {
+chrome.downloads.onCreated.addListener(async (created) => {
   const stored = await chrome.storage.sync.get(null).catch(() => ({}));
-  const verdict = decide(item, stored, { altClickAt, selfId: chrome.runtime.id });
+  // Instant et clic avec Alt de la création : l'attente du nom n'y change rien.
+  const when = { now: Date.now(), altClickAt, selfId: chrome.runtime.id };
+  let item = created;
+  let verdict = decide(item, stored, when);
+  if (verdict.waitName) {
+    item = await named(item);
+    verdict = decide(item, stored, { ...when, nameAwaited: true });
+  }
   if (!verdict.capture) return;
   const url = item.finalUrl || item.url;
   if (verdict.torrent) {

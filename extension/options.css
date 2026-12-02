@@ -40,4 +40,9 @@ input, textarea, button {
 }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+fieldset.group { border: 1px solid var(--line); border-radius: 4px; margin: 10px 0; padding: 4px 10px 8px; }
+fieldset.group fieldset.group { margin: 6px 0 4px 22px; }
+legend { padding: 0 4px; }
+fieldset:disabled { color: var(--muted); }
+input[type="text"] { width: 100%; box-sizing: border-box; font: inherit; }
 .hint, .status { color: var(--muted); margin: 6px 0; overflow-wrap: anywhere; }

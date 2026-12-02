@@ -13,6 +13,25 @@
       <label class="check"><input type="checkbox" id="capture"> <span data-i18n="optCapture"></span></label>
       <label class="field"><span data-i18n="optMinSize"></span>
         <span class="row"><input type="number" id="minSizeMiB" min="0" step="0.5"> <span data-i18n="unitMiB"></span></span></label>
+      <fieldset class="group">
+        <legend data-i18n="optTypes"></legend>
+        <label class="check"><input type="radio" name="typeMode" value="all"> <span data-i18n="optTypesAll"></span></label>
+        <label class="check"><input type="radio" name="typeMode" value="only"> <span data-i18n="optTypesOnly"></span></label>
+        <label class="check"><input type="radio" name="typeMode" value="except"> <span data-i18n="optTypesExcept"></span></label>
+        <fieldset class="group" id="typeChoice">
+          <legend data-i18n="optTypesChosen"></legend>
+          <label class="check"><input type="checkbox" name="typeCategory" value="compressed"> <span data-i18n="catCompressed"></span></label>
+          <label class="check"><input type="checkbox" name="typeCategory" value="documents"> <span data-i18n="catDocuments"></span></label>
+          <label class="check"><input type="checkbox" name="typeCategory" value="images"> <span data-i18n="catImages"></span></label>
+          <label class="check"><input type="checkbox" name="typeCategory" value="music"> <span data-i18n="catMusic"></span></label>
+          <label class="check"><input type="checkbox" name="typeCategory" value="programs"> <span data-i18n="catPrograms"></span></label>
+          <label class="check"><input type="checkbox" name="typeCategory" value="video"> <span data-i18n="catVideo"></span></label>
+          <label class="field"><span data-i18n="optTypesOther"></span>
+            <input type="text" id="typeExtensions" spellcheck="false" autocomplete="off" data-i18n-placeholder="optTypesOtherHint"></label>
+        </fieldset>
+        <p class="hint" id="typesNone" role="status"></p>
+        <p class="hint" data-i18n="optTypesHint"></p>
+      </fieldset>
       <label class="field"><span data-i18n="optExcluded"></span>
         <textarea id="excludedSites" rows="4" spellcheck="false" data-i18n-placeholder="optExcludedHint"></textarea></label>
       <label class="check"><input type="checkbox" id="captureIncognito"> <span data-i18n="optIncognito"></span></label>

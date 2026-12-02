@@ -100,6 +100,23 @@ for (const lang of ["fr", "en"]) {
   });
 }
 
+// Filtre par type : types choisis grisés avec « Tous les types », puis rendus avec
+// « Seulement », et l'avertissement « aucun type » dans sa zone annoncée.
+for (const lang of ["fr", "en"]) {
+  test(`options, filtre par type (${lang})`, async () => {
+    const window = await open("options.html", ["decide.js", "options.js"], lang, { ok: true });
+    const doc = window.document;
+    assert.equal(doc.getElementById("typeChoice").disabled, true, "grisés avec « Tous les types »");
+    assert.equal(doc.getElementById("typesNone").textContent, "");
+    const only = doc.querySelector('input[name="typeMode"][value="only"]');
+    only.checked = true;
+    only.dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal(doc.getElementById("typeChoice").disabled, false);
+    assert.equal(doc.getElementById("typesNone").textContent, messages(lang).optTypesNone.message);
+    assert.deepEqual(await audit(window), []);
+  });
+}
+
 test("l'audit voit un défaut glissé", async () => {
   const window = await open("options.html", ["decide.js", "options.js"], "fr", { ok: true });
   window.document.querySelector("main").insertAdjacentHTML("beforeend", "<button></button>");

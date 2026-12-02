@@ -14,7 +14,102 @@
     sendCookies: true,
     // Clic sur un lien magnet confié à AuroDownloader (étape 5d, décision du 2026-11-10).
     captureMagnet: true,
+    // Filtre par type (décision de l'utilisateur du 2026-12-02) : `all` (tous les types),
+    // `only` (seulement les catégories et extensions choisies), `except` (tous sauf elles).
+    typeMode: "all",
+    typeCategories: [],
+    typeExtensions: [],
   });
+
+  const TYPE_MODES = ["all", "only", "except"];
+
+  /// Types de fichier, d'après l'extension du nom : recopiés de `ui/src/model.js`
+  /// (`CATEGORIES`, `EXTENSIONS`, `category`), comparés par les tests.
+  const CATEGORIES = ["compressed", "documents", "images", "music", "programs", "video", "other"];
+  const EXTENSIONS = {
+    compressed: "7z ace arj bz2 cab gz lz lzma rar tar tbz2 tgz txz xz z zip zst",
+    documents: "chm csv djvu doc docx epub md mobi odp ods odt pdf pps ppt pptx rtf txt xls xlsx",
+    images: "avif bmp gif heic ico jpeg jpg png psd svg tif tiff webp",
+    music: "aac aif aiff alac ape flac m4a mid mp3 mpa oga opus ra wav wma",
+    programs: "apk appimage appx bat deb dmg exe flatpak img iso jar msi msix msu pkg rpm run sh snap",
+    video: "3gp asf avi flv m2ts m4v mkv mov mp4 mpe mpeg mpg ogv qt rm rmvb ts vob webm wmv",
+  };
+  const CATEGORY_OF = new Map(
+    Object.entries(EXTENSIONS).flatMap(([cat, list]) => list.split(" ").map((ext) => [ext, cat])),
+  );
+  /// Catégories que l'utilisateur peut cocher (« other » n'en est pas une).
+  const CHOOSABLE = CATEGORIES.filter((c) => c !== "other");
+
+  /// Type d'un fichier d'après son extension ; les archives découpées (`.r00`, `.7z.001`)
+  /// sont des archives.
+  function category(name) {
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0) return "other";
+    const ext = name.slice(dot + 1).toLowerCase();
+    if (/^(r|z)\d\d$|^\d{3}$/.test(ext)) return "compressed";
+    return CATEGORY_OF.get(ext) ?? "other";
+  }
+
+  /// Type annoncé par le serveur, quand le nom ne dit rien (`download.php`, sans extension).
+  function mimeCategory(mime) {
+    const m = String(mime ?? "").toLowerCase().split(";")[0].trim();
+    if (!m || m === "application/octet-stream") return "other";
+    if (m.startsWith("video/")) return "video";
+    if (m.startsWith("audio/")) return "music";
+    if (m.startsWith("image/")) return "images";
+    if (/^application\/(zip|x-zip-compressed|x-7z-compressed|x-rar-compressed|vnd\.rar|gzip|x-gzip|x-tar|x-bzip2|x-xz|zstd|x-compressed)$/.test(m)) {
+      return "compressed";
+    }
+    if (/^application\/(x-msdownload|x-msi|x-ms-installer|x-msdos-program|vnd\.microsoft\.portable-executable|vnd\.android\.package-archive|x-debian-package|vnd\.debian\.binary-package|x-rpm|x-redhat-package-manager|x-apple-diskimage|x-iso9660-image|java-archive|x-java-archive)$/.test(m)) {
+      return "programs";
+    }
+    if (
+      m === "application/pdf" || m === "application/epub+zip" || m === "application/rtf" || m === "application/msword"
+      || m.startsWith("text/") || m.startsWith("application/vnd.openxmlformats-officedocument.")
+      || m.startsWith("application/vnd.oasis.opendocument.") || m.startsWith("application/vnd.ms-")
+    ) {
+      return "documents";
+    }
+    return "other";
+  }
+
+  /// Extensions écrites par l'utilisateur : `.ISO`, `*.zip`, `tar.gz` → `iso`, `zip`, `tar.gz`.
+  function normalizeExtensions(list) {
+    const items = Array.isArray(list) ? list : String(list ?? "").split(/[\s,;]+/);
+    const seen = new Set();
+    for (const item of items) {
+      const ext = String(item).trim().toLowerCase().replace(/^\*?\.+/, "");
+      if (ext && /^[^\\/:]+$/.test(ext)) seen.add(ext);
+    }
+    return [...seen];
+  }
+
+  /// Dernier élément d'un chemin (Firefox donne le chemin complet du fichier).
+  function baseName(path) {
+    return String(path ?? "").split(/[\\/]/).pop() ?? "";
+  }
+
+  /// Nom du fichier d'un téléchargement : celui que le navigateur a choisi, sinon le
+  /// dernier élément du chemin de son adresse.
+  function fileNameOf(item) {
+    const chosen = baseName(item.filename);
+    if (chosen) return chosen;
+    try {
+      const path = new URL(item.finalUrl || item.url || "").pathname;
+      return decodeURIComponent(baseName(path));
+    } catch {
+      return "";
+    }
+  }
+
+  /// Le téléchargement est-il d'un type choisi (catégorie cochée ou extension écrite) ?
+  function typeChosen(item, s) {
+    const name = fileNameOf(item).toLowerCase();
+    if (s.typeExtensions.some((ext) => name.endsWith(`.${ext}`))) return true;
+    let cat = category(name);
+    if (cat === "other") cat = mimeCategory(item.mime);
+    return s.typeCategories.includes(cat);
+  }
 
   /// Plus gros fichier `.torrent` lu et envoyé : celui du moteur, comparé par les tests de
   /// l'application de bureau (`opened.rs`, audit C29).
@@ -36,6 +131,9 @@
       captureIncognito: s.captureIncognito === true,
       sendCookies: s.sendCookies !== false,
       captureMagnet: s.captureMagnet !== false,
+      typeMode: TYPE_MODES.includes(s.typeMode) ? s.typeMode : "all",
+      typeCategories: (Array.isArray(s.typeCategories) ? s.typeCategories : []).filter((c) => CHOOSABLE.includes(c)),
+      typeExtensions: normalizeExtensions(s.typeExtensions),
     };
   }
 
@@ -57,8 +155,11 @@
   /// Faut-il prendre ce téléchargement au navigateur ? Renvoie `{capture, reason}`.
   /// `item` : ce que l'API `downloads` décrit (`url`, `finalUrl`, `totalBytes`,
   /// `fileSize`, `incognito`, `byExtensionId`, `state`) ; `altClickAt` : instant du
-  /// dernier clic avec Alt dans une page, en millisecondes.
-  function decide(item, stored, { now = Date.now(), altClickAt = 0, selfId = null } = {}) {
+  /// dernier clic avec Alt dans une page, en millisecondes ; `nameAwaited` : le nom choisi
+  /// par le navigateur a déjà été attendu (Chrome et Edge ne le connaissent pas encore à la
+  /// création du téléchargement). Renvoie `waitName: true` quand le filtre par type a
+  /// besoin de ce nom : l'arrière-plan l'attend, puis redemande.
+  function decide(item, stored, { now = Date.now(), altClickAt = 0, selfId = null, nameAwaited = false } = {}) {
     const s = settings(stored);
     const url = item.finalUrl || item.url || "";
     if (!s.capture) return { capture: false, reason: "capture désactivée" };
@@ -79,6 +180,12 @@
     // Taille inconnue (0 ou -1) : capturé, le moteur la découvrira.
     const size = Math.max(Number(item.totalBytes) || 0, Number(item.fileSize) || 0);
     if (size > 0 && size < s.minSizeMiB * 1024 * 1024) return { capture: false, reason: "trop petit" };
+    if (s.typeMode !== "all") {
+      if (!baseName(item.filename) && !nameAwaited) return { capture: false, reason: "nom attendu", waitName: true };
+      const chosen = typeChosen(item, s);
+      if (s.typeMode === "only" && !chosen) return { capture: false, reason: "type non choisi" };
+      if (s.typeMode === "except" && chosen) return { capture: false, reason: "type exclu" };
+    }
     return { capture: true, reason: "" };
   }
 
@@ -189,10 +296,16 @@
 
   globalThis.AuroDecide = {
     DEFAULTS,
+    CATEGORIES,
+    CHOOSABLE,
     ALT_WINDOW_MS,
     MAX_TORRENT_BYTES,
     settings,
     decide,
+    category,
+    mimeCategory,
+    fileNameOf,
+    normalizeExtensions,
     isTorrentDownload,
     isMagnet,
     givesBackMagnet,
