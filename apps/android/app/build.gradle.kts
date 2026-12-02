@@ -166,8 +166,13 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test:rules:1.6.1")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    // Espresso, amené par les tests Compose en 3.5.0 : avant 3.7.0, il appelle par réflexion
+    // `InputManager.getInstance`, retirée d'Android 17, et tout test y échoue avant de
+    // commencer (téléphone de l'utilisateur, 2026-12-02).
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

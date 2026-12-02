@@ -307,6 +307,11 @@ pub fn fake_ffmpeg(
 /// Un faux yt-dlp de vidéo : à `-J`, il rend `answer` ; sinon (téléchargement d'un flux
 /// fragmenté), il attend `delay_s` secondes puis écrit `stream` dans le fichier qui suit
 /// `-o`. Il note ses arguments dans `args.txt` (`argsN.txt` pour chaque téléchargement).
+///
+/// Comme le vrai, il écrit `<fichier>.part` et ne le renomme qu'à la fin : le moteur tient
+/// un flux fragmenté pour fini dès que son fichier existe (`media::run::fragmented`). Une
+/// copie directe vers le nom final, tuée en cours, laissait un flux vide pris pour fini
+/// (banc des vidéos, CI Windows ARM du 2026-12-02 : vidéo réduite à son son).
 pub fn fake_ytdlp_media(
     dir: &std::path::Path,
     answer: &str,
@@ -332,8 +337,9 @@ pub fn fake_ytdlp_media(
                  echo %*>>\"%~dp0downloads.txt\"\r\n\
                  :loop\r\nif \"%~1\"==\"\" exit /b 2\r\nif \"%~1\"==\"-o\" goto found\r\n\
                  shift\r\ngoto loop\r\n:found\r\n{wait}\
-                 copy /b /y \"%~dp0stream.bin\" \"%~2\" 1>&2\r\n\
-                 echo AURO 100 100 NA\r\nexit /b %errorlevel%\r\n"
+                 copy /b /y \"%~dp0stream.bin\" \"%~2.part\" 1>&2 || exit /b 1\r\n\
+                 move /y \"%~2.part\" \"%~2\" 1>&2 || exit /b 1\r\n\
+                 echo AURO 100 100 NA\r\nexit /b 0\r\n"
             ),
         )
         .unwrap();
@@ -350,7 +356,8 @@ pub fn fake_ytdlp_media(
                  case \" $* \" in *\" -J \"*) cat \"$d/out.txt\"; exit 0;; esac\n\
                  echo \"$*\" >> \"$d/downloads.txt\"\n\
                  while [ $# -gt 0 ]; do\n  if [ \"$1\" = -o ]; then out=\"$2\"; fi\n  shift\ndone\n\
-                 echo 'AURO 100 100 NA'\nsleep {delay_s}\nexec cp \"$d/stream.bin\" \"$out\"\n"
+                 echo 'AURO 100 100 NA'\nsleep {delay_s}\n\
+                 cp \"$d/stream.bin\" \"$out.part\" && exec mv \"$out.part\" \"$out\"\n"
             ),
         )
         .unwrap();
