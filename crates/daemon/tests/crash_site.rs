@@ -15,7 +15,11 @@
 //! police répondent `304` à une requête conditionnelle), et les arrêts tombent aussi pendant
 //! ces mises à jour.
 //!
-//! Une première copie, sans arrêt, sert de référence. Après chaque arrêt, le banc vérifie
+//! Une copie sur deux est en mode « fichiers seuls » (SPEC §7.18 quater, audit G10) : filtres
+//! d'un projet (extension `bin`, taille minimale, donc lue avant le téléchargement), pages
+//! lues dans `.auro-pages` puis effacées, fichier pris à plat dans le dossier.
+//!
+//! Une première copie de chaque mode, sans arrêt, sert de référence. Après chaque arrêt, le banc vérifie
 //! qu'aucune copie n'est en échec ni annulée ; que la base n'annonce jamais plus que le
 //! disque (élément fait : son fichier à son nom ; élément lu : son brut entier dans son
 //! `.part`) ; et que chaque copie terminée, mise à jour ou non, est identique, fichier par
@@ -36,7 +40,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use auro_engine::store::site::{self, ItemState, Mode, NewSite, Settings};
+use auro_engine::store::site::{self, Filters, ItemState, Mode, NewSite, Settings};
 use auro_engine::store::tasks::{self, TaskKind, TaskState, list_tasks};
 use auro_engine::testing::{FileSite, Pace, Server, reply, serve_file_paced, serve_paced};
 use serde_json::{Value, json};
@@ -231,9 +235,12 @@ struct Bench {
     log: PathBuf,
     site: Server,
     file: Server,
-    /// La copie de référence, faite sans arrêt.
+    /// Les copies de référence, faites sans arrêt : copie, et fichiers seuls.
     reference: Tree,
+    reference_files: Tree,
     added: u64,
+    /// Dont en mode « fichiers seuls ».
+    added_files: u64,
     /// Mises à jour de copies finies.
     updates: u64,
     /// Arrêts tombés pendant une réécriture, ou pendant le fichier coché.
@@ -270,7 +277,9 @@ impl Bench {
             site,
             file,
             reference: Tree::new(),
+            reference_files: Tree::new(),
             added: 0,
+            added_files: 0,
             updates: 0,
             in_links: 0,
             in_files: 0,
@@ -360,8 +369,17 @@ impl Bench {
         let dest = self.downloads.to_string_lossy().into_owned();
         let page = self.site.url("/");
         let files = vec![self.file.url("/archive.bin")];
+        let filters = Filters {
+            extensions: vec!["bin".into()],
+            regex: None,
+            min_size: Some(1),
+            max_size: None,
+        };
         for _ in 0..missing {
+            // Une copie sur deux : fichiers seuls, pris par les filtres d'un projet.
+            let files_only = self.added % 2 == 1;
             self.added += 1;
+            self.added_files += u64::from(files_only);
             site::create_site_task(
                 &mut conn,
                 &NewSite {
@@ -373,11 +391,11 @@ impl Bench {
                     max_connections: None,
                     idempotency_key: None,
                     settings: &settings,
-                    files: &files,
+                    files: if files_only { &[] } else { &files },
                     public_only: false,
-                    mode: Mode::Copy,
-                    keep_tree: true,
-                    filters: None,
+                    mode: if files_only { Mode::Files } else { Mode::Copy },
+                    keep_tree: !files_only,
+                    filters: files_only.then_some(&filters),
                     logins: true,
                 },
                 tasks::Start::default(),
@@ -475,11 +493,15 @@ impl Bench {
             }
             if task.state == TaskState::Completed {
                 let copy = tree(&root);
-                if copy != self.reference {
+                let reference = match site::load_job(&conn, &task.id).unwrap().mode {
+                    Mode::Copy => &self.reference,
+                    Mode::Files => &self.reference_files,
+                };
+                if copy != *reference {
                     let only: Vec<_> = copy
                         .keys()
-                        .filter(|k| self.reference.get(*k) != copy.get(*k))
-                        .chain(self.reference.keys().filter(|k| !copy.contains_key(*k)))
+                        .filter(|k| reference.get(*k) != copy.get(*k))
+                        .chain(reference.keys().filter(|k| !copy.contains_key(*k)))
                         .collect();
                     panic!(
                         "{} : copie différente de la référence : {only:?}",
@@ -529,8 +551,8 @@ fn killed_engine_finishes_its_site_copies_without_corruption() {
     };
     let mut bench = Bench::new(site_pace, file_pace);
 
-    // Référence : une copie jusqu'au bout, sans arrêt.
-    bench.top_up(1);
+    // Références : une copie de chaque mode jusqu'au bout, sans arrêt.
+    bench.top_up(2);
     let mut child = bench.start();
     let start = Instant::now();
     while bench.unfinished() > 0 {
@@ -546,9 +568,20 @@ fn killed_engine_finishes_its_site_copies_without_corruption() {
     drop(child);
     {
         let conn = auro_engine::store::open(&bench.db).unwrap();
-        let first = &list_tasks(&conn).unwrap()[0];
-        bench.reference = tree(&bench.downloads.join(first.file_name.as_deref().unwrap()));
+        for task in list_tasks(&conn).unwrap() {
+            let copy = tree(&bench.downloads.join(task.file_name.as_deref().unwrap()));
+            match site::load_job(&conn, &task.id).unwrap().mode {
+                Mode::Copy => bench.reference = copy,
+                Mode::Files => bench.reference_files = copy,
+            }
+        }
     }
+    assert_eq!(
+        bench.reference_files.keys().collect::<Vec<_>>(),
+        ["archive.bin"],
+        "fichiers seuls : le fichier à plat, rien d'autre"
+    );
+    assert_eq!(bench.reference_files["archive.bin"].len() as u64, FILE_LEN);
     assert!(
         bench.reference.len() > PAGES * IMAGES,
         "référence trop petite : {:?}",
@@ -597,11 +630,12 @@ fn killed_engine_finishes_its_site_copies_without_corruption() {
     bench.check();
     let roots = std::fs::read_dir(&bench.downloads).unwrap().count() as u64;
     eprintln!(
-        "{kills} arrêts brutaux, {shutdowns} arrêts demandés, {} copies ajoutées, {} mises à \
-         jour, {} arrêts pendant un fichier coché, {} pendant une réécriture, {} copies \
-         terminées identiques à la référence ({} fichiers chacune), {roots} dossiers (dossier \
-         {})",
+        "{kills} arrêts brutaux, {shutdowns} arrêts demandés, {} copies ajoutées (dont {} de \
+         fichiers seuls), {} mises à jour, {} arrêts pendant un fichier coché, {} pendant une \
+         réécriture, {} copies terminées identiques à leur référence ({} fichiers pour une \
+         copie), {roots} dossiers (dossier {})",
         bench.added,
+        bench.added_files,
         bench.updates,
         bench.in_files,
         bench.in_links,

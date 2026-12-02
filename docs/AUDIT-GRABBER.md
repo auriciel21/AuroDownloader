@@ -149,3 +149,18 @@ après ; D3, oui, sur une copie.
   réservé aux tests). G5, G6 et G7 sans test dédié : un fichier verrouillé au bon instant, un
   chemin hors de la copie et un changement d'heure ne se provoquent pas dans les tests (le
   fuseau des tests est fixe).
+- **G8, G9 et G10, faits le 2026-12-02** (après la version 0.1.0, décision D2). Mesure par le
+  test ignoré `measure_a_copy_of_twenty_thousand_items` (`--release`, 190 pages de 100
+  images servies en local, sans pause entre deux lectures ; `AURO_SITE_PAGES`,
+  `AURO_SITE_IMAGES`). Avant : 13,6 ms par élément pour 1 921 éléments, 35,7 ms pour
+  19 191 (685 s) sous Windows : quadratique, confirmé. G8 : l'attente garde l'hôte de chaque
+  élément, le nombre de ses pages et de chaque hôte (`Waiting`) ; `next_ready` et
+  `next_wake` s'arrêtent quand tous les hôtes en attente sont vus ; les octets écrits sont
+  une somme en base (`store::site::written_bytes`). Après : 262 s, 13,7 ms par élément pour
+  19 191, linéaire. G9 : une ressource est vidée, renommée et son dossier vidé dans sa
+  tâche de lecture, plus dans la boucle de l'exploration : 209 s sous Windows (−20 %) ;
+  sous Linux (WSL), 489 s puis 476 s, dans le bruit : le reste est le prix des deux
+  vidages par ressource (règle 1), à deux lectures par hôte, masqué en pratique par la
+  pause de 250 ms entre deux lectures d'un hôte. G10 : une copie sur deux du banc
+  `crash_site` est en mode « fichiers seuls » avec les filtres d'un projet (extension,
+  taille minimale), avec sa propre référence (le fichier seul, à plat).

@@ -1028,6 +1028,17 @@ pub fn save_progress(conn: &Connection, task_id: &str, done_bytes: u64) -> Resul
     Ok(())
 }
 
+/// Octets écrits par la copie : tailles des éléments lus ou faits, tous lancements compris.
+pub fn written_bytes(conn: &Connection, task_id: &str) -> Result<u64, StoreError> {
+    let total: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(size), 0) FROM site_items
+         WHERE task_id = ?1 AND state IN ('fetched', 'done')",
+        [task_id],
+        |r| r.get(0),
+    )?;
+    Ok(u64::try_from(total).unwrap_or(0))
+}
+
 /// Tâche HTTP interne d'un fichier coché.
 pub fn set_child(
     conn: &Connection,

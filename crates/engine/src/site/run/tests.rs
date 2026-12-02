@@ -1194,3 +1194,105 @@ async fn a_size_filter_reads_a_protected_file_with_the_site_login() {
     );
     crate::testing::stop(&engine).await;
 }
+
+/// Mesure (audit G8, ignorée par défaut ; en `--release`) : une copie de 190 pages qui
+/// citent chacune 100 images, soit 19 190 éléments servis en local, sans pause entre deux
+/// lectures. `AURO_SITE_PAGES` et `AURO_SITE_IMAGES` changent la taille.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn measure_a_copy_of_twenty_thousand_items() {
+    let env = |name: &str, default: usize| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let (pages, images) = (env("AURO_SITE_PAGES", 190), env("AURO_SITE_IMAGES", 100));
+    let site = Site::with(&[], move |r| {
+        let html = |body: String| {
+            reply(
+                "200 OK",
+                &[
+                    ("Content-Type", HTML),
+                    ("Content-Length", &body.len().to_string()),
+                ],
+                body.as_bytes(),
+            )
+        };
+        if r.path == "/" {
+            return Some(html(
+                (0..pages)
+                    .map(|p| format!(r#"<a href="/p{p}.html">{p}</a>"#))
+                    .collect(),
+            ));
+        }
+        if let Some(p) = r
+            .path
+            .strip_prefix("/p")
+            .and_then(|p| p.strip_suffix(".html"))
+        {
+            return Some(html(
+                (0..images)
+                    .map(|i| format!(r#"<img src="/img/{p}-{i}.png">"#))
+                    .collect(),
+            ));
+        }
+        r.path.starts_with("/img/").then(|| {
+            reply(
+                "200 OK",
+                &[
+                    ("Content-Type", "image/png"),
+                    ("Content-Length", &PNG.len().to_string()),
+                ],
+                PNG,
+            )
+        })
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            site_spacing: Duration::ZERO,
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning::default(),
+    })
+    .unwrap();
+    let started = std::time::Instant::now();
+    let id = add(
+        &engine,
+        dir.path(),
+        SiteRequest {
+            max_pages: Some(u32::try_from(pages + 1).unwrap()),
+            max_bytes: Some(20 << 30),
+            ..request(&site, 1, &[])
+        },
+    )
+    .await;
+    let task = timeout(Duration::from_secs(3600), async {
+        loop {
+            let task = engine.get(&id).await.unwrap();
+            if matches!(task.state, TaskState::Completed | TaskState::Failed) {
+                return task;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("copie trop longue");
+    let elapsed = started.elapsed();
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    let counts = store_site::counts(&conn, &id).unwrap();
+    let requests = site.server.requests().len();
+    println!(
+        "copie de {} pages et {} ressources ({requests} requêtes) en {:.1} s, soit {:.2} ms par élément",
+        counts.pages,
+        counts.resources,
+        elapsed.as_secs_f64(),
+        elapsed.as_secs_f64() * 1000.0 / (counts.pages + counts.resources) as f64
+    );
+    crate::testing::stop(&engine).await;
+}

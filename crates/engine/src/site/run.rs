@@ -240,13 +240,77 @@ fn record(
     }
 }
 
-/// Octets écrits par la copie : éléments lus ou faits.
+/// Octets écrits par la copie : éléments lus ou faits (une somme en base, sans relire les
+/// éléments : appelée à chaque fichier coché, audit G8).
 fn written(conn: &Connection, task_id: &str) -> Result<u64, TransferError> {
-    Ok(site::items(conn, task_id)?
-        .iter()
-        .filter(|i| matches!(i.state, ItemState::Fetched | ItemState::Done))
-        .filter_map(|i| i.size)
-        .sum())
+    Ok(site::written_bytes(conn, task_id)?)
+}
+
+/// Les éléments à lire, dans l'ordre de leur découverte, chacun avec son hôte lu une fois ;
+/// et, pour ne pas parcourir toute l'attente à chaque tour (audit G8), le nombre de pages
+/// et le nombre d'éléments de chaque hôte.
+#[derive(Default)]
+struct Waiting {
+    items: VecDeque<(Item, String)>,
+    pages: usize,
+    hosts: HashMap<String, usize>,
+}
+
+impl Waiting {
+    fn host_of(url: &str) -> String {
+        Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    fn counted(&mut self, item: &Item, host: &str) {
+        self.pages += usize::from(item.kind == ItemKind::Page);
+        *self.hosts.entry(host.to_owned()).or_default() += 1;
+    }
+
+    fn uncounted(&mut self, item: &Item, host: &str) {
+        self.pages -= usize::from(item.kind == ItemKind::Page);
+        if let Some(n) = self.hosts.get_mut(host) {
+            *n -= 1;
+            if *n == 0 {
+                self.hosts.remove(host);
+            }
+        }
+    }
+
+    fn push_back(&mut self, item: Item) {
+        let host = Self::host_of(&item.url);
+        self.counted(&item, &host);
+        self.items.push_back((item, host));
+    }
+
+    fn push_front(&mut self, item: Item) {
+        let host = Self::host_of(&item.url);
+        self.counted(&item, &host);
+        self.items.push_front((item, host));
+    }
+
+    fn take(&mut self, index: usize) -> Option<Item> {
+        let (item, host) = self.items.remove(index)?;
+        self.uncounted(&item, &host);
+        Some(item)
+    }
+
+    fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
+        let items = std::mem::take(&mut self.items);
+        *self = Waiting::default();
+        for (item, host) in items {
+            if keep(&item) {
+                self.counted(&item, &host);
+                self.items.push_back((item, host));
+            }
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
 }
 
 /// Temps entre deux relevés des nombres d'éléments pendant l'exploration (une requête
@@ -389,6 +453,10 @@ struct Request {
     auth: Option<Arc<Auth>>,
     /// Validateurs d'une copie précédente : requête conditionnelle (mise à jour).
     known: Option<(Option<String>, Option<String>)>,
+    /// Une ressource prend ici son nom final, une fois vidée : renommage et vidage du
+    /// dossier en parallèle des autres lectures, pas dans la boucle de l'exploration
+    /// (audit G9). Une page ou un style garde son brut jusqu'à la réécriture.
+    final_path: Option<PathBuf>,
 }
 
 /// Lit un élément dans son `.part` (vidé d'abord), dans la limite de taille et de débit.
@@ -508,8 +576,20 @@ async fn fetch(client: Client, throttle: Throttle, request: Request) -> Fetch {
             return Fetch::Disk(e);
         }
     }
-    // Règle 1 : les octets sur le disque avant l'enregistrement de l'élément.
-    let synced = tokio::task::spawn_blocking(move || file.sync_data()).await;
+    // Règle 1 : les octets sur le disque, puis le nom final, avant l'enregistrement de
+    // l'élément.
+    let (part, final_path) = (request.part, request.final_path);
+    let synced = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        file.sync_data()?;
+        drop(file);
+        if let Some(path) = final_path {
+            std::fs::rename(&part, &path)?;
+            sync_parent_dir(&path).map_err(std::io::Error::other)?;
+            crate::io::mark_from_internet(&path);
+        }
+        Ok(())
+    })
+    .await;
     match synced {
         Ok(Ok(())) => Fetch::Done {
             final_url,
@@ -585,7 +665,7 @@ struct Explorer {
     filter_regex: Option<regex::Regex>,
     judge: Option<Arc<Judge>>,
     /// Éléments à lire, dans l'ordre de leur découverte.
-    queue: VecDeque<Item>,
+    queue: Waiting,
     last_seq: i64,
     /// Pages lues (réponses comprises) et octets enregistrés (pages et ressources).
     pages_read: u32,
@@ -664,10 +744,14 @@ impl Explorer {
             public_only: task.public_only,
             vault: ctx.opts.vault.clone(),
             last_seq: items.last().map_or(-1, |i| i.seq),
-            queue: items
-                .into_iter()
-                .filter(|i| i.state == ItemState::Queued && i.kind != ItemKind::File)
-                .collect(),
+            queue: {
+                let mut queue = Waiting::default();
+                items
+                    .into_iter()
+                    .filter(|i| i.state == ItemState::Queued && i.kind != ItemKind::File)
+                    .for_each(|i| queue.push_back(i));
+                queue
+            },
             job,
             exclude,
             filter_regex,
@@ -766,7 +850,7 @@ impl Explorer {
                 let Some(index) = self.next_ready() else {
                     break;
                 };
-                let item = self.queue.remove(index).expect("élément choisi");
+                let item = self.queue.take(index).expect("élément choisi");
                 if let Some(end) = self.launch(conn, &mut set, item).await? {
                     set.abort_all();
                     return Ok(Some(end));
@@ -817,9 +901,7 @@ impl Explorer {
         }
         let pages_running = self.in_flight.values().filter(|(_, page)| *page).count();
         let pages = self.pages_read as usize + pages_running;
-        if pages >= self.job.settings.max_pages as usize
-            && self.queue.iter().any(|i| i.kind == ItemKind::Page)
-        {
+        if pages >= self.job.settings.max_pages as usize && self.queue.pages > 0 {
             self.stop_exploring(conn, "maxPages", true)?;
         }
         Ok(())
@@ -840,36 +922,44 @@ impl Explorer {
     }
 
     fn host_of(url: &str) -> String {
-        Url::parse(url)
-            .ok()
-            .and_then(|u| u.host_str().map(str::to_owned))
-            .unwrap_or_default()
+        Waiting::host_of(url)
+    }
+
+    /// L'hôte ne peut pas lancer de lecture maintenant : ses places sont prises, ou sa pause
+    /// depuis la lecture précédente n'est pas écoulée.
+    fn host_busy(&self, host: &str, now: Instant) -> bool {
+        self.running.get(host).copied().unwrap_or(0) >= PER_HOST
+            || self
+                .started
+                .get(host)
+                .is_some_and(|&t| t + self.spacing > now)
     }
 
     /// Le premier élément qui peut partir : place libre pour son hôte et pour la copie,
     /// pause écoulée depuis la lecture précédente sur son hôte. Avant la lecture de la page
-    /// de départ, rien d'autre.
+    /// de départ, rien d'autre. Le parcours s'arrête quand tous les hôtes en attente sont
+    /// occupés (audit G8).
     fn next_ready(&self) -> Option<usize> {
         if self.in_flight.len() >= IN_FLIGHT {
             return None;
         }
         let now = Instant::now();
-        for (index, item) in self.queue.iter().enumerate() {
+        let mut busy: HashSet<&str> = HashSet::new();
+        for (index, (item, host)) in self.queue.items.iter().enumerate() {
+            if busy.len() == self.queue.hosts.len() {
+                break;
+            }
             if self.judge.is_none() && item.seq != 0 {
                 continue;
             }
+            if busy.contains(host.as_str()) {
+                continue;
+            }
+            if self.host_busy(host, now) {
+                busy.insert(host);
+                continue;
+            }
             if self.not_before.get(&item.seq).is_some_and(|&t| t > now) {
-                continue;
-            }
-            let host = Self::host_of(&item.url);
-            if self.running.get(&host).copied().unwrap_or(0) >= PER_HOST {
-                continue;
-            }
-            if self
-                .started
-                .get(&host)
-                .is_some_and(|&t| t + self.spacing > now)
-            {
                 continue;
             }
             return Some(index);
@@ -878,26 +968,37 @@ impl Explorer {
     }
 
     /// Le prochain instant où un élément en attente pourra partir, s'il n'attend que le
-    /// temps ; une place qui se libère réveille par la fin d'une lecture.
+    /// temps ; une place qui se libère réveille par la fin d'une lecture. Un hôte est vu
+    /// jusqu'à son premier élément sans attente propre, qui donne son plus tôt (audit G8).
     fn next_wake(&self) -> Option<Instant> {
         if self.in_flight.len() >= IN_FLIGHT {
             return None;
         }
         let mut wake: Option<Instant> = None;
-        for item in &self.queue {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for (item, host) in &self.queue.items {
+            if seen.len() == self.queue.hosts.len() {
+                break;
+            }
             if self.judge.is_none() && item.seq != 0 {
                 continue;
             }
-            let host = Self::host_of(&item.url);
-            if self.running.get(&host).copied().unwrap_or(0) >= PER_HOST {
+            if seen.contains(host.as_str()) {
+                continue;
+            }
+            if self.running.get(host).copied().unwrap_or(0) >= PER_HOST {
+                seen.insert(host);
                 continue;
             }
             let mut at = self
                 .started
-                .get(&host)
+                .get(host)
                 .map_or_else(Instant::now, |&t| t + self.spacing);
-            if let Some(&later) = self.not_before.get(&item.seq) {
-                at = at.max(later);
+            match self.not_before.get(&item.seq) {
+                Some(&later) => at = at.max(later),
+                None => {
+                    seen.insert(host);
+                }
             }
             wake = Some(wake.map_or(at, |w| w.min(at)));
         }
@@ -981,6 +1082,7 @@ impl Explorer {
             auth,
             url,
             known,
+            final_path: (item.kind == ItemKind::Resource).then(|| on_disk(&self.root, &path)),
         };
         *self.running.entry(host.clone()).or_default() += 1;
         self.started.insert(host.clone(), Instant::now());
@@ -1127,14 +1229,8 @@ impl Explorer {
                         }
                         self.load_new(conn)?;
                     }
+                    // Déjà à son nom final, vidé sur disque, par sa lecture.
                     ItemKind::Resource | ItemKind::File => {
-                        let renamed = std::fs::rename(&part, &path)
-                            .map_err(|e| e.to_string())
-                            .and_then(|()| sync_parent_dir(&path).map_err(|e| e.to_string()));
-                        if let Err(e) = renamed {
-                            return Ok(Some(failed("DISK_IO", e)));
-                        }
-                        crate::io::mark_from_internet(&path);
                         let final_text = final_url.as_str();
                         site::copied(
                             conn,
@@ -1232,12 +1328,12 @@ impl Explorer {
         if let Some(last) = fresh.last() {
             self.last_seq = last.seq;
         }
-        self.queue.extend(
-            fresh
-                .into_iter()
-                .filter(|i| i.state == ItemState::Queued && i.kind != ItemKind::File)
-                .filter(|i| !(self.stopped && i.kind == ItemKind::Page)),
-        );
+        let stopped = self.stopped;
+        fresh
+            .into_iter()
+            .filter(|i| i.state == ItemState::Queued && i.kind != ItemKind::File)
+            .filter(|i| !(stopped && i.kind == ItemKind::Page))
+            .for_each(|i| self.queue.push_back(i));
         Ok(())
     }
 

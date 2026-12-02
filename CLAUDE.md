@@ -479,7 +479,8 @@ AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_torrent -
 # ffmpeg imposés par aurod --media-ytdlp --media-ffmpeg --media-ffprobe) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_media -- --nocapture
 # Banc de reprise des copies de sites (aurod tué pendant l'exploration, les fichiers cochés et
-# la réécriture ; chaque copie finie comparée à une copie faite sans arrêt) :
+# la réécriture, en mode copie et fichiers seuls ; chaque copie finie comparée à une copie
+# faite sans arrêt) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_site -- --nocapture
 # Disque vraiment plein (Linux, WSL) : tmpfs de 8 Mio monté sans root, puis le test ignoré :
 D=$(mktemp -d); unshare -rm sh -c "mount -t tmpfs -o size=8m tmpfs $D && \
@@ -838,7 +839,8 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   lots G-a et G-b, 2026-12-01). **Version 0.1.0 publiée le 2026-12-02** (étiquette `v0.1.0`,
   commit 36eeca4 ; `docs/PUBLICATION.md`, section 6) ; installée par l'utilisateur sur sa
   propre installation (base migrée de 7 à 21). Reste : essai de bout en bout de la mise à
-  jour à la version suivante ; G8 à G10 de l'audit.
+  jour à la version suivante. G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
+  de 19 191 éléments : `measure_a_copy_of_twenty_thousand_items`, ignorée).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,
