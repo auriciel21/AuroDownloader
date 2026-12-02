@@ -258,7 +258,10 @@ téléchargement.
   `tauri.conf.json` tant que l'utilisateur ne l'a pas créée ; essais par `AURO_UPDATE_KIND`
   et `AURO_UPDATE_ENDPOINT`), rubrique « Mises à jour » d'Options › Général et boîte
   « Nouvelle version » de la page. Paquets : `bundle.ps1`,
-  `bundle.sh`, `tauri.bundle.json` (ajoute `aurod` et `auro`), `windows/hooks.nsh`
+  `bundle.sh`, `tauri.bundle.json` (ajoute `aurod` et `auro`, et le dossier `extensions` :
+l'extension sans ses tests, copiée par les deux scripts dans `target/extensions`, avec
+`extensions-readme.txt` ; `.xpi` signé par `AURO_FIREFOX_XPI` ; commande `open_extensions`,
+`files::extensions_dir`, jamais sous une AppImage ; SPEC 4.5, 2026-12-02), `windows/hooks.nsh`
   (arrêt du moteur, effacement des données sur demande), `icons/icon.svg` (source des
   icônes).
 - `ui` : la page web de l'application, destinée aussi à l'interface distante (F-39). `src/web.js`
@@ -311,6 +314,11 @@ téléchargement.
   lien magnet), `popup.*` et `video.js` (fenêtre de l'icône : vidéo de la page ; qualités
   recopiées de `ui/src/model.js`, comparées par les tests), `options.*`, `_locales` (en, fr).
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
+  Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
+  `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel
+  unlisted` dans `release.yml` (travail `extension`, secrets `AMO_JWT_ISSUER` et
+  `AMO_JWT_SECRET`, créés par l'utilisateur ; `docs/PUBLICATION.md`, section 7) ; publication :
+  `_extension.zip`, et `_firefox.xpi` signé.
   `AURO_ENDPOINT` remplace le point d'accès par défaut (`paths::endpoint`) : un navigateur
   d'essai lancé avec lui fait parler le relais à un moteur d'essai.
 - Essais de l'extension : jamais dans les profils de navigateur de l'utilisateur. Un profil

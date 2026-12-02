@@ -6,17 +6,31 @@ l'application de bureau installée (elle passe par son relais, `auro-relay`).
 
 ## Installer
 
-L'extension n'est pas encore dans les boutiques des navigateurs ; elle se charge depuis le
-dossier `extension` du projet :
+L'extension n'est pas encore dans les boutiques des navigateurs. L'application de bureau
+l'installe avec elle, dans le dossier `extensions` de son installation, et la met à jour avec
+elle. Options, Général, « Ouvrir le dossier des extensions » ouvre ce dossier (sous Windows,
+par défaut `%LOCALAPPDATA%\AuroDownloader\extensions` ; paquet `.deb` :
+`/usr/lib/AuroDownloader/extensions`). Son fichier `README.txt` résume ce qui suit.
+L'extension est aussi publiée seule, sur la page des [publications](https://github.com/auriciel21/AuroDownloader/releases), dans
+`AuroDownloader_<version>_extension.zip`.
 
 - **Chrome** : `chrome://extensions`, « Mode développeur », « Charger l'extension non
-  empaquetée », dossier `extension`.
-- **Edge** : `edge://extensions`, « Mode développeur », « Charger l'élément décompressé ».
-  Edge signale un avertissement sur `background.scripts` (pour Firefox) : il est sans effet.
-- **Firefox** : `about:debugging#/runtime/this-firefox`, « Charger un module complémentaire
-  temporaire… », fichier `extension/manifest.json` (à recharger à chaque démarrage de
-  Firefox). Puis, dans `about:addons`, AuroDownloader, Permissions : autoriser l'accès à tous
-  les sites, sans quoi les cookies ne peuvent pas être lus.
+  empaquetée », dossier `AuroDownloader` du dossier `extensions`. Après une mise à jour de
+  l'application, « Recharger » sous l'extension, ou redémarrez Chrome.
+- **Edge** : `edge://extensions`, « Mode développeur », « Charger l'élément décompressé »,
+  même dossier. Edge signale un avertissement sur `background.scripts` (pour Firefox) : il est
+  sans effet.
+- **Firefox** :
+  - si le dossier `extensions` contient `AuroDownloader-firefox.xpi`, l'extension signée par
+    Mozilla : `about:addons`, roue dentée, « Installer un module depuis un fichier… », puis ce
+    fichier. Elle reste installée ; après une mise à jour de l'application, installez-la de
+    nouveau ;
+  - sinon : `about:debugging#/runtime/this-firefox`, « Charger un module complémentaire
+    temporaire… », fichier `AuroDownloader/manifest.json` du dossier `extensions`, à recharger
+    à chaque démarrage de Firefox.
+
+  Puis, dans `about:addons`, AuroDownloader, Permissions : autoriser l'accès à tous les sites,
+  sans quoi les cookies ne peuvent pas être lus.
 
 Sous Linux, le relais n'est déclaré aux navigateurs que par le paquet `.deb`, pas par
 l'AppImage.

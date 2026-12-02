@@ -57,8 +57,10 @@ Une fois la version 1 sortie, depuis la page des
 | Linux (x86_64, aarch64) | paquet `.deb` ou `.AppImage` (WebKitGTK 4.1 : Ubuntu 22.04, Debian 12 ou plus récents) |
 | Android 8 et plus (arm64) | `AuroDownloader_<version>_arm64.apk` |
 
-L'extension de navigateur n'est pas encore dans les boutiques des navigateurs ; elle se
-charge depuis le dossier `extension`.
+L'extension de navigateur n'est pas encore dans les boutiques des navigateurs. Les
+installateurs du bureau la mettent dans le dossier `extensions` de l'installation (Options,
+Général, « Ouvrir le dossier des extensions »), à charger dans le navigateur ; elle est aussi
+publiée seule (`_extension.zip`). Voir le [guide](docs/guide/fr/09-extension.md).
 
 `SHA256SUMS` donne l'empreinte de chaque fichier d'une publication. L'installateur Windows
 n'est pas signé : SmartScreen avertit d'un « éditeur inconnu » ; choisissez « Informations

@@ -35,3 +35,6 @@
 
 # Page : dépendances de développement des tests (npm ci)
 /ui/node_modules/
+
+# Outil de Mozilla (web-ext) installé par npm ci pour le contrôle ou la signature de l'extension
+/scripts/web-ext/node_modules/

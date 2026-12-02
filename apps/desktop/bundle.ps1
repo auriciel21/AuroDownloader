@@ -28,6 +28,16 @@ foreach ($name in 'aurod', 'auro', 'auro-relay') {
     Copy-Item "$root\target\release\$name.exe" "$bin\$name-$triple.exe" -Force
 }
 
+# Extension de navigateur (SPEC 4.5), sans ses tests, copiée dans target\extensions, que
+# `tauri.bundle.json` installe sous `extensions` à côté de l'application. AURO_FIREFOX_XPI :
+# l'extension signée par Mozilla (publication), ajoutée quand elle est donnée.
+$ext = "$PSScriptRoot\target\extensions"
+if (Test-Path $ext) { Remove-Item -Recurse -Force $ext }
+New-Item -ItemType Directory -Force "$ext\AuroDownloader" | Out-Null
+Get-ChildItem "$root\extension" -Exclude tests | Copy-Item -Destination "$ext\AuroDownloader" -Recurse
+Copy-Item "$PSScriptRoot\extensions-readme.txt" "$ext\README.txt"
+if ($env:AURO_FIREFOX_XPI) { Copy-Item $env:AURO_FIREFOX_XPI "$ext\AuroDownloader-firefox.xpi" }
+
 Push-Location $PSScriptRoot
 try {
     $configs = @('--config', 'tauri.bundle.json')

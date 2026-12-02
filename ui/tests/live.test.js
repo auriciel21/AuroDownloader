@@ -65,7 +65,9 @@ const ENGINE = {
   },
 };
 
-const APP_INFO = { lang: "fr", prefs: { lang: "fr", closeToTray: true, showOnAdd: true }, tray: true, executableExtensions: ["exe"], platform: "linux", autostart: false, version: "0.1.0" };
+const APP_INFO = { lang: "fr", prefs: { lang: "fr", closeToTray: true, showOnAdd: true }, tray: true, executableExtensions: ["exe"], platform: "linux", autostart: false, version: "0.1.0", extensions: true };
+/** Dossier des extensions (SPEC 4.5) : vrai pour un dossier disparu depuis le lancement. */
+let extensionsGone = false;
 
 /** Faux hôte des mises à jour (étape 8b) : installation qui se met à jour, clé présente. */
 const FOUND = {
@@ -146,6 +148,9 @@ before(async () => {
           case "update_check": return { checkedAt: 1_790_000_000, found: UPDATE.next };
           case "update_install": UPDATE.installs += 1; return null;
           case "update_open_page": UPDATE.pages.push(args.version); return null;
+          case "open_extensions":
+            if (extensionsGone) throw "dossier des extensions introuvable";
+            return null;
           case "engine_status": return { state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl"], scope: "admin" } };
           case "links_status": return { available: false, enabled: false };
           case "take_opened": return [];
@@ -547,6 +552,32 @@ test("Options, chaque rubrique", async () => {
     await settle();
     assert.equal(tab.getAttribute("aria-selected"), "true", tab.id);
     assert.deepEqual(await audit(settings), [], tab.id);
+  }
+});
+
+test("Options › Général : « Ouvrir le dossier des extensions », et son refus dit dans la boîte", async () => {
+  await closeAll();
+  const document = window.document;
+  document.getElementById("tb-settings").click();
+  await settle();
+  const settings = document.getElementById("settings");
+  document.getElementById("tab-general").click();
+  await settle();
+  const section = document.getElementById("extensions-section");
+  assert.ok(!section.classList.contains("lacks"), "rubrique montrée : dossier installé");
+  const button = document.getElementById("open-extensions");
+  assert.match(described(button), /README\.txt/);
+  calls.length = 0;
+  button.click();
+  await settle();
+  assert.deepEqual(calls, ["open_extensions"]);
+  extensionsGone = true;
+  try {
+    button.click();
+    await settle();
+    assertAlertIn(settings, /dossier des extensions introuvable/);
+  } finally {
+    extensionsGone = false;
   }
 });
 

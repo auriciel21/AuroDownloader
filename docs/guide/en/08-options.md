@@ -21,6 +21,8 @@ to the next.
   page" (`.deb` package), or "Later". The update is checked by its signature; nothing is
   installed without your consent. During the installation, the application closes, then
   restarts, and downloads resume.
+- **Browser extension**: "Open the extensions folder", installed with the application; see
+  [Browser extension](09-extension.md#installing).
 
 ## Saving
 

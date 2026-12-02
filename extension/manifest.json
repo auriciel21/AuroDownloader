@@ -32,6 +32,10 @@
   ],
   "minimum_chrome_version": "121",
   "browser_specific_settings": {
-    "gecko": { "id": "extension@aurodownloader.org", "strict_min_version": "128.0" }
+    "gecko": {
+      "id": "extension@aurodownloader.org",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
   }
 }

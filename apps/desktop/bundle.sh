@@ -20,5 +20,18 @@ for name in aurod auro auro-relay; do
   cp "$root/target/release/$name" "$here/binaries/$name-$triple"
 done
 
+# Extension de navigateur (SPEC 4.5), sans ses tests, copiée dans target/extensions, que
+# `tauri.bundle.json` installe sous `extensions` à côté de l'application (paquet .deb :
+# /usr/lib/AuroDownloader/extensions). AURO_FIREFOX_XPI : l'extension signée par Mozilla
+# (publication), ajoutée quand elle est donnée.
+ext="$here/target/extensions"
+rm -rf "$ext"
+mkdir -p "$ext/AuroDownloader"
+find "$root/extension" -mindepth 1 -maxdepth 1 ! -name tests -exec cp -R {} "$ext/AuroDownloader/" \;
+cp "$here/extensions-readme.txt" "$ext/README.txt"
+if [ -n "${AURO_FIREFOX_XPI:-}" ]; then
+  cp "$AURO_FIREFOX_XPI" "$ext/AuroDownloader-firefox.xpi"
+fi
+
 cd "$here"
 cargo tauri build --bundles deb,appimage --config tauri.bundle.json

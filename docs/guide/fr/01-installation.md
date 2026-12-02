@@ -16,7 +16,8 @@ téléchargement.
    l'installateur n'est pas signé. Choisissez « Informations complémentaires », puis
    « Exécuter quand même », si vous l'avez bien pris sur la page des publications.
 
-L'installateur déclare aussi le relais de l'[extension](09-extension.md) aux navigateurs.
+L'installateur déclare aussi le relais de l'[extension](09-extension.md) aux navigateurs, et
+installe l'extension elle-même dans le dossier `extensions`, à charger dans le navigateur.
 
 ## Linux
 
@@ -28,8 +29,9 @@ Il faut WebKitGTK 4.1 : Ubuntu 22.04, Debian 12 ou plus récents.
   sudo apt install ./AuroDownloader_<version>_amd64.deb
   ```
 
-  (`_arm64.deb` sur un ordinateur ARM). Il déclare le relais de l'extension aux navigateurs
-  et installe les pages de manuel (`man auro`).
+  (`_arm64.deb` sur un ordinateur ARM). Il déclare le relais de l'extension aux navigateurs,
+  installe l'extension dans `/usr/lib/AuroDownloader/extensions` et les pages de manuel
+  (`man auro`).
 - **AppImage** : rendez le fichier exécutable (`chmod +x AuroDownloader_<version>_amd64.AppImage`)
   et lancez-le. L'AppImage se met à jour elle-même, sur accord ; elle ne déclare pas le relais
   de l'extension.

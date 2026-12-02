@@ -1,5 +1,8 @@
 {
   "bundle": {
+    "resources": {
+      "target/extensions": "extensions"
+    },
     "externalBin": [
       "binaries/aurod",
       "binaries/auro",

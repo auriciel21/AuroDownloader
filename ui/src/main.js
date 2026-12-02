@@ -53,6 +53,9 @@ const caps = {
   // Mises à jour de l'application (étape 8b) : vrai quand l'hôte dit que cette installation
   // se met à jour (`refreshUpdateStatus`).
   updates: false,
+  // Dossier des extensions de navigateur (SPEC §4.5) : vrai quand l'application l'a installé
+  // (`applyInfo`).
+  extensions: false,
 };
 
 function applyScope(scope) {
@@ -4971,6 +4974,7 @@ function applyInfo(next) {
   dateFormat = new Intl.DateTimeFormat(lang, { dateStyle: "short", timeStyle: "short" });
   longDateFormat = new Intl.DateTimeFormat(lang, { dateStyle: "full", timeStyle: "short" });
   executables = new Set(info.executableExtensions);
+  caps.extensions = info.extensions === true && typeof host.openExtensions === "function";
   // Sous Linux, pas d'animation : la page y est dessinée sans composition (style.css).
   document.documentElement.dataset.platform = info.platform;
   translatePage();
@@ -5499,6 +5503,7 @@ function wire() {
   // Mises à jour (étape 8b).
   $("pref-updates").addEventListener("change", (e) => savePrefs({ checkUpdates: e.target.checked }));
   $("update-check-now").addEventListener("click", checkUpdatesNow);
+  $("open-extensions").addEventListener("click", () => host.openExtensions().catch((e) => showError(refused(e))));
   $("update-install").addEventListener("click", installUpdate);
   $("update-page").addEventListener("click", () => {
     if (proposedUpdate) host.updateOpenPage(proposedUpdate.version).catch((e) => showError(refused(e)));

@@ -159,9 +159,43 @@ pub fn site_page(dir: &str, name: &str, start: &str) -> Result<PathBuf, String> 
     Ok(page)
 }
 
+/// Dossier `extensions` installé avec l'application (SPEC §4.5), sous `resources` : l'extension
+/// non empaquetée (`AuroDownloader`, chargée par Chrome et Edge) et, quand Mozilla l'a
+/// signée, celle de Firefox. Aucun sans l'extension (construction sans paquet), ni sous une
+/// AppImage, montée dans un dossier temporaire qui change à chaque lancement : le navigateur
+/// perdrait l'extension.
+pub fn extensions_dir(resources: &Path, appimage: bool) -> Option<PathBuf> {
+    let dir = resources.join("extensions");
+    let present = dir.join("AuroDownloader").join("manifest.json").is_file();
+    (present && !appimage).then_some(dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extensions_folder_is_offered_only_when_installed_and_lasting() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            extensions_dir(dir.path(), false),
+            None,
+            "construction sans paquet"
+        );
+        let ext = dir.path().join("extensions").join("AuroDownloader");
+        std::fs::create_dir_all(&ext).unwrap();
+        assert_eq!(
+            extensions_dir(dir.path(), false),
+            None,
+            "dossier sans l'extension"
+        );
+        std::fs::write(ext.join("manifest.json"), "{}").unwrap();
+        assert_eq!(
+            extensions_dir(dir.path(), false),
+            Some(dir.path().join("extensions"))
+        );
+        assert_eq!(extensions_dir(dir.path(), true), None, "AppImage");
+    }
 
     #[test]
     fn programs_and_scripts_are_recognised_whatever_the_case() {

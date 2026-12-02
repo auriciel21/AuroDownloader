@@ -56,8 +56,10 @@ page:
 | Linux (x86_64, aarch64) | `.deb` package or `.AppImage` (WebKitGTK 4.1: Ubuntu 22.04, Debian 12 or later) |
 | Android 8 and later (arm64) | `AuroDownloader_<version>_arm64.apk` |
 
-The browser extension is not yet in the browser stores; it can be loaded from the
-`extension` folder.
+The browser extension is not yet in the browser stores. The desktop installers put it in the
+`extensions` folder of the installation (Options, General, "Open the extensions folder"), to
+load into the browser; it is also published on its own (`_extension.zip`). See the
+[guide](docs/guide/en/09-extension.md).
 
 `SHA256SUMS` lists the checksum of every file of a release. The Windows installer is not
 signed: SmartScreen warns about an "unknown publisher"; choose "More info", then "Run

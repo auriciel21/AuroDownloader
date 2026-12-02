@@ -6,15 +6,29 @@ desktop application installed (it goes through its relay, `auro-relay`).
 
 ## Installing
 
-The extension is not yet in the browser stores; it is loaded from the project's `extension`
-folder:
+The extension is not yet in the browser stores. The desktop application installs it with
+itself, in the `extensions` folder of its installation, and updates it with itself. Options,
+General, "Open the extensions folder" opens that folder (on Windows, by default
+`%LOCALAPPDATA%\AuroDownloader\extensions`; `.deb` package:
+`/usr/lib/AuroDownloader/extensions`). Its `README.txt` file sums up what follows. The
+extension is also published on its own, on the [Releases](https://github.com/auriciel21/AuroDownloader/releases) page, in
+`AuroDownloader_<version>_extension.zip`.
 
-- **Chrome**: `chrome://extensions`, "Developer mode", "Load unpacked", `extension` folder.
-- **Edge**: `edge://extensions`, "Developer mode", "Load unpacked". Edge reports a warning
-  about `background.scripts` (for Firefox): it has no effect.
-- **Firefox**: `about:debugging#/runtime/this-firefox`, "Load Temporary Add-on…", file
-  `extension/manifest.json` (to load again at each Firefox start). Then, in `about:addons`,
-  AuroDownloader, Permissions: allow access to all sites, otherwise cookies cannot be read.
+- **Chrome**: `chrome://extensions`, "Developer mode", "Load unpacked", `AuroDownloader`
+  folder inside the `extensions` folder. After an application update, "Reload" under the
+  extension, or restart Chrome.
+- **Edge**: `edge://extensions`, "Developer mode", "Load unpacked", same folder. Edge reports
+  a warning about `background.scripts` (for Firefox): it has no effect.
+- **Firefox**:
+  - if the `extensions` folder holds `AuroDownloader-firefox.xpi`, the extension signed by
+    Mozilla: `about:addons`, gear icon, "Install Add-on From File…", then this file. It stays
+    installed; after an application update, install it again;
+  - otherwise: `about:debugging#/runtime/this-firefox`, "Load Temporary Add-on…", file
+    `AuroDownloader/manifest.json` inside the `extensions` folder, to load again at each
+    Firefox start.
+
+  Then, in `about:addons`, AuroDownloader, Permissions: allow access to all sites, otherwise
+  cookies cannot be read.
 
 On Linux, the relay is registered with the browsers only by the `.deb` package, not by the
 AppImage.

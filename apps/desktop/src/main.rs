@@ -182,6 +182,15 @@ struct Info {
     tray: bool,
     autostart: bool,
     executable_extensions: &'static [&'static str],
+    /// Dossier `extensions` installé avec l'application (SPEC §4.5) : « Ouvrir le dossier
+    /// des extensions » dans Options › Général.
+    extensions: bool,
+}
+
+/// Dossier des extensions de navigateur installé avec l'application, s'il existe.
+fn extensions_dir(app: &AppHandle) -> Option<PathBuf> {
+    let resources = app.path().resource_dir().ok()?;
+    files::extensions_dir(&resources, std::env::var_os("APPIMAGE").is_some())
 }
 
 fn info(app: &AppHandle, state: &App) -> Info {
@@ -195,6 +204,7 @@ fn info(app: &AppHandle, state: &App) -> Info {
         tray: state.tray,
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         executable_extensions: files::EXECUTABLE,
+        extensions: extensions_dir(app).is_some(),
     }
 }
 
@@ -352,6 +362,16 @@ fn reveal_file(app: AppHandle, dir: String, name: String) -> Result<(), String> 
     let path = files::task_entry(&dir, &name)?;
     app.opener()
         .reveal_item_in_dir(path)
+        .map_err(|e| e.to_string())
+}
+
+/// Ouvre le dossier des extensions de navigateur (SPEC §4.5) dans le gestionnaire de fichiers,
+/// pour les charger dans le navigateur.
+#[tauri::command]
+fn open_extensions(app: AppHandle) -> Result<(), String> {
+    let dir = extensions_dir(&app).ok_or("dossier des extensions introuvable")?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
         .map_err(|e| e.to_string())
 }
 
@@ -716,6 +736,7 @@ fn main() {
             open_file,
             open_site,
             reveal_file,
+            open_extensions,
             save_text,
             save_diagnostic,
             take_opened,

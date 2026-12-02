@@ -99,6 +99,12 @@ jobs:
       - run: node --test ui/tests/*.test.js extension/tests/*.test.cjs
       # Scripts de publication (latest.json, étape 8c) et de version.
       - run: node --test scripts/tests/*.test.mjs
+      # Extension contrôlée par l'outil de Mozilla (addons-linter), comme à sa signature :
+      # échoue sur une erreur, pas sur un avertissement (SPEC 4.5).
+      - name: Extension contrôlée par web-ext
+        run: |
+          npm ci --ignore-scripts --prefix scripts/web-ext
+          node scripts/web-ext/node_modules/web-ext/bin/web-ext.js lint --source-dir extension --ignore-files tests 'tests/**'
       - name: Versions accordées (scripts/version.sh)
         run: |
           sh scripts/version.sh --check "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' apps/desktop/tauri.conf.json)"

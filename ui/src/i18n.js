@@ -717,6 +717,11 @@ export const EN = {
   "Au plus une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Rien ne s'installe sans votre accord.":
     "At most once a day, from GitHub, which sees the IP address and the version in use, nothing else. Nothing is installed without your consent.",
   "Rechercher maintenant": "Check now",
+  // Dossier des extensions de navigateur installé avec l'application (SPEC 4.5, 2026-12-02).
+  "Extension de navigateur": "Browser extension",
+  "Pour Firefox, Chrome et Edge, installée avec l'application et mise à jour avec elle. Le fichier README.txt du dossier, et le guide (F1), disent comment la charger dans le navigateur.":
+    "For Firefox, Chrome and Edge, installed with the application and updated with it. The README.txt file in the folder, and the guide (F1), tell how to load it into the browser.",
+  "Ouvrir le dossier des extensions": "Open the extensions folder",
   "Nouvelle version": "New version",
   "Nouveautés": "What's new",
   "L'application se ferme le temps de l'installation, puis redémarre ; les téléchargements en cours reprennent ensuite.":

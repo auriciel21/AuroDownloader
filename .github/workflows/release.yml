@@ -6,6 +6,9 @@ name: Publication
 # avertissement dans les notes), les mises à jour par la
 # clé de l'utilisateur, l'APK par son magasin de clés ; un BROUILLON de publication est
 # préparé, que l'utilisateur relit et publie. Procédure : docs/PUBLICATION.md.
+# L'extension de navigateur est jointe en .zip, et en .xpi signé par Mozilla quand les
+# secrets d'addons.mozilla.org existent ; les installateurs la gardent dans leur dossier
+# `extensions` (SPEC 4.5, décision de l'utilisateur du 2026-12-02).
 #
 # Audit W3, W4, W17 : chaque secret n'est donné qu'à l'étape qui signe ; actions épinglées
 # par SHA (mises à jour par Dependabot, .github/dependabot.yml) ; aucun cache dans les
@@ -33,6 +36,7 @@ jobs:
       HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
       HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      HAS_AMO: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,10 +55,69 @@ jobs:
           [ "$HAS_KEYSTORE" = true ] || { echo "::error::secret ANDROID_KEYSTORE_BASE64 absent"; exit 1; }
           if [ "$HAS_SIGNPATH" = true ]; then echo "Signature Windows : SignPath"; \
           else echo "::warning::sans SignPath : installateurs Windows non signés (SmartScreen avertira)"; fi
+          if [ "$HAS_AMO" = true ]; then echo "Extension Firefox : signée par addons.mozilla.org"; \
+          else echo "::warning::sans AMO_JWT_ISSUER et AMO_JWT_SECRET : extension Firefox non signée (temporaire dans Firefox)"; fi
+
+  # Extension de navigateur (SPEC 4.5) : archive .zip, toujours ; .xpi signé par Mozilla
+  # (addons.mozilla.org, distribution hors catalogue) quand ses secrets existent. Faite avant
+  # les installateurs, qui la gardent. Une signature refusée ou trop longue n'arrête pas la
+  # publication : avertie, sans .xpi (docs/PUBLICATION.md).
+  extension:
+    name: extension
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive de l'extension
+        run: |
+          set -eu
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p dist
+          (cd extension && zip -r -X "../dist/AuroDownloader_${version}_extension.zip" . -x 'tests/*')
+          unzip -l "dist/AuroDownloader_${version}_extension.zip"
+      - name: AMO configuré ?
+        id: amo
+        env:
+          HAS_AMO: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+        run: echo "enabled=$HAS_AMO" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.amo.outputs.enabled == 'true'
+        with:
+          node-version: 24
+      # web-ext de Mozilla aux versions de scripts/web-ext/package-lock.json (empreintes
+      # vérifiées par npm ci), sans scripts d'installation.
+      - name: web-ext
+        if: steps.amo.outputs.enabled == 'true'
+        run: npm ci --ignore-scripts --prefix scripts/web-ext
+      # Les clés ne servent qu'à cette étape (audit W3).
+      - name: Signature par Mozilla
+        id: sign
+        if: steps.amo.outputs.enabled == 'true'
+        continue-on-error: true
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set -eu
+          node scripts/web-ext/node_modules/web-ext/bin/web-ext.js sign --channel unlisted \
+            --source-dir extension --ignore-files tests 'tests/**' --artifacts-dir "$RUNNER_TEMP/signed" \
+            --approval-timeout 1800000
+          set -- "$RUNNER_TEMP"/signed/*.xpi
+          [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::extension signée introuvable ou en double : $*"; exit 1; }
+          cp "$1" "dist/AuroDownloader_${GITHUB_REF_NAME#v}_firefox.xpi"
+      - name: Signature manquée
+        if: steps.amo.outputs.enabled == 'true' && steps.sign.outcome != 'success'
+        run: echo "::warning::extension Firefox non signée pour cette version (docs/PUBLICATION.md, section de l'extension)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension
+          path: dist/
 
   windows:
     name: Windows ${{ matrix.arch }}
-    needs: preflight
+    needs: [preflight, extension]
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -68,9 +131,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # branche stable
       # Version exacte (audit W4) : celle avec laquelle les paquets ont été essayés.
       - run: cargo install tauri-cli --version "=2.12.4" --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: ${{ runner.temp }}/extension
+      # L'extension signée, s'il y en a une, va dans le dossier `extensions` de l'installation.
       - name: Installateur NSIS
         shell: pwsh
-        run: apps/desktop/bundle.ps1
+        run: |
+          $xpi = @(Get-ChildItem "$env:RUNNER_TEMP/extension/*_firefox.xpi" -ErrorAction SilentlyContinue)
+          if ($xpi.Count -eq 1) { $env:AURO_FIREFOX_XPI = $xpi[0].FullName }
+          apps/desktop/bundle.ps1
       - name: Installateur trouvé
         id: setup
         shell: pwsh
@@ -129,7 +200,7 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
-    needs: preflight
+    needs: [preflight, extension]
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -150,8 +221,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # branche stable
       # Version exacte (audit W4) : celle avec laquelle les paquets ont été essayés.
       - run: cargo install tauri-cli --version "=2.12.4" --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: ${{ runner.temp }}/extension
+      # L'extension signée, s'il y en a une, va dans le dossier `extensions` du paquet.
       - name: Paquets .deb et AppImage
-        run: sh apps/desktop/bundle.sh
+        run: |
+          set -eu
+          for xpi in "$RUNNER_TEMP"/extension/*_firefox.xpi; do
+            if [ -f "$xpi" ]; then export AURO_FIREFOX_XPI="$xpi"; fi
+          done
+          sh apps/desktop/bundle.sh
       - name: Paquets trouvés
         run: |
           set -eu
@@ -229,7 +310,7 @@ jobs:
   # le message de l'étiquette annotée (git tag -a).
   draft:
     name: brouillon de publication
-    needs: [windows, linux, android]
+    needs: [extension, windows, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -267,6 +348,10 @@ jobs:
         with:
           path: dist
           name: android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          name: extension
       - name: latest.json et SHA256SUMS
         run: |
           set -eu

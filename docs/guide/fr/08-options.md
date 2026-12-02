@@ -23,6 +23,8 @@ rubrique à l'autre.
   version » (paquet `.deb`), ou « Plus tard ». La mise à jour est vérifiée par sa signature ;
   rien ne s'installe sans votre accord. Pendant l'installation, l'application se ferme, puis
   redémarre, et les téléchargements reprennent.
+- **Extension de navigateur** : « Ouvrir le dossier des extensions », installé avec
+  l'application ; voir [Extension de navigateur](09-extension.md#installer).
 
 ## Enregistrement
 

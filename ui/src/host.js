@@ -40,6 +40,9 @@
 //   installe, puis relance ; updateOpenPage(version) ouvre la page de la publication ;
 //   onUpdate(fn) reçoit une version trouvée par la recherche de fond, onUpdateProgress(fn)
 //   {done, total} pendant le téléchargement. Sans elles, pas de rubrique « Mises à jour ».
+// - openExtensions() (SPEC §4.5), facultatif : ouvre le dossier des extensions de navigateur
+//   installé avec l'application, montré quand info() rend `extensions` vrai. Sans lui, pas de
+//   rubrique « Extension de navigateur ».
 
 export function tauriHost() {
   const { invoke } = window.__TAURI__.core;
@@ -56,6 +59,7 @@ export function tauriHost() {
     // Copie d'un site (SPEC §7.18 ter) : sa page de départ, dans le navigateur.
     openSite: (dir, name, start) => invoke("open_site", { dir, name, start }),
     revealFile: (dir, name) => invoke("reveal_file", { dir, name }),
+    openExtensions: () => invoke("open_extensions"),
     saveText: (name, text) => invoke("save_text", { name, text }),
     // Impression de la page par la fenêtre (WebKitGTK n'imprime pas par window.print).
     print: () => invoke("print_page"),

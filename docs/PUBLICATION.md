@@ -14,6 +14,7 @@ Vue d'ensemble :
 | Clé des mises à jour (Tauri) | Machine du mainteneur, secrets GitHub, clé publique dans `tauri.conf.json` | Oui |
 | Magasin de clés Android | Machine du mainteneur, secrets GitHub | Oui |
 | Signature Windows par SignPath Foundation | Compte SignPath, secrets et variables GitHub | Non retenue (2026-11-26) : installateurs non signés, utilisateurs avertis |
+| Signature de l'extension Firefox par Mozilla | Compte addons.mozilla.org, secrets GitHub | Non : sans elle, Firefox ne charge l'extension que temporairement (section 7) |
 
 ## 1. Créer le dépôt et y pousser le code
 
@@ -150,14 +151,18 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
 
 4. Le workflow « Publication » (`.github/workflows/release.yml`) :
    - vérifie la version, la clé publique et les secrets ;
+   - prépare l'extension de navigateur (`.zip`), et la fait signer par Mozilla (`.xpi`) si
+     ses secrets existent (section 7) ;
    - construit les installateurs NSIS (x64 et ARM64), les `.deb` et AppImage (x64 et
-     aarch64), l'APK (arm64) ;
+     aarch64), qui gardent l'extension dans leur dossier `extensions`, l'APK (arm64) ;
    - fait signer les installateurs Windows par SignPath si elle est configurée (non retenue :
      sinon, ajoute aux notes l'avertissement des installateurs non signés) ;
    - signe les installateurs et les AppImage pour la mise à jour, puis l'APK ;
    - prépare un **brouillon** de publication avec `latest.json` et `SHA256SUMS`.
 5. Relire le brouillon (onglet « Releases ») : quatre installateurs ou AppImage avec leur
-   `.sig`, deux `.deb`, l'APK, `latest.json`, `SHA256SUMS` ; essayer au moins un installateur.
+   `.sig`, deux `.deb`, l'APK, l'extension (`_extension.zip`, et `_firefox.xpi` si la
+   signature Firefox est configurée), `latest.json`, `SHA256SUMS` ; essayer au moins un
+   installateur.
    Puis « Publish release ».
 6. Une fois publiée, elle devient la « dernière publication » : les applications installées
    la trouvent dans la journée (au plus une recherche par jour), et la proposent.
@@ -197,3 +202,37 @@ plus.
 Reste à faire à la prochaine version : l'essai de bout en bout de la mise à jour. Une
 installation en 0.1.0 doit proposer la suivante, vérifier sa signature, l'installer sur accord
 et redémarrer.
+
+## 7. Extension Firefox signée par Mozilla (facultative)
+
+Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
+disparaît à sa fermeture. Mozilla signe gratuitement une extension distribuée hors de son
+catalogue (« unlisted ») : elle n'apparaît pas sur addons.mozilla.org, et s'installe
+durablement depuis le fichier `.xpi` signé. Chrome et Edge ne sont pas concernés : ils la
+chargent depuis le dossier `extensions` de l'installation (mode développeur).
+
+1. Se connecter à addons.mozilla.org avec un compte Mozilla, ouvrir le « Developer Hub » et
+   accepter l'accord des développeurs (demandé au premier envoi si ce n'est pas fait avant).
+2. Créer les clés de l'API : page « Gérer les clés d'API »
+   (`https://addons.mozilla.org/developers/addon/api/key/`), « Générer de nouvelles
+   informations d'identification ». Elle donne un « Émetteur JWT » (`user:…`) et un
+   « Secret JWT » : le secret ne s'affiche qu'une fois.
+3. Dans le dépôt (« Settings », « Secrets and variables », « Actions », « Secrets ») :
+   - `AMO_JWT_ISSUER` : l'émetteur JWT ;
+   - `AMO_JWT_SECRET` : le secret JWT.
+4. À la publication suivante, le travail « extension » envoie l'extension à Mozilla
+   (`web-ext sign --channel unlisted`), attend sa signature (30 minutes au plus), puis la
+   joint à la publication (`AuroDownloader_<version>_firefox.xpi`) et aux installateurs
+   (`extensions/AuroDownloader-firefox.xpi`). Le premier envoi enregistre l'identifiant
+   `extension@aurodownloader.org` au nom de ce compte. Mozilla peut relire plus tard une
+   extension hors catalogue.
+
+Une signature refusée ou trop longue n'arrête pas la publication : le workflow l'avertit
+(« extension Firefox non signée pour cette version »), et la publication part sans `.xpi`.
+Un numéro de version déjà envoyé à Mozilla ne peut pas l'être de nouveau : relancer le
+workflow ne le signera pas. Si Mozilla l'a signé après coup, le `.xpi` se télécharge depuis
+le Developer Hub (« Gérer le statut et les versions ») et peut être joint à la main au
+brouillon, sous le nom `AuroDownloader_<version>_firefox.xpi` ; les installateurs de cette
+version ne l'auront pas.
+
+Les clés se révoquent ou se refont sur la même page ; remplacer alors les deux secrets.
