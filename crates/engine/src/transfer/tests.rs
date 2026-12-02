@@ -799,6 +799,11 @@ mod auto {
 
     /// SPEC §7.3 : sur un 503, moitié moins de connexions et un plafond pour l'hôte ; le
     /// téléchargement continue au lieu d'échouer.
+    ///
+    /// Fenêtre de mesure d'une seconde : le refus de la première requête est traité avant
+    /// toute montée. Avec 100 ms, la montée de 4 à 8 passait parfois avant lui, et le
+    /// plafond retenu valait alors 7, les connexions vivantes à ce moment (1 fois sur 30
+    /// sous Linux, 2026-12-02).
     #[tokio::test]
     async fn busy_server_halves_connections_and_the_download_goes_on() {
         let len = 2 * 1024 * 1024;
@@ -806,7 +811,21 @@ mod auto {
         site.lock().unwrap().busy_responses = 1;
         let mut case = new_case(&server.url("/gros.bin"));
         let client = client();
-        let outcome = run_auto(&mut case, &client).await;
+        let (_, stop) = watch::channel(false);
+        let opts = Options {
+            measure_every: Duration::from_secs(1),
+            ..auto_opts()
+        };
+        let outcome = run(
+            &mut case.conn,
+            &client,
+            &case.task_id,
+            &opts,
+            stop,
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
         assert_completed(&case, &outcome, "gros.bin", &content(len as usize));
         assert_eq!(
             client.host_cap("127.0.0.1"),
