@@ -3,9 +3,12 @@ package org.aurodownloader
 import android.app.Application
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.util.Base64
 import android.util.Log
 import org.aurodownloader.engine.Downloads
@@ -59,22 +62,21 @@ class AuroApp : Application() {
      * Ajoute un téléchargement ; [done] reçoit l'erreur du moteur, ou `null`. Attend que le
      * dossier soit réglé ([chooseFolder]) : avant, le moteur n'a pas de dossier où écrire.
      */
-    fun add(url: String, done: (Throwable?) -> Unit = {}) {
-        val source = JSONObject().put("url", url.trim())
-        afterFolder {
-            engine.call("task.add", JSONObject().put("sources", JSONArray().put(source))) {
-                done(it.exceptionOrNull())
-            }
-        }
+    fun add(url: String, destDir: String? = null, done: (Throwable?) -> Unit = {}) {
+        addSource(JSONObject().put("url", url.trim()), destDir, done)
     }
 
     /** Ajoute un fichier `.torrent` (son contenu, envoyé en base64, SPEC §7.16). */
-    fun addTorrent(bytes: ByteArray, done: (Throwable?) -> Unit = {}) {
-        val source = JSONObject().put("torrent", Base64.encodeToString(bytes, Base64.NO_WRAP))
+    fun addTorrent(bytes: ByteArray, destDir: String? = null, done: (Throwable?) -> Unit = {}) {
+        addSource(JSONObject().put("torrent", Base64.encodeToString(bytes, Base64.NO_WRAP)), destDir, done)
+    }
+
+    /** `task.add` d'une source ; [destDir] : dossier choisi pour ce téléchargement, sinon celui des réglages. */
+    private fun addSource(source: JSONObject, destDir: String?, done: (Throwable?) -> Unit) {
+        val params = JSONObject().put("sources", JSONArray().put(source))
+        if (destDir != null) params.put("destDir", destDir)
         afterFolder {
-            engine.call("task.add", JSONObject().put("sources", JSONArray().put(source))) {
-                done(it.exceptionOrNull())
-            }
+            engine.call("task.add", params) { done(it.exceptionOrNull()) }
         }
     }
 
@@ -254,6 +256,95 @@ class AuroApp : Application() {
     fun defaultFolder(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AuroDownloader")
 
+    // ---------- Choix d'un dossier (décision de l'utilisateur du 2026-12-02) ----------
+    //
+    // Le sélecteur de dossiers du système (`ACTION_OPEN_DOCUMENT_TREE`) choisit ; le moteur
+    // écrit toujours par chemins ordinaires, sans permission spéciale. Android ne le permet
+    // que dans certains dossiers (sous « Download » et « Documents ») : un essai d'écriture
+    // le vérifie avant d'accepter le dossier.
+
+    /**
+     * Chemin du dossier qu'un arbre du sélecteur désigne ; `null` si son fournisseur n'est
+     * pas le stockage de l'appareil (Google Drive…) ou ne dit pas où il est.
+     */
+    fun folderOf(tree: Uri): File? {
+        val id = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
+        return when (tree.authority) {
+            EXTERNAL_STORAGE -> {
+                val root = volumeRoot(id.substringBefore(':')) ?: return null
+                val relative = id.substringAfter(':', "")
+                if (relative.isEmpty()) root else File(root, relative)
+            }
+            DOWNLOADS_PROVIDER -> when {
+                id.startsWith("raw:") -> File(id.removePrefix("raw:"))
+                id == "downloads" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    /** Racine d'un volume du stockage partagé : `primary`, ou l'identifiant d'une carte SD. */
+    private fun volumeRoot(volume: String): File? {
+        @Suppress("DEPRECATION")
+        if (volume.equals("primary", ignoreCase = true)) return Environment.getExternalStorageDirectory()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val storage = getSystemService(StorageManager::class.java)
+            return storage.storageVolumes.firstOrNull { it.uuid.equals(volume, ignoreCase = true) }?.directory
+        }
+        return File("/storage", volume).takeIf { it.isDirectory }
+    }
+
+    /**
+     * Où le sélecteur s'ouvre : le dossier [path] s'il est sur la mémoire de l'appareil
+     * (fournisseur du stockage, d'où un chemin se déduit), sinon `null`.
+     */
+    fun pickerStart(path: String?): Uri? {
+        @Suppress("DEPRECATION")
+        val root = Environment.getExternalStorageDirectory().path
+        if (path == null || !(path == root || path.startsWith("$root/"))) return null
+        return DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE, "primary:" + path.removePrefix(root).trimStart('/'))
+    }
+
+    /**
+     * Le dossier choisi par le sélecteur, s'il est accepté : chemin connu, créé au besoin,
+     * et un fichier `.part` d'essai écrit puis effacé (Android refuse ailleurs que sous
+     * « Download » et « Documents », et le type d'un `.part` hors de ces dossiers). Hors du
+     * fil principal ; [done] reçoit le chemin ou la raison du refus, sur le fil principal.
+     */
+    fun acceptFolder(tree: Uri, done: (Result<String>) -> Unit) {
+        val dir = folderOf(tree)
+        if (dir == null) {
+            done(Result.failure(Exception(getString(R.string.folder_unknown))))
+            return
+        }
+        Thread {
+            val result = runCatching {
+                if (!dir.isDirectory && !dir.mkdirs()) error(getString(R.string.folder_refused))
+                val probe = File(dir, ".auro-essai-${System.nanoTime()}.part")
+                try {
+                    probe.writeBytes(ByteArray(1))
+                } catch (e: Exception) {
+                    error(getString(R.string.folder_refused))
+                } finally {
+                    probe.delete()
+                }
+                dir.path
+            }
+            main.post { done(result) }
+        }.start()
+    }
+
+    /** Règle le dossier des nouveaux téléchargements (`downloads.dir`). */
+    fun setFolder(path: String, done: (Throwable?) -> Unit) = setSetting("downloads.dir", path, done)
+
+    /** Revient au dossier par défaut, `Download/AuroDownloader`, recréé au besoin. */
+    fun resetFolder(done: (Throwable?) -> Unit) {
+        val dir = defaultFolder()
+        if (!dir.mkdirs() && !dir.isDirectory) Log.e(TAG, "dossier par défaut impossible à créer")
+        setFolder(dir.path, done)
+    }
+
     /**
      * Un fichier écrit par son chemin n'entre pas de lui-même dans l'index des fichiers
      * d'Android (MediaStore) : sans cela, il manque aux recherches et aux fichiers récents
@@ -280,6 +371,9 @@ class AuroApp : Application() {
 
     companion object {
         const val TAG = "AuroDownloader"
+        /** Fournisseurs du sélecteur dont un dossier se traduit en chemin. */
+        private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
+        private const val DOWNLOADS_PROVIDER = "com.android.providers.downloads.documents"
 
         /** Plus gros fichier `.torrent` lu : celui du moteur, comparé par les tests de
          *  l'application de bureau (`opened.rs`, audit C29). */

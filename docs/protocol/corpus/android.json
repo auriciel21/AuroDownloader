@@ -6,6 +6,7 @@
     {"method": "sync.snapshot", "params": {}},
     {"method": "engine.setNetwork", "params": {"usable": true, "metered": false}},
     {"method": "task.add", "params": {"sources": [{"url": "${url:/android.bin}"}]}, "save": {"task": "/taskId"}},
+    {"method": "task.add", "params": {"sources": [{"url": "${url:/android-dossier.bin}"}], "destDir": "${dir}"}, "save": {"placed": "/taskId"}},
     {"method": "torrent.fetch", "params": {"url": "${url:/lot.torrent}"}},
     {"method": "task.add", "params": {"sources": [{"torrent": "${torrent}"}]}, "save": {"torrent": "/taskId"}},
     {"method": "task.get", "params": {"taskId": "${torrent}", "include": ["files"]}},
@@ -17,11 +18,12 @@
     {"method": "task.resume", "params": {"taskIds": ["${task}"]}},
     {"method": "task.cancel", "params": {"taskIds": ["${task}"], "deleteFiles": true}},
     {"method": "task.restart", "params": {"taskIds": ["${task}"]}, "expect": ["ok", "INVALID_STATE"]},
-    {"method": "task.remove", "params": {"taskIds": ["${task}", "${torrent}"], "deleteFiles": true}},
+    {"method": "task.remove", "params": {"taskIds": ["${task}", "${torrent}", "${placed}"], "deleteFiles": true}},
     {"method": "limits.set", "params": {"downloadBps": null}},
     {"method": "limits.set", "params": {"uploadBps": 50000}},
     {"method": "settings.get", "params": {}},
     {"method": "settings.set", "params": {"values": {"torrent.ratioLimit": 1}}},
+    {"method": "settings.set", "params": {"values": {"downloads.dir": "${dir}"}}},
     {"method": "engine.setNetwork", "params": {"usable": false, "metered": false}}
   ]
 }

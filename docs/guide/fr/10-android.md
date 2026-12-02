@@ -10,7 +10,9 @@ est pas.
 - **Partager** un lien depuis une autre application (navigateur, messagerie), ou **ouvrir**
   un lien magnet ou un fichier `.torrent` avec AuroDownloader : il est ajouté directement.
 
-Les fichiers vont dans `Download/AuroDownloader`, où les autres applications les voient.
+Les fichiers vont dans `Download/AuroDownloader`, où les autres applications les voient, ou
+dans le dossier choisi dans les Réglages. **Changer de dossier…**, dans la boîte d'ajout, en
+choisit un autre pour ce téléchargement seul.
 
 ## La liste et les détails
 
@@ -27,8 +29,12 @@ notifications au premier téléchargement.
 
 ## Réglages
 
-- **Dossier des téléchargements** (affiché : `Download/AuroDownloader`) et **Limite de débit
-  globale**.
+- **Dossier des téléchargements** (`Download/AuroDownloader` au départ) : **Changer de
+  dossier…** ouvre le sélecteur de dossiers d'Android, **Revenir au dossier par défaut** le
+  remet. Android ne laisse AuroDownloader écrire que dans un dossier sous `Download` ou
+  `Documents`, sur la mémoire de l'appareil ou une carte SD : un autre dossier, ou Google
+  Drive, est refusé avec la raison. Les téléchargements déjà ajoutés gardent leur dossier.
+- **Limite de débit globale**.
 - **Chercher l'empreinte à côté du fichier**, **Réserver la place de chaque fichier**.
 - **Wi-Fi seulement** : téléchargements seulement en Wi-Fi (ou Ethernet), jamais sur les
   données mobiles. Un Wi-Fi facturé, comme le partage de connexion d'un téléphone, compte

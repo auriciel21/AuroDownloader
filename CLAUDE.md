@@ -344,7 +344,8 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   l'environnement (`AURO_KEYSTORE`, `AURO_KEYSTORE_PASSWORD`, `AURO_KEY_ALIAS`,
   `AURO_KEY_PASSWORD`), jamais de clé dans le dépôt.
   `local.properties` (chemin du SDK, non versionné). `AuroApp` (moteur démarré une fois
-  par processus, dossier par défaut `Download/AuroDownloader`, indexation par
+  par processus, dossier par défaut `Download/AuroDownloader`, dossier choisi par le sélecteur
+  du système et traduit en chemin, essai d'écriture (`acceptFolder`, 2026-12-02), indexation par
   `MediaScannerConnection`, actions) ; `engine/` : `NativeEngine`, `EngineClient` (client
   JSON-RPC Kotlin), `Downloads` (état des tâches pour Compose, mêmes règles de révision que
   `ui/src/model.js`) ; `ui/` : `Screens` (liste, détails, réglages, ajout ; Material 3),

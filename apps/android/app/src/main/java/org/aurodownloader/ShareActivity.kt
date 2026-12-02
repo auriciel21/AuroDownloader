@@ -28,9 +28,9 @@ class ShareActivity : Activity() {
                 Toast.makeText(app, text, Toast.LENGTH_LONG).show()
             }
             when (val received = receivedOf(intent)) {
-                is Received.Link -> app.add(received.url, report)
+                is Received.Link -> app.add(received.url, done = report)
                 is Received.TorrentFile -> app.readTorrent(received.uri) { read ->
-                    read.fold({ app.addTorrent(it, report) }, report)
+                    read.fold({ app.addTorrent(it, done = report) }, report)
                 }
                 null -> {}
             }

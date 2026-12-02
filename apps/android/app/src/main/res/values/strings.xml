@@ -107,6 +107,13 @@
 
     <!-- Réglages -->
     <string name="folder">Dossier des téléchargements</string>
+    <string name="folder_change">Changer de dossier…</string>
+    <string name="folder_reset">Revenir au dossier par défaut</string>
+    <string name="folder_note">Un dossier sous « Download » ou « Documents », sur la mémoire de l\'appareil ou une carte SD : Android ne laisse pas AuroDownloader écrire ailleurs. Les téléchargements déjà ajoutés gardent leur dossier.</string>
+    <string name="folder_changed">Dossier des téléchargements : %1$s</string>
+    <string name="folder_unknown">Ce dossier n\'est ni sur la mémoire de l\'appareil ni sur une carte SD (Google Drive, par exemple) : AuroDownloader ne peut pas y écrire.</string>
+    <string name="folder_refused">Android ne laisse pas AuroDownloader écrire dans ce dossier. Choisissez un dossier sous « Download » ou « Documents ».</string>
+    <string name="save_in">Enregistrer dans</string>
     <string name="limit">Limite de débit globale</string>
     <string name="no_limit">Aucune limite</string>
     <string name="neighbor">Chercher l\'empreinte à côté du fichier (SHA256SUMS, .sha256…)</string>

@@ -72,7 +72,9 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -129,6 +131,10 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
     }
     var screen by rememberSaveable { mutableStateOf("list") }
     var adding by rememberSaveable { mutableStateOf(false) }
+    // Dossier de ce téléchargement-là, choisi dans la boîte d'ajout (`null` : celui des
+    // réglages), et la raison d'un dossier refusé, montrée dans la boîte.
+    var addFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var addFolderError by rememberSaveable { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -152,7 +158,11 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             snackbar = snackbar,
             details = { screen = "details:$it" },
             settings = { screen = "settings" },
-            add = { adding = true },
+            add = {
+                addFolder = null
+                addFolderError = ""
+                adding = true
+            },
             report = report,
         )
     }
@@ -166,19 +176,36 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
     // Fichier `.torrent` choisi par le sélecteur du système (étape 5e). Les fournisseurs ne
     // connaissent pas tous son type : tous les fichiers sont proposés, le contenu est vérifié.
     val pickTorrent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, added) }, report) }
+        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, addFolder, added) }, report) }
+    }
+    val pickAddFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) {
+            app.acceptFolder(tree) { result ->
+                result.fold(
+                    {
+                        addFolder = it
+                        addFolderError = ""
+                    },
+                    { addFolderError = it.message ?: "" },
+                )
+            }
+        }
     }
     if (adding) {
+        val folder = addFolder ?: app.downloads.settings["downloads.dir"]?.toString() ?: ""
         AddDialog(
             dismiss = { adding = false },
             confirm = { url ->
                 adding = false
-                app.add(url, added)
+                app.add(url, addFolder, added)
             },
             chooseTorrent = {
                 adding = false
                 pickTorrent.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
             },
+            folder = folder,
+            folderError = addFolderError,
+            changeFolder = { pickAddFolder.launch(app.pickerStart(folder)) },
         )
     }
 }
@@ -569,7 +596,21 @@ private fun Fact(label: Int, value: String) {
 @Composable
 private fun SettingsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit, report: (Throwable?) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val settings = app.downloads.settings
+    val folder = settings["downloads.dir"]?.toString() ?: ""
+    val folderSet: (Throwable?) -> Unit = { error ->
+        if (error != null) {
+            report(error)
+        } else {
+            val now = app.downloads.settings["downloads.dir"]?.toString() ?: ""
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.folder_changed, now)) }
+        }
+    }
+    // Dossier des nouveaux téléchargements, choisi par le sélecteur du système (2026-12-02).
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) app.acceptFolder(tree) { result -> result.fold({ app.setFolder(it, folderSet) }, report) }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -585,7 +626,21 @@ private fun SettingsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -
         },
     ) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Fact(R.string.folder, settings["downloads.dir"]?.toString() ?: "")
+            Fact(R.string.folder, folder)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { pickFolder.launch(app.pickerStart(folder)) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.folder_change))
+            }
+            if (folder != app.defaultFolder().path) {
+                TextButton(onClick = { app.resetFolder(folderSet) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.folder_reset))
+                }
+            }
+            Text(
+                stringResource(R.string.folder_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.limit), style = MaterialTheme.typography.titleSmall)
             Column(Modifier.selectableGroup()) {
@@ -703,9 +758,20 @@ private fun Toggle(label: String, note: String, on: Boolean, change: (Boolean) -
     }
 }
 
-/** Boîte « Ajouter » : une adresse http(s), ftp(s) ou sftp, un lien magnet, ou un fichier `.torrent` choisi. */
+/**
+ * Boîte « Ajouter » : une adresse http(s), ftp(s) ou sftp, un lien magnet, ou un fichier
+ * `.torrent` choisi ; [folder] : où il s'enregistrera, que [changeFolder] change pour ce
+ * téléchargement seul ; [folderError] : pourquoi le dossier choisi a été refusé.
+ */
 @Composable
-private fun AddDialog(dismiss: () -> Unit, confirm: (String) -> Unit, chooseTorrent: () -> Unit) {
+private fun AddDialog(
+    dismiss: () -> Unit,
+    confirm: (String) -> Unit,
+    chooseTorrent: () -> Unit,
+    folder: String,
+    folderError: String,
+    changeFolder: () -> Unit,
+) {
     var url by rememberSaveable { mutableStateOf("") }
     var wrong by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
@@ -730,6 +796,18 @@ private fun AddDialog(dismiss: () -> Unit, confirm: (String) -> Unit, chooseTorr
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Fact(R.string.save_in, folder)
+                OutlinedButton(onClick = changeFolder, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.folder_change))
+                }
+                // Zone annoncée présente d'avance, vide sans refus (docs/ACCESSIBILITE.md).
+                Text(
+                    folderError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = chooseTorrent, modifier = Modifier.fillMaxWidth()) {

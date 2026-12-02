@@ -10,7 +10,9 @@ there.
 - **Share** a link from another application (browser, messaging), or **open** a magnet link
   or a `.torrent` file with AuroDownloader: it is added directly.
 
-Files go to `Download/AuroDownloader`, where other applications see them.
+Files go to `Download/AuroDownloader`, where other applications see them, or to the folder
+chosen in the Settings. **Change folder…**, in the add dialog, chooses another one for that
+download only.
 
 ## The list and the details
 
@@ -25,7 +27,12 @@ A download goes on when the application is closed: a notification shows the prog
 
 ## Settings
 
-- **Download folder** (shown: `Download/AuroDownloader`) and **Global speed limit**.
+- **Download folder** (`Download/AuroDownloader` at first): **Change folder…** opens
+  Android's folder picker, **Back to the default folder** restores it. Android lets
+  AuroDownloader write only to a folder under `Download` or `Documents`, on the device's
+  storage or an SD card: another folder, or Google Drive, is refused with the reason.
+  Downloads already added keep their folder.
+- **Global speed limit**.
 - **Look for the checksum next to the file**, **Reserve each file's space from the start**.
 - **Wi-Fi only**: downloads only over Wi-Fi (or Ethernet), never over mobile data. A metered
   Wi-Fi, such as a phone hotspot, counts as Wi-Fi.

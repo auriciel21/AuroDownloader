@@ -92,6 +92,13 @@
     <string name="progress_of">Progress of %1$s</string>
 
     <string name="folder">Download folder</string>
+    <string name="folder_change">Change folder…</string>
+    <string name="folder_reset">Back to the default folder</string>
+    <string name="folder_note">A folder under “Download” or “Documents”, on the device\'s storage or an SD card: Android does not let AuroDownloader write elsewhere. Downloads already added keep their folder.</string>
+    <string name="folder_changed">Download folder: %1$s</string>
+    <string name="folder_unknown">This folder is neither on the device\'s storage nor on an SD card (Google Drive, for instance): AuroDownloader cannot write there.</string>
+    <string name="folder_refused">Android does not let AuroDownloader write to this folder. Choose a folder under “Download” or “Documents”.</string>
+    <string name="save_in">Save in</string>
     <string name="limit">Global speed limit</string>
     <string name="no_limit">No limit</string>
     <string name="neighbor">Look for the checksum next to the file (SHA256SUMS, .sha256…)</string>
