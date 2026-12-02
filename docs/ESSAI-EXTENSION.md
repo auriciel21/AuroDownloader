@@ -130,21 +130,30 @@ Chrome repasseront à la porte de la phase 5.
 
 ## 6. Filtre par type (2026-12-02)
 
-Options de l'extension, « Types de fichiers confiés ». Fichiers d'essai (Debian, plus de
-1 Mio) : l'archive `https://deb.debian.org/debian/dists/stable/main/Contents-all.gz` et le
-document `https://www.debian.org/doc/manuals/debian-reference/debian-reference.en.pdf`.
-Ouvrir chaque adresse dans un onglet ; ce qui arrive dans AuroDownloader peut y être
-retiré aussitôt. Sous Chrome et Edge, le tri attend le nom du fichier : quelques dixièmes
+Options de l'extension, « Types de fichiers confiés », avec « Seulement à partir de » à 0
+pendant les essais (remis à 1 à l'essai 22). Fichiers d'essai (Debian) : l'archive
+`https://deb.debian.org/debian/dists/stable/main/Contents-all.gz` (36 Mio) et le document
+`https://www.debian.org/doc/manuals/debian-reference/debian-reference.en.epub` (330 Kio).
+Pas de PDF : un lecteur de PDF (celui du navigateur, ou l'extension Adobe Acrobat) l'ouvre
+au lieu de le télécharger, et son propre bouton d'enregistrement passe par une adresse
+`blob:` qu'AuroDownloader ne peut pas relire (laissée au navigateur, comme prévu). Ouvrir
+chaque adresse dans un onglet ; ce qui arrive dans AuroDownloader peut y être retiré
+aussitôt. Sous Chrome et Edge, le tri attend le nom du fichier : quelques dixièmes
 de seconde, jusqu'à 3 s si « Demander où enregistrer » est activé.
 
 | N° | Essai | Ce qu'il faut faire | Résultat attendu |
 | --- | --- | --- | --- |
 | 18 | Par défaut | Options : « Tous les types » est coché, « Types choisis » est grisé | Les deux fichiers vont à AuroDownloader |
-| 19 | Seulement | « Seulement les types choisis », cocher « Archives » | L'archive va à AuroDownloader ; le PDF reste au navigateur |
-| 20 | Tous sauf | « Tous sauf les types choisis », décocher « Archives », cocher « Documents » | Le PDF reste au navigateur ; l'archive va à AuroDownloader |
-| 21 | Extension écrite | « Seulement les types choisis », tout décocher : l'avertissement « Aucun type choisi… » s'affiche ; écrire `pdf` dans « Autres extensions », quitter le champ | L'avertissement disparaît ; le PDF va à AuroDownloader ; l'archive reste au navigateur |
-| 22 | Retour | Remettre « Tous les types » et vider « Autres extensions » | Comme l'essai 18 |
+| 19 | Seulement | « Seulement les types choisis », cocher « Archives » | L'archive va à AuroDownloader ; l'EPUB reste au navigateur |
+| 20 | Tous sauf | « Tous sauf les types choisis », décocher « Archives », cocher « Documents » | L'EPUB reste au navigateur ; l'archive va à AuroDownloader |
+| 21 | Extension écrite | « Seulement les types choisis », tout décocher : l'avertissement « Aucun type choisi… » s'affiche ; écrire `epub` dans « Autres extensions », quitter le champ | L'avertissement disparaît ; l'EPUB va à AuroDownloader ; l'archive reste au navigateur |
+| 22 | Retour | Remettre « Tous les types », vider « Autres extensions », taille minimale à 1 ; fermer et rouvrir les options | Les réglages sont retenus ; comportement de l'essai 18 |
 
 Avec un lecteur d'écran : les trois choix se lisent comme un groupe « Types de fichiers
 confiés », les cases comme un groupe « Types choisis », et l'avertissement de l'essai 21
 est annoncé.
+
+Résultat : 2026-12-03, essais 18 à 22 validés par l'utilisateur sous Chrome, et l'essai 19
+sous Edge et sous Firefox 161 (extension du dépôt, application installée 0.1.0). Firefox
+donne le nom du fichier dès la création du téléchargement, Chrome et Edge après : les deux
+chemins du tri sont donc essayés. Essai avec un lecteur d'écran non fait.
