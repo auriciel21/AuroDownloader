@@ -40,6 +40,8 @@ pub struct RpcError {
     pub code: i64,
     pub data_code: &'static str,
     pub message: String,
+    /// Champs ajoutés à `data`, après `code` (`entry` de `ALREADY_DOWNLOADED`).
+    pub extra: Option<serde_json::Map<String, Value>>,
 }
 
 impl RpcError {
@@ -48,6 +50,7 @@ impl RpcError {
             code,
             data_code,
             message: message.into(),
+            extra: None,
         }
     }
 
@@ -85,7 +88,12 @@ impl RpcError {
     }
 
     fn to_json(&self) -> Value {
-        json!({"code": self.code, "message": self.message, "data": {"code": self.data_code}})
+        let mut data = serde_json::Map::new();
+        data.insert("code".into(), json!(self.data_code));
+        for (key, value) in self.extra.iter().flatten() {
+            data.insert(key.clone(), value.clone());
+        }
+        json!({"code": self.code, "message": self.message, "data": data})
     }
 }
 
@@ -127,6 +135,7 @@ impl From<EngineError> for RpcError {
             EngineError::PluginNotFound(_) => Self::new(-32035, "PLUGIN_NOT_FOUND", message),
             EngineError::PluginChoice(_) => Self::new(-32036, "PLUGIN_CHOICE", message),
             EngineError::CrawlBusy(_) => Self::new(-32038, "CRAWL_BUSY", message),
+            EngineError::AlreadyDownloaded(_) => Self::new(-32041, "ALREADY_DOWNLOADED", message),
             EngineError::Store(_) | EngineError::DeleteFile { .. } | EngineError::Stopped => {
                 Self::internal(message)
             }
@@ -211,6 +220,9 @@ pub fn task_json(t: &TaskRow) -> Value {
         "publicOnly": t.public_only,
         // Préparée en suivant une redirection de HTTPS vers HTTP (SPEC §8.1).
         "insecureRedirect": t.insecure_redirect,
+        // Entrée de la bibliothèque de même nom et de même taille, trouvée à la préparation
+        // (F-46, SPEC §7.23, depuis le 2026-12-03).
+        "duplicateOf": t.duplicate_of,
         "checksum": checksum_json(t.checksum.as_ref(), t.checksum_source.as_deref()),
     })
 }

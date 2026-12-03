@@ -17,6 +17,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 pub struct EngineRefused {
     pub code: String,
     pub message: String,
+    /// Tout `data` de l'erreur (`entry` d'`ALREADY_DOWNLOADED`, F-46).
+    pub data: Value,
 }
 
 /// Ouverture d'une session : nom du client et portée gardée (SPEC §6.3, §6.9).
@@ -108,6 +110,7 @@ impl Rpc {
                         .unwrap_or("INTERNAL_ERROR")
                         .to_owned(),
                     message: error["message"].as_str().unwrap_or("erreur").to_owned(),
+                    data: error["data"].clone(),
                 }
                 .into());
             }

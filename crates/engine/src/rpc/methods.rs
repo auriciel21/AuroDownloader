@@ -1416,6 +1416,7 @@ async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             max_connections,
             speed_limit_bps: p.limit("speedLimitBps")?.flatten(),
             start_paused: p.bool("startPaused")?,
+            check_duplicate: p.bool("checkDuplicate")?,
             idempotency_key,
             headers: p.string_map("headers")?,
             file_name: p.str("fileName")?,
@@ -1435,8 +1436,23 @@ async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             // (SPEC §7.20).
             no_plugin: matches!(p.get("plugin"), Some(Value::Bool(false))),
         })
-        .await?;
+        .await
+        .map_err(|e| add_error(ctx, e))?;
     Ok(json!({"taskId": task_id}))
+}
+
+/// Erreur d'un ajout : `ALREADY_DOWNLOADED` porte l'entrée de la bibliothèque trouvée
+/// (`data.entry`), pour une connexion qui peut la lire (portée `read`, SPEC §6.9).
+fn add_error(ctx: &Ctx, e: EngineError) -> RpcError {
+    let entry = match &e {
+        EngineError::AlreadyDownloaded(h) if ctx.scope.allows(Scope::Read) => Some(history_json(h)),
+        _ => None,
+    };
+    let mut error = RpcError::from(e);
+    if let Some(entry) = entry {
+        error.extra = Some(serde_json::Map::from_iter([("entry".to_owned(), entry)]));
+    }
+    error
 }
 
 /// Profondeur d'un `subDir`, au plus.
@@ -2282,6 +2298,8 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         host: p.str("host")?,
         types,
         states,
+        duplicates: p.bool("duplicates")?,
+        sha256: p.str("sha256")?,
         before: p.i64("before")?,
         cursor,
         limit,

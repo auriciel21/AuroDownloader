@@ -789,7 +789,14 @@ async fn rules_are_managed_and_auto_follows_them() {
     std::fs::create_dir_all(&here).unwrap();
     ok(
         &ep,
-        &["get", &site.url("/photo.png"), "-o", here.to_str().unwrap()],
+        // Déjà dans la bibliothèque (F-46) : --force pour la télécharger de nouveau.
+        &[
+            "get",
+            &site.url("/photo.png"),
+            "-o",
+            here.to_str().unwrap(),
+            "--force",
+        ],
     )
     .await;
     assert!(here.join("photo.png").is_file());
@@ -1066,6 +1073,60 @@ async fn refusals_addresses_and_exit_codes() {
         let (status, stderr) = ended(child).await;
         assert_eq!(status, Some(130), "{stderr}");
     }
+    auro_engine::testing::stop(&engine).await;
+}
+
+/// Déjà téléchargé (F-46, SPEC §7.23) : la même adresse est refusée (code 1), avec le
+/// fichier et `--force` ; `--force` la télécharge ; un fichier de même nom et de même taille
+/// venu d'une autre adresse s'arrête avant de télécharger ; `auro history --duplicates`
+/// montre les copies.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn already_downloaded_files_are_refused_unless_forced() {
+    use std::sync::{Arc, Mutex};
+
+    use auro_engine::testing::{FileSite, serve_file};
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, ep) = serve(dir.path(), "doublons", Options::default()).await;
+    let site = serve_file(Arc::new(Mutex::new(FileSite::new(4096))));
+    let dest = dir.path().join("dl");
+    std::fs::create_dir_all(&dest).unwrap();
+    let dest = dest.to_str().unwrap();
+    let url = site.url("/doc.pdf");
+    ok(&ep, &["get", &url, "-o", dest]).await;
+
+    let out = auro(&ep, &["get", &url, "-o", dest]).await;
+    let (stdout, stderr) = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{stdout}
+{stderr}"
+    );
+    assert!(
+        stderr.contains("déjà dans la bibliothèque") && stderr.contains("--force"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("doc.pdf"), "{stderr}");
+    ok(&ep, &["get", &url, "-o", dest, "--force"]).await;
+
+    let out = auro(&ep, &["get", &site.url("/copie/doc.pdf"), "-o", dest]).await;
+    let (stdout, stderr) = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{stdout}
+{stderr}"
+    );
+    assert!(
+        stderr.contains("même nom et de même taille") && stderr.contains("auro resume"),
+        "{stderr}"
+    );
+
+    let shown = ok(&ep, &["history", "--duplicates"]).await;
+    assert!(
+        shown.contains("doc.pdf") && shown.contains("doc (1).pdf"),
+        "{shown}"
+    );
     auro_engine::testing::stop(&engine).await;
 }
 

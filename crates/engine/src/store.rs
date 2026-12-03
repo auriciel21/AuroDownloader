@@ -202,34 +202,63 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0024_history_kind.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 25,
+        name: "duplicates",
+        sql: include_str!("../migrations/0025_duplicates.sql"),
+        rebuild: Some(rebuild_tasks_for_duplicates),
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
 const KIND_CHECK_BEFORE: &str = "CHECK (kind IN ('http','ftp','torrent','media'))";
 const KIND_CHECK_AFTER: &str = "CHECK (kind IN ('http','ftp','torrent','media','site'))";
 
-/// Migration 18 : `tasks.kind` reçoit `site`. SQLite ne change pas une contrainte : la
-/// table est refaite d'après son propre texte (colonnes ajoutées comprises, dans le même
-/// ordre), copiée, l'ancienne effacée, la nouvelle renommée, puis ses index et ses
-/// déclencheurs refaits. Les clés étrangères sont coupées par l'appelant : effacer
-/// `tasks` n'efface rien des tables qui la référencent.
+/// Contrainte de `tasks.pause_reason` avant la migration 25, et après (F-46, SPEC §7.23).
+const PAUSE_CHECK_BEFORE: &str =
+    "CHECK (pause_reason IN ('user','schedule','disk_full','network','file_changed'))";
+const PAUSE_CHECK_AFTER: &str =
+    "CHECK (pause_reason IN ('user','schedule','disk_full','network','file_changed','duplicate'))";
+
+/// Migration 18 : `tasks.kind` reçoit `site`.
 fn rebuild_tasks_for_sites(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    rebuild_tasks(tx, 18, KIND_CHECK_BEFORE, KIND_CHECK_AFTER)
+}
+
+/// Migration 25 : `tasks.pause_reason` reçoit `duplicate`.
+fn rebuild_tasks_for_duplicates(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    rebuild_tasks(tx, 25, PAUSE_CHECK_BEFORE, PAUSE_CHECK_AFTER)
+}
+
+/// Remplace la contrainte `before` de `tasks` par `after`. SQLite ne change pas une
+/// contrainte : la table est refaite d'après son propre texte (colonnes ajoutées comprises,
+/// dans le même ordre), copiée, l'ancienne effacée, la nouvelle renommée, puis ses index et
+/// ses déclencheurs refaits. Les clés étrangères sont coupées par l'appelant : effacer
+/// `tasks` n'efface rien des tables qui la référencent.
+fn rebuild_tasks(
+    tx: &rusqlite::Transaction<'_>,
+    version: i64,
+    before: &str,
+    after: &str,
+) -> Result<(), StoreError> {
     let sql: String = tx.query_row(
         "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'tasks'",
         [],
         |r| r.get(0),
     )?;
-    let head = "CREATE TABLE tasks (";
-    if !sql.starts_with(head) || sql.matches(KIND_CHECK_BEFORE).count() != 1 {
-        return Err(StoreError::BadValue(
-            "table tasks inattendue : migration 18 impossible".into(),
-        ));
-    }
-    let new_sql = sql.replacen(head, "CREATE TABLE tasks_new (", 1).replacen(
-        KIND_CHECK_BEFORE,
-        KIND_CHECK_AFTER,
-        1,
-    );
+    // Une table déjà refaite (migration 18) porte son nom entre guillemets : SQLite récrit
+    // ainsi le texte d'une table renommée.
+    let head = ["CREATE TABLE tasks (", "CREATE TABLE \"tasks\" ("]
+        .into_iter()
+        .find(|head| sql.starts_with(head));
+    let Some(head) = head.filter(|_| sql.matches(before).count() == 1) else {
+        return Err(StoreError::BadValue(format!(
+            "table tasks inattendue : migration {version} impossible"
+        )));
+    };
+    let new_sql = sql
+        .replacen(head, "CREATE TABLE tasks_new (", 1)
+        .replacen(before, after, 1);
     let mut stmt = tx.prepare(
         "SELECT sql FROM sqlite_schema
          WHERE tbl_name = 'tasks' AND type IN ('index', 'trigger') AND sql IS NOT NULL
@@ -693,6 +722,54 @@ pub(crate) mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    /// Migration 25 (F-46, SPEC §7.23) : `tasks` refaite pour la cause de pause
+    /// `duplicate` sur une base remplie. Toutes les lignes restent, les index aussi, les clés
+    /// étrangères sont appliquées ; une cause inconnue reste refusée.
+    #[test]
+    fn migration_25_lets_a_task_pause_as_a_duplicate_and_keeps_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        let (before_rows, before_indexes) = {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..24]).unwrap();
+            let queue = tasks::ensure_queue(&conn, "default").unwrap();
+            fill_every_table_that_references_tasks(&conn, &queue);
+            (rows_of_every_table(&conn), task_indexes(&conn))
+        };
+        let conn = open(&path).unwrap();
+        assert_eq!(current_version(&conn).unwrap(), latest());
+        assert!(dir.path().join("auro.db.bak-v24").exists());
+        assert_eq!(rows_of_every_table(&conn), before_rows);
+        assert_eq!(task_indexes(&conn), before_indexes);
+        let broken: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+        conn.execute(
+            "UPDATE tasks SET state = 'paused', pause_reason = 'duplicate' WHERE id = 't1'",
+            [],
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "UPDATE tasks SET pause_reason = 'autre' WHERE id = 't1'",
+                []
+            )
+            .is_err()
+        );
+        let (check, of): (i64, Option<String>) = conn
+            .query_row(
+                "SELECT check_duplicate, duplicate_of FROM tasks WHERE id = 't1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((check, of), (0, None));
     }
 
     /// Migration 18 (SPEC §7.18 ter) : `tasks` refaite pour la sorte `site` sur une base

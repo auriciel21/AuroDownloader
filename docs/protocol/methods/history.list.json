@@ -59,6 +59,14 @@
             ]
           }
         },
+        "duplicates": {
+          "description": "Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre (F-46, depuis le 2026-12-03).",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "Seulement les entrées de cette SHA-256, casse ignorée : les copies d'un même fichier (F-46, depuis le 2026-12-03).",
+          "type": "string"
+        },
         "before": {
           "type": "integer"
         },

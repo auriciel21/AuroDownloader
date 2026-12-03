@@ -8,7 +8,7 @@ auro\-get \- Télécharge un fichier et suit l\*(Aqavancement (Ctrl\-C met la t�
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro get\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-auto\fR] [\fB\-c\fR|\fB\-\-connections\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-ca\-cert\fR] [\fB\-l\fR|\fB\-\-limit\fR] [\fB\-H\fR|\fB\-\-header\fR] [\fB\-\-checksum\fR] [\fB\-m\fR|\fB\-\-mirror\fR] [\fB\-\-select\fR] <\fIURL\fR> 
+\fBauro get\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-auto\fR] [\fB\-c\fR|\fB\-\-connections\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-ca\-cert\fR] [\fB\-l\fR|\fB\-\-limit\fR] [\fB\-H\fR|\fB\-\-header\fR] [\fB\-\-checksum\fR] [\fB\-m\fR|\fB\-\-mirror\fR] [\fB\-\-select\fR] [\fB\-\-force\fR] <\fIURL\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -55,6 +55,9 @@ Miroir du même fichier, à répéter (voir `add`)
 .TP
 \fB\-\-select\fR \fI<RANGS>\fR
 Fichiers d\*(Aqun Metalink à ajouter : « 0,2\-4 » (rangs montrés par auro metalink) ; tous sinon
+.TP
+\fB\-\-force\fR
+Même si l\*(Aqadresse, ou un fichier de même nom et de même taille, est déjà dans la bibliothèque (sinon : refusée, ou arrêtée avant de télécharger)
 .TP
 <\fIURL\fR>
 Adresse HTTP(S) ou FTP(S), lien magnet, fichier .torrent, ou fichier Metalink

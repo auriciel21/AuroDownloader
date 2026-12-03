@@ -24,6 +24,12 @@ auro refresh <id> <nouvelle-adresse>
 Sans `-o`, `auro add` télécharge dans le dossier courant ; `--auto` laisse les
 [règles de rangement](07-organisation.md#règles-de-rangement) choisir.
 
+`auro add` et `auro get` refusent une adresse déjà téléchargée (elle est dans la
+[bibliothèque](07-organisation.md#bibliothèque)) et disent où se trouve le fichier ; un
+fichier de même nom et de même taille venu d'une autre adresse reste en pause avant de
+télécharger (`auro resume <id>` pour le télécharger quand même). `--force` télécharge sans
+vérifier.
+
 ## Plus loin
 
 ```
@@ -44,6 +50,7 @@ auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque e
 auro history edit 4f2a9c1e --tags linux,iso --note "Notice d'origine"
 auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié
+auro history --duplicates   # fichiers de même empreinte téléchargés plusieurs fois
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

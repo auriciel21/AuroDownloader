@@ -98,6 +98,13 @@ téléchargement.
   Recherche de la liste (étape 8.3c) : champ `ls-query` de l'en-tête, Ctrl+F, `matchesSearch`
   et `fold` de `model.js` (`TaskStore.list(…, query)`), lien `ls-library` vers la bibliothèque
   (101 entrées demandées au plus : `history.list` ne compte pas).
+  Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
+  cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
+  `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
+  `ALREADY_DOWNLOADED` avec `data.entry` selon la portée : `RpcError::extra`), pause à la
+  préparation (`transfer::execute`, `store::history::same_file`,
+  `store::tasks::pause_as_duplicate`), filtres `duplicates` et `sha256` ; CLI `--force`,
+  `auro history --duplicates`.
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

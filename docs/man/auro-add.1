@@ -8,7 +8,7 @@ auro\-add \- Ajoute des téléchargements au moteur, sans attendre
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-auto\fR] [\fB\-c\fR|\fB\-\-connections\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-ca\-cert\fR] [\fB\-l\fR|\fB\-\-limit\fR] [\fB\-\-paused\fR] [\fB\-H\fR|\fB\-\-header\fR] [\fB\-\-checksum\fR] [\fB\-m\fR|\fB\-\-mirror\fR] [\fB\-\-select\fR] [\fB\-\-no\-plugin\fR] <\fIURLS\fR> 
+\fBauro add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-auto\fR] [\fB\-c\fR|\fB\-\-connections\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-ca\-cert\fR] [\fB\-l\fR|\fB\-\-limit\fR] [\fB\-\-paused\fR] [\fB\-H\fR|\fB\-\-header\fR] [\fB\-\-checksum\fR] [\fB\-m\fR|\fB\-\-mirror\fR] [\fB\-\-select\fR] [\fB\-\-no\-plugin\fR] [\fB\-\-force\fR] <\fIURLS\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -61,6 +61,9 @@ Fichiers d\*(Aqun Metalink à ajouter : « 0,2\-4 » (rangs montrés par auro me
 .TP
 \fB\-\-no\-plugin\fR
 L\*(Aqadresse telle quelle, même si un plugin prend son site en charge
+.TP
+\fB\-\-force\fR
+Même si l\*(Aqadresse, ou un fichier de même nom et de même taille, est déjà dans la bibliothèque (sinon : refusée, ou arrêtée avant de télécharger)
 .TP
 <\fIURLS\fR>
 Adresses HTTP(S) ou FTP(S), liens magnet, fichiers .torrent, ou fichiers Metalink (.meta4, .metalink : une tâche par fichier décrit)

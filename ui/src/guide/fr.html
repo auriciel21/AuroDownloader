@@ -239,6 +239,7 @@ auro remove &lt;id&gt;… ; auro restart &lt;id&gt;… --delete-files
 auro move &lt;id&gt; -o &lt;dossier&gt; -n &lt;nom&gt;
 auro refresh &lt;id&gt; &lt;nouvelle-adresse&gt;</code></pre>
 <p>Sans <code>-o</code>, <code>auro add</code> télécharge dans le dossier courant ; <code>--auto</code> laisse les <a href="#guide-07-organisation-règles-de-rangement">règles de rangement</a> choisir.</p>
+<p><code>auro add</code> et <code>auro get</code> refusent une adresse déjà téléchargée (elle est dans la <a href="#guide-07-organisation-bibliothèque">bibliothèque</a>) et disent où se trouve le fichier ; un fichier de même nom et de même taille venu d'une autre adresse reste en pause avant de télécharger (<code>auro resume &lt;id&gt;</code> pour le télécharger quand même). <code>--force</code> télécharge sans vérifier.</p>
 <h3 id="guide-12-ligne-de-commande-plus-loin" tabindex="-1">Plus loin</h3>
 <pre><code>auro add &lt;adresse&gt; --checksum sha256:&lt;hex&gt;          # empreinte attendue
 auro get &lt;adresse&gt; --mirror &lt;adresse&gt;…              # miroirs
@@ -257,6 +258,7 @@ auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque e
 auro history edit 4f2a9c1e --tags linux,iso --note &quot;Notice d'origine&quot;
 auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié
+auro history --duplicates   # fichiers de même empreinte téléchargés plusieurs fois
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

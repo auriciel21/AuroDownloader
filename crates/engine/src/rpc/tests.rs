@@ -5875,3 +5875,78 @@ async fn projects_are_set_announced_run_and_removed() {
     );
     crate::testing::stop(&engine).await;
 }
+
+/// « Déjà téléchargé » et doublons par le protocole (F-46, SPEC §7.23) : `checkDuplicate`
+/// refuse une adresse déjà téléchargée avec `ALREADY_DOWNLOADED` et l'entrée (`data.entry`),
+/// que seule une connexion qui peut lire reçoit ; la pause `duplicate` porte `duplicateOf` ;
+/// `history.list` donne les doublons et les copies d'une empreinte.
+#[tokio::test]
+async fn already_downloaded_files_and_duplicates_through_the_protocol() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site(64 * 1024);
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let add = |path: &str, check: bool| {
+        json!({"sources": [{"url": server.url(path)}], "destDir": dir_text(dir.path()),
+               "checkDuplicate": check})
+    };
+    let id = c.result("task.add", add("/doc.pdf", true)).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == json!(id) && p["to"] == "completed"
+    })
+    .await;
+
+    // La même adresse : refusée, avec l'entrée.
+    let reply = c.call("task.add", add("/doc.pdf", true)).await;
+    assert_eq!(reply["error"]["code"], -32041, "{reply}");
+    assert_eq!(reply["error"]["data"]["code"], "ALREADY_DOWNLOADED");
+    let entry = &reply["error"]["data"]["entry"];
+    assert_eq!(entry["displayName"], "doc.pdf", "{reply}");
+    assert_eq!(entry["taskId"], json!(id));
+    let entry_id = entry["historyId"].as_str().unwrap().to_owned();
+    // Une connexion qui ne peut qu'ajouter : le code, sans l'entrée.
+    let mut relay = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("add");
+    relay.result("engine.hello", params).await;
+    let reply = relay.call("task.add", add("/doc.pdf", true)).await;
+    assert_eq!(reply["error"]["data"]["code"], "ALREADY_DOWNLOADED");
+    assert!(reply["error"]["data"].get("entry").is_none(), "{reply}");
+
+    // Même nom et même taille, autre adresse : pause `duplicate`, puis « Reprendre ».
+    let other = c.result("task.add", add("/copie/doc.pdf", true)).await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let paused = c
+        .notification("task.stateChanged", |p| {
+            p["taskId"] == json!(other) && p["to"] == "paused"
+        })
+        .await;
+    assert_eq!(paused["pauseReason"], "duplicate", "{paused}");
+    let got = c.result("task.get", json!({"taskId": other})).await;
+    assert_eq!(got["duplicateOf"], json!(entry_id), "{got}");
+    c.result("task.resume", json!({"taskIds": [other]})).await;
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == json!(other) && p["to"] == "completed"
+    })
+    .await;
+
+    // Doublons : les deux copies, de même empreinte ; une empreinte donnée : ses copies.
+    let dups = c.result("history.list", json!({"duplicates": true})).await;
+    let items = dups["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{dups}");
+    let sha = items[0]["sha256"].as_str().unwrap().to_owned();
+    assert!(items.iter().all(|h| h["sha256"] == json!(sha)));
+    let copies = c
+        .result("history.list", json!({"sha256": sha.to_uppercase()}))
+        .await;
+    assert_eq!(copies["items"].as_array().unwrap().len(), 2, "{copies}");
+    crate::testing::stop(&engine).await;
+}

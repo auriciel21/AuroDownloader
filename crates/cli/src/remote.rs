@@ -75,6 +75,8 @@ pub struct AddOptions<'a> {
     pub select: Option<&'a [u32]>,
     /// L'adresse telle quelle, même si un plugin prend son site en charge (SPEC §7.20).
     pub no_plugin: bool,
+    /// Sans vérifier la bibliothèque (`--force`) ; sinon `checkDuplicate` (F-46, SPEC §7.23).
+    pub force: bool,
 }
 
 /// Taille maximale d'un fichier Metalink lu par la CLI : celle du moteur (SPEC §7.7,
@@ -264,6 +266,10 @@ async fn add_one(rpc: &mut Rpc, url: &str, opts: &AddOptions<'_>) -> Result<Stri
     if opts.no_plugin {
         params["plugin"] = json!(false);
     }
+    // Déjà dans la bibliothèque (F-46) : refusée, ou arrêtée à sa préparation, sauf --force.
+    if !opts.force {
+        params["checkDuplicate"] = json!(true);
+    }
     if let Some(queue) = opts.queue {
         params["queueId"] = json!(queue_id(rpc, queue).await?);
     }
@@ -292,6 +298,23 @@ fn tools_hint(e: anyhow::Error) -> anyhow::Error {
     match e.downcast_ref::<EngineRefused>() {
         Some(r) if r.code == "TOOLS_MISSING" => {
             e.context("outils de la vidéo absents : auro video tools --install")
+        }
+        // Déjà téléchargée (F-46) : où et quand, et comment la télécharger de nouveau.
+        Some(r) if r.code == "ALREADY_DOWNLOADED" => {
+            let entry = &r.data["entry"];
+            let place = entry["finalPath"]
+                .as_str()
+                .map(|p| format!(" ({p})"))
+                .unwrap_or_default();
+            let missing = if entry["present"] == json!(false) {
+                ", fichier introuvable depuis"
+            } else {
+                ""
+            };
+            e.context(format!(
+                "cette adresse est déjà dans la bibliothèque{place}{missing} ; pour la \
+                 télécharger de nouveau : --force"
+            ))
         }
         Some(r) if r.code == "PLUGIN_CHOICE" => e.context(
             "plusieurs liens sur cette page : auro plugin resolve <page>, puis auro plugin add \
@@ -787,6 +810,13 @@ fn report(task: &Value) -> Result<()> {
                 Ok(())
             }
             Some("file_changed") => bail!("le fichier distant a changé : tâche en pause"),
+            // F-46 : rien n'est téléchargé, la décision revient à l'utilisateur.
+            Some("duplicate") => bail!(
+                "un fichier de même nom et de même taille est déjà dans la bibliothèque (auro \
+                 history {:?}) : tâche en pause avant de télécharger. Pour le télécharger quand \
+                 même : auro resume {id} ; sinon : auro cancel {id}",
+                task["displayName"].as_str().unwrap_or_default()
+            ),
             Some("disk_full") => bail!(
                 "tâche en pause, faute de place ; elle repartira d'elle-même quand la place \
                  reviendra : {}",
@@ -1670,6 +1700,8 @@ pub struct HistoryFilters {
     /// Date locale AAAA-MM-JJ.
     pub since: Option<String>,
     pub states: Vec<String>,
+    /// Seulement les doublons (même SHA-256, F-46).
+    pub duplicates: bool,
 }
 
 /// Minuit, heure locale, de la date `AAAA-MM-JJ`, en millisecondes Unix (par SQLite, comme
@@ -1736,6 +1768,9 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
         }
         if !filters.states.is_empty() {
             params["states"] = json!(filters.states);
+        }
+        if filters.duplicates {
+            params["duplicates"] = json!(true);
         }
         if let Some(c) = &cursor {
             params["cursor"] = json!(c);

@@ -239,6 +239,7 @@ auro remove &lt;id&gt;… ; auro restart &lt;id&gt;… --delete-files
 auro move &lt;id&gt; -o &lt;folder&gt; -n &lt;name&gt;
 auro refresh &lt;id&gt; &lt;new-address&gt;</code></pre>
 <p>Without <code>-o</code>, <code>auro add</code> downloads to the current folder; <code>--auto</code> lets the <a href="#guide-07-organising-filing-rules">filing rules</a> choose.</p>
+<p><code>auro add</code> and <code>auro get</code> refuse an address already downloaded (it is in the <a href="#guide-07-organising-library">library</a>) and say where the file is; a file with the same name and size from another address stays paused before downloading (<code>auro resume &lt;id&gt;</code> to download it anyway). <code>--force</code> downloads without checking.</p>
 <h3 id="guide-12-command-line-going-further" tabindex="-1">Going further</h3>
 <pre><code>auro add &lt;address&gt; --checksum sha256:&lt;hex&gt;          # expected checksum
 auro get &lt;address&gt; --mirror &lt;address&gt;…              # mirrors
@@ -257,6 +258,7 @@ auro history [text] [--tag linux] [--csv]   # address, tags and note of each ent
 auro history edit 4f2a9c1e --tags linux,iso --note &quot;Original manual&quot;
 auro history --type documents --site example.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Storage\manual.pdf   # moved file, checked
+auro history --duplicates   # files with the same checksum downloaded several times
 auro config history.keepDays 365 ; auro config history.enabled false   # no history
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

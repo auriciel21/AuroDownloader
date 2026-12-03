@@ -23,6 +23,11 @@ auro refresh <id> <new-address>
 Without `-o`, `auro add` downloads to the current folder; `--auto` lets the
 [filing rules](07-organising.md#filing-rules) choose.
 
+`auro add` and `auro get` refuse an address already downloaded (it is in the
+[library](07-organising.md#library)) and say where the file is; a file with the same name
+and size from another address stays paused before downloading (`auro resume <id>` to
+download it anyway). `--force` downloads without checking.
+
 ## Going further
 
 ```
@@ -43,6 +48,7 @@ auro history [text] [--tag linux] [--csv]   # address, tags and note of each ent
 auro history edit 4f2a9c1e --tags linux,iso --note "Original manual"
 auro history --type documents --site example.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Storage\manual.pdf   # moved file, checked
+auro history --duplicates   # files with the same checksum downloaded several times
 auro config history.keepDays 365 ; auro config history.enabled false   # no history
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

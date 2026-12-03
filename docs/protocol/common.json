@@ -67,6 +67,7 @@
         "disk_full",
         "network",
         "file_changed",
+        "duplicate",
         null
       ]
     },
@@ -219,6 +220,13 @@
         "insecureRedirect": {
           "description": "Sa préparation a suivi une redirection de HTTPS vers HTTP (SPEC 8.1, depuis le 2026-11-23).",
           "type": "boolean"
+        },
+        "duplicateOf": {
+          "description": "Entrée de la bibliothèque (historyId) de même nom et de même taille, trouvée à la préparation d'une tâche ajoutée avec checkDuplicate (F-46, SPEC 7.23, depuis le 2026-12-03).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "checksum": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/checksum"
@@ -1152,6 +1160,10 @@
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/limitParam"
         },
         "startPaused": {
+          "type": "boolean"
+        },
+        "checkDuplicate": {
+          "description": "Vérifier la bibliothèque (F-46, SPEC 7.23, depuis le 2026-12-03) : ALREADY_DOWNLOADED si l'adresse (ou la page d'une vidéo) y est déjà, terminée ; pause duplicate à la préparation devant un fichier terminé de même nom et de même taille. Absent : pas de vérification.",
           "type": "boolean"
         },
         "idempotencyKey": {

@@ -130,6 +130,9 @@ pub enum PauseReason {
     DiskFull,
     Network,
     FileChanged,
+    /// Déjà dans la bibliothèque (F-46, SPEC §7.23) : même nom et même taille qu'un fichier
+    /// terminé, trouvé à la préparation d'une tâche ajoutée avec la vérification.
+    Duplicate,
 }
 
 impl PauseReason {
@@ -140,6 +143,7 @@ impl PauseReason {
             PauseReason::DiskFull => "disk_full",
             PauseReason::Network => "network",
             PauseReason::FileChanged => "file_changed",
+            PauseReason::Duplicate => "duplicate",
         }
     }
 }
@@ -188,6 +192,9 @@ pub struct TaskRow {
     /// Sa préparation a suivi une redirection de HTTPS vers HTTP : le fichier arrive sans
     /// chiffrement (SPEC §8.1, migration 15).
     pub insecure_redirect: bool,
+    /// Entrée de la bibliothèque de même nom et de même taille, trouvée à sa préparation
+    /// (F-46, SPEC §7.23, migration 25).
+    pub duplicate_of: Option<String>,
 }
 
 /// Une source de téléchargement : la référence (rang 0) ou un miroir (SPEC §7.7).
@@ -363,10 +370,19 @@ pub struct Start {
     pub paused: bool,
     /// Ajoutée sans dossier choisi : les règles la rangeront (`rule_base`, SPEC §7.21).
     pub ruled: bool,
+    /// Ajoutée avec la vérification (`checkDuplicate`, F-46, SPEC §7.23) : sa préparation
+    /// s'arrête devant un fichier terminé de même nom et de même taille.
+    pub check_duplicate: bool,
 }
 
 /// Applique `start` à une tâche que la transaction `tx` vient de créer.
 pub(crate) fn apply_start(tx: &Connection, task_id: &str, start: Start) -> Result<(), StoreError> {
+    if start.check_duplicate {
+        tx.execute(
+            "UPDATE tasks SET check_duplicate = 1 WHERE id = ?1",
+            [task_id],
+        )?;
+    }
     if start.ruled {
         tx.execute(
             "UPDATE tasks SET rule_base = dest_dir WHERE id = ?1",
@@ -468,7 +484,7 @@ const TASK_COLUMNS: &str = "id, state, display_name, dest_dir, file_name, total_
      done_bytes, retry_count, pause_reason, error_code, error_detail, max_connections, \
      queue_id, priority, speed_limit_bps, created_at, finished_at, requested_name, \
      EXISTS (SELECT 1 FROM file_moves m WHERE m.task_id = tasks.id), checksum_algo, \
-     checksum_value, checksum_source, kind, public_only, insecure_redirect";
+     checksum_value, checksum_source, kind, public_only, insecure_redirect, duplicate_of";
 
 /// Ligne `tasks` telle que SQLite la rend, avant vérification des valeurs.
 struct RawTask {
@@ -497,6 +513,7 @@ struct RawTask {
     kind: String,
     public_only: bool,
     insecure_redirect: bool,
+    duplicate_of: Option<String>,
 }
 
 fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
@@ -526,6 +543,7 @@ fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
         kind: row.get(22)?,
         public_only: row.get(23)?,
         insecure_redirect: row.get(24)?,
+        duplicate_of: row.get(25)?,
     })
 }
 
@@ -545,6 +563,7 @@ impl TryFrom<RawTask> for TaskRow {
             checksum_source: raw.checksum_source.filter(|_| checksum.is_some()),
             public_only: raw.public_only,
             insecure_redirect: raw.insecure_redirect,
+            duplicate_of: raw.duplicate_of,
             checksum,
             kind: TaskKind::from_sql(&raw.kind).ok_or_else(|| bad("type inconnu"))?,
             state: TaskState::from_sql(&raw.state).ok_or_else(|| bad("état inconnu"))?,
@@ -948,6 +967,39 @@ fn check_transition(
 /// `queued` et redonne ses tentatives à la tâche (SPEC §7.8) et ses tours aux morceaux
 /// faux (F-12, SPEC §7.9), dans une seule transaction. Les remises en file automatiques
 /// passent par [`change_state`], qui les garde.
+/// La préparation de cette tâche doit chercher un doublon (F-46, SPEC §7.23).
+pub fn checks_duplicate(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
+    let wanted: Option<bool> = conn
+        .query_row(
+            "SELECT check_duplicate FROM tasks WHERE id = ?1",
+            [task_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(wanted.unwrap_or(false))
+}
+
+/// Met la tâche en pause `duplicate` devant l'entrée `history_id`, et retire sa
+/// vérification dans la même transaction : « Reprendre » la fera continuer (F-46).
+pub fn pause_as_duplicate(
+    conn: &mut Connection,
+    task_id: &str,
+    history_id: &str,
+) -> Result<TaskState, StoreError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let change = Change {
+        pause_reason: Some(PauseReason::Duplicate),
+        ..Change::to(TaskState::Paused)
+    };
+    let from = change_state_in(&tx, task_id, &change)?;
+    tx.execute(
+        "UPDATE tasks SET check_duplicate = 0, duplicate_of = ?2 WHERE id = ?1",
+        params![task_id, history_id],
+    )?;
+    tx.commit()?;
+    Ok(from)
+}
+
 pub fn change_state_by_user(conn: &mut Connection, task_id: &str) -> Result<TaskState, StoreError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let from = change_state_in(&tx, task_id, &Change::to(TaskState::Queued))?;

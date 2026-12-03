@@ -86,6 +86,11 @@ pub struct HistoryFilter {
     pub types: Vec<String>,
     /// États de fin (`completed`, `failed`, `cancelled`) ; vide : tous.
     pub states: Vec<String>,
+    /// Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre (F-46).
+    pub duplicates: bool,
+    /// Seulement les entrées de cette SHA-256 (hexadécimal, casse ignorée) : les copies
+    /// d'un même fichier (F-46).
+    pub sha256: Option<String>,
     /// Suite d'une page précédente.
     pub cursor: Option<Cursor>,
     pub limit: Option<u32>,
@@ -170,6 +175,38 @@ pub fn origin(
     Ok((url, page))
 }
 
+/// Dernière entrée terminée téléchargée depuis cette adresse, comparée telle quelle
+/// (« déjà téléchargé » à l'ajout, F-46, SPEC §7.23).
+pub fn downloaded(conn: &Connection, url: &str) -> Result<Option<HistoryRow>, StoreError> {
+    latest(conn, "url = ?1 AND final_state = 'completed'", params![url])
+}
+
+/// Dernière entrée terminée de ce nom et de cette taille (« déjà téléchargé » à la
+/// préparation, F-46, SPEC §7.23).
+pub fn same_file(
+    conn: &Connection,
+    name: &str,
+    size: u64,
+) -> Result<Option<HistoryRow>, StoreError> {
+    latest(
+        conn,
+        "display_name = ?1 AND total_bytes = ?2 AND final_state = 'completed'",
+        params![name, i64::try_from(size).unwrap_or(i64::MAX)],
+    )
+}
+
+fn latest(
+    conn: &Connection,
+    condition: &str,
+    values: impl rusqlite::Params,
+) -> Result<Option<HistoryRow>, StoreError> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} WHERE {condition} ORDER BY finished_at DESC, id DESC LIMIT 1"
+    ))?;
+    let row = stmt.query_row(values, raw_row).optional()?;
+    row.map(|raw| finish_row(conn, raw)).transpose()
+}
+
 /// Une entrée, si elle existe.
 pub fn get(conn: &Connection, id: &str) -> Result<Option<HistoryRow>, StoreError> {
     let mut stmt = conn.prepare(&format!("{SELECT} WHERE id = ?1"))?;
@@ -250,6 +287,10 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
            AND (?11 IS NULL OR auro_category(display_name)
                                IN (SELECT value FROM json_each(?11)))
            AND (?12 IS NULL OR final_state IN (SELECT value FROM json_each(?12)))
+           AND (?13 = 0 OR (sha256 IS NOT NULL
+                            AND EXISTS (SELECT 1 FROM history d
+                                         WHERE d.sha256 = history.sha256 AND d.id <> history.id)))
+           AND (?14 IS NULL OR sha256 = lower(?14))
          ORDER BY finished_at DESC, id DESC
          LIMIT ?5"
     ))?;
@@ -285,7 +326,13 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
                 size(filter.max_size),
                 host,
                 list(&filter.types),
-                list(&filter.states)
+                list(&filter.states),
+                filter.duplicates,
+                filter
+                    .sha256
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|h| !h.is_empty())
             ],
             raw_row,
         )?

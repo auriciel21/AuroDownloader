@@ -3324,3 +3324,66 @@ async fn site_logins_take_a_private_key_file() {
     assert_eq!(engine.logins().await.unwrap(), vec![plain]);
     engine.shutdown().await;
 }
+
+/// « Déjà téléchargé » (F-46, SPEC §7.23) : la même adresse est refusée à l'ajout, avec
+/// l'entrée de la bibliothèque ; un fichier de même nom et de même taille venu d'une autre
+/// adresse arrête la tâche à sa préparation, sans `.part`, et « Reprendre » le télécharge
+/// sans revérifier. Sans la vérification, rien ne change.
+#[tokio::test]
+async fn already_downloaded_files_are_signalled_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, server) = fast_site(SIZE);
+    let engine = Engine::start(config(dir.path())).unwrap();
+    let mut events = engine.subscribe();
+    let first = engine
+        .add(add(&server.url("/f.bin"), dir.path()))
+        .await
+        .unwrap();
+    wait_state(&mut events, &first, TaskState::Completed).await;
+    let checked = |url: &str| AddTask {
+        check_duplicate: true,
+        ..add(url, dir.path())
+    };
+
+    // Même adresse, vérification demandée : refusée, avec l'entrée.
+    match engine.add(checked(&server.url("/f.bin"))).await {
+        Err(EngineError::AlreadyDownloaded(entry)) => {
+            assert_eq!(entry.display_name, "f.bin");
+            assert_eq!(entry.task_id.as_deref(), Some(first.as_str()));
+        }
+        other => panic!("{other:?}"),
+    }
+    // Sans la vérification : ajoutée comme avant.
+    let again = engine
+        .add(add(&server.url("/f.bin"), dir.path()))
+        .await
+        .unwrap();
+    wait_state(&mut events, &again, TaskState::Completed).await;
+
+    // Même nom et même taille, autre adresse : arrêtée à la préparation, sans `.part`.
+    let other = engine
+        .add(checked(&server.url("/miroir/f.bin")))
+        .await
+        .unwrap();
+    wait_state(&mut events, &other, TaskState::Paused).await;
+    let row = task(dir.path(), &other);
+    assert_eq!(row.pause_reason.as_deref(), Some("duplicate"));
+    assert!(row.duplicate_of.is_some());
+    assert!(row.file_name.is_none(), "aucun nom pris");
+    let parts = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".part")
+        })
+        .count();
+    assert_eq!(parts, 0);
+    // « Reprendre » : téléchargée, sans nouvel arrêt.
+    engine.resume(&other).await.unwrap();
+    wait_state(&mut events, &other, TaskState::Completed).await;
+    assert_eq!(task(dir.path(), &other).state, TaskState::Completed);
+    engine.shutdown().await;
+}

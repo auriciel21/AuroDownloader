@@ -8,7 +8,7 @@ auro\-history \- Historique des téléchargements, les plus récents d\*(Aqabord
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-tag\fR] [\fB\-\-no\-start\fR] [\fB\-\-type\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIQUERY\fR] [\fIsubcommands\fR]
+\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-tag\fR] [\fB\-\-no\-start\fR] [\fB\-\-type\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-duplicates\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIQUERY\fR] [\fIsubcommands\fR]
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -49,6 +49,9 @@ Seulement les entrées finies depuis cette date (AAAA\-MM\-JJ, heure locale)
 .TP
 \fB\-\-state\fR \fI<ÉTATS>\fR
 Seulement ces états de fin (completed, failed, cancelled), séparés par des virgules
+.TP
+\fB\-\-duplicates\fR
+Seulement les doublons : fichiers de même empreinte SHA\-256 téléchargés plusieurs fois
 .TP
 \fB\-\-csv\fR
 Au format CSV (virgules, RFC 4180), pour un tableur ou un script

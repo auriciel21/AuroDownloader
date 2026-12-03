@@ -116,6 +116,10 @@ enum Command {
         /// L'adresse telle quelle, même si un plugin prend son site en charge
         #[arg(long)]
         no_plugin: bool,
+        /// Même si l'adresse, ou un fichier de même nom et de même taille, est déjà dans la
+        /// bibliothèque (sinon : refusée, ou arrêtée avant de télécharger)
+        #[arg(long)]
+        force: bool,
     },
     /// Télécharge un fichier et suit l'avancement (Ctrl-C met la tâche en pause)
     Get {
@@ -150,6 +154,10 @@ enum Command {
         /// tous sinon
         #[arg(long, value_name = "RANGS", value_parser = parse_selection)]
         select: Option<Selection>,
+        /// Même si l'adresse, ou un fichier de même nom et de même taille, est déjà dans la
+        /// bibliothèque (sinon : refusée, ou arrêtée avant de télécharger)
+        #[arg(long)]
+        force: bool,
     },
     /// Liste les tâches
     List {
@@ -446,6 +454,10 @@ enum Command {
             conflicts_with = "clear"
         )]
         states: Vec<String>,
+        /// Seulement les doublons : fichiers de même empreinte SHA-256 téléchargés plusieurs
+        /// fois
+        #[arg(long, conflicts_with = "clear")]
+        duplicates: bool,
         /// Au format CSV (virgules, RFC 4180), pour un tableur ou un script
         #[arg(long, conflicts_with = "clear")]
         csv: bool,
@@ -1259,6 +1271,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
             checksum,
             mirrors,
             select,
+            force,
         } => {
             let opts = AddOptions {
                 dir: (!auto).then_some(dir.as_path()),
@@ -1271,6 +1284,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                 mirrors: &mirrors,
                 select: select.as_ref().map(|s| s.0.as_slice()),
                 no_plugin: false,
+                force,
             };
             remote::get(target, remote::NewTask::File(&url, &opts)).await
         }
@@ -1362,6 +1376,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     mirrors,
                     select,
                     no_plugin,
+                    force,
                 } => {
                     if checksum.is_some() && urls.len() > 1 {
                         bail!("--checksum : une seule adresse, l'empreinte est celle d'un fichier");
@@ -1380,6 +1395,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                         mirrors: &mirrors,
                         select: select.as_ref().map(|s| s.0.as_slice()),
                         no_plugin,
+                        force,
                     };
                     remote::add(&mut rpc, &urls, &opts).await
                 }
@@ -1521,6 +1537,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     max_size,
                     since,
                     states,
+                    duplicates,
                     csv,
                     clear,
                 } => match (action, clear) {
@@ -1554,6 +1571,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             max_size,
                             since,
                             states,
+                            duplicates,
                         };
                         remote::history(&mut rpc, &filters, csv).await
                     }

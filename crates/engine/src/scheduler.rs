@@ -475,6 +475,10 @@ pub enum EngineError {
     )]
     FileChanged,
 
+    /// Adresse déjà téléchargée (F-46, SPEC §7.23) : l'entrée de la bibliothèque.
+    #[error("déjà téléchargé : {}", .0.display_name)]
+    AlreadyDownloaded(Box<crate::store::history::HistoryRow>),
+
     #[error("impossible de supprimer {path} : {source}")]
     DeleteFile {
         path: PathBuf,
@@ -569,6 +573,10 @@ pub struct AddTask {
     pub speed_limit_bps: Option<u64>,
     /// Ajoutée en pause (cause `user`), sans partir.
     pub start_paused: bool,
+    /// Vérifier la bibliothèque (`checkDuplicate`, F-46, SPEC §7.23) : refusée si son
+    /// adresse y est déjà, terminée ; arrêtée à sa préparation devant un fichier terminé de
+    /// même nom et de même taille.
+    pub check_duplicate: bool,
     /// Clé d'idempotence (SPEC §6.1) : un ajout répété avec la même clé rend la tâche déjà
     /// créée, tant qu'elle n'est pas retirée.
     pub idempotency_key: Option<String>,
@@ -4196,6 +4204,20 @@ impl Scheduler {
         {
             return Ok(existing);
         }
+        // Déjà dans la bibliothèque (F-46, SPEC §7.23), si le client le demande : l'adresse
+        // de la tâche, ou la page d'une vidéo. Ni un `.torrent` donné en contenu, ni une
+        // copie de site.
+        if task.check_duplicate && task.torrent.is_none() && task.site.is_none() {
+            let url = task
+                .media
+                .as_ref()
+                .map_or(task.url.as_str(), |m| m.page_url.as_str());
+            if !url.is_empty()
+                && let Some(entry) = store::history::downloaded(&self.conn, url)?
+            {
+                return Err(EngineError::AlreadyDownloaded(Box::new(entry)));
+            }
+        }
         self.add_new(task)
     }
 
@@ -4215,6 +4237,7 @@ impl Scheduler {
         let start = tasks::Start {
             paused: task.start_paused,
             ruled: task.dest_dir.is_none() && task.sub_dir.is_empty(),
+            check_duplicate: task.check_duplicate,
         };
         if !task.sub_dir.is_empty() {
             task.dest_dir = Some(self.resolve_sub_dir(

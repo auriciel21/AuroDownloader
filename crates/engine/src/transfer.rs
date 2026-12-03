@@ -259,7 +259,8 @@ pub struct LiveSegment {
 pub enum Outcome {
     /// Fichier en place ; tâche `completed`.
     Completed(PathBuf),
-    /// Arrêt demandé ; tâche `paused` (cause `user`).
+    /// Arrêt demandé ; tâche `paused` (cause `user`), ou fichier déjà dans la bibliothèque
+    /// (cause `duplicate`, F-46).
     Paused,
     /// Le fichier distant a changé ; tâche `paused` (cause `file_changed`), en attente de
     /// la décision de l'utilisateur (F-13).
@@ -442,6 +443,8 @@ impl Failure {
 enum Stop {
     User,
     Failure(Failure),
+    /// Déjà dans la bibliothèque (F-46) : tâche déjà en pause `duplicate`.
+    Duplicate,
 }
 
 type Step<T> = Result<Result<T, Stop>, TransferError>;
@@ -514,6 +517,8 @@ pub async fn run(
     }
     match execute(conn, client, task_id, opts, &mut stop, on_progress).await? {
         Ok(path) => Ok(Outcome::Completed(path)),
+        // Pause `duplicate` déjà enregistrée par la préparation (F-46, SPEC §7.23).
+        Err(Stop::Duplicate) => Ok(Outcome::Paused),
         Err(Stop::User) => {
             let change = Change {
                 pause_reason: Some(opts.stop_cause.get()),
@@ -793,6 +798,16 @@ async fn execute(
         }
         // Le nom choisi par l'utilisateur passe avant celui du serveur (SPEC §7.12).
         let named = task.requested_name.as_deref().unwrap_or(&probe.file_name);
+        // Déjà dans la bibliothèque (F-46, SPEC §7.23) : une tâche ajoutée avec la
+        // vérification s'arrête, sans `.part`, devant un fichier terminé de même nom et de
+        // même taille ; « Reprendre » la fait continuer sans revérifier.
+        if let Some(total) = probe.total_bytes
+            && crate::store::tasks::checks_duplicate(conn, task_id)?
+            && let Some(entry) = crate::store::history::same_file(conn, named, total)?
+        {
+            crate::store::tasks::pause_as_duplicate(conn, task_id, &entry.id)?;
+            return Ok(Err(Stop::Duplicate));
+        }
         // Règles de rangement (SPEC §7.21) : dossier et nom, avant de prendre le nom.
         // Toute adresse de tâche, FTP et SFTP compris (audit T8 : `parse_url` ne lit que
         // HTTP(S), et le critère « domaine » n'était jamais vrai pour elles).
