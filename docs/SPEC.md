@@ -1840,6 +1840,7 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
 - Langues des sous-titres.
 - Une page de liste de lecture ne rend que sa vidéo (`--no-playlist`) ; les listes viendront plus tard, par l'analyse de liens (F-29).
 - Échec : `EXTRACTOR_FAILED`, avec le dernier message de yt-dlp, sans l'adresse.
+- Fichier ordinaire (2026-12-03) : yt-dlp rend toute adresse qui n'est pas une page web « comme un lien direct vers une vidéo » (un PDF ouvert dans le navigateur était proposé comme vidéo par la fenêtre de l'extension). Un format sans codec annoncé dont l'extension est celle d'un document, d'une archive, d'une image ou d'un programme (types de `rules::category`) n'est pas une vidéo : il est retiré des formats, et une page qui n'a que lui est refusée (`EXTRACTOR_FAILED`, « cette adresse est un fichier .pdf, pas une vidéo : à télécharger tel quel »), à l'extraction comme à l'ajout. Un format sans codec d'extension de vidéo, de son ou inconnue reste proposé.
 
 **Ajout** (`task.add` avec `media`).
 - `media` porte `pageUrl` et éventuellement :

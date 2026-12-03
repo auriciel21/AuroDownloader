@@ -90,6 +90,8 @@ pub struct Server {
     requests: Arc<Mutex<Vec<Request>>>,
     /// Nombre maximal de connexions servies en même temps.
     peak: Arc<AtomicUsize>,
+    /// Connexions servies en ce moment.
+    active: Arc<AtomicUsize>,
 }
 
 impl Server {
@@ -104,6 +106,25 @@ impl Server {
     /// Nombre maximal de connexions servies en même temps.
     pub fn peak_connections(&self) -> usize {
         self.peak.load(Ordering::SeqCst)
+    }
+
+    /// Attend le repos du serveur : aucune connexion servie, et aucune requête nouvelle
+    /// pendant 200 ms (5 s au plus). Une requête partie juste avant la fin d'un
+    /// téléchargement interrompu peut n'être notée qu'ensuite : un test qui compte les
+    /// requêtes du téléchargement suivant la compterait (CI du 2026-12-03,
+    /// `a_split_task_moved_to_a_server_without_ranges_restarts_whole`).
+    pub async fn settle(&self) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut seen = self.requests.lock().unwrap().len();
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let now = self.requests.lock().unwrap().len();
+            let idle = self.active.load(Ordering::SeqCst) == 0;
+            if (now == seen && idle) || std::time::Instant::now() > deadline {
+                return;
+            }
+            seen = now;
+        }
     }
 }
 
@@ -295,6 +316,7 @@ fn serve_with(
         base,
         requests,
         peak,
+        active,
     }
 }
 

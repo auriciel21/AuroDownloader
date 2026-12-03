@@ -415,3 +415,49 @@ async fn only_the_end_of_long_messages_is_kept() {
     assert_eq!(kept.len(), 1024);
     assert_eq!(error_message(&kept), "page introuvable");
 }
+
+/// yt-dlp rend une adresse qui n'est pas une page web « comme un lien direct vers une
+/// vidéo » : un PDF ouvert dans le navigateur (essai de l'extension du 2026-12-03).
+#[test]
+fn a_plain_file_is_not_offered_as_a_video() {
+    let direct = |ext: &str| {
+        json!({"title": "debian-reference.en", "format_id": "0", "ext": ext,
+               "direct": true, "protocol": "https",
+               "url": format!("https://exemple.org/f.{ext}")})
+    };
+    for ext in ["pdf", "zip", "iso", "jpg", "exe", "epub"] {
+        let refused = parse_probe(&direct(ext)).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            format!("cette adresse est un fichier .{ext}, pas une vidéo : à télécharger tel quel"),
+        );
+        assert!(
+            parse_resolution(&direct(ext)).is_err(),
+            "ajout direct d'un .{ext}"
+        );
+    }
+    // Un fichier de vidéo ou de son direct, sans codec annoncé, reste une vidéo ; une
+    // extension inconnue aussi (`unknown_video` devient `bin`).
+    for ext in ["mp4", "webm", "mp3", "m4a", "bin", "unknown_video"] {
+        let probe = parse_probe(&direct(ext)).unwrap();
+        assert_eq!(probe.formats.len(), 1, ".{ext}");
+        assert!(parse_resolution(&direct(ext)).is_ok(), ".{ext}");
+    }
+    // Un codec annoncé l'emporte sur l'extension.
+    let coded = json!({"title": "t", "format_id": "0", "ext": "jpg", "vcodec": "mjpeg",
+                       "protocol": "https", "url": "https://exemple.org/v"});
+    assert_eq!(parse_probe(&coded).unwrap().formats.len(), 1);
+    // Une vraie page : un format d'image (planche de vignettes) parmi les vidéos est
+    // seulement retiré.
+    let mut page = sample();
+    page["formats"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"format_id": "sb0", "ext": "jpg", "protocol": "https"}));
+    let probe = parse_probe(&page).unwrap();
+    assert!(probe.formats.iter().all(|f| f.format_id != "sb0"));
+    assert_eq!(
+        probe.formats.len(),
+        parse_probe(&sample()).unwrap().formats.len()
+    );
+}

@@ -265,6 +265,9 @@ async fn interrupted(data: &[u8]) -> (Arc<Mutex<FileSite>>, Server, Case) {
     let task = case.task();
     assert_eq!(task.state, TaskState::RetryWait);
     assert_eq!(task.retry_count, 1);
+    // Une requête de segment partie avant l'arrêt peut arriver après : les tests qui
+    // comptent les requêtes de la reprise ne doivent pas la voir.
+    server.settle().await;
     (site, server, case)
 }
 

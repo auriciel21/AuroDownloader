@@ -259,11 +259,17 @@ fn parse_probe(json: &Value) -> Result<Probe, ExtractError> {
             "liste de lecture : seule une page de vidéo est prise en charge".into(),
         ));
     }
-    let formats: Vec<Format> = match json["formats"].as_array() {
+    let mut formats: Vec<Format> = match json["formats"].as_array() {
         Some(list) => list.iter().filter_map(parse_format).collect(),
         // Une vidéo à format unique : yt-dlp le décrit à la racine.
         None => parse_format(json).into_iter().collect(),
     };
+    if let Some(file) = formats.iter().find(|f| not_media(f)).map(|f| f.ext.clone()) {
+        formats.retain(|f| !not_media(f));
+        if formats.is_empty() {
+            return Err(not_a_video(&file));
+        }
+    }
     if formats.is_empty() {
         return Err(ExtractError::Failed("aucun format trouvé".into()));
     }
@@ -280,6 +286,29 @@ fn parse_probe(json: &Value) -> Result<Probe, ExtractError> {
         formats,
         subtitles,
     })
+}
+
+/// Un format qui n'est sûrement pas une vidéo ni un son : sans codec annoncé, et avec
+/// l'extension d'un document, d'une archive, d'une image ou d'un programme (types de
+/// `rules::category`, ceux de l'application). yt-dlp rend toute adresse qui n'est pas une
+/// page web « comme un lien direct vers une vidéo » : un PDF ouvert dans le navigateur
+/// devenait une vidéo à télécharger (essai de l'extension du 2026-12-03). Un format sans
+/// codec mais d'extension de vidéo, de son ou inconnue reste proposé.
+fn not_media(format: &Format) -> bool {
+    format.vcodec.is_none()
+        && format.acodec.is_none()
+        && !format.ext.is_empty()
+        && matches!(
+            crate::rules::category(&format!("f.{}", format.ext)),
+            "compressed" | "documents" | "images" | "programs"
+        )
+}
+
+/// Refus d'une page qui est un fichier ordinaire (`pdf`, `zip`…), à télécharger tel quel.
+fn not_a_video(ext: &str) -> ExtractError {
+    ExtractError::Failed(format!(
+        "cette adresse est un fichier .{ext}, pas une vidéo : à télécharger tel quel"
+    ))
 }
 
 fn parse_format(f: &Value) -> Option<Format> {
@@ -471,6 +500,15 @@ pub(crate) fn parse_resolution(json: &Value) -> Result<Resolution, ExtractError>
         // Un seul format : décrit à la racine.
         _ => vec![json],
     };
+    // Même garde qu'à la description (`not_media`) : un ajout direct (menu contextuel de
+    // l'extension) ne télécharge pas un PDF comme une vidéo.
+    if let Some(file) = chosen
+        .iter()
+        .filter_map(|f| parse_format(f))
+        .find(not_media)
+    {
+        return Err(not_a_video(&file.ext));
+    }
     let streams = chosen
         .into_iter()
         .map(parse_resolved)
