@@ -66,9 +66,9 @@ de l'ordinateur (pas par l'interface distante).
 
 ## Rechercher dans la liste
 
-Le champ « Rechercher (Ctrl+F) », à droite de la barre d'outils, filtre la liste pendant la
-frappe : nom ou dossier, sans tenir compte des majuscules ni des accents, dans la catégorie
-choisie. Sous le champ, le nombre de lignes trouvées et, s'il y en a, un lien « N résultats
+Le champ « Rechercher (Ctrl+F) », à l'extrémité droite de la barre d'outils, filtre la liste
+pendant la frappe : nom ou dossier, sans tenir compte des majuscules ni des accents, dans la
+catégorie choisie. Sous le champ, le nombre de lignes trouvées et, s'il y en a, un lien « N résultats
 dans la bibliothèque » qui l'ouvre sur la même recherche (téléchargements retirés de la liste
 compris). Échap vide le champ ; Entrée ou la flèche bas va à la première ligne trouvée.
 
