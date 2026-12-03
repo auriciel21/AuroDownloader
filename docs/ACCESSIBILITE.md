@@ -187,6 +187,15 @@ Colonnes :
   projet (« Lancer Docs »), colonne « Dernier lancement » mise à jour à sa place pendant une
   copie (le tableau n'est pas refait sous le lecteur d'écran). Pas encore essayés avec un
   lecteur d'écran réel.
+- **Bibliothèque (étape 8.3b, 2026-12-03).** Boîte contrôlée par axe (balisage et page
+  vivante, volet « Détails » ouvert). Le nom de chaque entrée est un bouton qui la choisit
+  (`aria-pressed`) et garde le focus ; le volet a son titre (le nom de l'entrée) ; les filtres
+  sont des listes et un champ nommés, dans un groupe « Filtres ». La confirmation d'une action
+  du volet s'écrit sous ses boutons, dans une zone `role="status"` présente dès le chargement
+  (lue une fois, visible six secondes) ; un bouton enfoncé change de couleur (remarques de
+  l'utilisateur à l'essai du 2026-12-03, couleurs d'une ligne choisie, contraste déjà
+  contrôlé). Essai de l'interface validé par l'utilisateur à l'œil ; pas encore essayée avec
+  un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

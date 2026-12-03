@@ -1392,6 +1392,7 @@ test("bibliothèque : choisir une entrée, tags et note, filtres, page source, r
     document.getElementById("hd-save").click();
     await settle();
     assert.deepEqual(saved.at(-1), { historyId: "h1", tags: ["gps", "montre"], note: "Notice d'origine" });
+    assert.equal(document.getElementById("hd-done").textContent, "Tags et note enregistrés", "visible");
     assert.equal(document.getElementById("hd-tags").value, "gps, montre");
 
     // Page source, dans le navigateur.
@@ -1415,6 +1416,7 @@ test("bibliothèque : choisir une entrée, tags et note, filtres, page source, r
     document.getElementById("hd-redo").click();
     await settle();
     assert.deepEqual(added.at(-1), { media: { pageUrl: "https://framatube.org/w/abc" }, destDir: "/dl" });
+    assert.equal(document.getElementById("hd-done").textContent, "« Concert.mkv » est ajouté à la liste");
     LIBRARY.pick = "/rangement/Concert.mkv";
     document.getElementById("hd-locate").click();
     await settle();

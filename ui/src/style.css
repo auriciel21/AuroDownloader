@@ -131,6 +131,14 @@ button, select {
 }
 
 button:hover:not(:disabled) { border-color: var(--accent); }
+/* Bouton enfoncé : il change de couleur pendant l'appui (remarque de l'utilisateur, essai
+   de la bibliothèque du 2026-12-03), aux couleurs d'une ligne choisie. */
+button:active:not(:disabled) {
+  background: var(--select-bg);
+  color: var(--select-text);
+  border-color: var(--accent);
+}
+button.primary:active:not(:disabled), button.danger:active:not(:disabled) { filter: brightness(0.85); }
 button:disabled { opacity: 0.45; }
 
 button.primary {
@@ -735,6 +743,10 @@ dialog.wide.library { width: min(860px, calc(100vw - 32px)); }
 .hd-facts dt { color: var(--muted); }
 .hd-facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
 .hd-actions { flex-wrap: wrap; gap: 4px; }
+/* Ce que la dernière action a fait, visible quelques secondes. */
+.hd-done { color: var(--done); min-height: 1.4em; margin: 0 0 6px; }
+/* Filtres : chaque liste à sa largeur. */
+.h-filters select { width: auto; }
 .limit-field { padding-top: 10px; border-top: 1px solid var(--row-line); }
 
 .tabs {

@@ -3869,6 +3869,10 @@ function renderHistory() {
 }
 
 function chooseHistory(historyId) {
+  if (historyId !== historyChosen) {
+    clearTimeout(historyDoneTimer);
+    $("hd-done").textContent = "";
+  }
   historyChosen = historyId;
   renderHistory();
   const chosen = [...$("h-table").querySelectorAll("button.pick")]
@@ -3906,6 +3910,16 @@ function renderHistoryDetails() {
   $("hd-note").value = entry.note ?? "";
 }
 
+/// Ce que la dernière action du volet a fait : écrit sous ses boutons, visible (remarque de
+/// l'utilisateur du 2026-12-03) et lu par le lecteur d'écran (zone `role="status"` de la
+/// boîte, là dès son chargement), puis effacé après quelques secondes.
+let historyDoneTimer = null;
+function historyDone(text) {
+  clearTimeout(historyDoneTimer);
+  $("hd-done").textContent = text;
+  historyDoneTimer = setTimeout(() => { $("hd-done").textContent = ""; }, 6000);
+}
+
 /// Remplace une entrée relue (tags, note, emplacement), et redessine.
 function replaceHistory(entry) {
   historyItems = historyItems.map((h) => (h.historyId === entry.historyId ? entry : h));
@@ -3920,16 +3934,19 @@ async function historyAction(action) {
     switch (action) {
       case "open": await host.openFile(dir, name); break;
       case "reveal": await host.revealFile(dir, name); break;
-      case "page": await host.openPage(sourcePage(entry)); break;
+      case "page":
+        await host.openPage(sourcePage(entry));
+        historyDone(t("Page ouverte dans le navigateur"));
+        break;
       case "copy":
         await navigator.clipboard.writeText(entry.url);
-        announce(t("Adresse copiée"));
+        historyDone(t("Adresse copiée"));
         break;
       case "redo": {
         // Dans son dossier au bureau ; la page distante choisit celui du moteur.
         const params = redoParams(entry, caps.remote ? "" : dir);
         await host.call("task.add", params);
-        announce(t("« {0} » est ajouté à la liste", entry.displayName));
+        historyDone(t("« {0} » est ajouté à la liste", entry.displayName));
         break;
       }
       case "locate": {
@@ -3937,7 +3954,7 @@ async function historyAction(action) {
         if (!path) return;
         const found = await host.call("history.locate", { historyId: entry.historyId, path });
         replaceHistory(found);
-        announce(t("Retrouvé : {0}", found.finalPath));
+        historyDone(t("Retrouvé : {0}", found.finalPath));
         break;
       }
       case "save": {
@@ -3947,7 +3964,7 @@ async function historyAction(action) {
           note: $("hd-note").value,
         });
         replaceHistory(saved);
-        announce(t("Tags et note enregistrés"));
+        historyDone(t("Tags et note enregistrés"));
         break;
       }
     }

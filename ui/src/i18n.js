@@ -136,6 +136,7 @@ export const EN = {
   "« {0} » est ajouté à la liste": "“{0}” is added to the list",
   "Retrouvé : {0}": "Located: {0}",
   "Tags et note enregistrés": "Tags and note saved",
+  "Page ouverte dans le navigateur": "Page opened in the browser",
   "Tags": "Tags",
   "bibliotheque-{0}.csv": "library-{0}.csv",
   "Bibliothèque exportée : {0}": "Library exported: {0}",
