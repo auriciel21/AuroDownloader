@@ -1802,6 +1802,146 @@ async fn history_is_listed_searched_paged_and_cleared() {
     crate::testing::stop(&engine).await;
 }
 
+/// Bibliothèque (SPEC §7.23) : l'adresse entière et la page source entrent avec la fin, lues
+/// à toute portée ; tags et note par `history.update` (portée `control`), recherchés et
+/// filtrés ; mode « sans historique » et durée de conservation, réglages annoncés.
+#[tokio::test]
+async fn the_library_keeps_the_origin_tags_and_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site(4096);
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks", "queues"]}))
+        .await;
+    let settings = c.result("settings.get", json!({})).await;
+    assert_eq!(settings["values"]["history.enabled"], true);
+    assert!(settings["values"]["history.keepDays"].is_null());
+
+    async fn add(c: &mut TestClient, url: String, dest: String) {
+        let params = json!({"sources": [{"url": url}], "destDir": dest,
+                            "headers": {"Referer": "https://exemple.org/page"}});
+        let id = c.result("task.add", params).await["taskId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        c.notification("task.stateChanged", |p| {
+            p["taskId"] == json!(id) && p["to"] == "completed"
+        })
+        .await;
+    }
+    let dest = dir_text(dir.path());
+    add(&mut c, server.url("/guide.pdf?jeton=1"), dest.clone()).await;
+    let items = c.result("history.list", json!({})).await["items"].clone();
+    let entry = &items[0];
+    assert_eq!(entry["url"], json!(server.url("/guide.pdf?jeton=1")));
+    assert_eq!(entry["pageUrl"], "https://exemple.org/page");
+    assert_eq!(
+        (entry["tags"].clone(), entry["note"].clone()),
+        (json!([]), Value::Null)
+    );
+    let id = entry["historyId"].as_str().unwrap().to_owned();
+
+    let updated = c
+        .result(
+            "history.update",
+            json!({"historyId": id, "tags": ["Montre", " garmin ", "MONTRE"],
+                   "note": "Notice d'origine"}),
+        )
+        .await;
+    assert_eq!(updated["tags"], json!(["garmin", "Montre"]));
+    assert_eq!(updated["note"], "Notice d'origine");
+    let found = c
+        .result("history.list", json!({"query": "notice d'or"}))
+        .await;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    let found = c.result("history.list", json!({"tag": "GARMIN"})).await;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    let cleared = c
+        .result("history.update", json!({"historyId": id, "note": null}))
+        .await;
+    assert!(cleared["note"].is_null());
+    assert_eq!(cleared["tags"].as_array().unwrap().len(), 2, "tags gardés");
+    for params in [
+        json!({"historyId": "inconnue", "note": "x"}),
+        json!({"historyId": id, "tags": ["a,b"]}),
+        json!({"historyId": id, "note": 3}),
+        json!({"tags": []}),
+    ] {
+        assert_eq!(
+            c.error_code("history.update", params.clone()).await,
+            "INVALID_PARAMS",
+            "{params}"
+        );
+    }
+
+    // Portée `read` : l'adresse se lit (décision du 2026-12-03), rien ne se change.
+    let mut reader = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("read");
+    reader.result("engine.hello", params).await;
+    let read = reader.result("history.list", json!({})).await;
+    assert_eq!(
+        read["items"][0]["url"],
+        json!(server.url("/guide.pdf?jeton=1"))
+    );
+    assert_eq!(
+        reader
+            .error_code("history.update", json!({"historyId": id, "note": "x"}))
+            .await,
+        "UNAUTHORIZED"
+    );
+
+    // Mode « sans historique » : la fin suivante n'entre pas.
+    c.result(
+        "settings.set",
+        json!({"values": {"history.enabled": false}}),
+    )
+    .await;
+    c.notification("settings.updated", |p| {
+        p["values"]["history.enabled"] == json!(false)
+    })
+    .await;
+    add(&mut c, server.url("/secret.zip"), dest).await;
+    assert_eq!(
+        c.result("history.list", json!({})).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Durée de conservation : réglée, annoncée, bornée ; l'entrée d'aujourd'hui reste.
+    c.result("settings.set", json!({"values": {"history.keepDays": 30}}))
+        .await;
+    c.notification("settings.updated", |p| {
+        p["values"]["history.keepDays"] == json!(30)
+    })
+    .await;
+    let snapshot = c.result("sync.snapshot", json!({})).await;
+    assert_eq!(snapshot["settings"]["history.keepDays"], 30);
+    for bad in [json!(0), json!(36_501), json!("30")] {
+        assert_eq!(
+            c.error_code("settings.set", json!({"values": {"history.keepDays": bad}}))
+                .await,
+            "INVALID_PARAMS"
+        );
+    }
+    assert_eq!(
+        c.result("history.list", json!({})).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    c.result(
+        "settings.set",
+        json!({"values": {"history.keepDays": null}}),
+    )
+    .await;
+    crate::testing::stop(&engine).await;
+}
+
 /// Réservation de la place (F-10) : réglage `downloads.preallocate`, vrai par défaut,
 /// changé par `settings.set` et annoncé par `settings.updated`.
 #[tokio::test]

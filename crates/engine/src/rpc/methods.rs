@@ -19,7 +19,7 @@ use crate::scheduler::{
     AddTask, EngineError, Include, LoginChange, LoginView, MediaRequest, MetalinkSource,
     QueueChange, SiteRequest, TaskDetails, TaskUpdate,
 };
-use crate::store::history::{Cursor, HistoryFilter, HistoryRow};
+use crate::store::history::{self, Cursor, HistoryFilter, HistoryRow};
 use crate::store::settings::{
     self, DOWNLOAD_DIR, Flag, REMOTE_HOSTS, REMOTE_LISTEN, REMOTE_TLS_CERT, REMOTE_TLS_KEY,
     TORRENT_INTERFACE, TORRENT_RATIO,
@@ -331,6 +331,30 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(task_json(&task))
         }
         "history.list" => history_list(ctx, &p).await,
+        // Bibliothèque (SPEC §7.23, depuis le 2026-12-03) : tags et note d'une entrée.
+        "history.update" => {
+            let id = p.required_str("historyId")?;
+            let tags = p
+                .strings("tags")?
+                .map(|tags| history::clean_tags(&tags))
+                .transpose()
+                .map_err(|e| RpcError::invalid_params(format!("tags : {e}")))?;
+            let note = match p.nullable_str("note")? {
+                None => None,
+                Some(None) => Some(None),
+                Some(Some(text)) => Some(
+                    history::clean_note(&text)
+                        .map_err(|e| RpcError::invalid_params(format!("note : {e}")))?,
+                ),
+            };
+            let change = history::HistoryChange { tags, note };
+            match ctx.engine.update_history(&id, change).await? {
+                Some(row) => Ok(history_json(&row)),
+                None => Err(RpcError::invalid_params(format!(
+                    "entrée de l'historique inconnue : {id}"
+                ))),
+            }
+        }
         "history.clear" => {
             let before = p.i64("before")?;
             let removed = ctx.engine.clear_history(before).await?;
@@ -491,6 +515,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                     && *k != TORRENT_RATIO
                     && *k != TORRENT_INTERFACE
                     && *k != settings::LOGS_LEVEL
+                    && *k != settings::HISTORY_KEEP_DAYS
                     && *k != REMOTE_LISTEN
                     && *k != REMOTE_HOSTS
                     && *k != REMOTE_TLS_CERT
@@ -500,9 +525,10 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 let known: Vec<_> = Flag::ALL.iter().map(|f| f.key()).collect();
                 return Err(RpcError::invalid_params(format!(
                     "réglage inconnu : {key} (pris en charge : {DOWNLOAD_DIR}, \
-                     {TORRENT_RATIO}, {TORRENT_INTERFACE}, {}, {REMOTE_LISTEN}, {REMOTE_HOSTS}, \
-                     {REMOTE_TLS_CERT}, {REMOTE_TLS_KEY}, {})",
+                     {TORRENT_RATIO}, {TORRENT_INTERFACE}, {}, {}, {REMOTE_LISTEN}, \
+                     {REMOTE_HOSTS}, {REMOTE_TLS_CERT}, {REMOTE_TLS_KEY}, {})",
                     settings::LOGS_LEVEL,
+                    settings::HISTORY_KEEP_DAYS,
                     known.join(", ")
                 )));
             }
@@ -563,6 +589,21 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                         return Err(Params::wrong(
                             TORRENT_RATIO,
                             "nombre positif ou nul, ou null",
+                        ));
+                    }
+                },
+            };
+            // Durée de conservation de la bibliothèque (SPEC §7.23) : un nombre de jours, ou
+            // null pour sans limite.
+            let keep_days = match values.get(settings::HISTORY_KEEP_DAYS) {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(v) => match v.as_u64() {
+                    Some(d) if (1..=settings::HISTORY_KEEP_DAYS_MAX).contains(&d) => Some(Some(d)),
+                    _ => {
+                        return Err(Params::wrong(
+                            settings::HISTORY_KEEP_DAYS,
+                            "nombre de jours (1 à 36500) ou null",
                         ));
                     }
                 },
@@ -644,6 +685,9 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             if let Some(level) = logs_level {
                 ctx.engine.set_logs_level(level).await?;
             }
+            if let Some(days) = keep_days {
+                ctx.engine.set_history_keep_days(days).await?;
+            }
             if let Some(listen) = listen {
                 ctx.engine.set_remote_listen(listen).await?;
             }
@@ -690,6 +734,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 s.torrent_ratio,
                 s.torrent_interface,
                 s.logs_level,
+                s.history_keep_days,
             );
             if ctx.engine.is_restricted() {
                 hide_remote_settings(&mut settings);
@@ -1002,7 +1047,8 @@ async fn settings(ctx: &Ctx) -> Result<Value, RpcError> {
     let ratio = ratio.map_or(Value::Null, Value::from);
     let interface = ctx.engine.torrent_interface().await?;
     let level = ctx.engine.logs_level().await?;
-    let mut values = settings_json(dir, &flags, ratio, interface, level);
+    let keep_days = ctx.engine.history_keep_days().await?;
+    let mut values = settings_json(dir, &flags, ratio, interface, level, keep_days);
     if ctx.engine.is_restricted() {
         hide_remote_settings(&mut values);
         return Ok(json!({"values": values}));
@@ -1037,12 +1083,14 @@ fn settings_json(
     ratio: Value,
     interface: Option<String>,
     logs_level: crate::logs::Level,
+    history_keep_days: Option<u64>,
 ) -> Value {
     let mut values = json!({
         DOWNLOAD_DIR: download_dir,
         TORRENT_RATIO: ratio,
         TORRENT_INTERFACE: interface,
         settings::LOGS_LEVEL: logs_level.as_str(),
+        settings::HISTORY_KEEP_DAYS: history_keep_days,
     });
     for (flag, on) in flags {
         values[flag.key()] = json!(on);
@@ -2135,7 +2183,8 @@ fn details_json(d: &TaskDetails) -> Value {
 }
 
 /// `history.list` (F-35) : entrées les plus récentes d'abord, filtrées par `query` (nom,
-/// chemin ou hôte) et `before` ; `limit` et `cursor` pour lire page par page.
+/// chemin, hôte, adresse, page, note, tags), `tag` et `before` ; `limit` et `cursor` pour
+/// lire page par page.
 async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     let cursor = p
         .str("cursor")?
@@ -2147,6 +2196,7 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     }
     let filter = HistoryFilter {
         query: p.str("query")?,
+        tag: p.str("tag")?,
         before: p.i64("before")?,
         cursor,
         limit,
@@ -2179,6 +2229,11 @@ fn history_json(h: &HistoryRow) -> Value {
         "finalState": h.final_state,
         "sha256": h.sha256,
         "finishedAt": h.finished_at,
+        // Bibliothèque (SPEC §7.23, depuis le 2026-12-03).
+        "url": h.url,
+        "pageUrl": h.page_url,
+        "tags": h.tags,
+        "note": h.note,
     })
 }
 

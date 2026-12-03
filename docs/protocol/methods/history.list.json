@@ -2,12 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/history.list.json",
   "title": "history.list",
-  "description": "Historique, les plus récents d'abord (F-35).",
+  "description": "Historique devenu la bibliothèque, les plus récents d'abord (F-35, F-45).",
   "$defs": {
     "params": {
       "type": "object",
       "properties": {
         "query": {
+          "type": "string",
+          "description": "Texte cherché dans le nom, le chemin, l'hôte, l'adresse, la page, la note et les tags (depuis le 2026-12-03 pour les quatre derniers)."
+        },
+        "tag": {
+          "description": "Seulement les entrées qui ont ce tag, casse ignorée (depuis le 2026-12-03).",
           "type": "string"
         },
         "before": {
@@ -73,6 +78,33 @@
               },
               "finishedAt": {
                 "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ms"
+              },
+              "url": {
+                "description": "Adresse d'origine, entière (SPEC 7.23) ; null pour une entrée d'avant le 2026-12-03 dont la tâche était déjà retirée.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pageUrl": {
+                "description": "Page source : celle d'un plugin, sinon le Referer donné à l'ajout.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 32
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -84,7 +116,11 @@
               "sourceHost",
               "finalState",
               "sha256",
-              "finishedAt"
+              "finishedAt",
+              "url",
+              "pageUrl",
+              "tags",
+              "note"
             ]
           }
         },

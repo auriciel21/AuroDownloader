@@ -406,10 +406,17 @@ enum Command {
         action: VideoAction,
     },
     /// Historique des téléchargements, les plus récents d'abord (terminés, et ceux en
-    /// échec ou annulés une fois retirés de la liste)
+    /// échec ou annulés une fois retirés de la liste), avec leur adresse, leurs tags et leur
+    /// note
+    #[command(args_conflicts_with_subcommands = true)]
     History {
-        /// Texte cherché dans le nom, le chemin ou le site
+        #[command(subcommand)]
+        action: Option<HistoryAction>,
+        /// Texte cherché dans le nom, le chemin, le site, l'adresse, la note ou les tags
         query: Option<String>,
+        /// Seulement les entrées qui ont ce tag
+        #[arg(long, conflicts_with = "clear")]
+        tag: Option<String>,
         /// Au format CSV (virgules, RFC 4180), pour un tableur ou un script
         #[arg(long, conflicts_with = "clear")]
         csv: bool,
@@ -807,6 +814,25 @@ enum HostkeyAction {
     Remove {
         /// Serveur : hôte ou hôte:port (22 par défaut)
         server: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum HistoryAction {
+    /// Change les tags ou la note d'une entrée
+    Edit {
+        /// Entrée : son identifiant, ou ses derniers caractères (8 au moins, montrés après
+        /// « # » dans la liste)
+        id: String,
+        /// Tags, séparés par des virgules ; remplacent les précédents (« » pour aucun)
+        #[arg(long, value_delimiter = ',')]
+        tags: Option<Vec<String>>,
+        /// Note de l'entrée
+        #[arg(long, conflicts_with = "clear_note")]
+        note: Option<String>,
+        /// Effacer la note
+        #[arg(long)]
+        clear_note: bool,
     },
 }
 
@@ -1439,9 +1465,33 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     } => remote::video_add(&mut rpc, &pages, &args.options(paused)).await,
                     VideoAction::Get { .. } => unreachable!("suivie à part"),
                 },
-                Command::History { query, csv, clear } => match clear {
-                    true => remote::clear_history(&mut rpc).await,
-                    false => remote::history(&mut rpc, query.as_deref(), csv).await,
+                Command::History {
+                    action,
+                    query,
+                    tag,
+                    csv,
+                    clear,
+                } => match (action, clear) {
+                    (
+                        Some(HistoryAction::Edit {
+                            id,
+                            tags,
+                            note,
+                            clear_note,
+                        }),
+                        _,
+                    ) => {
+                        let note = match (note, clear_note) {
+                            (Some(text), _) => Some(Some(text)),
+                            (None, true) => Some(None),
+                            (None, false) => None,
+                        };
+                        remote::history_edit(&mut rpc, &id, tags, note).await
+                    }
+                    (None, true) => remote::clear_history(&mut rpc).await,
+                    (None, false) => {
+                        remote::history(&mut rpc, query.as_deref(), tag.as_deref(), csv).await
+                    }
                 },
                 Command::Diagnostic { save } => remote::diagnostic(&mut rpc, save.as_deref()).await,
                 Command::Rules { action } => match action.unwrap_or(RulesAction::Show) {

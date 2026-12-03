@@ -43,7 +43,7 @@ use crate::schedule::{EndAction, LocalNow, Rules, Schedule};
 use crate::secrets::{Vault, VaultError};
 use crate::segmenter::Segment;
 use crate::store::headers::{self, Stored, StoredHeader};
-use crate::store::history::{self, HistoryFilter, HistoryRow};
+use crate::store::history::{self, HistoryChange, HistoryFilter, HistoryRow};
 use crate::store::segments::load_segments;
 use crate::store::settings::Flag;
 use crate::store::tasks::{
@@ -75,6 +75,10 @@ pub const DISK_RECHECK: Duration = Duration::from_secs(30);
 /// plus ce délai entre sa disparition et l'arrêt des torrents, qui ne passent de toute
 /// façon plus par une autre (sockets liées à elle).
 pub const INTERFACE_CHECK: Duration = Duration::from_secs(2);
+
+/// Intervalle entre deux effacements des entrées trop anciennes de la bibliothèque
+/// (SPEC §7.23).
+pub const HISTORY_PURGE: Duration = Duration::from_secs(3600);
 
 /// Taille du tampon des événements ; un abonné trop lent perd les plus anciens.
 const EVENT_BUFFER: usize = 4096;
@@ -413,6 +417,8 @@ pub struct Snapshot {
     pub flags: Vec<(Flag, bool)>,
     /// Ratio de partage des torrents : un nombre, ou `null` pour sans limite.
     pub torrent_ratio: serde_json::Value,
+    /// Durée de conservation de la bibliothèque, en jours (SPEC §7.23) ; `None` : sans limite.
+    pub history_keep_days: Option<u64>,
     /// Le réseau convient aux téléchargements (SPEC §7.15).
     pub network_usable: bool,
     /// Réseau facturé au volume : pas de partage de torrents (SPEC §7.16).
@@ -1016,6 +1022,9 @@ enum Command {
     List(TaskFilter, Reply<(Vec<TaskRow>, u64)>),
     History(HistoryFilter, Reply<Vec<HistoryRow>>),
     ClearHistory(Option<i64>, Reply<u64>),
+    UpdateHistory(String, HistoryChange, Reply<Option<HistoryRow>>),
+    HistoryKeepDays(Reply<Option<u64>>),
+    SetHistoryKeepDays(Option<u64>, Reply<()>),
     Snapshot(Reply<Snapshot>),
     Queues(Reply<Vec<QueueRow>>),
     UpdateTask {
@@ -1340,6 +1349,29 @@ impl Engine {
     /// Efface l'historique, ou ses entrées finies avant `before` ; renvoie leur nombre.
     pub async fn clear_history(&self, before: Option<i64>) -> Result<u64, EngineError> {
         self.ask(|reply| Command::ClearHistory(before, reply)).await
+    }
+
+    /// Tags ou note d'une entrée de la bibliothèque (SPEC §7.23), déjà nettoyés ; rend
+    /// l'entrée, ou `None` si elle n'existe pas.
+    pub async fn update_history(
+        &self,
+        history_id: &str,
+        change: HistoryChange,
+    ) -> Result<Option<HistoryRow>, EngineError> {
+        let id = history_id.to_owned();
+        self.ask(|reply| Command::UpdateHistory(id, change, reply))
+            .await
+    }
+
+    /// Durée de conservation de la bibliothèque, en jours ; `None` : sans limite.
+    pub async fn history_keep_days(&self) -> Result<Option<u64>, EngineError> {
+        self.ask(Command::HistoryKeepDays).await
+    }
+
+    /// Change la durée de conservation ; les entrées plus anciennes sont effacées aussitôt.
+    pub async fn set_history_keep_days(&self, days: Option<u64>) -> Result<(), EngineError> {
+        self.ask(|reply| Command::SetHistoryKeepDays(days, reply))
+            .await
     }
 
     /// Tâches selon `filter`, avec la révision à laquelle la liste a été lue.
@@ -2850,6 +2882,9 @@ struct Scheduler {
     iface_binding: Option<torrent::Binding>,
     iface_generation: u64,
     next_iface_check: Instant,
+    /// Prochain effacement des entrées de la bibliothèque trop anciennes (SPEC §7.23) : au
+    /// démarrage, puis toutes les [`HISTORY_PURGE`].
+    next_history_purge: Instant,
     /// Outils de la vidéo (SPEC §7.17) ; `None` hors de Windows et Linux.
     tools: Option<Arc<media::tools::Tools>>,
     /// Heure (ms) de la dernière recherche des tâches à démarrer : les nouvelles
@@ -2939,6 +2974,7 @@ impl Scheduler {
             iface_binding,
             iface_generation: 0,
             next_iface_check: Instant::now() + INTERFACE_CHECK,
+            next_history_purge: Instant::now(),
             tools,
             runnable_scan_ms: 0,
         }
@@ -2960,6 +2996,7 @@ impl Scheduler {
                 self.refresh_schedules(false);
                 self.check_projects();
                 self.check_end_action();
+                self.purge_history();
                 self.retry_requeues();
                 self.start_runnable();
             } else if self.running.is_empty() {
@@ -3610,6 +3647,16 @@ impl Scheduler {
             Command::ClearHistory(before, reply) => {
                 let _ = reply.send(history::clear(&self.conn, before).map_err(Into::into));
             }
+            Command::UpdateHistory(id, change, reply) => {
+                let _ =
+                    reply.send(history::update(&mut self.conn, &id, &change).map_err(Into::into));
+            }
+            Command::HistoryKeepDays(reply) => {
+                let _ = reply.send(settings::history_keep_days(&self.conn).map_err(Into::into));
+            }
+            Command::SetHistoryKeepDays(days, reply) => {
+                let _ = reply.send(self.set_history_keep_days(days));
+            }
             Command::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
@@ -3760,6 +3807,7 @@ impl Scheduler {
                 .map(|f| Ok((f, settings::flag(&self.conn, f)?)))
                 .collect::<Result<_, StoreError>>()?,
             torrent_ratio: ratio_json(settings::torrent_ratio(&self.conn)?),
+            history_keep_days: settings::history_keep_days(&self.conn)?,
             network_usable: self.network_usable,
             network_metered: self.network_metered,
             torrent_interface: self.iface_name.clone(),
@@ -3847,6 +3895,53 @@ impl Scheduler {
             upload_bps,
         });
         Ok(())
+    }
+
+    /// Durée de conservation de la bibliothèque (SPEC §7.23) : de 1 à
+    /// [`settings::HISTORY_KEEP_DAYS_MAX`] jours, ou `None` pour sans limite ; appliquée
+    /// aussitôt.
+    fn set_history_keep_days(&mut self, days: Option<u64>) -> Result<(), EngineError> {
+        if days.is_some_and(|d| !(1..=settings::HISTORY_KEEP_DAYS_MAX).contains(&d)) {
+            return Err(EngineError::BadRequest(format!(
+                "{} : de 1 à {} jours, ou null",
+                settings::HISTORY_KEEP_DAYS,
+                settings::HISTORY_KEEP_DAYS_MAX
+            )));
+        }
+        settings::set_history_keep_days(&self.conn, days)?;
+        self.emit(|rev| Event::SettingChanged {
+            rev,
+            key: settings::HISTORY_KEEP_DAYS,
+            value: days.map_or(serde_json::Value::Null, serde_json::Value::from),
+        });
+        self.next_history_purge = Instant::now();
+        self.purge_history();
+        Ok(())
+    }
+
+    /// Efface les entrées de la bibliothèque plus anciennes que la durée de conservation
+    /// (SPEC §7.23, §5.6 règle 6), au plus une fois par [`HISTORY_PURGE`]. Rien n'est
+    /// annoncé : un client relit la bibliothèque quand il l'affiche.
+    fn purge_history(&mut self) {
+        let now = Instant::now();
+        if now < self.next_history_purge {
+            return;
+        }
+        self.next_history_purge = now + HISTORY_PURGE;
+        let result = settings::history_keep_days(&self.conn).and_then(|days| match days {
+            Some(days) => history::purge(&self.conn, days, now_ms()),
+            None => Ok(0),
+        });
+        match result {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(
+                entrees = removed,
+                "bibliothèque : entrées trop anciennes effacées"
+            ),
+            Err(e) => {
+                tracing::warn!(erreur = %e, "bibliothèque : effacement des entrées anciennes impossible")
+            }
+        }
     }
 
     /// Ratio de partage des torrents (SPEC §7.16) : un nombre réel positif ou nul, ou

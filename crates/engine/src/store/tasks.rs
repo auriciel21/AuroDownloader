@@ -1062,18 +1062,22 @@ pub fn complete_task(
     let total = super::to_i64(total_bytes, "taille")?;
     let now = now_ms();
 
-    let host = reference_host(&tx, task_id)?;
-    tx.execute(
-        "INSERT INTO history (id, task_id, display_name, final_path, total_bytes, source_host,
-                              final_state, sha256, finished_at)
-         SELECT ?2, id, display_name, ?3, ?4, ?5, 'completed',
-                -- Empreinte vérifiée (F-11) : seule SHA-256 a sa colonne.
-                CASE WHEN checksum_algo = 'sha256' THEN checksum_value END, ?6
-         FROM tasks WHERE id = ?1
-           -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
-           AND parent_id IS NULL",
-        params![task_id, new_id(), final_path, total, host, now],
-    )?;
+    // Mode « sans historique » (SPEC §8.2 et 7.23) : rien n'entre dans la bibliothèque.
+    if super::settings::flag(&tx, super::settings::Flag::HistoryEnabled)? {
+        let host = reference_host(&tx, task_id)?;
+        let (url, page) = super::history::origin(&tx, task_id)?;
+        tx.execute(
+            "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
+                                  source_host, final_state, sha256, finished_at, url, page_url)
+             SELECT ?2, id, display_name, ?3, ?4, ?5, 'completed',
+                    -- Empreinte vérifiée (F-11) : seule SHA-256 a sa colonne.
+                    CASE WHEN checksum_algo = 'sha256' THEN checksum_value END, ?6, ?7, ?8
+             FROM tasks WHERE id = ?1
+               -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
+               AND parent_id IS NULL",
+            params![task_id, new_id(), final_path, total, host, now, url, page],
+        )?;
+    }
     tx.execute(
         "UPDATE tasks SET state = 'completed', total_bytes = ?2, done_bytes = ?2,
            pause_reason = NULL, error_code = NULL, error_detail = NULL, next_retry_at = NULL,
@@ -1216,15 +1220,17 @@ pub fn remove_task(conn: &mut Connection, task_id: &str) -> Result<(), StoreErro
             )
             .optional()?
             .is_some();
-    if !recorded {
+    // Mode « sans historique » (SPEC §8.2 et 7.23) : rien n'entre dans la bibliothèque.
+    if !recorded && super::settings::flag(&tx, super::settings::Flag::HistoryEnabled)? {
         let host = reference_host(&tx, task_id)?;
+        let (url, page) = super::history::origin(&tx, task_id)?;
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes, source_host,
-                                  final_state, finished_at)
+                                  final_state, finished_at, url, page_url)
              SELECT ?2, id, display_name, NULL, total_bytes, ?3, state,
-                    COALESCE(finished_at, ?4)
+                    COALESCE(finished_at, ?4), ?5, ?6
              FROM tasks WHERE id = ?1",
-            params![task_id, new_id(), host, now_ms()],
+            params![task_id, new_id(), host, now_ms(), url, page],
         )?;
     }
     tx.execute("DELETE FROM tasks WHERE id = ?1", [task_id])?;
@@ -1735,6 +1741,62 @@ mod tests {
         assert_eq!(
             (path.as_str(), host.as_str(), state.as_str()),
             ("/dl/f.iso", "exemple.org", "completed")
+        );
+    }
+
+    /// Bibliothèque (SPEC §7.23) : l'adresse entière et la page source entrent avec la fin ;
+    /// en mode « sans historique », ni la fin ni le retrait d'une tâche n'écrivent rien.
+    #[test]
+    fn the_library_keeps_the_origin_unless_history_is_off() {
+        let mut conn = open_in_memory().unwrap();
+        let finish = |conn: &mut Connection| -> String {
+            let (id, source_id) = new_http_task(conn);
+            let prep = Preparation {
+                source_id: &source_id,
+                accepts_ranges: true,
+                etag: None,
+                last_modified: None,
+                total_bytes: Some(10),
+                file_name: "f.iso",
+            };
+            save_preparation(conn, &id, &prep, &initial_split(10, 1, 1)).unwrap();
+            conn.execute(
+                "INSERT INTO task_headers (task_id, name, value)
+                 VALUES (?1, 'Referer', 'https://exemple.org/page')",
+                [&id],
+            )
+            .unwrap();
+            change_state(conn, &id, &Change::to(TaskState::Active)).unwrap();
+            complete_task(conn, &id, "/dl/f.iso", 10).unwrap();
+            id
+        };
+        let kept = finish(&mut conn);
+        let (url, page): (String, String) = conn
+            .query_row(
+                "SELECT url, page_url FROM history WHERE task_id = ?1",
+                [&kept],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(url, "https://exemple.org/f.iso?token=secret", "entière");
+        assert_eq!(page, "https://exemple.org/page");
+
+        super::super::settings::set_flag(
+            &conn,
+            super::super::settings::Flag::HistoryEnabled,
+            false,
+        )
+        .unwrap();
+        let unkept = finish(&mut conn);
+        remove_task(&mut conn, &unkept).unwrap();
+        let (failed, _) = new_http_task(&mut conn);
+        change_state(&mut conn, &failed, &Change::to(TaskState::Active)).unwrap();
+        change_state(&mut conn, &failed, &Change::to(TaskState::Failed)).unwrap();
+        remove_task(&mut conn, &failed).unwrap();
+        assert_eq!(
+            count(&conn, "SELECT COUNT(*) FROM history"),
+            1,
+            "seule la première fin"
         );
     }
 

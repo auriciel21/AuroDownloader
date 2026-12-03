@@ -79,7 +79,10 @@ téléchargement.
   `tasks.checksum_source` (migration 5), réglage `downloads.neighborChecksum` ; les
   réglages oui ou non passent par `settings::Flag` (commandes `Engine::flag`, `set_flag`).
   Historique (F-35, 2026-11-08) : `store::history` (recherche, pages par curseur,
-  effacement), méthodes `history.list` et `history.clear`.
+  effacement), méthodes `history.list` et `history.clear`. Bibliothèque (F-45, SPEC 7.23,
+  étape 8.1, 2026-12-03) : migration 22 (`history.url`, `page_url`, `note`, table
+  `history_tags`), `history::origin` à chaque fin, `history.update`, réglages
+  `history.enabled` (mode sans historique) et `history.keepDays` (`Scheduler::purge_history`).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :
@@ -446,7 +449,8 @@ cargo run -p auro-cli -- remote enable --listen 127.0.0.1:7380 ; remote ; remote
 cargo run -p auro-cli -- remote hosts nas.maison ; remote cert --file c.pem --key k.pem ; remote cert --generated
 cargo run -p auro-cli -- add <url> --checksum sha256:<hex>   # ou la valeur seule
 cargo run -p auro-cli -- checksum <id> <empreinte> ; checksum <id> --clear
-cargo run -p auro-cli -- history [texte] [--csv] ; history --clear
+cargo run -p auro-cli -- history [texte] [--tag T] [--csv] ; history --clear
+cargo run -p auro-cli -- history edit <id> --tags a,b --note "…" ; config history.keepDays 365
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système
@@ -853,7 +857,7 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   bout réussie depuis l'installation 0.1.0 de l'utilisateur (`docs/PUBLICATION.md`,
   section 6 bis ; « Release label » à « Latest » à la publication). Phase 8
   « Bibliothèque », plan validé par l'utilisateur le 2026-12-03 (SPEC 7.23, F-45 à F-47 ;
-  décisions : adresse d'origine gardée en base locale seulement, jamais à un jeton `read` ;
+  décisions : adresse d'origine gardée entière en base locale, rendue à toute portée ;
   SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué
   introuvable, retrouvé par empreinte) : 8.1 catalogue, 8.2 empreinte de chaque fichier,
   8.3 recherche et interface, 8.4 doublons, 8.5 surveillance et flux, 8.6 serveur et NAS.

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/history.update.json",
+  "title": "history.update",
+  "description": "Tags ou note d'une entrée de la bibliothèque (F-45, SPEC 7.23, depuis le 2026-12-03) ; rend l'entrée.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "historyId": {
+          "type": "string"
+        },
+        "tags": {
+          "description": "Remplace tous les tags : 32 au plus, 64 caractères chacun, sans virgule ; nettoyés (bords, doublons).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "description": "4 000 caractères au plus ; null ou vide l'efface.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "historyId"
+      ]
+    },
+    "result": {
+      "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/historyEntry"
+    }
+  }
+}

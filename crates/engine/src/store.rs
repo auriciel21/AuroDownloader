@@ -184,6 +184,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0021_site_logins.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 22,
+        name: "library",
+        sql: include_str!("../migrations/0022_library.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
@@ -492,10 +498,11 @@ pub fn now_ms() -> i64 {
 pub(crate) mod tests {
     use super::*;
 
-    const EXPECTED_TABLES: [&str; 26] = [
+    const EXPECTED_TABLES: [&str; 27] = [
         "event_log",
         "file_moves",
         "history",
+        "history_tags",
         "media_jobs",
         "media_streams",
         "name_claims",
@@ -563,7 +570,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn migrations_create_the_26_tables_of_the_spec() {
+    fn migrations_create_the_27_tables_of_the_spec() {
         let conn = open_in_memory().unwrap();
         assert_eq!(table_names(&conn), EXPECTED_TABLES);
         assert_eq!(current_version(&conn).unwrap(), latest());
@@ -693,7 +700,12 @@ pub(crate) mod tests {
         assert!(dir.path().join("auro.db.bak-v17").exists());
         let after_rows: Vec<_> = rows_of_every_table(&conn)
             .into_iter()
-            .filter(|(t, _)| !matches!(t.as_str(), "site_jobs" | "site_items" | "projects"))
+            .filter(|(t, _)| {
+                !matches!(
+                    t.as_str(),
+                    "site_jobs" | "site_items" | "projects" | "history_tags"
+                )
+            })
             .collect();
         assert_eq!(after_rows, before_rows);
         let after_tasks: Vec<(String, String, Option<String>, i64)> = conn
@@ -1067,5 +1079,50 @@ pub(crate) mod tests {
         };
         assert_eq!(count("segments"), 0);
         assert_eq!(count("history"), 1);
+    }
+
+    /// Migration 22 (SPEC §7.23) : les entrées dont la tâche est encore là reprennent son
+    /// adresse (source de rang le plus faible) et sa page (`Referer` en clair) ; les autres
+    /// restent sans adresse.
+    #[test]
+    fn migration_22_gives_old_entries_the_address_of_their_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..21]).unwrap();
+            let queue = tasks::ensure_queue(&conn, "default").unwrap();
+            insert_task(&conn, "t1", &queue, "completed").unwrap();
+            conn.execute_batch(
+                "INSERT INTO sources (id, task_id, url, rank)
+                 VALUES ('s2', 't1', 'https://miroir.example/f.iso', 1),
+                        ('s1', 't1', 'https://exemple.org/f.iso?jeton=1', 0);
+                 INSERT INTO task_headers (task_id, name, value)
+                 VALUES ('t1', 'Referer', 'https://exemple.org/page');
+                 INSERT INTO history (id, task_id, display_name, final_state, finished_at)
+                 VALUES ('h1', 't1', 'f.iso', 'completed', 1),
+                        ('h2', NULL, 'vieux.zip', 'completed', 0);",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        assert_eq!(current_version(&conn).unwrap(), latest());
+        let row = |id: &str| -> (Option<String>, Option<String>) {
+            conn.query_row(
+                "SELECT url, page_url FROM history WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            row("h1"),
+            (
+                Some("https://exemple.org/f.iso?jeton=1".into()),
+                Some("https://exemple.org/page".into())
+            )
+        );
+        assert_eq!(row("h2"), (None, None));
     }
 }

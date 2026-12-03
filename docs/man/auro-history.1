@@ -4,30 +4,33 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-auro\-history \- Historique des téléchargements, les plus récents d\*(Aqabord (terminés, et ceux en échec ou annulés une fois retirés de la liste)
+auro\-history \- Historique des téléchargements, les plus récents d\*(Aqabord (terminés, et ceux en échec ou annulés une fois retirés de la liste), avec leur adresse, leurs tags et leur note
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro history\fR [\fB\-\-csv\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-clear\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fIQUERY\fR] 
+\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-tag\fR] [\fB\-\-csv\fR] [\fB\-\-endpoint\fR] [\fB\-\-clear\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fIQUERY\fR] [\fIsubcommands\fR]
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
-Historique des téléchargements, les plus récents d\*(Aqabord (terminés, et ceux en échec ou annulés une fois retirés de la liste)
+Historique des téléchargements, les plus récents d\*(Aqabord (terminés, et ceux en échec ou annulés une fois retirés de la liste), avec leur adresse, leurs tags et leur note
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH OPTIONS
 .TP
-\fB\-\-csv\fR
-Au format CSV (virgules, RFC 4180), pour un tableur ou un script
-.TP
 \fB\-h\fR, \fB\-\-help\fR
 Affiche l\*(Aqaide (\-h : résumé)
 .TP
-\fB\-\-clear\fR
-Effacer tout l\*(Aqhistorique (ni les tâches ni les fichiers)
+\fB\-\-tag\fR \fI<TAG>\fR
+Seulement les entrées qui ont ce tag
+.TP
+\fB\-\-csv\fR
+Au format CSV (virgules, RFC 4180), pour un tableur ou un script
 .TP
 \fB\-\-endpoint\fR \fI<NOM>\fR
 Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-clear\fR
+Effacer tout l\*(Aqhistorique (ni les tâches ni les fichiers)
 .TP
 \fB\-\-no\-start\fR
 Ne pas démarrer le moteur s\*(Aqil ne tourne pas
@@ -36,4 +39,10 @@ Ne pas démarrer le moteur s\*(Aqil ne tourne pas
 Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
 .TP
 [\fIQUERY\fR]
-Texte cherché dans le nom, le chemin ou le site
+Texte cherché dans le nom, le chemin, le site, l\*(Aqadresse, la note ou les tags
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SUBCOMMANDS
+.TP
+auro\-history\-edit(1)
+Change les tags ou la note d\*(Aqune entrée

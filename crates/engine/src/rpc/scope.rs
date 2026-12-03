@@ -94,7 +94,8 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         | "engine.cancelEndAction"
         | "engine.setNetwork"
         // Effacer l'historique ne touche ni aux tâches ni aux fichiers (F-35).
-        | "history.clear" => Scope::Control,
+        | "history.clear"
+        | "history.update" => Scope::Control,
         "engine.shutdown" | "schedule.set" | "schedule.delete" | "settings.set" => Scope::Admin,
         // Projets (SPEC §7.18 quater) : un projet fait lire le réseau à heure fixe ; le
         // lancer est un ajout, à la main.

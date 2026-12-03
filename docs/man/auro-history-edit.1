@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-history-edit 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-history\-edit \- Change les tags ou la note d\*(Aqune entrée
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro history edit\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-tags\fR] [\fB\-\-note\fR] [\fB\-\-clear\-note\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fIID\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Change les tags ou la note d\*(Aqune entrée
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-tags\fR \fI<TAGS>\fR
+Tags, séparés par des virgules ; remplacent les précédents (« » pour aucun)
+.TP
+\fB\-\-note\fR \fI<NOTE>\fR
+Note de l\*(Aqentrée
+.TP
+\fB\-\-clear\-note\fR
+Effacer la note
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+<\fIID\fR>
+Entrée : son identifiant, ou ses derniers caractères (8 au moins, montrés après « # » dans la liste)

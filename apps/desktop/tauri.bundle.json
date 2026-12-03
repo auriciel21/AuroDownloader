@@ -1,8 +1,5 @@
 {
   "bundle": {
-    "resources": {
-      "target/extensions": "extensions"
-    },
     "externalBin": [
       "binaries/aurod",
       "binaries/auro",
@@ -29,6 +26,7 @@
           "/usr/share/man/man1/auro-engine.1": "../../docs/man/auro-engine.1",
           "/usr/share/man/man1/auro-files.1": "../../docs/man/auro-files.1",
           "/usr/share/man/man1/auro-get.1": "../../docs/man/auro-get.1",
+          "/usr/share/man/man1/auro-history-edit.1": "../../docs/man/auro-history-edit.1",
           "/usr/share/man/man1/auro-history.1": "../../docs/man/auro-history.1",
           "/usr/share/man/man1/auro-hostkey-accept.1": "../../docs/man/auro-hostkey-accept.1",
           "/usr/share/man/man1/auro-hostkey-list.1": "../../docs/man/auro-hostkey-list.1",
@@ -106,6 +104,9 @@
           "/usr/share/man/man1/aurod.1": "../../docs/man/aurod.1"
         }
       }
+    },
+    "resources": {
+      "target/extensions": "extensions"
     }
   }
 }

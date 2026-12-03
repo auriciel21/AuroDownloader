@@ -1,8 +1,12 @@
-//! Historique des téléchargements (F-35, SPEC §5.4) : une ligne par fin de tâche
-//! (terminée, en échec ou annulée), qui survit au retrait de la tâche. Lecture des plus
-//! récentes d'abord, avec recherche et pages ; effacement, tout ou avant une date.
+//! Historique des téléchargements (F-35, SPEC §5.4), devenu la bibliothèque (F-45, SPEC
+//! §7.23) : une ligne par fin de tâche (terminée, en échec ou annulée), qui survit au retrait
+//! de la tâche, avec son adresse d'origine, sa page source, ses tags et sa note. Lecture des
+//! plus récentes d'abord, avec recherche et pages ; effacement, tout, avant une date, ou au
+//! bout de la durée de conservation.
+//!
+//! L'adresse et la page ne vont jamais dans un journal ni dans le diagnostic (SPEC §8.2).
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::StoreError;
 
@@ -16,7 +20,7 @@ pub struct HistoryRow {
     /// Chemin du fichier final (tâche terminée) ; il suit « Déplacer/Renommer ».
     pub final_path: Option<String>,
     pub total_bytes: Option<u64>,
-    /// Nom d'hôte de l'adresse, jamais l'adresse entière (SPEC §8.2).
+    /// Nom d'hôte de l'adresse.
     pub source_host: Option<String>,
     /// `completed`, `failed` ou `cancelled`.
     pub final_state: String,
@@ -24,6 +28,15 @@ pub struct HistoryRow {
     pub sha256: Option<String>,
     /// Millisecondes Unix.
     pub finished_at: i64,
+    /// Adresse d'origine, entière (SPEC §7.23) : la source préférée de la tâche (lien magnet
+    /// d'un torrent, page d'une vidéo ou d'une copie de site). Absente des entrées d'avant la
+    /// migration 22 dont la tâche était déjà retirée.
+    pub url: Option<String>,
+    /// Page où le lien a été trouvé : celle d'un plugin, sinon le `Referer` donné à l'ajout.
+    pub page_url: Option<String>,
+    /// Tags, dans l'ordre alphabétique.
+    pub tags: Vec<String>,
+    pub note: Option<String>,
 }
 
 /// Position dans la liste, après laquelle reprend la page suivante : la date de fin et
@@ -52,9 +65,11 @@ impl Cursor {
 /// Filtre de lecture de l'historique.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HistoryFilter {
-    /// Texte cherché, sans égard à la casse (lettres ASCII), dans le nom, le chemin et
-    /// l'hôte.
+    /// Texte cherché, sans égard à la casse (lettres ASCII), dans le nom, le chemin, l'hôte,
+    /// l'adresse, la page, la note et les tags.
     pub query: Option<String>,
+    /// Seulement les entrées qui ont ce tag (casse des lettres ASCII ignorée).
+    pub tag: Option<String>,
     /// Seulement les entrées finies strictement avant (millisecondes Unix).
     pub before: Option<i64>,
     /// Suite d'une page précédente.
@@ -62,71 +77,243 @@ pub struct HistoryFilter {
     pub limit: Option<u32>,
 }
 
+/// Plus grand nombre de tags d'une entrée.
+pub const MAX_TAGS: usize = 32;
+/// Plus long tag, en caractères.
+pub const MAX_TAG_CHARS: usize = 64;
+/// Plus longue note, en caractères.
+pub const MAX_NOTE_CHARS: usize = 4000;
+
+/// Tags donnés par l'utilisateur, nettoyés : espaces de bord retirés, vides ignorés,
+/// doublons (casse ignorée) gardés une fois. Refusés : plus de [`MAX_TAGS`], un tag de plus
+/// de [`MAX_TAG_CHARS`] caractères, une virgule (séparateur de la CLI) ou un caractère de
+/// contrôle.
+pub fn clean_tags(tags: &[String]) -> Result<Vec<String>, String> {
+    let mut kept: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.chars().count() > MAX_TAG_CHARS {
+            return Err(format!("tag de plus de {MAX_TAG_CHARS} caractères"));
+        }
+        if tag.contains(',') || tag.chars().any(char::is_control) {
+            return Err("tag avec une virgule ou un caractère de contrôle".into());
+        }
+        if !kept.iter().any(|k| k.eq_ignore_ascii_case(tag)) {
+            kept.push(tag.to_owned());
+        }
+    }
+    if kept.len() > MAX_TAGS {
+        return Err(format!("plus de {MAX_TAGS} tags"));
+    }
+    kept.sort_by_key(|t| t.to_lowercase());
+    Ok(kept)
+}
+
+/// Note donnée par l'utilisateur, nettoyée : espaces de bord retirés, vide pour aucune.
+/// Refusée : plus de [`MAX_NOTE_CHARS`] caractères, ou un caractère de contrôle autre qu'un
+/// saut de ligne ou une tabulation.
+pub fn clean_note(note: &str) -> Result<Option<String>, String> {
+    let note = note.trim();
+    if note.chars().count() > MAX_NOTE_CHARS {
+        return Err(format!("note de plus de {MAX_NOTE_CHARS} caractères"));
+    }
+    if note
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Err("note avec un caractère de contrôle".into());
+    }
+    Ok((!note.is_empty()).then(|| note.to_owned()))
+}
+
+/// Adresse d'origine et page source d'une tâche, pour son entrée (SPEC §7.23) : la source de
+/// rang le plus faible ; la page d'un plugin, sinon le `Referer` en clair de ses en-têtes.
+pub fn origin(
+    conn: &Connection,
+    task_id: &str,
+) -> Result<(Option<String>, Option<String>), StoreError> {
+    let url: Option<String> = conn
+        .query_row(
+            "SELECT url FROM sources WHERE task_id = ?1 ORDER BY rank, id LIMIT 1",
+            [task_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let page: Option<String> = conn
+        .query_row(
+            "SELECT COALESCE(
+               (SELECT plugin_page FROM tasks WHERE id = ?1),
+               (SELECT value FROM task_headers
+                 WHERE task_id = ?1 AND lower(name) = 'referer' AND value IS NOT NULL))",
+            [task_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok((url, page))
+}
+
+/// Une entrée, si elle existe.
+pub fn get(conn: &Connection, id: &str) -> Result<Option<HistoryRow>, StoreError> {
+    let mut stmt = conn.prepare(&format!("{SELECT} WHERE id = ?1"))?;
+    let row = stmt.query_row([id], raw_row).optional()?;
+    row.map(|raw| finish_row(conn, raw)).transpose()
+}
+
+const SELECT: &str = "SELECT id, task_id, display_name, final_path, total_bytes, source_host,
+                             final_state, sha256, finished_at, url, page_url, note
+                      FROM history";
+
+type RawRow = (HistoryRow, Option<i64>);
+
+fn raw_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
+    Ok((
+        HistoryRow {
+            id: r.get(0)?,
+            task_id: r.get(1)?,
+            display_name: r.get(2)?,
+            final_path: r.get(3)?,
+            total_bytes: None,
+            source_host: r.get(5)?,
+            final_state: r.get(6)?,
+            sha256: r.get(7)?,
+            finished_at: r.get(8)?,
+            url: r.get(9)?,
+            page_url: r.get(10)?,
+            tags: Vec::new(),
+            note: r.get(11)?,
+        },
+        r.get(4)?,
+    ))
+}
+
+/// Taille vérifiée, et tags de l'entrée.
+fn finish_row(conn: &Connection, (mut entry, total): RawRow) -> Result<HistoryRow, StoreError> {
+    entry.total_bytes = total
+        .map(|t| {
+            u64::try_from(t)
+                .map_err(|_| StoreError::BadValue(format!("historique {} : taille", entry.id)))
+        })
+        .transpose()?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT tag FROM history_tags WHERE history_id = ?1 ORDER BY lower(tag), tag",
+    )?;
+    entry.tags = stmt
+        .query_map([&entry.id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(entry)
+}
+
 /// Entrées de l'historique, les plus récentes d'abord.
 pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>, StoreError> {
     // `instr` plutôt que `LIKE` : ni `%` ni `_` à échapper dans le texte cherché.
-    let mut stmt = conn.prepare(
-        "SELECT id, task_id, display_name, final_path, total_bytes, source_host, final_state,
-                sha256, finished_at
-         FROM history
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT}
          WHERE (?1 IS NULL
                 OR instr(lower(display_name), lower(?1)) > 0
                 OR instr(lower(COALESCE(final_path, '')), lower(?1)) > 0
-                OR instr(lower(COALESCE(source_host, '')), lower(?1)) > 0)
+                OR instr(lower(COALESCE(source_host, '')), lower(?1)) > 0
+                OR instr(lower(COALESCE(url, '')), lower(?1)) > 0
+                OR instr(lower(COALESCE(page_url, '')), lower(?1)) > 0
+                OR instr(lower(COALESCE(note, '')), lower(?1)) > 0
+                OR EXISTS (SELECT 1 FROM history_tags t
+                            WHERE t.history_id = history.id
+                              AND instr(lower(t.tag), lower(?1)) > 0))
            AND (?2 IS NULL OR finished_at < ?2)
            AND (?3 IS NULL OR finished_at < ?3 OR (finished_at = ?3 AND id < ?4))
+           AND (?6 IS NULL OR EXISTS (SELECT 1 FROM history_tags t
+                                       WHERE t.history_id = history.id
+                                         AND lower(t.tag) = lower(?6)))
          ORDER BY finished_at DESC, id DESC
-         LIMIT ?5",
-    )?;
+         LIMIT ?5"
+    ))?;
     let query = filter.query.as_deref().filter(|q| !q.trim().is_empty());
+    let tag = filter
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty());
     let limit = filter.limit.map_or(-1, i64::from);
-    let rows = stmt.query_map(
-        params![
-            query,
-            filter.before,
-            filter.cursor.as_ref().map(|c| c.finished_at),
-            filter.cursor.as_ref().map(|c| c.id.as_str()),
-            limit
-        ],
-        |r| {
-            Ok((
-                HistoryRow {
-                    id: r.get(0)?,
-                    task_id: r.get(1)?,
-                    display_name: r.get(2)?,
-                    final_path: r.get(3)?,
-                    total_bytes: None,
-                    source_host: r.get(5)?,
-                    final_state: r.get(6)?,
-                    sha256: r.get(7)?,
-                    finished_at: r.get(8)?,
-                },
-                r.get::<_, Option<i64>>(4)?,
-            ))
-        },
-    )?;
-    rows.map(|row| {
-        let (mut entry, total) = row?;
-        entry.total_bytes = total
-            .map(|t| {
-                u64::try_from(t)
-                    .map_err(|_| StoreError::BadValue(format!("historique {} : taille", entry.id)))
-            })
-            .transpose()?;
-        Ok(entry)
-    })
-    .collect()
+    let rows = stmt
+        .query_map(
+            params![
+                query,
+                filter.before,
+                filter.cursor.as_ref().map(|c| c.finished_at),
+                filter.cursor.as_ref().map(|c| c.id.as_str()),
+                limit,
+                tag
+            ],
+            raw_row,
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
+}
+
+/// Ce que l'utilisateur change d'une entrée (`history.update`) : ses tags, sa note
+/// (`Some(None)` l'efface). Les valeurs sont déjà nettoyées ([`clean_tags`],
+/// [`clean_note`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HistoryChange {
+    pub tags: Option<Vec<String>>,
+    pub note: Option<Option<String>>,
+}
+
+/// Change les tags ou la note d'une entrée ; rend l'entrée, ou `None` si elle n'existe pas.
+pub fn update(
+    conn: &mut Connection,
+    id: &str,
+    change: &HistoryChange,
+) -> Result<Option<HistoryRow>, StoreError> {
+    let tx = conn.transaction()?;
+    let found = tx
+        .query_row("SELECT 1 FROM history WHERE id = ?1", [id], |_| Ok(()))
+        .optional()?
+        .is_some();
+    if !found {
+        return Ok(None);
+    }
+    if let Some(tags) = &change.tags {
+        tx.execute("DELETE FROM history_tags WHERE history_id = ?1", [id])?;
+        for tag in tags {
+            tx.execute(
+                "INSERT OR IGNORE INTO history_tags (history_id, tag) VALUES (?1, ?2)",
+                params![id, tag],
+            )?;
+        }
+    }
+    if let Some(note) = &change.note {
+        tx.execute(
+            "UPDATE history SET note = ?2 WHERE id = ?1",
+            params![id, note],
+        )?;
+    }
+    tx.commit()?;
+    get(conn, id)
 }
 
 /// Efface l'historique, entièrement, ou seulement les entrées finies avant `before`
 /// (millisecondes Unix) ; renvoie le nombre d'entrées effacées. Les tâches ne sont pas
-/// touchées.
+/// touchées ; les tags partent avec leur entrée.
 pub fn clear(conn: &Connection, before: Option<i64>) -> Result<u64, StoreError> {
     let removed = conn.execute(
         "DELETE FROM history WHERE ?1 IS NULL OR finished_at < ?1",
         [before],
     )?;
     Ok(removed as u64)
+}
+
+/// Durée de conservation (SPEC §7.23, §5.6 règle 6) : efface les entrées finies plus de
+/// `keep_days` jours avant `now` (millisecondes Unix) ; renvoie leur nombre.
+pub fn purge(conn: &Connection, keep_days: u64, now: i64) -> Result<u64, StoreError> {
+    let keep_ms = i64::try_from(keep_days)
+        .ok()
+        .and_then(|d| d.checked_mul(86_400_000))
+        .unwrap_or(i64::MAX);
+    clear(conn, Some(now.saturating_sub(keep_ms)))
 }
 
 #[cfg(test)]
@@ -230,5 +417,129 @@ mod tests {
         assert_eq!(ids(&list(&conn, &HistoryFilter::default()).unwrap()), ["c"]);
         assert_eq!(clear(&conn, None).unwrap(), 1);
         assert!(list(&conn, &HistoryFilter::default()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn tags_and_note_are_cleaned_kept_searched_and_cleared_with_their_entry() {
+        let mut conn = open_in_memory().unwrap();
+        insert(&conn, "a", "Guide.pdf", "exemple.org", "completed", 100);
+        insert(&conn, "b", "autre.zip", "exemple.org", "completed", 200);
+        let tags = clean_tags(&[" iso ".into(), "Linux".into(), "ISO".into(), "".into()]).unwrap();
+        assert_eq!(tags, ["iso", "Linux"], "nettoyés, sans doublon, triés");
+        let change = HistoryChange {
+            tags: Some(tags),
+            note: Some(clean_note("  Montre Garmin\n2e édition  ").unwrap()),
+        };
+        let row = update(&mut conn, "a", &change).unwrap().unwrap();
+        assert_eq!(row.tags, ["iso", "Linux"]);
+        assert_eq!(row.note.as_deref(), Some("Montre Garmin\n2e édition"));
+
+        let find = |filter: HistoryFilter| ids(&list(&conn, &filter).unwrap()).join(",");
+        let query = |q: &str| HistoryFilter {
+            query: Some(q.into()),
+            ..HistoryFilter::default()
+        };
+        assert_eq!(find(query("garmin")), "a", "dans la note");
+        assert_eq!(find(query("linu")), "a", "dans les tags");
+        let tagged = HistoryFilter {
+            tag: Some("LINUX".into()),
+            ..HistoryFilter::default()
+        };
+        assert_eq!(find(tagged), "a", "tag exact, casse ignorée");
+        let partial = HistoryFilter {
+            tag: Some("lin".into()),
+            ..HistoryFilter::default()
+        };
+        assert_eq!(find(partial), "", "un tag se donne en entier");
+
+        // La note seule : les tags restent ; une note vide l'efface.
+        let row = update(
+            &mut conn,
+            "a",
+            &HistoryChange {
+                note: Some(clean_note("   ").unwrap()),
+                ..HistoryChange::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!((row.tags.len(), row.note), (2, None));
+        assert_eq!(
+            update(&mut conn, "inconnue", &HistoryChange::default()).unwrap(),
+            None
+        );
+        clear(&conn, None).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM history_tags", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "les tags partent avec leur entrée");
+    }
+
+    #[test]
+    fn bad_tags_and_notes_are_refused() {
+        let many: Vec<String> = (0..=MAX_TAGS).map(|i| format!("t{i}")).collect();
+        assert!(clean_tags(&many).is_err());
+        assert!(clean_tags(&["x".repeat(MAX_TAG_CHARS + 1)]).is_err());
+        assert!(clean_tags(&["a,b".into()]).is_err());
+        assert!(clean_tags(&["a\u{7}".into()]).is_err());
+        assert!(
+            clean_tags(&["é".repeat(MAX_TAG_CHARS)]).is_ok(),
+            "en caractères"
+        );
+        assert!(clean_note(&"x".repeat(MAX_NOTE_CHARS + 1)).is_err());
+        assert!(clean_note("a\u{0}b").is_err());
+        assert!(clean_note("ligne\n\tsuite").is_ok());
+    }
+
+    #[test]
+    fn the_keeping_time_removes_only_older_entries() {
+        let conn = open_in_memory().unwrap();
+        let day = 86_400_000;
+        let now = 1_000 * day;
+        insert(&conn, "vieille", "a", "h", "completed", now - 40 * day);
+        insert(&conn, "recente", "b", "h", "completed", now - 10 * day);
+        assert_eq!(purge(&conn, 30, now).unwrap(), 1);
+        assert_eq!(
+            ids(&list(&conn, &HistoryFilter::default()).unwrap()),
+            ["recente"]
+        );
+        assert_eq!(purge(&conn, u64::MAX, now).unwrap(), 0, "sans débordement");
+    }
+
+    #[test]
+    fn the_origin_of_a_task_is_its_preferred_source_and_its_page() {
+        let conn = open_in_memory().unwrap();
+        let queue = crate::store::tasks::ensure_queue(&conn, "default").unwrap();
+        crate::store::tests::insert_task(&conn, "t1", &queue, "completed").unwrap();
+        crate::store::tests::insert_task(&conn, "t2", &queue, "completed").unwrap();
+        conn.execute_batch(
+            "INSERT INTO sources (id, task_id, url, rank)
+             VALUES ('m', 't1', 'https://miroir.example/f', 1),
+                    ('r', 't1', 'https://exemple.org/f', 0),
+                    ('x', 't2', 'https://hebergeur.example/lien', 0);
+             INSERT INTO task_headers (task_id, name, value)
+             VALUES ('t1', 'referer', 'https://exemple.org/'),
+                    ('t2', 'Referer', 'https://autre.example/');
+             INSERT INTO task_headers (task_id, name, secret_ref)
+             VALUES ('t1', 'Cookie', 'ref');
+             UPDATE tasks SET plugin_page = 'https://hebergeur.example/page' WHERE id = 't2';",
+        )
+        .unwrap();
+        assert_eq!(
+            origin(&conn, "t1").unwrap(),
+            (
+                Some("https://exemple.org/f".into()),
+                Some("https://exemple.org/".into())
+            )
+        );
+        assert_eq!(
+            origin(&conn, "t2").unwrap(),
+            (
+                Some("https://hebergeur.example/lien".into()),
+                Some("https://hebergeur.example/page".into()),
+            ),
+            "la page du plugin d'abord"
+        );
+        assert_eq!(origin(&conn, "absente").unwrap(), (None, None));
     }
 }

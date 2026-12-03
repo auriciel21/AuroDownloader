@@ -44,6 +44,17 @@ pub const TORRENT_INTERFACE: &str = "torrent.interface";
 /// par défaut.
 pub const MEDIA_AUTO_UPDATE: &str = "media.autoUpdate";
 
+/// Bibliothèque (SPEC §7.23 et 8.2) : chaque fin de tâche y entre ; faux, mode « sans
+/// historique », rien n'y est écrit. Vrai par défaut.
+pub const HISTORY_ENABLED: &str = "history.enabled";
+
+/// Bibliothèque (SPEC §7.23, §5.6 règle 6) : entrées gardées ce nombre de jours après leur
+/// fin, puis effacées ; `null` : sans limite (par défaut).
+pub const HISTORY_KEEP_DAYS: &str = "history.keepDays";
+
+/// Plus longue durée de conservation acceptée : cent ans.
+pub const HISTORY_KEEP_DAYS_MAX: u64 = 36_500;
+
 /// Interface distante (SPEC §7.19) : écoute HTTP et WebSocket active ; faux par défaut.
 pub const REMOTE_ENABLED: &str = "remote.enabled";
 
@@ -257,16 +268,19 @@ pub enum Flag {
     RemoteAllowPrivate,
     /// Interface distante (SPEC §7.19) : écoute active ; faux par défaut.
     RemoteEnabled,
+    /// Bibliothèque (SPEC §7.23) : faux pour le mode « sans historique » ; vrai par défaut.
+    HistoryEnabled,
 }
 
 impl Flag {
-    pub const ALL: [Flag; 6] = [
+    pub const ALL: [Flag; 7] = [
         Flag::Preallocate,
         Flag::NeighborChecksum,
         Flag::TorrentUpnp,
         Flag::MediaAutoUpdate,
         Flag::RemoteAllowPrivate,
         Flag::RemoteEnabled,
+        Flag::HistoryEnabled,
     ];
 
     /// Clé du réglage, dans la base et dans le protocole.
@@ -278,6 +292,7 @@ impl Flag {
             Flag::MediaAutoUpdate => MEDIA_AUTO_UPDATE,
             Flag::RemoteAllowPrivate => REMOTE_ALLOW_PRIVATE,
             Flag::RemoteEnabled => REMOTE_ENABLED,
+            Flag::HistoryEnabled => HISTORY_ENABLED,
         }
     }
 
@@ -391,6 +406,27 @@ pub fn torrent_ratio(conn: &Connection) -> Result<Option<f64>, StoreError> {
 
 pub fn set_torrent_ratio(conn: &Connection, ratio: Option<f64>) -> Result<(), StoreError> {
     set(conn, TORRENT_RATIO, &ratio.map_or(Value::Null, Value::from))
+}
+
+/// Durée de conservation de la bibliothèque, en jours ; `None` : sans limite.
+pub fn history_keep_days(conn: &Connection) -> Result<Option<u64>, StoreError> {
+    match get(conn, HISTORY_KEEP_DAYS)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(n) if (1..=HISTORY_KEEP_DAYS_MAX).contains(&n) => Ok(Some(n)),
+            _ => Err(StoreError::BadValue(format!(
+                "réglage {HISTORY_KEEP_DAYS} : {v} n'est pas une durée"
+            ))),
+        },
+    }
+}
+
+pub fn set_history_keep_days(conn: &Connection, days: Option<u64>) -> Result<(), StoreError> {
+    set(
+        conn,
+        HISTORY_KEEP_DAYS,
+        &days.map_or(Value::Null, Value::from),
+    )
 }
 
 /// Proxy (F-07, phase 7) : mode, adresse, exceptions, identifiant ; le mot de passe est

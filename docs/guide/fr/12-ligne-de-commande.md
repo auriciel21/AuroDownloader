@@ -40,7 +40,9 @@ auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Nuit
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set <site> -u <nom> ; auro hostkey list
 auro proxy manual socks5://hôte:1080 -u moi ; auro proxy system
-auro history [texte] [--csv]
+auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque entrée
+auro history edit 4f2a9c1e --tags linux,iso --note "Notice d'origine"
+auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip
 auro engine stop

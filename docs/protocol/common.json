@@ -425,6 +425,19 @@
             "null"
           ]
         },
+        "history.enabled": {
+          "description": "Bibliothèque (SPEC 7.23) : faux pour le mode sans historique (depuis le 2026-12-03).",
+          "type": "boolean"
+        },
+        "history.keepDays": {
+          "description": "Durée de conservation de la bibliothèque, en jours ; null : sans limite (depuis le 2026-12-03).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 36500
+        },
         "torrent.upnp": {
           "type": "boolean"
         },
@@ -497,6 +510,19 @@
           ],
           "minimum": 0
         },
+        "history.enabled": {
+          "description": "Bibliothèque (SPEC 7.23) : faux pour le mode sans historique (depuis le 2026-12-03).",
+          "type": "boolean"
+        },
+        "history.keepDays": {
+          "description": "Durée de conservation de la bibliothèque, en jours ; null : sans limite (depuis le 2026-12-03).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 36500
+        },
         "torrent.upnp": {
           "type": "boolean"
         },
@@ -543,6 +569,97 @@
           }
         }
       }
+    },
+    "historyEntry": {
+      "type": "object",
+      "properties": {
+        "historyId": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "finalPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "totalBytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "sourceHost": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finalState": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finishedAt": {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ms"
+        },
+        "url": {
+          "description": "Adresse d'origine, entière (SPEC 7.23) ; null pour une entrée d'avant le 2026-12-03 dont la tâche était déjà retirée.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageUrl": {
+          "description": "Page source : celle d'un plugin, sinon le Referer donné à l'ajout.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "historyId",
+        "taskId",
+        "displayName",
+        "finalPath",
+        "totalBytes",
+        "sourceHost",
+        "finalState",
+        "sha256",
+        "finishedAt",
+        "url",
+        "pageUrl",
+        "tags",
+        "note"
+      ],
+      "description": "Entrée de la bibliothèque (F-35, F-45)."
     },
     "proxy": {
       "description": "Proxy du moteur (F-07), sans son mot de passe.",

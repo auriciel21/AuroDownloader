@@ -1658,7 +1658,12 @@ pub async fn sources(rpc: &mut Rpc, id: &str) -> Result<()> {
 
 /// Historique (F-35), page par page : un tableau, ou du CSV (RFC 4180) avec les dates en
 /// heure locale, les tailles en octets et les états du protocole.
-pub async fn history(rpc: &mut Rpc, query: Option<&str>, csv: bool) -> Result<()> {
+pub async fn history(
+    rpc: &mut Rpc,
+    query: Option<&str>,
+    tag: Option<&str>,
+    csv: bool,
+) -> Result<()> {
     // L'heure locale, d'après SQLite (modificateur `localtime`), comme le moteur.
     let clock = rusqlite::Connection::open_in_memory()?;
     let local = |ms: i64| -> String {
@@ -1671,13 +1676,16 @@ pub async fn history(rpc: &mut Rpc, query: Option<&str>, csv: bool) -> Result<()
             .unwrap_or_default()
     };
     if csv {
-        println!("date,etat,taille,nom,site,chemin,sha256");
+        println!("date,etat,taille,nom,site,chemin,sha256,adresse,page,tags,note,id");
     }
     let (mut cursor, mut count): (Option<String>, usize) = (None, 0);
     loop {
         let mut params = json!({"limit": 500});
         if let Some(q) = query {
             params["query"] = json!(q);
+        }
+        if let Some(t) = tag {
+            params["tag"] = json!(t);
         }
         if let Some(c) = &cursor {
             params["cursor"] = json!(c);
@@ -1688,6 +1696,12 @@ pub async fn history(rpc: &mut Rpc, query: Option<&str>, csv: bool) -> Result<()
             let text = |key: &str| h[key].as_str().unwrap_or_default().to_owned();
             let when = local(h["finishedAt"].as_i64().unwrap_or(0));
             let total = h["totalBytes"].as_u64();
+            let tags: Vec<&str> = h["tags"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
             if csv {
                 let fields = [
                     when,
@@ -1697,17 +1711,33 @@ pub async fn history(rpc: &mut Rpc, query: Option<&str>, csv: bool) -> Result<()
                     text("sourceHost"),
                     text("finalPath"),
                     text("sha256"),
+                    text("url"),
+                    text("pageUrl"),
+                    tags.join(";"),
+                    text("note"),
+                    text("historyId"),
                 ];
                 let line: Vec<String> = fields.iter().map(|f| display::csv_field(f)).collect();
                 println!("{}", line.join(","));
             } else {
                 println!(
-                    "{when}  {:<10} {:>10}  {}  ({})",
+                    "{when}  {:<10} {:>10}  {}  ({})  #{}",
                     text("finalState"),
                     total.map(size).unwrap_or_else(|| "?".into()),
                     text("displayName"),
-                    text("sourceHost")
+                    text("sourceHost"),
+                    short_id(&text("historyId"))
                 );
+                // Adresse affichée sans nom ni mot de passe (C11) ; tags et note en dessous.
+                if let Some(url) = h["url"].as_str() {
+                    println!("    {}", shown(url));
+                }
+                if !tags.is_empty() {
+                    println!("    tags : {}", tags.join(", "));
+                }
+                if let Some(note) = h["note"].as_str() {
+                    println!("    note : {}", note.replace('\n', " / "));
+                }
             }
         }
         match page["nextCursor"].as_str() {
@@ -1971,6 +2001,82 @@ pub async fn diagnostic(rpc: &mut Rpc, save: Option<&Path>) -> Result<()> {
 }
 
 /// Efface tout l'historique ; les tâches et les fichiers restent.
+/// Derniers caractères d'un identifiant d'entrée, montrés dans la liste : la partie
+/// aléatoire (le début d'un identifiant est une date, commune à des entrées voisines).
+fn short_id(id: &str) -> &str {
+    &id[id.len().saturating_sub(8)..]
+}
+
+/// Tags ou note d'une entrée de l'historique (`history.update`) ; `id` : l'identifiant, ou
+/// ses derniers caractères (8 au moins) s'ils ne désignent qu'une entrée.
+pub async fn history_edit(
+    rpc: &mut Rpc,
+    id: &str,
+    tags: Option<Vec<String>>,
+    note: Option<Option<String>>,
+) -> Result<()> {
+    if tags.is_none() && note.is_none() {
+        bail!("rien à changer : --tags, --note ou --clear-note");
+    }
+    let full = if id.len() >= 36 {
+        id.to_owned()
+    } else {
+        if id.len() < 8 {
+            bail!("identifiant trop court : 8 caractères au moins");
+        }
+        let mut found = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut params = json!({"limit": 500});
+            if let Some(c) = &cursor {
+                params["cursor"] = json!(c);
+            }
+            let page = rpc.call("history.list", params).await?;
+            for h in page["items"].as_array().into_iter().flatten() {
+                if let Some(hid) = h["historyId"].as_str()
+                    && hid.ends_with(id)
+                {
+                    found.push(hid.to_owned());
+                }
+            }
+            match page["nextCursor"].as_str() {
+                Some(next) => cursor = Some(next.to_owned()),
+                None => break,
+            }
+        }
+        match found.as_slice() {
+            [one] => one.clone(),
+            [] => bail!("aucune entrée de l'historique ne finit par {id}"),
+            _ => bail!("plusieurs entrées finissent par {id} : donnez plus de caractères"),
+        }
+    };
+    let mut params = json!({"historyId": full});
+    if let Some(tags) = tags {
+        params["tags"] = json!(tags);
+    }
+    if let Some(note) = note {
+        params["note"] = json!(note);
+    }
+    let entry = rpc.call("history.update", params).await?;
+    let tags: Vec<&str> = entry["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    println!(
+        "{} : tags {}, note {}",
+        entry["displayName"].as_str().unwrap_or_default(),
+        if tags.is_empty() {
+            "aucun".to_owned()
+        } else {
+            tags.join(", ")
+        },
+        entry["note"].as_str().unwrap_or("aucune")
+    );
+    Ok(())
+}
+
 pub async fn clear_history(rpc: &mut Rpc) -> Result<()> {
     let result = rpc.call("history.clear", json!({})).await?;
     println!(
