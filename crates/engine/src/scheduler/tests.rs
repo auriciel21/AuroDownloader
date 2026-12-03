@@ -2674,7 +2674,15 @@ async fn an_expired_address_is_replaced_and_the_download_resumes() {
         .await
         .unwrap();
     wait_state(&mut events, &id, TaskState::Active).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Des octets enregistrés avant la pause : attendus, pas supposés au bout d'un délai fixe
+    // (toute la suite en parallèle retarde le premier point de contrôle ; lot du 2026-12-03).
+    timeout(Duration::from_secs(10), async {
+        while engine.get(&id).await.unwrap().done_bytes == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("des octets enregistrés");
     engine.pause(&id).await.unwrap();
     wait_state(&mut events, &id, TaskState::Paused).await;
     let done = task(dir.path(), &id).done_bytes;

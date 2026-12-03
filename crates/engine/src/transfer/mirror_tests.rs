@@ -265,11 +265,14 @@ async fn a_mirror_that_keeps_cutting_rests_and_the_reference_finishes() {
 #[tokio::test]
 async fn a_slow_mirror_gets_no_new_segments() {
     const LEN: u64 = 12 * 1024 * 1024;
+    // Référence à 1 Mo/s environ par connexion, 4 connexions : 3 s au moins pour le fichier,
+    // le temps d'une douzaine de mesures ; à 2 Mo/s, la fin arrivait parfois avant les quatre
+    // qui jugent le miroir (1 échec sur 20, même seul ; lot du 2026-12-03).
     let (_r, reference) = server(
         LEN,
         Some(Pace {
             chunk: 16 * 1024,
-            delay: Duration::from_millis(8),
+            delay: Duration::from_millis(16),
         }),
     );
     let (_m, mirror) = server(
@@ -284,7 +287,7 @@ async fn a_slow_mirror_gets_no_new_segments() {
     // Mesures rapprochées : les quatre qui la jugent lente tiennent dans le téléchargement,
     // même sur une machine où la référence va plus vite (CI du 2026-11-27).
     let opts = Options {
-        measure_every: Duration::from_millis(500),
+        measure_every: Duration::from_millis(250),
         ..opts()
     };
     let outcome = case.run_with(&opts).await.0;
