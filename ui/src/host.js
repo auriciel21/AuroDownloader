@@ -31,6 +31,9 @@
 // - plugins (étape 4c), facultatifs : pickPlugin() rend le chemin d'un fichier .wasm choisi,
 //   ou null ; readPlugin(path) rend {name, data} (base64). Sans eux, pas de rubrique
 //   « Plugins » (l'ajout par un plugin reste possible).
+// - bibliothèque (étape 8.3b), facultatifs : openPage(url) ouvre une page web (http ou
+//   https) dans le navigateur ; pickFile(near) rend le chemin d'un fichier choisi, en
+//   partant du dossier near, ou null. Sans eux, ni « Page source » ni « Le retrouver… ».
 // - pickKey() (étape 6d), facultatif : rend le chemin d'un fichier de clé privée SSH choisi,
 //   ou null. Sans lui, le chemin s'écrit à la main.
 // - mises à jour de l'application (étape 8b), facultatives : updateStatus() rend {kind
@@ -79,6 +82,8 @@ export function tauriHost() {
     pickPem: () => invoke("pick_pem"),
     // SFTP (phase 7, étape 6d) : fichier de clé privée choisi, que le moteur lit lui-même.
     pickKey: () => invoke("pick_key"),
+    openPage: (url) => invoke("open_page", { url }),
+    pickFile: (near) => invoke("pick_file", { near }),
     // Diagnostic (N-12) : archive enregistrée où l'utilisateur la choisit.
     saveDiagnostic: (diagnostic) => invoke("save_diagnostic", { diagnostic }),
     // Plugins d'hébergeurs (étape 4c) : fichier choisi, lu pour le moteur.

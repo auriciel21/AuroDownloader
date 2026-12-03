@@ -64,13 +64,34 @@ La première règle activée qui correspond s'applique ; « Monter » et « Desc
 l'ordre. Un torrent ne prend que le dossier. Les règles ne se modifient que dans l'application
 de l'ordinateur (pas par l'interface distante).
 
-## Historique
+## Bibliothèque
 
-« Historique » liste les téléchargements finis, même retirés de la liste, les plus récents
-d'abord : Fini le, Nom, Taille, État (terminé, en échec, annulé), Site.
+« Bibliothèque » garde tous les téléchargements finis, même retirés de la liste, les plus
+récents d'abord : Fini le, Nom, Taille, État (terminé, en échec, annulé), Site. Chacun y garde
+son adresse d'origine, la page où le lien a été trouvé, son emplacement et son empreinte
+SHA-256.
 
-- **Rechercher (nom, dossier ou site)** : la liste se filtre pendant la frappe.
+- **Rechercher (nom, dossier, site, adresse, tags ou note)** : la liste se filtre pendant la
+  frappe.
+- **Filtres** : Type (Documents, Vidéos, Archives…), Site (et ses sous-domaines), Taille,
+  Fini (Aujourd'hui, Ces 7 derniers jours…), État ; ils se combinent avec la recherche.
+- Un fichier déplacé ou effacé hors d'AuroDownloader est marqué « (introuvable) ».
 - **Afficher plus** : les entrées suivantes, par pages.
-- **Exporter en CSV…** : la liste, à ouvrir dans un tableur.
-- **Effacer l'historique…** : après confirmation (« Effacer »), l'historique est vidé ; les
-  fichiers restent sur le disque.
+- Cliquer sur un nom (ou Entrée) montre ses **Détails** : Adresse, Page source, Emplacement,
+  SHA-256, et les boutons :
+  - **Ouvrir**, **Afficher dans le dossier** ;
+  - **Ouvrir la page source** dans le navigateur ;
+  - **Copier l'adresse** ;
+  - **Retélécharger** : l'ajoute de nouveau à la liste, dans son dossier (une vidéo, par sa
+    page) ;
+  - **Le retrouver…** (fichier introuvable) : choisissez-le à son nouvel emplacement ;
+    AuroDownloader ne le retient que si c'est bien le même fichier (même empreinte).
+- **Tags, séparés par des virgules** et **Note**, puis « Enregistrer les tags et la note » :
+  la recherche les trouve.
+- **Exporter en CSV…** : la liste filtrée, à ouvrir dans un tableur.
+- **Effacer l'historique…** : après confirmation (« Effacer »), la bibliothèque est vidée ;
+  les fichiers restent sur le disque.
+
+Pour ne rien garder, ou effacer les entrées au bout d'un certain temps : `auro config
+history.enabled false` et `auro config history.keepDays 365` ([ligne de
+commande](12-ligne-de-commande.md)).

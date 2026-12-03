@@ -1092,13 +1092,14 @@ pub fn complete_task(
         let (url, page) = super::history::origin(&tx, task_id)?;
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
-                                  source_host, final_state, sha256, finished_at, url, page_url)
+                                  source_host, final_state, sha256, finished_at, url, page_url,
+                                  kind)
              SELECT ?2, id, display_name, ?3, ?4, ?5, 'completed',
                     -- SHA-256 du fichier, calculée à la fin (SPEC §7.23) ; sinon celle
                     -- vérifiée (F-11), d'une tâche finie avant le calcul.
                     COALESCE(sha256,
                              CASE WHEN checksum_algo = 'sha256' THEN checksum_value END),
-                    ?6, ?7, ?8
+                    ?6, ?7, ?8, kind
              FROM tasks WHERE id = ?1
                -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
                AND parent_id IS NULL",
@@ -1255,9 +1256,9 @@ pub fn remove_task(conn: &mut Connection, task_id: &str) -> Result<(), StoreErro
         let (url, page) = super::history::origin(&tx, task_id)?;
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes, source_host,
-                                  final_state, finished_at, url, page_url)
+                                  final_state, finished_at, url, page_url, kind)
              SELECT ?2, id, display_name, NULL, total_bytes, ?3, state,
-                    COALESCE(finished_at, ?4), ?5, ?6
+                    COALESCE(finished_at, ?4), ?5, ?6, kind
              FROM tasks WHERE id = ?1",
             params![task_id, new_id(), host, now_ms(), url, page],
         )?;

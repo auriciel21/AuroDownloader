@@ -150,6 +150,16 @@
                   "null"
                 ]
               },
+              "kind": {
+                "description": "Sorte de la tâche, pour la retélécharger comme elle l'a été ; null pour une entrée ancienne dont la tâche était retirée (depuis le 2026-12-03).",
+                "enum": [
+                  "http",
+                  "torrent",
+                  "media",
+                  "site",
+                  null
+                ]
+              },
               "present": {
                 "description": "Fichier encore à son emplacement (vrai), introuvable (faux), ou pas de fichier (null : échec, annulation) ; lu à chaque demande (SPEC 7.23, depuis le 2026-12-03).",
                 "type": [
@@ -172,7 +182,8 @@
               "pageUrl",
               "tags",
               "note",
-              "present"
+              "present",
+              "kind"
             ]
           }
         },

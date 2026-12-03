@@ -3,7 +3,7 @@
 ## La fenêtre
 
 - **Barre d'outils**, en haut : Ajouter, Vidéo, Liens, Reprendre, Arrêter, Tout reprendre,
-  Tout arrêter, Supprimer, Retirer les finis, Propriétés, Planification, Historique, Options,
+  Tout arrêter, Supprimer, Retirer les finis, Propriétés, Planification, Bibliothèque, Options,
   Aide. « Aide » ouvre un menu : Guide de l'utilisateur (F1), Raccourcis clavier, À propos.
   Dans le guide, « Rechercher dans le guide… » surligne chaque résultat (sans tenir compte des
   majuscules ni des accents ; ▲ et ▼ passent de l'un à l'autre), et « Imprimer… » imprime tout
@@ -48,7 +48,7 @@ Actualiser l'adresse…, Reprendre, Arrêter, Limiter le débit…, Supprimer…
 - **Supprimer…** retire de la liste ; pour un téléchargement terminé, la case « Supprimer
   aussi les fichiers terminés du disque » efface aussi le fichier.
 - **Retirer les finis** retire de la liste les téléchargements terminés et annulés ; leurs
-  fichiers restent sur le disque, et l'[historique](07-organisation.md#historique) les garde.
+  fichiers restent sur le disque, et l'[bibliothèque](07-organisation.md#bibliothèque) les garde.
 - Un double clic, ou Entrée, ouvre les **Propriétés**.
 
 Un fichier terminé s'ouvre avec le programme du système ; par sécurité, AuroDownloader

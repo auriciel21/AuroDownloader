@@ -6,6 +6,7 @@ import {
   TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName,
   canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canSetChecksum, detailsOutdated,
   parseChecksum, ALGO_LABELS, historyCsv, localStamp, canChooseFiles, isFinishedDownload, isMagnet,
+  libraryParams, splitPath, tagsOf, sourcePage, redoParams,
   shareRatio, qualityChoices, exactFormat, formatContent, parseMirrors, canAddMirror, sourceName,
   SOURCE_STATES, MAX_SOURCES, isMetalinkName, isMetalinkUrl, scanRequest, linkFilter, reclassifyLink,
   CRAWL_TEMPLATES, templateExtensions, matchingTemplate, crawlParams, siteSubDir,
@@ -50,6 +51,9 @@ const caps = {
   plugins: typeof host.readPlugin === "function",
   // Export du diagnostic (N-12) : seulement avec un hôte qui sait enregistrer l'archive.
   diagnostic: typeof host.saveDiagnostic === "function",
+  // Bibliothèque (étape 8.3b) : ouvrir une page web, choisir un fichier (« Le retrouver… »).
+  pages: typeof host.openPage === "function",
+  pick: typeof host.pickFile === "function",
   // Mises à jour de l'application (étape 8b) : vrai quand l'hôte dit que cette installation
   // se met à jour (`refreshUpdateStatus`).
   updates: false,
@@ -3766,12 +3770,21 @@ let historyItems = [];
 let historyNext = null;
 let historySeq = 0;
 let historyTimer = null;
+/// Entrée choisie dans la bibliothèque (`historyId`), dont le volet montre les détails.
+let historyChosen = null;
 
-function openHistory() {
+/// Bibliothèque (SPEC §7.23, étape 8.3b) : recherche, filtres, tableau et détails de
+/// l'entrée choisie. `query` : recherche de départ (lien de Ctrl+F, étape 8.3c).
+function openHistory(query = "") {
   if (!connected || document.querySelector("dialog[open]")) return;
-  $("h-query").value = "";
+  $("h-query").value = typeof query === "string" ? query : "";
+  // Types de fichier, dans la langue en cours ; « Tous » reste en tête.
+  const type = $("h-type");
+  type.replaceChildren(type.options[0], ...CATEGORIES.map((cat) => new Option(t(CATEGORY_LABELS[cat]), cat)));
+  for (const id of ["h-type", "h-site", "h-size", "h-date", "h-state"]) $(id).value = "";
   historyItems = [];
   historyNext = null;
+  historyChosen = null;
   renderHistory();
   const dialog = $("history-dialog");
   dialog.returnValue = "";
@@ -3780,19 +3793,30 @@ function openHistory() {
   loadHistory(true);
 }
 
+/// Paramètres de `history.list` pour la recherche et les filtres de la boîte.
+function historyParams() {
+  return libraryParams({
+    query: $("h-query").value,
+    type: $("h-type").value,
+    site: $("h-site").value,
+    size: $("h-size").value,
+    days: $("h-date").value,
+    state: $("h-state").value,
+  }, Date.now());
+}
+
 /// Lit une page de l'historique : la première pour la recherche en cours (`fresh`), ou la
 /// suivante.
 async function loadHistory(fresh) {
   const seq = ++historySeq;
-  const query = $("h-query").value.trim();
-  const params = { limit: HISTORY_PAGE };
-  if (query) params.query = query;
+  const params = { ...historyParams(), limit: HISTORY_PAGE };
   if (!fresh && historyNext) params.cursor = historyNext;
   try {
     const page = await host.call("history.list", params);
     if (seq !== historySeq) return;
     historyItems = fresh ? page.items : historyItems.concat(page.items);
     historyNext = page.nextCursor ?? null;
+    if (!historyItems.some((h) => h.historyId === historyChosen)) historyChosen = null;
     renderHistory();
   } catch (e) {
     showError(refused(e));
@@ -3804,15 +3828,31 @@ function renderHistory() {
   body.replaceChildren(...historyItems.map((h) => {
     const row = document.createElement("tr");
     row.className = h.finalState;
-    const cell = (className, text, title) => {
+    const chosen = h.historyId === historyChosen;
+    row.classList.toggle("chosen", chosen);
+    const cell = (className, content) => {
       const td = document.createElement("td");
       td.className = className;
-      td.textContent = text;
-      if (title) td.title = title;
+      td.append(content);
       row.append(td);
+      return td;
     };
     cell("when", dateText(h.finishedAt));
-    cell("name", h.displayName, h.finalPath ?? "");
+    // Le nom est un bouton : il choisit l'entrée dont le volet montre les détails.
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "pick";
+    pick.textContent = h.displayName;
+    pick.title = h.finalPath ?? "";
+    pick.setAttribute("aria-pressed", String(chosen));
+    pick.addEventListener("click", () => chooseHistory(h.historyId));
+    const name = cell("name", pick);
+    if (h.present === false) {
+      const missing = document.createElement("span");
+      missing.className = "missing";
+      missing.textContent = t(" (introuvable)");
+      name.append(missing);
+    }
     cell("size", h.totalBytes != null ? bytes(h.totalBytes, lang, t) : "");
     cell("state", stateText({ state: h.finalState }, t));
     cell("host", h.sourceHost ?? "");
@@ -3825,31 +3865,120 @@ function renderHistory() {
   $("h-more").hidden = !historyNext;
   for (const id of ["h-more", "h-export", "h-clear"]) $(id).disabled = !connected;
   $("h-export").disabled ||= n === 0;
+  renderHistoryDetails();
+}
+
+function chooseHistory(historyId) {
+  historyChosen = historyId;
+  renderHistory();
+  const chosen = [...$("h-table").querySelectorAll("button.pick")]
+    .find((b) => b.getAttribute("aria-pressed") === "true");
+  chosen?.focus();
+}
+
+const chosenEntry = () => historyItems.find((h) => h.historyId === historyChosen) ?? null;
+
+/// Volet des détails de l'entrée choisie : adresse, page source, emplacement, empreinte,
+/// actions, tags et note.
+function renderHistoryDetails() {
+  const entry = chosenEntry();
+  const section = $("h-details");
+  section.hidden = !entry;
+  if (!entry) return;
+  $("hd-title").textContent = entry.displayName;
+  const none = t("—");
+  $("hd-url").textContent = entry.url ?? none;
+  const page = entry.pageUrl ?? sourcePage(entry);
+  $("hd-page").textContent = page ?? none;
+  const path = $("hd-path");
+  path.textContent = entry.finalPath ?? none;
+  path.classList.toggle("warn", entry.present === false);
+  if (entry.present === false) path.textContent = t("{0} — introuvable", entry.finalPath);
+  $("hd-sha").textContent = entry.sha256 ?? none;
+  const present = entry.present === true;
+  $("hd-open").disabled = !present || entry.kind === "site";
+  $("hd-reveal").disabled = !present;
+  $("hd-open-page").disabled = !sourcePage(entry);
+  $("hd-copy").disabled = !entry.url;
+  $("hd-redo").disabled = !redoParams(entry, "");
+  $("hd-locate").disabled = entry.present !== false;
+  $("hd-tags").value = (entry.tags ?? []).join(", ");
+  $("hd-note").value = entry.note ?? "";
+}
+
+/// Remplace une entrée relue (tags, note, emplacement), et redessine.
+function replaceHistory(entry) {
+  historyItems = historyItems.map((h) => (h.historyId === entry.historyId ? entry : h));
+  renderHistory();
+}
+
+async function historyAction(action) {
+  const entry = chosenEntry();
+  if (!entry) return;
+  const { dir, name } = splitPath(entry.finalPath ?? "");
+  try {
+    switch (action) {
+      case "open": await host.openFile(dir, name); break;
+      case "reveal": await host.revealFile(dir, name); break;
+      case "page": await host.openPage(sourcePage(entry)); break;
+      case "copy":
+        await navigator.clipboard.writeText(entry.url);
+        announce(t("Adresse copiée"));
+        break;
+      case "redo": {
+        // Dans son dossier au bureau ; la page distante choisit celui du moteur.
+        const params = redoParams(entry, caps.remote ? "" : dir);
+        await host.call("task.add", params);
+        announce(t("« {0} » est ajouté à la liste", entry.displayName));
+        break;
+      }
+      case "locate": {
+        const path = await host.pickFile(dir);
+        if (!path) return;
+        const found = await host.call("history.locate", { historyId: entry.historyId, path });
+        replaceHistory(found);
+        announce(t("Retrouvé : {0}", found.finalPath));
+        break;
+      }
+      case "save": {
+        const saved = await host.call("history.update", {
+          historyId: entry.historyId,
+          tags: tagsOf($("hd-tags").value),
+          note: $("hd-note").value,
+        });
+        replaceHistory(saved);
+        announce(t("Tags et note enregistrés"));
+        break;
+      }
+    }
+  } catch (e) {
+    showError(refused(e));
+  }
 }
 
 /// Toutes les entrées de la recherche en cours, en CSV, dans un fichier choisi par
 /// l'utilisateur.
 async function exportHistory() {
-  const query = $("h-query").value.trim();
+  const filters = historyParams();
   const items = [];
   let cursor = null;
   try {
     do {
-      const params = { limit: 1000 };
-      if (query) params.query = query;
+      const params = { ...filters, limit: 1000 };
       if (cursor) params.cursor = cursor;
       const page = await host.call("history.list", params);
       items.push(...page.items);
       cursor = page.nextCursor ?? null;
     } while (cursor);
     const csv = historyCsv(items, {
-      headers: [t("Fini le"), t("État"), t("Taille (octets)"), t("Nom"), t("Site"), t("Chemin"), "SHA-256"],
+      headers: [t("Fini le"), t("État"), t("Taille (octets)"), t("Nom"), t("Site"), t("Chemin"), "SHA-256",
+        t("Adresse"), t("Page source"), t("Tags"), t("Note")],
       stateLabel: (state) => stateText({ state }, t),
       sep: lang === "fr" ? ";" : ",",
     });
     const day = localStamp(Date.now()).slice(0, 10);
-    const saved = await host.saveText(t("historique-{0}.csv", day), csv);
-    if (saved) announce(t("Historique exporté : {0}", saved));
+    const saved = await host.saveText(t("bibliotheque-{0}.csv", day), csv);
+    if (saved) announce(t("Bibliothèque exportée : {0}", saved));
   } catch (e) {
     showError(refused(e));
   }
@@ -5190,6 +5319,23 @@ function wire() {
       loadHistory(true);
     }
   });
+  // Filtres de la bibliothèque : relus aussitôt, le site après la frappe.
+  for (const id of ["h-type", "h-size", "h-date", "h-state"]) {
+    $(id).addEventListener("change", () => loadHistory(true));
+  }
+  $("h-site").addEventListener("input", () => {
+    clearTimeout(historyTimer);
+    historyTimer = setTimeout(() => loadHistory(true), 250);
+  });
+  for (const id of ["h-site", "hd-tags"]) {
+    $(id).addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+    });
+  }
+  for (const [id, action] of [["hd-open", "open"], ["hd-reveal", "reveal"], ["hd-open-page", "page"],
+    ["hd-copy", "copy"], ["hd-redo", "redo"], ["hd-locate", "locate"], ["hd-save", "save"]]) {
+    $(id).addEventListener("click", () => historyAction(action));
+  }
   $("h-more").addEventListener("click", () => loadHistory(false));
   $("h-export").addEventListener("click", exportHistory);
   $("h-clear").addEventListener("click", openClearHistory);

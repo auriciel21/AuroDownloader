@@ -91,7 +91,10 @@ téléchargement.
   `auro direct --no-file-sha256`). Filtres et « Le retrouver » (étape 8.3a) : filtres de
   `history.list` (`after`, `minSize`, `maxSize`, `host`, `types`, `states` ; fonction SQLite
   `auro_category` enregistrée par `store::configure`, feature `functions` de rusqlite),
-  champ `present`, `history.locate` (canal local, SHA-256 sinon taille).
+  champ `present`, `history.locate` (canal local, SHA-256 sinon taille). Boîte « Bibliothèque »
+  (étape 8.3b) : `ui/src/main.js` (`openHistory`, `historyAction`), aides pures de
+  `model.js` (`libraryParams`, `splitPath`, `tagsOf`, `sourcePage`, `redoParams`), commandes du
+  bureau `open_page` (`files::is_web_address`) et `pick_file` ; `history.kind` (migration 24).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

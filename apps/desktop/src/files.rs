@@ -170,9 +170,44 @@ pub fn extensions_dir(resources: &Path, appimage: bool) -> Option<PathBuf> {
     (present && !appimage).then_some(dir)
 }
 
+/// Adresse qu'ouvre le navigateur depuis la bibliothèque (page source, SPEC §7.23) :
+/// HTTP(S) seulement, sans espace ni caractère de contrôle, 8 Kio au plus. Elle vient de la
+/// base du moteur : rien d'autre (fichier local, `javascript:`…) ne part vers le système.
+pub fn is_web_address(url: &str) -> bool {
+    let lower = url
+        .get(..8)
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        && url.len() > "http://".len()
+        && url.len() <= 8192
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_addresses_are_opened() {
+        assert!(is_web_address("https://exemple.org/page?a=1"));
+        assert!(is_web_address("HTTP://exemple.org/"));
+        for bad in [
+            "file:///C:/Windows/system32/calc.exe",
+            "javascript:alert(1)",
+            "ftp://exemple.org/f",
+            "https://exemple.org/a b",
+            "https://exemple.org/\n",
+            "http://",
+            "",
+        ] {
+            assert!(!is_web_address(bad), "{bad}");
+        }
+        assert!(!is_web_address(&format!(
+            "https://e.org/{}",
+            "a".repeat(9000)
+        )));
+    }
 
     #[test]
     fn the_extensions_folder_is_offered_only_when_installed_and_lasting() {

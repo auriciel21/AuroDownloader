@@ -1837,6 +1837,7 @@ async fn the_library_keeps_the_origin_tags_and_note() {
     let entry = &items[0];
     assert_eq!(entry["url"], json!(server.url("/guide.pdf?jeton=1")));
     assert_eq!(entry["pageUrl"], "https://exemple.org/page");
+    assert_eq!(entry["kind"], "http");
     assert_eq!(
         (entry["tags"].clone(), entry["note"].clone()),
         (json!([]), Value::Null)

@@ -196,6 +196,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0023_file_sha256.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 24,
+        name: "history_kind",
+        sql: include_str!("../migrations/0024_history_kind.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
@@ -1142,5 +1148,11 @@ pub(crate) mod tests {
             )
         );
         assert_eq!(row("h2"), (None, None));
+        // Migration 24 : la sorte de la tâche, si elle est encore là.
+        let kind = |id: &str| -> Option<String> {
+            conn.query_row("SELECT kind FROM history WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!((kind("h1").as_deref(), kind("h2")), (Some("http"), None));
     }
 }

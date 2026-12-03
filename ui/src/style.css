@@ -717,6 +717,24 @@ html[data-platform="linux"] .map .part.receiving .fill::after { animation: none;
 #h-table td.name { overflow-wrap: anywhere; }
 #h-table tr.failed td.state { color: var(--fail); }
 #h-table tr.completed td.state { color: var(--done); }
+/* Bibliothèque (SPEC §7.23, étape 8.3b) : plus large, filtres sur une ligne qui se replie,
+   nom en bouton (choisit l'entrée), ligne choisie, volet des détails. */
+dialog.wide.library { width: min(860px, calc(100vw - 32px)); }
+.h-filters { display: flex; flex-wrap: wrap; gap: 4px 12px; border: none; padding: 0; margin: 0 0 8px; }
+.h-filters legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.h-filters label { display: flex; align-items: center; gap: 4px; }
+#h-table button.pick {
+  background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit;
+  text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+#h-table tr.chosen td { background: var(--select-bg); color: var(--select-text); }
+#h-table span.missing, .hd-facts dd.warn { color: var(--fail); }
+.h-details { border-top: 1px solid var(--row-line); margin-top: 8px; padding-top: 4px; }
+.h-details h3 { margin: 4px 0; font-size: 1em; overflow-wrap: anywhere; }
+.hd-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0 8px; }
+.hd-facts dt { color: var(--muted); }
+.hd-facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
+.hd-actions { flex-wrap: wrap; gap: 4px; }
 .limit-field { padding-top: 10px; border-top: 1px solid var(--row-line); }
 
 .tabs {

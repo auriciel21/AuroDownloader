@@ -644,12 +644,79 @@ export function historyCsv(items, { headers, stateLabel, sep = ";" }) {
   const line = (fields) => fields.map((f) => csvField(f, sep)).join(sep);
   const lines = [line(headers)];
   for (const h of items) {
+    // Bibliothèque (SPEC §7.23) : adresse, page source, tags et note à la suite.
     lines.push(line([
       localStamp(h.finishedAt), stateLabel(h.finalState), h.totalBytes ?? "", h.displayName,
-      h.sourceHost ?? "", h.finalPath ?? "", h.sha256 ?? "",
+      h.sourceHost ?? "", h.finalPath ?? "", h.sha256 ?? "", h.url ?? "", h.pageUrl ?? "",
+      (h.tags ?? []).join(", "), h.note ?? "",
     ]));
   }
   return `\ufeff${lines.join("\r\n")}\r\n`;
+}
+
+// ---------- Bibliothèque (SPEC §7.23) ----------
+
+const MIB = 1024 * 1024;
+
+/// Tailles proposées par le filtre de la bibliothèque : bornes de `history.list`.
+const LIBRARY_SIZES = {
+  small: { maxSize: MIB - 1 },
+  medium: { minSize: MIB, maxSize: 100 * MIB - 1 },
+  large: { minSize: 100 * MIB, maxSize: 1024 * MIB - 1 },
+  huge: { minSize: 1024 * MIB },
+};
+
+/// Paramètres de `history.list` pour la recherche et les filtres de la boîte
+/// « Bibliothèque » : `type`, `site`, `size` (clé de LIBRARY_SIZES), `days` (« 1 » :
+/// depuis minuit, heure locale ; sinon autant de jours en arrière) et `state`, vides pour
+/// tous. `now` : l'heure, en millisecondes.
+export function libraryParams({ query = "", type = "", site = "", size = "", days = "", state = "" }, now) {
+  const params = {};
+  if (query.trim()) params.query = query.trim();
+  if (type) params.types = [type];
+  if (site.trim()) params.host = site.trim();
+  Object.assign(params, LIBRARY_SIZES[size] ?? {});
+  const n = Number(days);
+  if (n === 1) {
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    params.after = midnight.getTime();
+  } else if (n > 1) {
+    params.after = now - n * 86_400_000;
+  }
+  if (state) params.states = [state];
+  return params;
+}
+
+/// Dossier et nom d'un chemin (barres des deux systèmes).
+export function splitPath(path) {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut < 0 ? { dir: "", name: path } : { dir: path.slice(0, cut) || path.slice(0, 1), name: path.slice(cut + 1) };
+}
+
+/// Tags saisis, séparés par des virgules : bords retirés, vides ignorés (le moteur
+/// nettoie le reste).
+export function tagsOf(text) {
+  return text.split(",").map((t) => t.trim()).filter(Boolean);
+}
+
+/// Page source d'une entrée à ouvrir dans le navigateur : celle donnée à l'ajout, sinon
+/// l'adresse d'une vidéo ou d'une copie de site, qui est une page ; jamais autre chose
+/// qu'une adresse web.
+export function sourcePage(entry) {
+  const page = entry.pageUrl ?? (["media", "site"].includes(entry.kind) ? entry.url : null);
+  return page && /^https?:\/\//i.test(page) ? page : null;
+}
+
+/// Paramètres de `task.add` pour retélécharger une entrée comme elle l'a été (une vidéo par
+/// sa page), dans son dossier si `dir` ; `null` si impossible (sans adresse, copie de site).
+export function redoParams(entry, dir) {
+  if (!entry.url || entry.kind === "site") return null;
+  const params = entry.kind === "media"
+    ? { media: { pageUrl: entry.url } }
+    : { sources: [{ url: entry.url }] };
+  if (dir) params.destDir = dir;
+  return params;
 }
 
 // ---------- Vidéo (SPEC §7.17) ----------

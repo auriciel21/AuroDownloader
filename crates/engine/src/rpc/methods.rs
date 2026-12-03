@@ -2319,6 +2319,8 @@ fn history_json(h: &HistoryRow) -> Value {
         "pageUrl": h.page_url,
         "tags": h.tags,
         "note": h.note,
+        // Sorte de la tâche, pour la retélécharger comme elle l'a été (depuis le 2026-12-03).
+        "kind": h.kind,
         // Le fichier est-il encore à son emplacement ? `null` : pas de fichier (échec,
         // annulation). Lu à chaque demande (SPEC §7.23 : « introuvable »).
         "present": h.final_path.as_deref().map(|p| std::path::Path::new(p).exists()),

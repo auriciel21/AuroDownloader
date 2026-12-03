@@ -79,7 +79,7 @@
     <button type="button" id="tb-schedule" data-needs="admin" class="tool">
       <svg aria-hidden="true"><use href="#i-schedule"/></svg><span data-i18n="Planification">Planification</span></button>
     <button type="button" id="tb-history" data-needs="read" class="tool">
-      <svg aria-hidden="true"><use href="#i-history"/></svg><span data-i18n="Historique">Historique</span></button>
+      <svg aria-hidden="true"><use href="#i-history"/></svg><span data-i18n="Bibliothèque">Bibliothèque</span></button>
     <button type="button" id="tb-settings" class="tool">
       <svg aria-hidden="true"><use href="#i-settings"/></svg><span data-i18n="Options">Options</span></button>
     <button type="button" id="tb-help" class="tool" aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu">
@@ -397,13 +397,43 @@
       </div>
     </form>
   </dialog>
-  <dialog id="history-dialog" class="wide" aria-labelledby="history-title">
+  <dialog id="history-dialog" class="wide library" aria-labelledby="history-title">
     <form method="dialog">
-      <h2 id="history-title" data-i18n="Historique">Historique</h2>
+      <h2 id="history-title" data-i18n="Bibliothèque">Bibliothèque</h2>
       <label class="field">
-        <span data-i18n="Rechercher (nom, dossier ou site)">Rechercher (nom, dossier ou site)</span>
+        <span data-i18n="Rechercher (nom, dossier, site, adresse, tags ou note)">Rechercher (nom, dossier, site, adresse, tags ou note)</span>
         <input id="h-query" type="search" spellcheck="false" autocomplete="off">
       </label>
+      <fieldset class="h-filters">
+        <legend data-i18n="Filtres">Filtres</legend>
+        <label><span data-i18n="Type">Type</span>
+          <select id="h-type"><option value="" data-i18n="Tous">Tous</option></select></label>
+        <label><span data-i18n="Site">Site</span>
+          <input id="h-site" type="text" spellcheck="false" autocomplete="off" size="14"></label>
+        <label><span data-i18n="Taille">Taille</span>
+          <select id="h-size">
+            <option value="" data-i18n="Toutes">Toutes</option>
+            <option value="small" data-i18n="Moins de 1 Mio">Moins de 1 Mio</option>
+            <option value="medium" data-i18n="De 1 à 100 Mio">De 1 à 100 Mio</option>
+            <option value="large" data-i18n="De 100 Mio à 1 Gio">De 100 Mio à 1 Gio</option>
+            <option value="huge" data-i18n="Plus de 1 Gio">Plus de 1 Gio</option>
+          </select></label>
+        <label><span data-i18n="Fini">Fini</span>
+          <select id="h-date">
+            <option value="" data-i18n="Quand que ce soit">Quand que ce soit</option>
+            <option value="1" data-i18n="Aujourd'hui">Aujourd'hui</option>
+            <option value="7" data-i18n="Ces 7 derniers jours">Ces 7 derniers jours</option>
+            <option value="30" data-i18n="Ces 30 derniers jours">Ces 30 derniers jours</option>
+            <option value="365" data-i18n="Cette dernière année">Cette dernière année</option>
+          </select></label>
+        <label><span data-i18n="État">État</span>
+          <select id="h-state">
+            <option value="" data-i18n="Tous">Tous</option>
+            <option value="completed" data-i18n="Terminés">Terminés</option>
+            <option value="failed" data-i18n="En échec">En échec</option>
+            <option value="cancelled" data-i18n="Annulés">Annulés</option>
+          </select></label>
+      </fieldset>
       <div class="history-box">
         <table id="h-table">
           <thead><tr>
@@ -418,6 +448,32 @@
       </div>
       <p class="note flush" id="h-status" role="status"></p>
       <button type="button" id="h-more" data-i18n="Afficher plus" hidden>Afficher plus</button>
+      <section id="h-details" class="h-details" aria-labelledby="hd-title" hidden>
+        <h3 id="hd-title" data-i18n="Détails">Détails</h3>
+        <dl class="hd-facts">
+          <dt data-i18n="Adresse">Adresse</dt><dd id="hd-url"></dd>
+          <dt data-i18n="Page source">Page source</dt><dd id="hd-page"></dd>
+          <dt data-i18n="Emplacement">Emplacement</dt><dd id="hd-path"></dd>
+          <dt>SHA-256</dt><dd id="hd-sha"></dd>
+        </dl>
+        <p class="row hd-actions">
+          <button type="button" id="hd-open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
+          <button type="button" id="hd-reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
+          <button type="button" id="hd-open-page" data-needs="pages" data-i18n="Ouvrir la page source">Ouvrir la page source</button>
+          <button type="button" id="hd-copy" data-i18n="Copier l'adresse">Copier l'adresse</button>
+          <button type="button" id="hd-redo" data-needs="add" data-i18n="Retélécharger">Retélécharger</button>
+          <button type="button" id="hd-locate" data-needs="control pick" data-i18n="Le retrouver…">Le retrouver…</button>
+        </p>
+        <label class="field">
+          <span data-i18n="Tags, séparés par des virgules">Tags, séparés par des virgules</span>
+          <input id="hd-tags" type="text" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="field">
+          <span data-i18n="Note">Note</span>
+          <textarea id="hd-note" rows="2"></textarea>
+        </label>
+        <p class="row"><button type="button" id="hd-save" data-needs="control" data-i18n="Enregistrer les tags et la note">Enregistrer les tags et la note</button></p>
+      </section>
       <div class="buttons">
         <span class="row">
           <button type="button" id="h-export" data-i18n="Exporter en CSV…">Exporter en CSV…</button>

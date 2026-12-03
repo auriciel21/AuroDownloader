@@ -83,6 +83,9 @@ const UPDATE = {
   pages: [],
 };
 
+/** Faux hôte de la bibliothèque (étape 8.3b) : pages ouvertes, fichiers demandés. */
+const LIBRARY = { pages: [], picked: [], pick: null };
+
 let window;
 const calls = [];
 /** Écouteurs des événements de l'hôte (« engine » : notifications du moteur). */
@@ -153,6 +156,9 @@ before(async () => {
             return null;
           case "engine_status": return { state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl"], scope: "admin" } };
           case "links_status": return { available: false, enabled: false };
+          // Bibliothèque (étape 8.3b).
+          case "open_page": LIBRARY.pages.push(args.url); return null;
+          case "pick_file": LIBRARY.picked.push(args.near); return LIBRARY.pick;
           case "take_opened": return [];
           default: return null;
         }
@@ -1325,5 +1331,102 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     await closeAll();
     notify("task.removed", { taskId: "projtache" });
     await settle();
+  }
+});
+
+test("bibliothèque : choisir une entrée, tags et note, filtres, page source, retélécharger, retrouver", async () => {
+  const { document } = window;
+  const entry = (over) => ({
+    historyId: "h1", taskId: null, displayName: "Guide Garmin.pdf", finalPath: "/dl/Guide Garmin.pdf",
+    totalBytes: 4096, sourceHost: "garmin.com", finalState: "completed", sha256: "ab".repeat(32),
+    finishedAt: 1_700_000_000_000, url: "https://garmin.com/f/guide.pdf", pageUrl: "https://garmin.com/manuels",
+    tags: ["gps"], note: null, present: true, kind: "http", ...over,
+  });
+  let items = [
+    entry({}),
+    entry({ historyId: "h2", displayName: "Concert.mkv", finalPath: "/dl/Concert.mkv", sourceHost: "framatube.org",
+      url: "https://framatube.org/w/abc", pageUrl: null, kind: "media", present: false, tags: [], sha256: null }),
+  ];
+  const listed = [];
+  const saved = [];
+  const added = [];
+  const located = [];
+  const original = { ...ENGINE };
+  ENGINE["history.list"] = (params) => { listed.push(params); return { items, nextCursor: null }; };
+  ENGINE["history.update"] = (params) => {
+    saved.push(params);
+    const before = items.find((h) => h.historyId === params.historyId);
+    return { ...before, tags: params.tags, note: params.note || null };
+  };
+  ENGINE["history.locate"] = (params) => {
+    located.push(params);
+    return { ...items.find((h) => h.historyId === params.historyId), finalPath: params.path, present: true };
+  };
+  ENGINE["task.add"] = (params) => { added.push(params); return { taskId: "nouvelle" }; };
+  try {
+    document.getElementById("tb-history").click();
+    await settle();
+    const dialog = document.getElementById("history-dialog");
+    assert.ok(dialog.hasAttribute("open"));
+    assert.equal(dialog.querySelector("h2").textContent, "Bibliothèque");
+    const picks = () => [...dialog.querySelectorAll("#h-table button.pick")];
+    assert.equal(picks().length, 2);
+    assert.ok(dialog.querySelector("#h-table span.missing"), "introuvable marqué");
+    assert.ok(document.getElementById("h-details").hidden, "rien de choisi");
+
+    // Choisir la première : détails, bouton pressé, focus gardé.
+    picks()[0].click();
+    await settle();
+    assert.equal(document.getElementById("h-details").hidden, false);
+    assert.equal(document.getElementById("hd-title").textContent, "Guide Garmin.pdf");
+    assert.equal(document.getElementById("hd-url").textContent, "https://garmin.com/f/guide.pdf");
+    assert.equal(document.getElementById("hd-page").textContent, "https://garmin.com/manuels");
+    assert.equal(picks()[0].getAttribute("aria-pressed"), "true");
+    assert.equal(document.activeElement, picks()[0]);
+    assert.equal(document.getElementById("hd-locate").disabled, true, "présent : rien à retrouver");
+    assert.deepEqual(await audit(dialog), []);
+
+    // Tags et note.
+    document.getElementById("hd-tags").value = " gps, montre ,";
+    document.getElementById("hd-note").value = "Notice d'origine";
+    document.getElementById("hd-save").click();
+    await settle();
+    assert.deepEqual(saved.at(-1), { historyId: "h1", tags: ["gps", "montre"], note: "Notice d'origine" });
+    assert.equal(document.getElementById("hd-tags").value, "gps, montre");
+
+    // Page source, dans le navigateur.
+    document.getElementById("hd-open-page").click();
+    await settle();
+    assert.deepEqual(LIBRARY.pages, ["https://garmin.com/manuels"]);
+
+    // Filtre par type : relu avec le type.
+    const type = document.getElementById("h-type");
+    assert.ok([...type.options].some((o) => o.value === "documents"), "types remplis");
+    type.value = "documents";
+    type.dispatchEvent(new window.Event("change"));
+    await settle();
+    assert.deepEqual(listed.at(-1).types, ["documents"]);
+
+    // La vidéo introuvable : retéléchargée par sa page, puis retrouvée.
+    picks()[1].click();
+    await settle();
+    assert.equal(document.getElementById("hd-page").textContent, "https://framatube.org/w/abc", "page d'une vidéo");
+    assert.equal(document.getElementById("hd-open").disabled, true, "introuvable : rien à ouvrir");
+    document.getElementById("hd-redo").click();
+    await settle();
+    assert.deepEqual(added.at(-1), { media: { pageUrl: "https://framatube.org/w/abc" }, destDir: "/dl" });
+    LIBRARY.pick = "/rangement/Concert.mkv";
+    document.getElementById("hd-locate").click();
+    await settle();
+    assert.deepEqual(LIBRARY.picked, ["/dl"], "en partant de son ancien dossier");
+    assert.deepEqual(located.at(-1), { historyId: "h2", path: "/rangement/Concert.mkv" });
+    assert.equal(document.getElementById("hd-path").textContent, "/rangement/Concert.mkv");
+    assert.equal(document.getElementById("hd-locate").disabled, true);
+
+    dialog.querySelector('button[value="close"]').click();
+    await settle();
+  } finally {
+    Object.assign(ENGINE, original);
+    for (const key of ["history.update", "history.locate"]) if (!(key in original)) delete ENGINE[key];
   }
 });

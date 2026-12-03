@@ -347,6 +347,39 @@ fn open_file(app: AppHandle, dir: String, name: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Ouvre dans le navigateur la page source d'une entrée de la bibliothèque (SPEC §7.23) :
+/// une adresse HTTP(S) seulement.
+#[tauri::command]
+fn open_page(app: AppHandle, url: String) -> Result<(), String> {
+    if !files::is_web_address(&url) {
+        return Err("adresse refusée : seulement une page web (http ou https)".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Choix d'un fichier quelconque (« Le retrouver… », bibliothèque, SPEC §7.23), en partant
+/// du dossier `near` s'il existe ; `None` si l'utilisateur renonce. Le moteur vérifie
+/// lui-même que c'est le même fichier.
+#[tauri::command]
+async fn pick_file(app: AppHandle, near: String) -> Option<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file();
+    let near = std::path::PathBuf::from(near);
+    if near.is_dir() {
+        dialog = dialog.set_directory(near);
+    }
+    dialog.pick_file(move |file| {
+        let _ = tx.send(file);
+    });
+    rx.await
+        .ok()
+        .flatten()
+        .and_then(|f| f.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Ouvre dans le navigateur la page de départ d'une copie de site (SPEC §7.18 ter).
 #[tauri::command]
 fn open_site(app: AppHandle, dir: String, name: String, start: String) -> Result<(), String> {
@@ -734,6 +767,8 @@ fn main() {
             set_autostart,
             pick_folder,
             open_file,
+            open_page,
+            pick_file,
             open_site,
             reveal_file,
             open_extensions,

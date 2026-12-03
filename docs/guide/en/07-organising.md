@@ -59,13 +59,30 @@ The first enabled rule that matches applies; "Move up" and "Move down" change th
 torrent only takes the folder. Rules can only be changed in the application on the computer
 (not from the remote interface).
 
-## History
+## Library
 
-"History" lists finished downloads, even those removed from the list, most recent first:
-Finished, Name, Size, State (completed, failed, cancelled), Site.
+"Library" keeps every finished download, even those removed from the list, most recent first:
+Finished, Name, Size, State (completed, failed, cancelled), Site. Each keeps its original
+address, the page where the link was found, its location and its SHA-256 checksum.
 
-- **Search (name, folder or site)**: the list filters as you type.
+- **Search (name, folder, site, address, tags or note)**: the list filters as you type.
+- **Filters**: Type (Documents, Videos, Archives…), Site (and its subdomains), Size, Finished
+  (Today, Last 7 days…), State; they combine with the search.
+- A file moved or deleted outside AuroDownloader is marked "(missing)".
 - **Show more**: the next entries, page by page.
-- **Export as CSV…**: the list, to open in a spreadsheet.
-- **Clear history…**: after confirmation ("Clear"), the history is emptied; the files stay on
+- Clicking a name (or Enter) shows its **Details**: Address, Source page, Location, SHA-256,
+  and the buttons:
+  - **Open**, **Show in folder**;
+  - **Open the source page** in the browser;
+  - **Copy the address**;
+  - **Download again**: adds it to the list again, in its folder (a video, through its page);
+  - **Locate it…** (missing file): choose it at its new location; AuroDownloader only keeps
+    it if it is the same file (same checksum).
+- **Tags, separated by commas** and **Note**, then "Save the tags and note": the search finds
+  them.
+- **Export as CSV…**: the filtered list, to open in a spreadsheet.
+- **Clear history…**: after confirmation ("Clear"), the library is emptied; the files stay on
   disk.
+
+To keep nothing, or remove entries after a while: `auro config history.enabled false` and
+`auro config history.keepDays 365` ([command line](12-command-line.md)).

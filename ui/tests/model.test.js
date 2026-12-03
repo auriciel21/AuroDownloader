@@ -395,9 +395,40 @@ test("historique en CSV (F-35) : champs protégés, dates locales, octets", asyn
        stateLabel: (s) => ({ completed: "Terminé", cancelled: "Annulé" })[s] });
   assert.ok(csv.startsWith("\ufeffDate;État;"), "marque UTF-8 et en-têtes");
   const lines = csv.slice(1).split("\r\n");
-  assert.equal(lines[1], '2026-11-08 09:05:07;Terminé;1024;"a;b.iso";exemple.org;"C:\dl\a;b.iso";ab');
-  assert.equal(lines[2], "2026-11-08 09:05:07;Annulé;;c.bin;;;");
+  assert.equal(lines[1], '2026-11-08 09:05:07;Terminé;1024;"a;b.iso";exemple.org;"C:\dl\a;b.iso";ab;;;;');
+  assert.equal(lines[2], "2026-11-08 09:05:07;Annulé;;c.bin;;;;;;;");
   assert.equal(lines[3], "", "fin de ligne finale");
+});
+
+test("bibliothèque (SPEC 7.23) : filtres, chemins, tags, page source, retéléchargement", async () => {
+  const { libraryParams, splitPath, tagsOf, sourcePage, redoParams, historyCsv } = await import("../src/model.js");
+  const now = new Date(2026, 11, 3, 15, 30).getTime();
+  assert.deepEqual(libraryParams({}, now), {}, "rien : tout");
+  assert.deepEqual(
+    libraryParams({ query: " garmin ", type: "documents", site: " exemple.org ", size: "medium", state: "completed" }, now),
+    { query: "garmin", types: ["documents"], host: "exemple.org", minSize: 1048576, maxSize: 104857599, states: ["completed"] },
+  );
+  assert.deepEqual(libraryParams({ size: "small" }, now), { maxSize: 1048575 });
+  assert.deepEqual(libraryParams({ size: "huge" }, now), { minSize: 1073741824 });
+  assert.equal(libraryParams({ days: "1" }, now).after, new Date(2026, 11, 3).getTime(), "depuis minuit");
+  assert.equal(libraryParams({ days: "7" }, now).after, now - 7 * 86_400_000);
+  assert.deepEqual(splitPath("C:\\dl\\a.iso"), { dir: "C:\\dl", name: "a.iso" });
+  assert.deepEqual(splitPath("/home/moi/a.iso"), { dir: "/home/moi", name: "a.iso" });
+  assert.deepEqual(splitPath("/a.iso"), { dir: "/", name: "a.iso" });
+  assert.deepEqual(tagsOf(" linux, ,iso ,"), ["linux", "iso"]);
+  assert.equal(sourcePage({ pageUrl: "https://e.org/p", url: "https://e.org/f" }), "https://e.org/p");
+  assert.equal(sourcePage({ pageUrl: null, url: "https://v.org/watch", kind: "media" }), "https://v.org/watch");
+  assert.equal(sourcePage({ pageUrl: null, url: "https://e.org/f.iso", kind: "http" }), null);
+  assert.equal(sourcePage({ pageUrl: "javascript:alert(1)", url: null }), null, "jamais autre chose qu'une page web");
+  assert.deepEqual(redoParams({ url: "https://e.org/f.iso", kind: "http" }, "C:\\dl"), { sources: [{ url: "https://e.org/f.iso" }], destDir: "C:\\dl" });
+  assert.deepEqual(redoParams({ url: "https://v.org/watch", kind: "media" }, ""), { media: { pageUrl: "https://v.org/watch" } });
+  assert.deepEqual(redoParams({ url: "magnet:?xt=urn:btih:abc", kind: "torrent" }, ""), { sources: [{ url: "magnet:?xt=urn:btih:abc" }] });
+  assert.equal(redoParams({ url: "https://e.org/", kind: "site" }, ""), null);
+  assert.equal(redoParams({ url: null, kind: "http" }, ""), null);
+  const csv = historyCsv([{ finishedAt: now, finalState: "completed", totalBytes: 1, displayName: "a",
+    sourceHost: "e.org", finalPath: "/a", sha256: "ab", url: "https://e.org/a", pageUrl: "https://e.org/",
+    tags: ["x", "y"], note: "n" }], { headers: ["h"], stateLabel: () => "T" });
+  assert.ok(csv.includes(';ab;https://e.org/a;https://e.org/;"x, y";n\r\n') || csv.includes(";ab;https://e.org/a;https://e.org/;x, y;n\r\n"), csv);
 });
 
 test("le détail d'une tâche lu pendant le téléchargement se relit une fois la tâche finie", () => {

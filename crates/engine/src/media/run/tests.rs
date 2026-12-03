@@ -595,6 +595,11 @@ async fn two_direct_streams_become_one_video() {
         .collect();
     assert_eq!(history[0].sha256.as_deref(), Some(hex.as_str()));
     assert_eq!(history[0].url.as_deref(), Some("https://exemple.org/page"));
+    assert_eq!(
+        history[0].kind.as_deref(),
+        Some("media"),
+        "retéléchargée par sa page"
+    );
     // Ni adresse à changer (celle de la page est relue à chaque exécution), ni déplacement
     // (les sous-titres ne suivraient pas), ni empreinte.
     use crate::scheduler::{EngineError, TaskUpdate};

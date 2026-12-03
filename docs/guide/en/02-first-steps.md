@@ -3,7 +3,7 @@
 ## The window
 
 - **Toolbar**, at the top: Add, Video, Links, Resume, Stop, Resume all, Stop all, Delete,
-  Clear finished, Properties, Schedule, History, Options, Help. "Help" opens a menu: User
+  Clear finished, Properties, Schedule, Library, Options, Help. "Help" opens a menu: User
   guide (F1), Keyboard shortcuts, About. In the guide, "Search the guide…" highlights every
   result (ignoring case and accents; ▲ and ▼ move from one to the next), and "Print…" prints the
   whole guide.
@@ -43,7 +43,7 @@ speed…, Delete…, Properties.
 - **Delete…** removes it from the list; for a finished download, the "Also delete finished
   files from the disk" box deletes the file too.
 - **Clear finished** removes completed and cancelled downloads from the list; their files stay
-  on disk, and the [history](07-organising.md#history) keeps them.
+  on disk, and the [library](07-organising.md#library) keeps them.
 - A double click, or Enter, opens the **Properties**.
 
 A finished file opens with the system's program; for safety, AuroDownloader never opens a
