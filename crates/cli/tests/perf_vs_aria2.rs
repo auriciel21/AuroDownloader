@@ -290,7 +290,10 @@ impl Tool {
         match self {
             Tool::Auro(connections) => {
                 let mut cmd = Command::new(env!("CARGO_BIN_EXE_auro"));
-                cmd.args(["direct", "--db"]).arg(dir.join("auro.db"));
+                // Le transfert seul, comme aria2 : sans la SHA-256 de la bibliothèque
+                // (SPEC §7.23, décision de l'utilisateur du 2026-12-03).
+                cmd.args(["direct", "--no-file-sha256", "--db"])
+                    .arg(dir.join("auro.db"));
                 if let Some(ca) = ca {
                     cmd.arg("--ca-cert").arg(ca);
                 }

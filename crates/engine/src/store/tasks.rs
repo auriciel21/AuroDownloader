@@ -1024,6 +1024,30 @@ pub(super) fn change_state_in(
 /// empreinte (F-11), la tâche y est déjà, pendant le calcul.
 /// Taille d'une tâche dont le fichier est complet (commande de fin en attente,
 /// SPEC §7.21) : tous ses octets sont là.
+/// Enregistre la SHA-256 du fichier fini d'une tâche (SPEC §7.23), calculée avant son nom
+/// final : une reprise après le renommage la retrouve. `None` l'oublie (fichier refait).
+pub fn save_file_sha256(
+    conn: &Connection,
+    task_id: &str,
+    sha256: Option<&str>,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE tasks SET sha256 = ?2, updated_at = ?3 WHERE id = ?1",
+        params![task_id, sha256, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// SHA-256 du fichier fini d'une tâche, si elle a été calculée.
+pub fn file_sha256(conn: &Connection, task_id: &str) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .query_row("SELECT sha256 FROM tasks WHERE id = ?1", [task_id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten())
+}
+
 pub fn set_finished_size(conn: &Connection, task_id: &str, total: u64) -> Result<(), StoreError> {
     let total = super::to_i64(total, "taille")?;
     conn.execute(
@@ -1070,8 +1094,11 @@ pub fn complete_task(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
                                   source_host, final_state, sha256, finished_at, url, page_url)
              SELECT ?2, id, display_name, ?3, ?4, ?5, 'completed',
-                    -- Empreinte vérifiée (F-11) : seule SHA-256 a sa colonne.
-                    CASE WHEN checksum_algo = 'sha256' THEN checksum_value END, ?6, ?7, ?8
+                    -- SHA-256 du fichier, calculée à la fin (SPEC §7.23) ; sinon celle
+                    -- vérifiée (F-11), d'une tâche finie avant le calcul.
+                    COALESCE(sha256,
+                             CASE WHEN checksum_algo = 'sha256' THEN checksum_value END),
+                    ?6, ?7, ?8
              FROM tasks WHERE id = ?1
                -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
                AND parent_id IS NULL",
@@ -1157,6 +1184,8 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
            checksum_algo = CASE WHEN checksum_source IS NULL THEN checksum_algo END,
            checksum_value = CASE WHEN checksum_source IS NULL THEN checksum_value END,
            checksum_source = NULL,
+           -- Le fichier sera un autre : son empreinte se recalcule (SPEC §7.23).
+           sha256 = NULL,
            updated_at = ?2
          WHERE id = ?1",
         params![task_id, now_ms()],
@@ -1798,6 +1827,38 @@ mod tests {
             1,
             "seule la première fin"
         );
+    }
+
+    /// SHA-256 du fichier (SPEC §7.23) : enregistrée avant le nom final, recopiée dans
+    /// l'entrée à la fin, oubliée par un retéléchargement.
+    #[test]
+    fn the_file_sha256_reaches_the_library_and_a_restart_forgets_it() {
+        let mut conn = open_in_memory().unwrap();
+        let (id, source_id) = new_http_task(&mut conn);
+        let prep = Preparation {
+            source_id: &source_id,
+            accepts_ranges: true,
+            etag: None,
+            last_modified: None,
+            total_bytes: Some(10),
+            file_name: "f.iso",
+        };
+        save_preparation(&mut conn, &id, &prep, &initial_split(10, 1, 1)).unwrap();
+        change_state(&mut conn, &id, &Change::to(TaskState::Active)).unwrap();
+        assert_eq!(file_sha256(&conn, &id).unwrap(), None);
+        save_file_sha256(&conn, &id, Some("ab12")).unwrap();
+        complete_task(&mut conn, &id, "/dl/f.iso", 10).unwrap();
+        let recorded: Option<String> = conn
+            .query_row(
+                "SELECT sha256 FROM history WHERE task_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded.as_deref(), Some("ab12"));
+        restart_task(&mut conn, &id).unwrap();
+        assert_eq!(file_sha256(&conn, &id).unwrap(), None, "fichier refait");
+        assert_eq!(file_sha256(&conn, "absente").unwrap(), None);
     }
 
     #[test]

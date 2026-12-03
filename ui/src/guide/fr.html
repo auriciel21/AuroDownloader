@@ -57,6 +57,7 @@
 <p>Une page d'un hébergeur de fichiers pris en charge par un <a href="#guide-08-options-plugins">plugin</a> est lue par lui ; « Ajouter ces pages telles quelles, sans plugin » l'évite.</p>
 <h3 id="guide-03-telechargements-statuts" tabindex="-1">Statuts</h3>
 <p>En attente (file pleine, ou plage horaire fermée), En cours, En pause, Nouvel essai bientôt (coupure du réseau ou du serveur : AuroDownloader réessaie de lui-même), Vérification de l'empreinte, Finition (la commande d'une <a href="#guide-07-organisation-règles-de-rangement">règle</a> tourne), Terminé, Échec (la raison est dite), Annulé, Partage (torrent).</p>
+<p>Chaque fichier terminé passe par « Vérification de l'empreinte » : AuroDownloader le relit une fois pour calculer son empreinte SHA-256, gardée dans l'historique (et comparée à l'empreinte attendue, s'il y en a une, dans la même lecture). Pour un gros fichier, cela prend quelques secondes de plus à la fin.</p>
 <p>Un disque plein met le téléchargement en pause (« disque plein ») : il repart seul quand la place revient.</p>
 <h3 id="guide-03-telechargements-propriétés" tabindex="-1">Propriétés</h3>
 <p>Double clic sur une ligne, Entrée, ou « Propriétés ». La boîte se met à jour pendant le téléchargement.</p>

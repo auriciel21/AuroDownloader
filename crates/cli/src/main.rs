@@ -512,6 +512,10 @@ enum Command {
         /// Base de données utilisée directement (jamais celle d'un moteur en marche)
         #[arg(long, default_value = "auro.db")]
         db: PathBuf,
+        /// Banc face à aria2 seulement : pas de SHA-256 du fichier fini (bibliothèque), pour
+        /// ne mesurer que le transfert
+        #[arg(long, hide = true)]
+        no_file_sha256: bool,
         #[command(subcommand)]
         action: DirectAction,
     },
@@ -1181,18 +1185,23 @@ fn run() -> Result<()> {
             println!("Base prête : {} (schéma version {version})", path.display());
             Ok(())
         }
-        Command::Direct { db, action } => {
+        Command::Direct {
+            db,
+            no_file_sha256,
+            action,
+        } => {
             let client = http_client(cli.ca_cert.as_deref())?;
+            let hash = !no_file_sha256;
             match action {
                 DirectAction::Get {
                     url,
                     dir,
                     connections,
-                } => direct::get(&db, &url, &dir, connections, client),
+                } => direct::get(&db, &url, &dir, connections, hash, client),
                 DirectAction::Resume {
                     task_id,
                     connections,
-                } => direct::resume(&db, &task_id, connections, client),
+                } => direct::resume(&db, &task_id, connections, hash, client),
                 DirectAction::List => direct::list(&db),
             }
         }

@@ -127,6 +127,8 @@ async fn the_command_runs_on_the_final_file() {
         states,
         [
             TaskState::Active,
+            // SHA-256 du fichier pour la bibliothèque (SPEC §7.23).
+            TaskState::Verifying,
             TaskState::PostProcessing,
             TaskState::Completed
         ]
@@ -220,7 +222,14 @@ async fn a_failed_command_fails_the_task_and_runs_again_on_resume() {
         &[TaskState::Completed, TaskState::Failed],
     )
     .await;
-    assert_eq!(states, [TaskState::Active, TaskState::Completed]);
+    assert_eq!(
+        states,
+        [
+            TaskState::Active,
+            TaskState::Verifying,
+            TaskState::Completed
+        ]
+    );
     assert!(!marker.exists());
     crate::testing::stop(&engine).await;
 }

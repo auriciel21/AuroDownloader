@@ -334,6 +334,20 @@ impl Bench {
                 found.len(),
                 self.expected.len()
             );
+            // SHA-256 de la bibliothèque (SPEC §7.23) : celle de la vidéo finale, même après
+            // une fusion refaite.
+            let recorded: Option<String> = conn
+                .query_row(
+                    "SELECT sha256 FROM history WHERE task_id = ?1",
+                    [&task.id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let actual = auro_engine::io::checksum::hash_all(&path, None, None, |_| true)
+                .unwrap()
+                .unwrap()
+                .sha256;
+            assert_eq!(recorded, Some(actual), "{} : empreinte", path.display());
             for stream in load_streams(&conn, &task.id).unwrap() {
                 let file = self.downloads.join(&stream.file_name);
                 assert!(!file.exists(), "{} reste", file.display());

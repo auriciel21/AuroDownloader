@@ -49,6 +49,7 @@ pub fn get(
     url: &str,
     dir: &Path,
     connections: Option<u32>,
+    file_sha256: bool,
     client: Client,
 ) -> Result<()> {
     auro_engine::net::check_url(url)?;
@@ -80,10 +81,16 @@ pub fn get(
         },
     )?;
     println!("Tâche {task_id}");
-    execute(&mut conn, &task_id, connections, client)
+    execute(&mut conn, &task_id, connections, file_sha256, client)
 }
 
-pub fn resume(db: &Path, task_id: &str, connections: Option<u32>, client: Client) -> Result<()> {
+pub fn resume(
+    db: &Path,
+    task_id: &str,
+    connections: Option<u32>,
+    file_sha256: bool,
+    client: Client,
+) -> Result<()> {
     let mut conn = open_db(db)?;
     let task = tasks::load_task(&conn, task_id)?;
     match task.state {
@@ -99,19 +106,21 @@ pub fn resume(db: &Path, task_id: &str, connections: Option<u32>, client: Client
         TaskState::Paused | TaskState::Failed => transfer::requeue(&mut conn, task_id)?,
         _ => {}
     }
-    execute(&mut conn, task_id, connections, client)
+    execute(&mut conn, task_id, connections, file_sha256, client)
 }
 
 fn execute(
     conn: &mut Connection,
     task_id: &str,
     connections: Option<u32>,
+    file_sha256: bool,
     client: Client,
 ) -> Result<()> {
     let runtime = crate::runtime()?;
     // Sans -c : le nombre enregistré dans la tâche, sinon automatique (SPEC §7.3).
     let opts = Options {
         connections,
+        file_sha256,
         ..Options::default()
     };
     let (stop_tx, stop) = watch::channel(false);

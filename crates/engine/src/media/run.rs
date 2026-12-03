@@ -116,7 +116,7 @@ pub async fn run(
         )
     } else if task.state == TaskState::PostProcessing {
         // Arrêt pendant la fusion : elle recommence.
-        finish(conn, &status, task_id, None).await?
+        finish(conn, ctx, &status, task_id, None).await?
     } else {
         download(conn, ctx, &status, task_id, &mut stop, on_progress).await?
     };
@@ -322,7 +322,7 @@ async fn download(
         // vidéo se finit, ses sous-titres non obtenus annoncés manquants (audit V15 : elle
         // échouait, complète, en `EXTRACTOR_FAILED`).
         Err(_) if !streams.is_empty() && streams.iter().all(|s| s.done || s.is_subtitle()) => {
-            return finish(conn, status, task_id, None).await;
+            return finish(conn, ctx, status, task_id, None).await;
         }
         Err(e) => return Ok(failed("EXTRACTOR_FAILED", e.to_string())),
     };
@@ -539,7 +539,7 @@ async fn download(
         merging: true,
         site: None,
     });
-    finish(conn, status, task_id, resolution.duration_s).await
+    finish(conn, ctx, status, task_id, resolution.duration_s).await
 }
 
 /// Sélecteur des flux retenus (sans les sous-titres).
@@ -1033,6 +1033,7 @@ fn parse_progress(line: &str) -> Option<(u64, Option<u64>)> {
 /// Fusion (F-23) et contrôle, puis fin de la tâche.
 async fn finish(
     conn: &mut Connection,
+    ctx: &Context<'_>,
     status: &Status,
     task_id: &str,
     duration_s: Option<f64>,
@@ -1089,6 +1090,9 @@ async fn finish(
     }
     let single_as_is = matches!(&streams[..], [one] if one.ext == container);
     if !single_as_is {
+        // Une fusion refaite n'écrit pas forcément les mêmes octets (identifiant aléatoire
+        // d'un Matroska) : l'empreinte d'une fusion d'avant ne vaut plus.
+        crate::store::tasks::save_file_sha256(conn, task_id, None)?;
         let _ = std::fs::remove_file(&part);
         if let Err(e) = merge(ffmpeg, &inputs, &container, &part).await {
             return Ok(failed("MERGE_FAILED", e));
@@ -1097,6 +1101,19 @@ async fn finish(
     let produced = if single_as_is { &inputs[0] } else { &part };
     if let Err(e) = check(ffprobe, produced, duration_s).await {
         return Ok(failed("MERGE_FAILED", e));
+    }
+    // SHA-256 de la vidéo pour la bibliothèque (SPEC §7.23), enregistrée avant son nom
+    // final : une reprise après le renommage la retrouve. Comme la fusion, elle va à son
+    // terme : une tâche en `post_processing` ne passe pas en pause.
+    if ctx.opts.file_sha256 && crate::store::tasks::file_sha256(conn, task_id)?.is_none() {
+        let (_keep, mut never) = watch::channel(false);
+        match crate::postproc::hash(produced, &mut never).await {
+            Some(Ok(digest)) => {
+                crate::store::tasks::save_file_sha256(conn, task_id, Some(&digest))?;
+            }
+            Some(Err(e)) => return Ok(failed("DISK_IO", e.to_string())),
+            None => return Ok(failed("INTERNAL", "empreinte de la vidéo interrompue")),
+        }
     }
     let synced = tokio::task::spawn_blocking({
         let (produced, final_path, part) = (produced.clone(), final_path.clone(), part.clone());

@@ -731,3 +731,28 @@ Chiffres recopiés du journal de l'exécution 46423444188.
 - Premier relevé de la « validation sur Linux natif ou en intégration continue dédiée »
   demandée par la décision du 2026-11-06 (CLAUDE.md) : machine partagée, chiffres d'une
   seule exécution ; à confirmer par les lundis suivants.
+
+## 2026-12-03 : coût de la SHA-256 de chaque fichier (bibliothèque, étape 8.2)
+
+Depuis l'étape 8.2 (SPEC 7.9 et 7.23), chaque fichier terminé est relu une fois pour sa
+SHA-256. Le banc face à aria2 ne mesure toujours que le transfert : `auro direct
+--no-file-sha256` (décision de l'utilisateur du 2026-12-03), ses relevés restent comparables
+aux précédents. Ce coût se mesure à part :
+`cargo test --release -p auro-engine --lib -- --ignored measure_the_library_sha256 --nocapture`
+(512 Mio écrits puis relus, le fichier encore en mémoire comme à la fin d'un
+téléchargement ; médiane de 5).
+
+Machine de référence : Intel Core i7-3930K (2011 : ni instructions SHA, ni AVX2).
+
+| Système | `sha2` (Rust, en mémoire) | aws-lc (fichier relu) | 512 Mio par aws-lc |
+| --- | --- | --- | --- |
+| Windows 11 | 151 Mio/s | 235 Mio/s | 2,2 s |
+| Linux (WSL 2) | 131 Mio/s | 173 Mio/s | 3,0 s |
+
+**Lecture :**
+- La SHA-256 passe par aws-lc (déjà là pour TLS) : 1,6 à 1,7 fois plus rapide que `sha2`
+  sur ce processeur. Un premier essai par `sha2` donnait 117 à 144 Mio/s sur le fichier.
+- Ordre de grandeur : 4 à 6 s de plus à la fin d'un fichier de 1 Gio sur cette machine ;
+  un processeur aux instructions SHA (la plupart depuis 2017 à 2019) dépasse 1 Gio/s.
+- Sous WSL, la relecture passe par le système de fichiers Linux de la distribution ; la
+  différence avec Windows n'est pas étudiée ici.

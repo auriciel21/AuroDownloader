@@ -38,6 +38,11 @@ En attente (file pleine, ou plage horaire fermée), En cours, En pause, Nouvel e
 l'empreinte, Finition (la commande d'une [règle](07-organisation.md#règles-de-rangement)
 tourne), Terminé, Échec (la raison est dite), Annulé, Partage (torrent).
 
+Chaque fichier terminé passe par « Vérification de l'empreinte » : AuroDownloader le relit
+une fois pour calculer son empreinte SHA-256, gardée dans l'historique (et comparée à
+l'empreinte attendue, s'il y en a une, dans la même lecture). Pour un gros fichier, cela
+prend quelques secondes de plus à la fin.
+
 Un disque plein met le téléchargement en pause (« disque plein ») : il repart seul quand la
 place revient.
 

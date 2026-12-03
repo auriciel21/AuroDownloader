@@ -1,5 +1,6 @@
 //! Empreinte du fichier complet (F-11, SPEC §7.9) : SHA-256, SHA-1 ou MD5, calculée par
-//! une lecture séquentielle du `.part` vidé sur disque, avant son renommage.
+//! une lecture séquentielle du `.part` vidé sur disque, avant son renommage ; SHA-256 de
+//! tout fichier fini, pour la bibliothèque (SPEC §7.23), dans la même lecture.
 
 use std::fmt;
 use std::fs::File;
@@ -8,7 +9,7 @@ use std::path::Path;
 
 use md5::Md5;
 use sha1::Sha1;
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 
 /// Algorithme d'une empreinte ; les valeurs de la colonne `tasks.checksum_algo`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,52 +172,82 @@ fn read_all(
     }
 }
 
-/// Empreintes d'une lecture de [`hash_pieces`].
+/// Empreintes d'une lecture de [`hash_all`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PieceHashes {
-    /// Une par morceau, dans l'ordre, en hexadécimal minuscule.
+pub struct FileHashes {
+    /// SHA-256 du fichier entier, en hexadécimal minuscule : toujours calculée (bibliothèque,
+    /// SPEC §7.23).
+    pub sha256: String,
+    /// Celle de l'autre algorithme demandé (`other`), si ce n'était pas SHA-256.
+    pub other: Option<(Algo, String)>,
+    /// Une par morceau, dans l'ordre (F-12) ; vide sans morceaux demandés.
     pub pieces: Vec<String>,
-    /// Celle du fichier entier, si elle était demandée.
-    pub whole: Option<String>,
+}
+
+impl FileHashes {
+    /// Empreinte du fichier entier dans l'algorithme `algo` : SHA-256, ou l'autre
+    /// demandé.
+    pub fn whole(&self, algo: Algo) -> Option<&str> {
+        match (algo, &self.other) {
+            (Algo::Sha256, _) => Some(&self.sha256),
+            (_, Some((other, hex))) if *other == algo => Some(hex),
+            _ => None,
+        }
+    }
 }
 
 fn hasher(algo: Algo) -> Box<dyn DynHasher> {
     match algo {
-        Algo::Sha256 => Box::new(Sha256::new()),
+        // SHA-256 par aws-lc, déjà là pour TLS : son assembleur va 1,7 fois plus vite que
+        // `sha2` sur un processeur sans instructions SHA (243 Mio/s contre 144 sur un
+        // i7-3930K, docs/MESURES.md, 2026-12-03), et c'est l'empreinte de chaque fichier.
+        Algo::Sha256 => Box::new(AwsSha256(aws_lc_rs::digest::Context::new(
+            &aws_lc_rs::digest::SHA256,
+        ))),
         Algo::Sha1 => Box::new(Sha1::new()),
         Algo::Md5 => Box::new(Md5::new()),
     }
 }
 
-/// Empreintes `piece_algo` des morceaux de `piece_len` octets du fichier `path` (F-12,
-/// SPEC §7.9), et celle du fichier entier par `whole`, en une seule lecture. `on_read`
-/// comme pour [`hash_file`] ; arrêté, le résultat est `Ok(None)`.
-pub fn hash_pieces(
+/// SHA-256 du fichier `path` (SPEC §7.23), celle d'un autre algorithme `other` (l'empreinte
+/// attendue, F-11, si elle n'est pas en SHA-256) et celles de ses morceaux `pieces`
+/// (algorithme et longueur, F-12, SPEC §7.9), en une seule lecture. `on_read` comme pour
+/// [`hash_file`] ; arrêté, le résultat est `Ok(None)`.
+pub fn hash_all(
     path: &Path,
-    piece_algo: Algo,
-    piece_len: u64,
-    whole: Option<Algo>,
+    other: Option<Algo>,
+    pieces: Option<(Algo, u64)>,
     on_read: impl FnMut(u64) -> bool,
-) -> io::Result<Option<PieceHashes>> {
-    assert!(piece_len > 0, "longueur de morceau nulle");
-    let mut whole = whole.map(hasher);
-    let mut piece = hasher(piece_algo);
+) -> io::Result<Option<FileHashes>> {
+    assert!(
+        pieces.is_none_or(|(_, len)| len > 0),
+        "longueur de morceau nulle"
+    );
+    let mut sha256 = hasher(Algo::Sha256);
+    let mut other = other
+        .filter(|a| *a != Algo::Sha256)
+        .map(|algo| (algo, hasher(algo)));
+    let mut piece = pieces.map(|(algo, _)| hasher(algo));
     // Octets du morceau en cours déjà lus.
     let mut in_piece = 0u64;
-    let mut pieces = Vec::new();
+    let mut done_pieces = Vec::new();
     let finished = read_all(path, on_read, |data| {
-        if let Some(h) = whole.as_mut() {
+        sha256.feed(data);
+        if let Some((_, h)) = other.as_mut() {
             h.feed(data);
         }
+        let (Some((algo, piece_len)), Some(current)) = (pieces, piece.as_mut()) else {
+            return;
+        };
         let mut rest = data;
         while !rest.is_empty() {
             let room = usize::try_from(piece_len - in_piece).unwrap_or(usize::MAX);
             let take = room.min(rest.len());
-            piece.feed(&rest[..take]);
+            current.feed(&rest[..take]);
             in_piece += take as u64;
             rest = &rest[take..];
             if in_piece == piece_len {
-                pieces.push(std::mem::replace(&mut piece, hasher(piece_algo)).hex());
+                done_pieces.push(std::mem::replace(current, hasher(algo)).hex());
                 in_piece = 0;
             }
         }
@@ -225,12 +256,15 @@ pub fn hash_pieces(
         return Ok(None);
     }
     // Le dernier morceau, plus court.
-    if in_piece > 0 {
-        pieces.push(piece.hex());
+    if let Some(current) = piece
+        && in_piece > 0
+    {
+        done_pieces.push(current.hex());
     }
-    Ok(Some(PieceHashes {
-        pieces,
-        whole: whole.map(|h| h.hex()),
+    Ok(Some(FileHashes {
+        sha256: sha256.hex(),
+        other: other.map(|(algo, h)| (algo, h.hex())),
+        pieces: done_pieces,
     }))
 }
 
@@ -240,25 +274,42 @@ trait DynHasher {
     fn hex(self: Box<Self>) -> String;
 }
 
+/// SHA-256 d'aws-lc.
+struct AwsSha256(aws_lc_rs::digest::Context);
+
+impl DynHasher for AwsSha256 {
+    fn feed(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    fn hex(self: Box<Self>) -> String {
+        to_hex(self.0.finish().as_ref())
+    }
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    use fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
 impl<D: Digest> DynHasher for D {
     fn feed(&mut self, data: &[u8]) {
         Digest::update(self, data);
     }
 
     fn hex(self: Box<Self>) -> String {
-        use fmt::Write;
-        let digest = (*self).finalize();
-        let mut out = String::with_capacity(digest.len() * 2);
-        for b in digest {
-            let _ = write!(out, "{b:02x}");
-        }
-        out
+        to_hex(&(*self).finalize())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::Sha256;
 
     #[test]
     fn values_are_checked_and_normalised() {
@@ -344,38 +395,74 @@ mod tests {
     }
 
     /// Morceaux à cheval sur les lectures, plus courts ou plus longs qu'elles, et dernier
-    /// morceau plus court : chacun a l'empreinte de ses octets, le fichier la sienne.
+    /// morceau plus court : chacun a l'empreinte de ses octets, le fichier les siennes
+    /// (SHA-256 toujours, l'autre algorithme demandé en plus), en une lecture.
     #[test]
     fn pieces_are_hashed_in_one_read_with_the_whole_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pieces");
         let data: Vec<u8> = (0..2 * READ_SIZE + 1000).map(|i| (i % 253) as u8).collect();
         std::fs::write(&path, &data).unwrap();
-        let sha1 = |bytes: &[u8]| -> String {
-            Sha1::digest(bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect()
-        };
+        let hex = |digest: &[u8]| -> String { digest.iter().map(|b| format!("{b:02x}")).collect() };
+        let sha256 = hex(&Sha256::digest(&data));
+        let md5 = hex(&Md5::digest(&data));
         for len in [1000u64, 300_000, READ_SIZE as u64, 3 * READ_SIZE as u64] {
-            let got = hash_pieces(&path, Algo::Sha1, len, Some(Algo::Md5), |_| true)
+            let got = hash_all(&path, Some(Algo::Md5), Some((Algo::Sha1, len)), |_| true)
                 .unwrap()
                 .unwrap();
-            let expected: Vec<String> = data.chunks(len as usize).map(sha1).collect();
-            assert_eq!(got.pieces, expected, "morceaux de {len} octets");
-            let md5: String = Md5::digest(&data)
-                .iter()
-                .map(|b| format!("{b:02x}"))
+            let expected: Vec<String> = data
+                .chunks(len as usize)
+                .map(|c| hex(&Sha1::digest(c)))
                 .collect();
-            assert_eq!(got.whole, Some(md5));
+            assert_eq!(got.pieces, expected, "morceaux de {len} octets");
+            assert_eq!(got.whole(Algo::Md5), Some(md5.as_str()));
+            assert_eq!(got.whole(Algo::Sha256), Some(sha256.as_str()));
+            assert_eq!(got.whole(Algo::Sha1), None, "pas demandée");
         }
-        let alone = hash_pieces(&path, Algo::Sha1, 1000, None, |_| true)
+        let alone = hash_all(&path, None, None, |_| true).unwrap().unwrap();
+        assert_eq!(
+            (alone.sha256.as_str(), alone.other, alone.pieces.len()),
+            (sha256.as_str(), None, 0)
+        );
+        let same = hash_all(&path, Some(Algo::Sha256), None, |_| true)
             .unwrap()
             .unwrap();
-        assert_eq!(alone.whole, None);
+        assert_eq!(same.other, None, "SHA-256 une seule fois");
         assert_eq!(
-            hash_pieces(&path, Algo::Sha1, 1000, None, |_| false).unwrap(),
+            hash_all(&path, None, Some((Algo::Sha1, 1000)), |_| false).unwrap(),
             None
         );
+    }
+
+    /// Coût de la SHA-256 de la bibliothèque (SPEC §7.23), noté dans `docs/MESURES.md` :
+    /// 512 Mio écrits puis lus (le fichier vient d'être écrit, comme à la fin d'un
+    /// téléchargement), médiane de 5. Ignoré : `cargo test --release -p auro-engine --lib
+    /// -- --ignored measure_the_library_sha256 --nocapture`.
+    #[test]
+    #[ignore = "mesure"]
+    fn measure_the_library_sha256() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mesure");
+        let size = 512usize << 20;
+        let data: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        let mut times: Vec<f64> = (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                hash_all(&path, None, None, |_| true).unwrap().unwrap();
+                start.elapsed().as_secs_f64()
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        let median = times[2];
+        println!(
+            "SHA-256 de 512 Mio : {median:.3} s (médiane de 5), {:.0} Mio/s",
+            512.0 / median
+        );
+        // Pour comparaison : `sha2`, en mémoire.
+        let start = std::time::Instant::now();
+        let _ = Sha256::digest(&data);
+        let mem = start.elapsed().as_secs_f64();
+        println!("sha2 en mémoire : {mem:.3} s, {:.0} Mio/s", 512.0 / mem);
     }
 }

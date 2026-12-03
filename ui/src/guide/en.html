@@ -57,6 +57,7 @@
 <p>A page of a file host supported by a <a href="#guide-08-options-plugins">plugin</a> is read by that plugin; &quot;Add these pages as they are, without a plugin&quot; avoids it.</p>
 <h3 id="guide-03-downloads-statuses" tabindex="-1">Statuses</h3>
 <p>Queued (queue full, or time slot closed), Downloading, Paused, Retrying soon (network or server outage: AuroDownloader retries by itself), Verifying the checksum, Finishing (the command of a <a href="#guide-07-organising-filing-rules">rule</a> is running), Completed, Failed (the reason is given), Cancelled, Seeding (torrent).</p>
+<p>Each finished file goes through &quot;Verifying the checksum&quot;: AuroDownloader reads it once more to compute its SHA-256 checksum, kept in the history (and compared with the expected checksum, if there is one, in the same read). For a large file, this takes a few more seconds at the end.</p>
 <p>A full disk pauses the download (&quot;disk full&quot;): it starts again by itself once there is room.</p>
 <h3 id="guide-03-downloads-properties" tabindex="-1">Properties</h3>
 <p>Double click on a row, Enter, or &quot;Properties&quot;. The box keeps up to date while downloading.</p>

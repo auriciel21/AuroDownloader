@@ -37,6 +37,10 @@ outage: AuroDownloader retries by itself), Verifying the checksum, Finishing (th
 [rule](07-organising.md#filing-rules) is running), Completed, Failed (the reason is given),
 Cancelled, Seeding (torrent).
 
+Each finished file goes through "Verifying the checksum": AuroDownloader reads it once more to
+compute its SHA-256 checksum, kept in the history (and compared with the expected checksum, if
+there is one, in the same read). For a large file, this takes a few more seconds at the end.
+
 A full disk pauses the download ("disk full"): it starts again by itself once there is room.
 
 ## Properties

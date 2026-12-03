@@ -111,6 +111,15 @@ impl Case {
     }
 }
 
+/// SHA-256 en hexadécimal minuscule.
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// Serveur du fichier de test dont `body` est le contenu (toujours `content(n)`).
 fn site(body: Vec<u8>) -> (Arc<Mutex<FileSite>>, Server) {
     assert_eq!(body, content(body.len()));
@@ -132,6 +141,16 @@ fn assert_completed(case: &Case, outcome: &Outcome, name: &str, data: &[u8]) {
     assert_eq!(task.state, TaskState::Completed);
     assert_eq!(task.done_bytes, data.len() as u64);
     assert_eq!(case.count("history"), 1);
+    // SHA-256 du fichier pour la bibliothèque (SPEC §7.23), dans son entrée.
+    let recorded: Option<String> = case
+        .conn
+        .query_row("SELECT sha256 FROM history", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        recorded,
+        Some(sha256_hex(data)),
+        "empreinte de la bibliothèque"
+    );
     assert_eq!(case.count("segments"), 0, "segments purgés (règle 4)");
     assert_eq!(
         case.count("sources"),
@@ -1491,6 +1510,65 @@ mod checksums {
             Some(sha256(&data)),
             "empreinte gardée"
         );
+    }
+
+    /// Bibliothèque (SPEC §7.23) : une empreinte attendue dans un autre algorithme se lit
+    /// avec la SHA-256 du fichier, en une seule lecture ; sans empreinte attendue, la
+    /// tâche passe quand même par `verifying`.
+    #[tokio::test]
+    async fn another_checksum_is_read_with_the_library_sha256() {
+        use md5::{Digest as _, Md5};
+        let data = content(SIZE);
+        let (_, server) = site(data.clone());
+        let mut case = new_case(&server.url("/a.bin"));
+        let md5: String = Md5::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let expected = Checksum::new(Algo::Md5, &md5).unwrap();
+        set_checksum(&case.conn, &case.task_id, Some(&expected), None).unwrap();
+        let (outcome, verified) = run_watching(&mut case, false).await;
+        assert_completed(&case, &outcome, "a.bin", &data);
+        assert_eq!(verified.last(), Some(&(SIZE as u64)), "une lecture");
+        assert_eq!(verified.iter().filter(|&&n| n == 0).count(), 1, "une seule");
+
+        let (_, server) = site(data.clone());
+        let mut case = new_case(&server.url("/b.bin"));
+        let (outcome, verified) = run_watching(&mut case, false).await;
+        assert_completed(&case, &outcome, "b.bin", &data);
+        assert_eq!(verified.last(), Some(&(SIZE as u64)));
+    }
+
+    /// Banc face à aria2 (décision du 2026-12-03) : sans l'empreinte de la bibliothèque, ni
+    /// `verifying`, ni lecture, ni empreinte enregistrée.
+    #[tokio::test]
+    async fn the_library_sha256_can_be_left_out_for_the_bench() {
+        let data = content(SIZE);
+        let (_, server) = site(data.clone());
+        let mut case = new_case(&server.url("/a.bin"));
+        let opts = Options {
+            file_sha256: false,
+            ..opts()
+        };
+        let mut verified = false;
+        let (_keep, stop) = watch::channel(false);
+        let outcome = run(
+            &mut case.conn,
+            &client(),
+            &case.task_id,
+            &opts,
+            stop,
+            &mut |p| verified |= p.verified.is_some(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome, Outcome::Completed(case.dir.path().join("a.bin")));
+        assert!(!verified, "aucune lecture");
+        let recorded: Option<String> = case
+            .conn
+            .query_row("SELECT sha256 FROM history", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(recorded, None);
     }
 
     #[tokio::test]

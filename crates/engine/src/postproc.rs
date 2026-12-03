@@ -96,7 +96,10 @@ pub async fn run(
     let path = final_path(conn, task_id)?;
     let size = task.total_bytes.unwrap_or(task.done_bytes);
     let wants_sha256 = command.args.iter().any(|a| a.contains("{sha256}"));
+    let known = crate::store::tasks::file_sha256(conn, task_id)?;
     let sha256 = match (&task.checksum, wants_sha256) {
+        // SHA-256 du fichier calculée à la fin (SPEC §7.23) : déjà connue.
+        _ if known.is_some() => known,
         // Empreinte SHA-256 vérifiée avant le renommage (F-11) : déjà connue.
         (Some(c), _) if c.algo() == crate::io::checksum::Algo::Sha256 => Some(c.value().to_owned()),
         (_, true) if path.is_file() => match hash(&path, stop).await {
@@ -260,7 +263,10 @@ async fn stopped(stop: &mut watch::Receiver<bool>) {
 }
 
 /// SHA-256 du fichier, hors de la boucle ; `None` si l'arrêt est demandé avant la fin.
-async fn hash(path: &Path, stop: &mut watch::Receiver<bool>) -> Option<std::io::Result<String>> {
+pub(crate) async fn hash(
+    path: &Path,
+    stop: &mut watch::Receiver<bool>,
+) -> Option<std::io::Result<String>> {
     let cancel = Arc::new(AtomicBool::new(false));
     let (path, flag) = (path.to_path_buf(), Arc::clone(&cancel));
     let mut work = tokio::task::spawn_blocking(move || {

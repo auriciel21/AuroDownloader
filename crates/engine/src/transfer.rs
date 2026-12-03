@@ -123,6 +123,10 @@ pub struct Options {
     /// Essais seulement : la page de départ d'une copie de site comptée comme publique,
     /// pour exercer la garde du réseau local sur un serveur de test local (audit G1).
     pub site_start_public: bool,
+    /// SHA-256 de chaque fichier fini, pour la bibliothèque (SPEC §7.23) ; vrai par défaut.
+    /// Faux seulement pour le banc face à aria2, qui ne mesure que le transfert (décision de
+    /// l'utilisateur du 2026-12-03 ; `auro direct --no-file-sha256`).
+    pub file_sha256: bool,
     /// Cause qu'enregistre la pause d'un arrêt demandé : `user` par défaut ; le
     /// planificateur la règle avant d'arrêter l'exécution pour une plage ou le réseau.
     pub stop_cause: StopCause,
@@ -171,6 +175,7 @@ impl Default for Options {
             media: crate::media::Options::default(),
             site_spacing: crate::linkscan::crawl::SPACING,
             site_start_public: false,
+            file_sha256: true,
             stop_cause: StopCause::default(),
         }
     }
@@ -706,7 +711,7 @@ async fn execute(
 ) -> Step<PathBuf> {
     let mut task = load_task(conn, task_id)?;
     if task.state == TaskState::Verifying {
-        match resume_verifying(conn, &task, stop, on_progress).await? {
+        match resume_verifying(conn, &task, opts, stop, on_progress).await? {
             Ok(Finish::Done(path)) => return Ok(Ok(path)),
             // Des morceaux faux (F-12) : la suite les télécharge de nouveau.
             Ok(Finish::Redo) => task = load_task(conn, task_id)?,
@@ -904,6 +909,11 @@ async fn download(
         Some(total) => match resume_part(conn, task_id, &source, &dest, total)? {
             Resume::Part(part, todo) => (part, todo, Some(total)),
             Resume::AlreadyRenamed => {
+                if let Err(stop) =
+                    hash_final(conn, task_id, &dest, total, opts, stop, on_progress).await?
+                {
+                    return Ok(Err(stop));
+                }
                 crate::postproc::finish(conn, task_id, &dest, total)?;
                 return Ok(Ok(Finish::Done(dest)));
             }
@@ -922,6 +932,11 @@ async fn download(
             }
             Ok(None) => {
                 let len = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+                if let Err(stop) =
+                    hash_final(conn, task_id, &dest, len, opts, stop, on_progress).await?
+                {
+                    return Ok(Err(stop));
+                }
                 crate::postproc::finish(conn, task_id, &dest, len)?;
                 return Ok(Ok(Finish::Done(dest)));
             }
@@ -1010,6 +1025,7 @@ async fn download(
         task_id,
         sealed,
         total.unwrap_or(received),
+        opts,
         stop,
         on_progress,
     )
@@ -1148,6 +1164,7 @@ async fn finish_part(
     task_id: &str,
     sealed: SealedPart,
     total: u64,
+    opts: &Options,
     stop: &mut watch::Receiver<bool>,
     on_progress: &mut (dyn FnMut(Progress) + Send),
 ) -> Step<Finish> {
@@ -1155,27 +1172,34 @@ async fn finish_part(
     let task = load_task(conn, task_id)?;
     // Des morceaux qui conviennent à la taille reçue ; sinon, l'empreinte entière seule.
     let pieces = store::pieces::load(conn, task_id)?.filter(|p| p.pieces.fits(total));
-    if task.checksum.is_some() || pieces.is_some() {
-        // Les octets sont déjà vidés (`seal`) : `verifying` décrit un `.part` complet.
-        if task.state != TaskState::Verifying {
-            change_state(conn, task_id, &Change::to(TaskState::Verifying))?;
-        }
+    // SHA-256 du fichier pour la bibliothèque (SPEC §7.23) : pas pour un flux d'une vidéo
+    // ni un fichier d'une copie de site, qui n'y entrent pas.
+    let library = opts.file_sha256 && !store::tasks::is_internal(conn, task_id)?;
+    if task.checksum.is_none() && pieces.is_none() && !library {
+        return rename_part(conn, task_id, sealed, total).await;
     }
+    // Les octets sont déjà vidés (`seal`) : `verifying` décrit un `.part` complet.
+    if task.state != TaskState::Verifying {
+        change_state(conn, task_id, &Change::to(TaskState::Verifying))?;
+    }
+    let other = task.checksum.as_ref().map(Checksum::algo);
+    let wanted = pieces
+        .as_ref()
+        .map(|found| (found.pieces.algo(), found.pieces.length()));
+    let got = match read_part(
+        sealed.path(),
+        total,
+        stop,
+        on_progress,
+        move |path, read| checksum::hash_all(path, other, wanted, read),
+    )
+    .await?
+    {
+        Ok(got) => got,
+        Err(stop) => return Ok(Err(stop)),
+    };
     if let Some(found) = pieces {
-        let (algo, length) = (found.pieces.algo(), found.pieces.length());
-        let whole = task.checksum.as_ref().map(Checksum::algo);
-        let got = match read_part(
-            sealed.path(),
-            total,
-            stop,
-            on_progress,
-            move |path, read| checksum::hash_pieces(path, algo, length, whole, read),
-        )
-        .await?
-        {
-            Ok(got) => got,
-            Err(stop) => return Ok(Err(stop)),
-        };
+        let algo = found.pieces.algo();
         let bad = found.pieces.bad(&got.pieces);
         if !bad.is_empty() {
             // Les morceaux se redemandent par plages, à une tâche segmentée.
@@ -1203,37 +1227,62 @@ async fn finish_part(
             );
             return Ok(Ok(Finish::Redo));
         }
-        if let (Some(expected), Some(got)) = (&task.checksum, got.whole)
-            && got != expected.value()
-        {
+    }
+    if let Some(expected) = &task.checksum {
+        let found = got.whole(expected.algo()).unwrap_or_default();
+        if found != expected.value() {
             return fail(Failure::Checksum {
                 algo: expected.algo(),
                 expected: expected.value().to_owned(),
-                got,
-            });
-        }
-    } else if let Some(expected) = task.checksum {
-        let algo = expected.algo();
-        let got = match read_part(
-            sealed.path(),
-            total,
-            stop,
-            on_progress,
-            move |path, read| checksum::hash_file(path, algo, read),
-        )
-        .await?
-        {
-            Ok(got) => got,
-            Err(stop) => return Ok(Err(stop)),
-        };
-        if got != expected.value() {
-            return fail(Failure::Checksum {
-                algo,
-                expected: expected.value().to_owned(),
-                got,
+                got: found.to_owned(),
             });
         }
     }
+    // Enregistrée avant le renommage : une reprise après lui la retrouve.
+    if library {
+        store::tasks::save_file_sha256(conn, task_id, Some(&got.sha256))?;
+    }
+    rename_part(conn, task_id, sealed, total).await
+}
+
+/// SHA-256 d'un fichier déjà à son nom final dont la fin n'a pas été enregistrée (SPEC
+/// §7.23) : normalement calculée avant le renommage ; manquante pour une tâche renommée par
+/// une version d'avant, ou sans bibliothèque. Déjà là, ou sans objet : rien à lire.
+async fn hash_final(
+    conn: &mut Connection,
+    task_id: &str,
+    path: &Path,
+    total: u64,
+    opts: &Options,
+    stop: &mut watch::Receiver<bool>,
+    on_progress: &mut (dyn FnMut(Progress) + Send),
+) -> Step<()> {
+    if !opts.file_sha256
+        || store::tasks::is_internal(conn, task_id)?
+        || store::tasks::file_sha256(conn, task_id)?.is_some()
+    {
+        return Ok(Ok(()));
+    }
+    let got = match read_part(path, total, stop, on_progress, |path, read| {
+        checksum::hash_all(path, None, None, read)
+    })
+    .await?
+    {
+        Ok(got) => got,
+        Err(stop) => return Ok(Err(stop)),
+    };
+    store::tasks::save_file_sha256(conn, task_id, Some(&got.sha256))?;
+    Ok(Ok(()))
+}
+
+/// Donne au `.part` vérifié son nom final, puis termine la tâche (ou attend sa commande de
+/// fin, SPEC §7.21).
+async fn rename_part(
+    conn: &mut Connection,
+    task_id: &str,
+    sealed: SealedPart,
+    total: u64,
+) -> Step<Finish> {
     let path = match tokio::task::spawn_blocking(move || sealed.finish()).await? {
         Ok(path) => path,
         Err(e) => return fail(Failure::Io(e)),
@@ -1249,6 +1298,7 @@ async fn finish_part(
 async fn resume_verifying(
     conn: &mut Connection,
     task: &TaskRow,
+    opts: &Options,
     stop: &mut watch::Receiver<bool>,
     on_progress: &mut (dyn FnMut(Progress) + Send),
 ) -> Step<Finish> {
@@ -1262,10 +1312,15 @@ async fn resume_verifying(
     match len(&part) {
         Ok(total) => {
             let sealed = SealedPart::existing(&dest);
-            finish_part(conn, &task.id, sealed, total, stop, on_progress).await
+            finish_part(conn, &task.id, sealed, total, opts, stop, on_progress).await
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => match len(&dest) {
             Ok(total) => {
+                if let Err(stop) =
+                    hash_final(conn, &task.id, &dest, total, opts, stop, on_progress).await?
+                {
+                    return Ok(Err(stop));
+                }
                 crate::postproc::finish(conn, &task.id, &dest, total)?;
                 Ok(Ok(Finish::Done(dest)))
             }

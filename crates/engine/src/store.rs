@@ -190,6 +190,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0022_library.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 23,
+        name: "file_sha256",
+        sql: include_str!("../migrations/0023_file_sha256.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).

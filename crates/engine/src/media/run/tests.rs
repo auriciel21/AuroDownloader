@@ -582,10 +582,19 @@ async fn two_direct_streams_become_one_video() {
             .iter()
             .all(|r| r.header("accept-encoding") != Some("gzip"))
     );
-    // Une seule tâche visible, une seule ligne d'historique.
+    // Une seule tâche visible, une seule ligne d'historique, avec la SHA-256 de la vidéo
+    // fusionnée (SPEC §7.23).
     let (listed, _) = s.engine.list(Default::default()).await.unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(s.engine.history(Default::default()).await.unwrap().len(), 1);
+    let history = s.engine.history(Default::default()).await.unwrap();
+    assert_eq!(history.len(), 1);
+    use sha2::{Digest, Sha256};
+    let hex: String = Sha256::digest(&expected)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(history[0].sha256.as_deref(), Some(hex.as_str()));
+    assert_eq!(history[0].url.as_deref(), Some("https://exemple.org/page"));
     // Ni adresse à changer (celle de la page est relue à chaque exécution), ni déplacement
     // (les sous-titres ne suivraient pas), ni empreinte.
     use crate::scheduler::{EngineError, TaskUpdate};

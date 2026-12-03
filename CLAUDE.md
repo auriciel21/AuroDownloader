@@ -83,6 +83,12 @@ téléchargement.
   étape 8.1, 2026-12-03) : migration 22 (`history.url`, `page_url`, `note`, table
   `history_tags`), `history::origin` à chaque fin, `history.update`, réglages
   `history.enabled` (mode sans historique) et `history.keepDays` (`Scheduler::purge_history`).
+  Empreinte de chaque fichier (étape 8.2, 2026-12-03) : `io::checksum::hash_all` (SHA-256
+  par aws-lc, toujours, plus l'empreinte attendue et les morceaux, une lecture),
+  `tasks.sha256` (migration 23, `store::tasks::save_file_sha256`) avant le nom final ;
+  `transfer::finish_part` et `hash_final`, `media::run::finish`, torrent d'un seul
+  fichier ; `transfer::Options::file_sha256` (faux seulement pour le banc face à aria2 :
+  `auro direct --no-file-sha256`).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

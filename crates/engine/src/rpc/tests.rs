@@ -619,7 +619,8 @@ async fn an_added_task_is_followed_to_completion() {
         .notification("task.stateChanged", |p| p["to"] == "completed")
         .await;
     assert_eq!(done["taskId"], id.as_str());
-    assert_eq!(done["from"], "active");
+    // Par `verifying` : la SHA-256 du fichier pour la bibliothèque (SPEC §7.23).
+    assert_eq!(done["from"], "verifying");
 
     let task = c.result("task.get", json!({"taskId": id})).await;
     assert_eq!(task["state"], "completed");

@@ -815,6 +815,20 @@ impl Checker {
                     if let Err(e) = same_as_served(&path, 0, len) {
                         panic!("fichier final corrompu : {e}");
                     }
+                    // SHA-256 de la bibliothèque (SPEC §7.23) : celle du fichier final, même
+                    // après un arrêt entre son calcul, le renommage et la fin.
+                    let recorded: Option<String> = conn
+                        .query_row(
+                            "SELECT sha256 FROM history WHERE task_id = ?1",
+                            [&task.id],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                    let actual = crate::io::checksum::hash_all(&path, None, None, |_| true)
+                        .unwrap()
+                        .unwrap()
+                        .sha256;
+                    assert_eq!(recorded, Some(actual), "empreinte de la bibliothèque");
                     assert!(!part_path(&path).exists(), ".part restant");
                     std::fs::remove_file(&path).unwrap();
                     self.verified.insert(task.id.clone());

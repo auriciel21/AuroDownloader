@@ -209,6 +209,14 @@ async fn a_single_file_torrent_ends_under_its_own_name() {
         data(0, 300 * 1024 + 17)
     );
     no_part_left(dir.path());
+    // SHA-256 du fichier dans la bibliothèque (SPEC §7.23).
+    use sha2::{Digest, Sha256};
+    let hex: String = Sha256::digest(data(0, 300 * 1024 + 17))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let history = engine.history(Default::default()).await.unwrap();
+    assert_eq!(history[0].sha256.as_deref(), Some(hex.as_str()));
     crate::testing::stop(&engine).await;
 }
 
@@ -842,6 +850,9 @@ async fn a_folder_torrent_with_one_file_keeps_its_folder() {
         std::fs::read(dir.path().join("Seul").join("sous").join("f0.bin")).unwrap(),
         data(0, LEN)
     );
+    // L'entrée de la bibliothèque est le dossier : pas d'empreinte (SPEC §7.23).
+    let history = engine.history(Default::default()).await.unwrap();
+    assert_eq!(history[0].sha256, None);
     crate::testing::stop(&engine).await;
 }
 

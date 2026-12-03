@@ -908,6 +908,21 @@ async fn drive(
             }
         }
         files_complete(conn, task_id)?;
+        // SHA-256 du fichier d'un torrent d'un seul fichier, pour la bibliothèque (SPEC
+        // §7.23), avant le partage ; arrêtée, la reprise revérifie les morceaux et la refait.
+        // Pas pour un fichier dans un dossier : l'entrée est le dossier.
+        if let [Some(path)] = paths.as_slice()
+            && *path == Path::new(&task.dest_dir).join(&top)
+            && crate::store::tasks::file_sha256(conn, task_id)?.is_none()
+        {
+            match crate::postproc::hash(path, stop).await {
+                Some(Ok(digest)) => {
+                    crate::store::tasks::save_file_sha256(conn, task_id, Some(&digest))?;
+                }
+                Some(Err(e)) => return Ok(End::Failed(Failure::Disk(e))),
+                None => return Ok(End::Stopped),
+            }
+        }
         counters.total = load_task(conn, task_id)?
             .total_bytes
             .unwrap_or(counters.total);
