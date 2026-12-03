@@ -848,8 +848,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   (SPEC 9.1 et 9.3). Audit du Grabber avant la publication (`docs/AUDIT-GRABBER.md`,
   lots G-a et G-b, 2026-12-01). **Version 0.1.0 publiée le 2026-12-02** (étiquette `v0.1.0`,
   commit 36eeca4 ; `docs/PUBLICATION.md`, section 6) ; installée par l'utilisateur sur sa
-  propre installation (base migrée de 7 à 21). Reste : essai de bout en bout de la mise à
-  jour à la version suivante. G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
+  propre installation (base migrée de 7 à 21). **Version 0.1.1 publiée le 2026-12-03**
+  (étiquette `v0.1.1`, commit 63aea8e ; `.xpi` signé par Mozilla) : mise à jour de bout en
+  bout réussie depuis l'installation 0.1.0 de l'utilisateur (`docs/PUBLICATION.md`,
+  section 6 bis ; « Release label » à « Latest » à la publication). G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
   de 19 191 éléments : `measure_a_copy_of_twenty_thousand_items`, ignorée).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans

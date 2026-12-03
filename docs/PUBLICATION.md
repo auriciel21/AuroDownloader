@@ -163,9 +163,12 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
    `.sig`, deux `.deb`, l'APK, l'extension (`_extension.zip`, et `_firefox.xpi` si la
    signature Firefox est configurée), `latest.json`, `SHA256SUMS` ; essayer au moins un
    installateur.
-   Puis « Publish release ».
-6. Une fois publiée, elle devient la « dernière publication » : les applications installées
-   la trouvent dans la journée (au plus une recherche par jour), et la proposent.
+   Puis, dans « Edit », **« Release label » à « Latest »**, et « Publish release ».
+6. Vérifier qu'elle est bien la « dernière publication » : l'adresse
+   `https://github.com/auriciel21/AuroDownloader/releases/latest/download/latest.json`, celle
+   que consultent les applications installées, doit rendre la nouvelle version. Les
+   applications la trouvent alors dans la journée (au plus une recherche par jour), et la
+   proposent.
 
 Un brouillon raté : le supprimer, ainsi que l'étiquette (`git push origin
 :refs/tags/v0.2.0`, puis `git tag -d v0.2.0`), corriger, recommencer. Une version
@@ -173,9 +176,13 @@ Un brouillon raté : le supprimer, ainsi que l'étiquette (`git push origin
 ni fichier modifiables après « Publish release »). Un défaut trouvé ensuite se corrige par
 une nouvelle version (0.2.1…).
 
-La page du brouillon ne montre plus de case « Set as the latest release » : la « dernière
-version » est celle au numéro le plus haut. Laisser « Release label » à « None » (pas
-« Pre-release »).
+La page du brouillon ne montre plus de case « Set as the latest release » : c'est « Release
+label » qui la remplace. Choisir « Latest » (ni « None » ni « Pre-release »). Avec « None »,
+la publication précédente reste la « dernière version », et aucune application installée ne
+voit la nouvelle : c'est arrivé à 0.1.1 (section 6 bis). La première version, seule, était
+devenue la dernière d'office. Si c'est fait après coup, le libellé se change encore sur une
+publication immuable (« Edit », « Latest », « Update release ») ; seuls ses fichiers et son
+étiquette sont figés.
 
 ## 6. Premier passage (version 0.1.0, 2026-12-02)
 
@@ -199,9 +206,28 @@ Un fichier de trop, `AuroDownloader_0.1.0_arm64.apk.idsig` (signature v4 d'`apks
 danger), reste dans 0.1.0, puisque la publication est immuable ; le workflow ne le produit
 plus.
 
-Reste à faire à la prochaine version : l'essai de bout en bout de la mise à jour. Une
+Restait à faire à la prochaine version : l'essai de bout en bout de la mise à jour. Une
 installation en 0.1.0 doit proposer la suivante, vérifier sa signature, l'installer sur accord
-et redémarrer.
+et redémarrer. Fait avec 0.1.1 (section 6 bis).
+
+## 6 bis. Version 0.1.1 (2026-12-03)
+
+Étiquette `v0.1.1` (commit 63aea8e), notes en français et en anglais dans son message.
+Workflow réussi : 15 fichiers, dont le premier `_firefox.xpi` signé par Mozilla (fichiers de
+signature `META-INF/mozilla.rsa` et `cose.sig`, identifiant `extension@aurodownloader.org`).
+Vérifié après la publication : empreintes de l'installateur x64, de l'APK, du `.xpi` et de
+`latest.json` face à `SHA256SUMS` ; `latest.json` annonce 0.1.1 et ses quatre paquets signés.
+
+Publiée d'abord avec « Release label » à « None » : la 0.1.0 est restée la « dernière
+version » (15 minutes sans changement), et `latest.json` de la dernière version annonçait
+toujours 0.1.0. Corrigé par « Latest » sur la publication, puis la procédure (section 5).
+
+Essai de bout en bout de la mise à jour, sur l'installation 0.1.0 du mainteneur (Windows x64) :
+« Rechercher maintenant » ouvre « Nouvelle version » (0.1.1 face à 0.1.0, notes complètes),
+« Installer et redémarrer » télécharge, vérifie et installe la nouvelle version ; Options ›
+À propos montre ensuite « AuroDownloader 0.1.1, moteur 0.1.1 », et « Rechercher
+maintenant » répond « AuroDownloader est à jour (version 0.1.1) ». Aucune migration de la
+base dans cette version.
 
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
