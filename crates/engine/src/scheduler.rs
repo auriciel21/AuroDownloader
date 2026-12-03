@@ -3030,6 +3030,14 @@ impl Scheduler {
                     None => self.begin_shutdown(None),
                 },
                 Some(done) = self.runs.join_next_with_id(), if !self.runs.is_empty() => {
+                    // Annonces envoyées par une exécution avant sa fin (passage à
+                    // `verifying`, à `post_processing`…) : traitées avant elle. `select!`
+                    // choisit au hasard entre les branches prêtes, et une fin traitée
+                    // d'abord rendait ces annonces caduques (`post_processing` jamais
+                    // annoncé quand la commande de fin était brève).
+                    while let Ok((number, note)) = prepared.try_recv() {
+                        self.noted(number, note);
+                    }
                     match done {
                         Ok((id, (task_id, result))) => {
                             self.run_ids.remove(&id);

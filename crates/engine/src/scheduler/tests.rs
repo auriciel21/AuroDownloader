@@ -2943,8 +2943,14 @@ async fn site_logins_answer_protected_servers_and_stay_in_the_vault() {
     let scoped = vault.scoped(&settings::vault_namespace(&conn).unwrap());
     let secret = store::logins::list(&conn).unwrap()[0].secret_ref.clone();
     assert_eq!(scoped.get(&secret).unwrap().as_deref(), Some(PASSWORD));
-    // L'ancien mot de passe a quitté le coffre.
-    assert_eq!(scoped.ids().unwrap(), vec![secret.clone()]);
+    // L'ancien mot de passe a quitté le coffre (effacé en tâche de fond : `Vault::forget`).
+    timeout(WAIT, async {
+        while scoped.ids().unwrap() != vec![secret.clone()] {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("ancien mot de passe effacé");
 
     // Le ramassage du démarrage le garde (un orphelin, lui, part).
     engine.shutdown().await;
@@ -2960,7 +2966,14 @@ async fn site_logins_answer_protected_servers_and_stay_in_the_vault() {
     assert_eq!(scoped.get(&secret).unwrap().as_deref(), Some(PASSWORD));
 
     engine.delete_login(&saved.id).await.unwrap();
-    assert_eq!(scoped.get(&secret).unwrap(), None);
+    // Effacé du coffre en tâche de fond (`Vault::forget`) : sous charge, un peu après.
+    timeout(WAIT, async {
+        while scoped.get(&secret).unwrap().is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("mot de passe effacé du coffre");
     assert!(matches!(
         engine.delete_login(&saved.id).await,
         Err(EngineError::LoginNotFound(_))
