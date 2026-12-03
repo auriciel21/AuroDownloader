@@ -851,7 +851,13 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   propre installation (base migrée de 7 à 21). **Version 0.1.1 publiée le 2026-12-03**
   (étiquette `v0.1.1`, commit 63aea8e ; `.xpi` signé par Mozilla) : mise à jour de bout en
   bout réussie depuis l'installation 0.1.0 de l'utilisateur (`docs/PUBLICATION.md`,
-  section 6 bis ; « Release label » à « Latest » à la publication). G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
+  section 6 bis ; « Release label » à « Latest » à la publication). Phase 8
+  « Bibliothèque », plan validé par l'utilisateur le 2026-12-03 (SPEC 7.23, F-45 à F-47 ;
+  décisions : adresse d'origine gardée en base locale seulement, jamais à un jeton `read` ;
+  SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué
+  introuvable, retrouvé par empreinte) : 8.1 catalogue, 8.2 empreinte de chaque fichier,
+  8.3 recherche et interface, 8.4 doublons, 8.5 surveillance et flux, 8.6 serveur et NAS.
+  G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
   de 19 191 éléments : `measure_a_copy_of_twenty_thousand_items`, ignorée).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
