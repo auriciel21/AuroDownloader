@@ -417,6 +417,35 @@ enum Command {
         /// Seulement les entrées qui ont ce tag
         #[arg(long, conflicts_with = "clear")]
         tag: Option<String>,
+        /// Seulement ces types (compressed, documents, images, music, programs, video,
+        /// other), séparés par des virgules
+        #[arg(
+            long = "type",
+            value_name = "TYPES",
+            value_delimiter = ',',
+            conflicts_with = "clear"
+        )]
+        types: Vec<String>,
+        /// Seulement ce site (ou ses sous-domaines)
+        #[arg(long, conflicts_with = "clear")]
+        site: Option<String>,
+        /// Taille au moins (10M, 1.5G…)
+        #[arg(long, value_name = "TAILLE", value_parser = parse_size, conflicts_with = "clear")]
+        min_size: Option<u64>,
+        /// Taille au plus
+        #[arg(long, value_name = "TAILLE", value_parser = parse_size, conflicts_with = "clear")]
+        max_size: Option<u64>,
+        /// Seulement les entrées finies depuis cette date (AAAA-MM-JJ, heure locale)
+        #[arg(long, value_name = "DATE", conflicts_with = "clear")]
+        since: Option<String>,
+        /// Seulement ces états de fin (completed, failed, cancelled), séparés par des virgules
+        #[arg(
+            long = "state",
+            value_name = "ÉTATS",
+            value_delimiter = ',',
+            conflicts_with = "clear"
+        )]
+        states: Vec<String>,
         /// Au format CSV (virgules, RFC 4180), pour un tableur ou un script
         #[arg(long, conflicts_with = "clear")]
         csv: bool,
@@ -837,6 +866,14 @@ enum HistoryAction {
         /// Effacer la note
         #[arg(long)]
         clear_note: bool,
+    },
+    /// Le fichier d'une entrée a été déplacé hors d'AuroDownloader : son nouvel
+    /// emplacement, accepté seulement si c'est le même fichier (empreinte, sinon taille)
+    Locate {
+        /// Entrée : son identifiant, ou ses derniers caractères (8 au moins)
+        id: String,
+        /// Le fichier, à son nouvel emplacement
+        path: PathBuf,
     },
 }
 
@@ -1478,9 +1515,18 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     action,
                     query,
                     tag,
+                    types,
+                    site,
+                    min_size,
+                    max_size,
+                    since,
+                    states,
                     csv,
                     clear,
                 } => match (action, clear) {
+                    (Some(HistoryAction::Locate { id, path }), _) => {
+                        remote::history_locate(&mut rpc, &id, &path).await
+                    }
                     (
                         Some(HistoryAction::Edit {
                             id,
@@ -1499,7 +1545,17 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     }
                     (None, true) => remote::clear_history(&mut rpc).await,
                     (None, false) => {
-                        remote::history(&mut rpc, query.as_deref(), tag.as_deref(), csv).await
+                        let filters = remote::HistoryFilters {
+                            query,
+                            tag,
+                            types,
+                            site,
+                            min_size,
+                            max_size,
+                            since,
+                            states,
+                        };
+                        remote::history(&mut rpc, &filters, csv).await
                     }
                 },
                 Command::Diagnostic { save } => remote::diagnostic(&mut rpc, save.as_deref()).await,

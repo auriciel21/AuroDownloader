@@ -76,6 +76,8 @@
     {"method": "history.list", "params": {"limit": 500}, "save": {"entry": "/items/0/historyId"}},
     {"method": "history.update", "params": {"historyId": "${entry}", "tags": ["linux", "iso"], "note": "Notice"}},
     {"method": "history.update", "params": {"historyId": "${entry}", "note": null}},
+    {"method": "history.list", "params": {"limit": 500, "types": ["documents", "video"], "host": "exemple.org", "minSize": 1048576, "maxSize": 10485760, "after": 1764543600000, "states": ["completed"]}},
+    {"method": "history.locate", "params": {"historyId": "${entry}", "path": "${dir}"}, "expect": ["INVALID_PARAMS"]},
     {"method": "history.clear", "params": {}},
     {"method": "login.list", "params": {}},
     {"method": "login.set", "params": {"site": "exemple.org", "username": "moi", "password": "secret"}, "save": {"login": "/loginId"}},

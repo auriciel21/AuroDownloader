@@ -252,6 +252,8 @@ auro login set &lt;site&gt; -u &lt;nom&gt; ; auro hostkey list
 auro proxy manual socks5://hôte:1080 -u moi ; auro proxy system
 auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque entrée
 auro history edit 4f2a9c1e --tags linux,iso --note &quot;Notice d'origine&quot;
+auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01
+auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

@@ -15,6 +15,50 @@
           "description": "Seulement les entrées qui ont ce tag, casse ignorée (depuis le 2026-12-03).",
           "type": "string"
         },
+        "after": {
+          "description": "Seulement les entrées finies à partir de cette date, en millisecondes Unix (depuis le 2026-12-03).",
+          "type": "integer"
+        },
+        "minSize": {
+          "description": "Taille au moins, en octets (depuis le 2026-12-03).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxSize": {
+          "description": "Taille au plus, en octets (depuis le 2026-12-03).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "host": {
+          "description": "Site : l'hôte ou l'un de ses sous-domaines, casse ignorée (depuis le 2026-12-03).",
+          "type": "string"
+        },
+        "types": {
+          "description": "Types de fichier, comme ceux des règles (depuis le 2026-12-03).",
+          "type": "array",
+          "items": {
+            "enum": [
+              "compressed",
+              "documents",
+              "images",
+              "music",
+              "programs",
+              "video",
+              "other"
+            ]
+          }
+        },
+        "states": {
+          "description": "États de fin (depuis le 2026-12-03).",
+          "type": "array",
+          "items": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          }
+        },
         "before": {
           "type": "integer"
         },
@@ -105,6 +149,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "present": {
+                "description": "Fichier encore à son emplacement (vrai), introuvable (faux), ou pas de fichier (null : échec, annulation) ; lu à chaque demande (SPEC 7.23, depuis le 2026-12-03).",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -120,7 +171,8 @@
               "url",
               "pageUrl",
               "tags",
-              "note"
+              "note",
+              "present"
             ]
           }
         },

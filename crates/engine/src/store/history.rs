@@ -72,6 +72,17 @@ pub struct HistoryFilter {
     pub tag: Option<String>,
     /// Seulement les entrées finies strictement avant (millisecondes Unix).
     pub before: Option<i64>,
+    /// Seulement les entrées finies à partir de cette date (millisecondes Unix).
+    pub after: Option<i64>,
+    /// Taille au moins, et au plus, en octets (une entrée de taille inconnue est écartée).
+    pub min_size: Option<u64>,
+    pub max_size: Option<u64>,
+    /// Site : l'hôte lui-même ou l'un de ses sous-domaines (casse ignorée).
+    pub host: Option<String>,
+    /// Types de fichier (`rules::CATEGORIES`) ; vide : tous.
+    pub types: Vec<String>,
+    /// États de fin (`completed`, `failed`, `cancelled`) ; vide : tous.
+    pub states: Vec<String>,
     /// Suite d'une page précédente.
     pub cursor: Option<Cursor>,
     pub limit: Option<u32>,
@@ -227,6 +238,14 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
            AND (?6 IS NULL OR EXISTS (SELECT 1 FROM history_tags t
                                        WHERE t.history_id = history.id
                                          AND lower(t.tag) = lower(?6)))
+           AND (?7 IS NULL OR finished_at >= ?7)
+           AND (?8 IS NULL OR total_bytes >= ?8)
+           AND (?9 IS NULL OR total_bytes <= ?9)
+           AND (?10 IS NULL OR lower(COALESCE(source_host, '')) = lower(?10)
+                OR lower(COALESCE(source_host, '')) LIKE '%.' || lower(?10) ESCAPE '!')
+           AND (?11 IS NULL OR auro_category(display_name)
+                               IN (SELECT value FROM json_each(?11)))
+           AND (?12 IS NULL OR final_state IN (SELECT value FROM json_each(?12)))
          ORDER BY finished_at DESC, id DESC
          LIMIT ?5"
     ))?;
@@ -237,6 +256,17 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
         .map(str::trim)
         .filter(|t| !t.is_empty());
     let limit = filter.limit.map_or(-1, i64::from);
+    let size = |s: Option<u64>| s.map(|n| i64::try_from(n).unwrap_or(i64::MAX));
+    // Site : sans point de tête ; `%` et `_` (absents d'un nom d'hôte valide) échappés.
+    let host = filter
+        .host
+        .as_deref()
+        .map(|h| h.trim().trim_start_matches('.'))
+        .filter(|h| !h.is_empty())
+        .map(|h| h.replace('!', "!!").replace('%', "!%").replace('_', "!_"));
+    let list = |items: &[String]| {
+        (!items.is_empty()).then(|| serde_json::Value::from(items.to_vec()).to_string())
+    };
     let rows = stmt
         .query_map(
             params![
@@ -245,7 +275,13 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
                 filter.cursor.as_ref().map(|c| c.finished_at),
                 filter.cursor.as_ref().map(|c| c.id.as_str()),
                 limit,
-                tag
+                tag,
+                filter.after,
+                size(filter.min_size),
+                size(filter.max_size),
+                host,
+                list(&filter.types),
+                list(&filter.states)
             ],
             raw_row,
         )?
@@ -292,6 +328,16 @@ pub fn update(
         )?;
     }
     tx.commit()?;
+    get(conn, id)
+}
+
+/// Nouvel emplacement du fichier d'une entrée (« Le retrouver… », SPEC §7.23), déjà
+/// vérifié par l'appelant ; rend l'entrée, ou `None` si elle n'existe pas.
+pub fn relocate(conn: &Connection, id: &str, path: &str) -> Result<Option<HistoryRow>, StoreError> {
+    conn.execute(
+        "UPDATE history SET final_path = ?2 WHERE id = ?1",
+        params![id, path],
+    )?;
     get(conn, id)
 }
 
@@ -541,5 +587,153 @@ mod tests {
             "la page du plugin d'abord"
         );
         assert_eq!(origin(&conn, "absente").unwrap(), (None, None));
+    }
+
+    /// Filtres de la bibliothèque (SPEC §7.23) : taille, site et sous-domaines, dates, type
+    /// (comme les règles, archives en parties comprises) et état ; ils se combinent.
+    #[test]
+    fn the_library_filters_combine() {
+        let conn = open_in_memory().unwrap();
+        let row = |conn: &Connection,
+                   id: &str,
+                   name: &str,
+                   host: &str,
+                   size: i64,
+                   state: &str,
+                   at: i64| {
+            conn.execute(
+                "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
+                                      source_host, final_state, finished_at)
+                 VALUES (?1, NULL, ?2, NULL, ?3, ?4, ?5, ?6)",
+                params![id, name, size, host, state, at],
+            )
+            .unwrap();
+        };
+        row(
+            &conn,
+            "iso",
+            "debian.iso",
+            "cdimage.debian.org",
+            700,
+            "completed",
+            100,
+        );
+        row(&conn, "pdf", "Guide.PDF", "garmin.com", 4, "completed", 200);
+        row(
+            &conn,
+            "part",
+            "film.7z.001",
+            "exemple.org",
+            50,
+            "failed",
+            300,
+        );
+        row(
+            &conn,
+            "img",
+            "photo.jpg",
+            "www.exemple.org",
+            2,
+            "cancelled",
+            400,
+        );
+        row(
+            &conn,
+            "unk",
+            "sans-taille.bin",
+            "exemple.org",
+            0,
+            "completed",
+            500,
+        );
+        conn.execute("UPDATE history SET total_bytes = NULL WHERE id = 'unk'", [])
+            .unwrap();
+        let find = |filter: HistoryFilter| ids(&list(&conn, &filter).unwrap()).join(",");
+        let all = HistoryFilter::default;
+        assert_eq!(
+            find(HistoryFilter {
+                min_size: Some(5),
+                ..all()
+            }),
+            "part,iso",
+            "taille connue seulement"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                max_size: Some(4),
+                ..all()
+            }),
+            "img,pdf"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                host: Some("Exemple.org".into()),
+                ..all()
+            }),
+            "unk,img,part",
+            "sous-domaines compris"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                host: Some("ample.org".into()),
+                ..all()
+            }),
+            "",
+            "un nom entier"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                host: Some("debian.org".into()),
+                ..all()
+            }),
+            "iso"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                after: Some(300),
+                before: Some(500),
+                ..all()
+            }),
+            "img,part"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                types: vec!["compressed".into(), "documents".into()],
+                ..all()
+            }),
+            "part,pdf",
+            "type comme les règles"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                types: vec!["other".into()],
+                ..all()
+            }),
+            "unk"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                states: vec!["failed".into(), "cancelled".into()],
+                ..all()
+            }),
+            "img,part"
+        );
+        assert_eq!(
+            find(HistoryFilter {
+                host: Some("exemple.org".into()),
+                states: vec!["completed".into()],
+                ..all()
+            }),
+            "unk"
+        );
+    }
+
+    #[test]
+    fn a_found_file_moves_its_entry() {
+        let conn = open_in_memory().unwrap();
+        insert(&conn, "a", "f.iso", "h", "completed", 1);
+        let row = relocate(&conn, "a", "/ailleurs/f.iso").unwrap().unwrap();
+        assert_eq!(row.final_path.as_deref(), Some("/ailleurs/f.iso"));
+        assert_eq!(relocate(&conn, "inconnue", "/x").unwrap(), None);
     }
 }

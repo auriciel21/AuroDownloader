@@ -1943,6 +1943,109 @@ async fn the_library_keeps_the_origin_tags_and_note() {
     crate::testing::stop(&engine).await;
 }
 
+/// Bibliothèque (SPEC §7.23, étape 8.3a) : filtres de `history.list`, présence du fichier,
+/// et « Le retrouver » (`history.locate`) : le même fichier ailleurs est accepté, un autre
+/// refusé, comme une connexion à jeton.
+#[tokio::test]
+async fn the_library_filters_and_finds_a_moved_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site(4096);
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let id = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": server.url("/notice.pdf")}],
+                   "destDir": dir_text(dir.path())}),
+        )
+        .await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == json!(id) && p["to"] == "completed"
+    })
+    .await;
+
+    let count = |r: &Value| r["items"].as_array().unwrap().len();
+    for (params, expected) in [
+        (json!({"types": ["documents"]}), 1),
+        (json!({"types": ["video"]}), 0),
+        (json!({"host": "127.0.0.1", "states": ["completed"]}), 1),
+        (json!({"minSize": 4096, "maxSize": 4096}), 1),
+        (json!({"minSize": 4097}), 0),
+        (json!({"after": 4_102_444_800_000_i64}), 0),
+    ] {
+        let got = c.result("history.list", params.clone()).await;
+        assert_eq!(count(&got), expected, "{params}");
+    }
+    for params in [
+        json!({"types": ["films"]}),
+        json!({"states": ["paused"]}),
+        json!({"minSize": -1}),
+    ] {
+        assert_eq!(
+            c.error_code("history.list", params.clone()).await,
+            "INVALID_PARAMS",
+            "{params}"
+        );
+    }
+    let entry = c.result("history.list", json!({})).await["items"][0].clone();
+    assert_eq!(entry["present"], true);
+    let history_id = entry["historyId"].as_str().unwrap().to_owned();
+
+    // Déplacé hors de l'application : introuvable, puis retrouvé.
+    let moved_dir = dir.path().join("rangé");
+    std::fs::create_dir(&moved_dir).unwrap();
+    let moved = moved_dir.join("notice.pdf");
+    std::fs::rename(dir.path().join("notice.pdf"), &moved).unwrap();
+    let entry = c.result("history.list", json!({})).await["items"][0].clone();
+    assert_eq!(entry["present"], false, "introuvable");
+    let other = dir.path().join("autre.pdf");
+    std::fs::write(&other, b"pas le meme").unwrap();
+    for params in [
+        json!({"historyId": history_id, "path": dir_text(&other)}),
+        json!({"historyId": history_id, "path": "relatif.pdf"}),
+        json!({"historyId": history_id, "path": dir_text(&dir.path().join("absent.pdf"))}),
+        json!({"historyId": "inconnue", "path": dir_text(&moved)}),
+    ] {
+        assert_eq!(
+            c.error_code("history.locate", params.clone()).await,
+            "INVALID_PARAMS",
+            "{params}"
+        );
+    }
+    let found = c
+        .result(
+            "history.locate",
+            json!({"historyId": history_id, "path": dir_text(&moved)}),
+        )
+        .await;
+    assert_eq!(found["finalPath"], json!(dir_text(&moved)));
+    assert_eq!(found["present"], true);
+
+    // Connexion à jeton : le chemin est celui de cette machine, refusé.
+    let token = c
+        .result("token.create", json!({"name": "tél", "scope": "control"}))
+        .await;
+    let peer = super::Peer::token(token["id"].as_str().unwrap(), super::Scope::Control);
+    let mut remote = TestClient::connect_as(&engine, peer);
+    remote.result("engine.hello", hello()).await;
+    assert_eq!(
+        remote
+            .error_code(
+                "history.locate",
+                json!({"historyId": history_id, "path": dir_text(&moved)})
+            )
+            .await,
+        "UNAUTHORIZED"
+    );
+    crate::testing::stop(&engine).await;
+}
+
 /// Réservation de la place (F-10) : réglage `downloads.preallocate`, vrai par défaut,
 /// changé par `settings.set` et annoncé par `settings.updated`.
 #[tokio::test]

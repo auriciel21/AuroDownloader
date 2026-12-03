@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/history.locate.json",
+  "title": "history.locate",
+  "description": "Fichier d'une entrée déplacé hors de l'application, retrouvé (F-45, SPEC 7.23, depuis le 2026-12-03) : accepté seulement si c'est le même fichier (SHA-256 de l'entrée, sinon sa taille) ; canal local seulement. Rend l'entrée.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "historyId": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Chemin absolu du fichier sur la machine du moteur.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "historyId",
+        "path"
+      ]
+    },
+    "result": {
+      "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/historyEntry"
+    }
+  }
+}

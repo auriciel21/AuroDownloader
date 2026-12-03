@@ -8,7 +8,7 @@ auro\-history \- Historique des téléchargements, les plus récents d\*(Aqabord
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-tag\fR] [\fB\-\-csv\fR] [\fB\-\-endpoint\fR] [\fB\-\-clear\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fIQUERY\fR] [\fIsubcommands\fR]
+\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-tag\fR] [\fB\-\-no\-start\fR] [\fB\-\-type\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIQUERY\fR] [\fIsubcommands\fR]
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -20,23 +20,41 @@ Historique des téléchargements, les plus récents d\*(Aqabord (terminés, et c
 \fB\-h\fR, \fB\-\-help\fR
 Affiche l\*(Aqaide (\-h : résumé)
 .TP
-\fB\-\-tag\fR \fI<TAG>\fR
-Seulement les entrées qui ont ce tag
-.TP
-\fB\-\-csv\fR
-Au format CSV (virgules, RFC 4180), pour un tableur ou un script
-.TP
 \fB\-\-endpoint\fR \fI<NOM>\fR
 Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
 .TP
-\fB\-\-clear\fR
-Effacer tout l\*(Aqhistorique (ni les tâches ni les fichiers)
+\fB\-\-tag\fR \fI<TAG>\fR
+Seulement les entrées qui ont ce tag
 .TP
 \fB\-\-no\-start\fR
 Ne pas démarrer le moteur s\*(Aqil ne tourne pas
 .TP
+\fB\-\-type\fR \fI<TYPES>\fR
+Seulement ces types (compressed, documents, images, music, programs, video, other), séparés par des virgules
+.TP
 \fB\-\-ca\-cert\fR \fI<FICHIER>\fR
 Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+\fB\-\-site\fR \fI<SITE>\fR
+Seulement ce site (ou ses sous\-domaines)
+.TP
+\fB\-\-min\-size\fR \fI<TAILLE>\fR
+Taille au moins (10M, 1.5G…)
+.TP
+\fB\-\-max\-size\fR \fI<TAILLE>\fR
+Taille au plus
+.TP
+\fB\-\-since\fR \fI<DATE>\fR
+Seulement les entrées finies depuis cette date (AAAA\-MM\-JJ, heure locale)
+.TP
+\fB\-\-state\fR \fI<ÉTATS>\fR
+Seulement ces états de fin (completed, failed, cancelled), séparés par des virgules
+.TP
+\fB\-\-csv\fR
+Au format CSV (virgules, RFC 4180), pour un tableur ou un script
+.TP
+\fB\-\-clear\fR
+Effacer tout l\*(Aqhistorique (ni les tâches ni les fichiers)
 .TP
 [\fIQUERY\fR]
 Texte cherché dans le nom, le chemin, le site, l\*(Aqadresse, la note ou les tags
@@ -46,3 +64,6 @@ Texte cherché dans le nom, le chemin, le site, l\*(Aqadresse, la note ou les ta
 .TP
 auro\-history\-edit(1)
 Change les tags ou la note d\*(Aqune entrée
+.TP
+auro\-history\-locate(1)
+Le fichier d\*(Aqune entrée a été déplacé hors d\*(AqAuroDownloader : son nouvel emplacement, accepté seulement si c\*(Aqest le même fichier (empreinte, sinon taille)

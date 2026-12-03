@@ -1023,6 +1023,8 @@ enum Command {
     History(HistoryFilter, Reply<Vec<HistoryRow>>),
     ClearHistory(Option<i64>, Reply<u64>),
     UpdateHistory(String, HistoryChange, Reply<Option<HistoryRow>>),
+    HistoryEntry(String, Reply<Option<HistoryRow>>),
+    RelocateHistory(String, String, Reply<Option<HistoryRow>>),
     HistoryKeepDays(Reply<Option<u64>>),
     SetHistoryKeepDays(Option<u64>, Reply<()>),
     Snapshot(Reply<Snapshot>),
@@ -1360,6 +1362,24 @@ impl Engine {
     ) -> Result<Option<HistoryRow>, EngineError> {
         let id = history_id.to_owned();
         self.ask(|reply| Command::UpdateHistory(id, change, reply))
+            .await
+    }
+
+    /// Une entrée de la bibliothèque, si elle existe.
+    pub async fn history_entry(&self, history_id: &str) -> Result<Option<HistoryRow>, EngineError> {
+        let id = history_id.to_owned();
+        self.ask(|reply| Command::HistoryEntry(id, reply)).await
+    }
+
+    /// Nouvel emplacement du fichier d'une entrée, déjà vérifié (« Le retrouver… », SPEC
+    /// §7.23).
+    pub async fn relocate_history(
+        &self,
+        history_id: &str,
+        path: &str,
+    ) -> Result<Option<HistoryRow>, EngineError> {
+        let (id, path) = (history_id.to_owned(), path.to_owned());
+        self.ask(|reply| Command::RelocateHistory(id, path, reply))
             .await
     }
 
@@ -3650,6 +3670,12 @@ impl Scheduler {
             Command::UpdateHistory(id, change, reply) => {
                 let _ =
                     reply.send(history::update(&mut self.conn, &id, &change).map_err(Into::into));
+            }
+            Command::HistoryEntry(id, reply) => {
+                let _ = reply.send(history::get(&self.conn, &id).map_err(Into::into));
+            }
+            Command::RelocateHistory(id, path, reply) => {
+                let _ = reply.send(history::relocate(&self.conn, &id, &path).map_err(Into::into));
             }
             Command::HistoryKeepDays(reply) => {
                 let _ = reply.send(settings::history_keep_days(&self.conn).map_err(Into::into));

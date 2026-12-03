@@ -76,6 +76,15 @@ impl Params {
             .transpose()
     }
 
+    fn u64(&self, name: &str) -> Result<Option<u64>, RpcError> {
+        self.get(name)
+            .map(|v| {
+                v.as_u64()
+                    .ok_or_else(|| Self::wrong(name, "entier positif ou nul"))
+            })
+            .transpose()
+    }
+
     fn u32(&self, name: &str) -> Result<Option<u32>, RpcError> {
         self.get(name)
             .map(|v| {
@@ -331,6 +340,58 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(task_json(&task))
         }
         "history.list" => history_list(ctx, &p).await,
+        // Bibliothèque (SPEC §7.23, depuis le 2026-12-03) : fichier déplacé hors de
+        // l'application, retrouvé ; accepté seulement si c'est le même (empreinte, sinon
+        // taille). Canal local seulement : le chemin est celui de cette machine.
+        "history.locate" => {
+            if ctx.engine.is_restricted() {
+                return Err(RpcError::unauthorized(
+                    "history.locate : canal local seulement",
+                ));
+            }
+            let id = p.required_str("historyId")?;
+            let path = p.required_str("path")?;
+            let file = std::path::PathBuf::from(&path);
+            if !file.is_absolute() {
+                return Err(Params::wrong("path", "chemin absolu"));
+            }
+            let Some(entry) = ctx.engine.history_entry(&id).await? else {
+                return Err(RpcError::invalid_params(format!(
+                    "entrée de l'historique inconnue : {id}"
+                )));
+            };
+            let len = match std::fs::metadata(&file) {
+                Ok(m) if m.is_file() => m.len(),
+                _ => return Err(RpcError::invalid_params("path : aucun fichier à ce chemin")),
+            };
+            match (&entry.sha256, entry.total_bytes) {
+                (Some(expected), _) => {
+                    let hashed = tokio::task::spawn_blocking(move || {
+                        crate::io::checksum::hash_all(&file, None, None, |_| true)
+                    })
+                    .await
+                    .map_err(|e| RpcError::internal(e.to_string()))?
+                    .map_err(|e| RpcError::invalid_params(format!("path : {e}")))?;
+                    if hashed.map(|h| h.sha256).as_deref() != Some(expected.as_str()) {
+                        return Err(RpcError::invalid_params(
+                            "ce fichier n'est pas celui de l'entrée (empreinte différente)",
+                        ));
+                    }
+                }
+                (None, Some(total)) if total == len => {}
+                (None, _) => {
+                    return Err(RpcError::invalid_params(
+                        "ce fichier n'est pas celui de l'entrée (taille différente ou inconnue)",
+                    ));
+                }
+            }
+            match ctx.engine.relocate_history(&id, &path).await? {
+                Some(row) => Ok(history_json(&row)),
+                None => Err(RpcError::invalid_params(format!(
+                    "entrée de l'historique inconnue : {id}"
+                ))),
+            }
+        }
         // Bibliothèque (SPEC §7.23, depuis le 2026-12-03) : tags et note d'une entrée.
         "history.update" => {
             let id = p.required_str("historyId")?;
@@ -2194,9 +2255,33 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     if limit == Some(0) {
         return Err(RpcError::invalid_params("limit : au moins 1"));
     }
+    let types = p.strings("types")?.unwrap_or_default();
+    if let Some(bad) = types
+        .iter()
+        .find(|t| !crate::rules::CATEGORIES.contains(&t.as_str()))
+    {
+        return Err(RpcError::invalid_params(format!(
+            "types : type inconnu {bad:?}"
+        )));
+    }
+    let states = p.strings("states")?.unwrap_or_default();
+    if let Some(bad) = states
+        .iter()
+        .find(|s| !matches!(s.as_str(), "completed" | "failed" | "cancelled"))
+    {
+        return Err(RpcError::invalid_params(format!(
+            "states : état inconnu {bad:?}"
+        )));
+    }
     let filter = HistoryFilter {
         query: p.str("query")?,
         tag: p.str("tag")?,
+        after: p.i64("after")?,
+        min_size: p.u64("minSize")?,
+        max_size: p.u64("maxSize")?,
+        host: p.str("host")?,
+        types,
+        states,
         before: p.i64("before")?,
         cursor,
         limit,
@@ -2234,6 +2319,9 @@ fn history_json(h: &HistoryRow) -> Value {
         "pageUrl": h.page_url,
         "tags": h.tags,
         "note": h.note,
+        // Le fichier est-il encore à son emplacement ? `null` : pas de fichier (échec,
+        // annulation). Lu à chaque demande (SPEC §7.23 : « introuvable »).
+        "present": h.final_path.as_deref().map(|p| std::path::Path::new(p).exists()),
     })
 }
 

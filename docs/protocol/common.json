@@ -642,6 +642,13 @@
             "string",
             "null"
           ]
+        },
+        "present": {
+          "description": "Fichier encore à son emplacement (vrai), introuvable (faux), ou pas de fichier (null : échec, annulation) ; lu à chaque demande (SPEC 7.23, depuis le 2026-12-03).",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -657,7 +664,8 @@
         "url",
         "pageUrl",
         "tags",
-        "note"
+        "note",
+        "present"
       ],
       "description": "Entrée de la bibliothèque (F-35, F-45)."
     },

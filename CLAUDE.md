@@ -88,7 +88,10 @@ téléchargement.
   `tasks.sha256` (migration 23, `store::tasks::save_file_sha256`) avant le nom final ;
   `transfer::finish_part` et `hash_final`, `media::run::finish`, torrent d'un seul
   fichier ; `transfer::Options::file_sha256` (faux seulement pour le banc face à aria2 :
-  `auro direct --no-file-sha256`).
+  `auro direct --no-file-sha256`). Filtres et « Le retrouver » (étape 8.3a) : filtres de
+  `history.list` (`after`, `minSize`, `maxSize`, `host`, `types`, `states` ; fonction SQLite
+  `auro_category` enregistrée par `store::configure`, feature `functions` de rusqlite),
+  champ `present`, `history.locate` (canal local, SHA-256 sinon taille).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :
@@ -457,6 +460,7 @@ cargo run -p auro-cli -- add <url> --checksum sha256:<hex>   # ou la valeur seul
 cargo run -p auro-cli -- checksum <id> <empreinte> ; checksum <id> --clear
 cargo run -p auro-cli -- history [texte] [--tag T] [--csv] ; history --clear
 cargo run -p auro-cli -- history edit <id> --tags a,b --note "…" ; config history.keepDays 365
+cargo run -p auro-cli -- history --type documents --site exemple.org --min-size 1M --since 2026-01-01 ; history locate <id> <fichier>
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système

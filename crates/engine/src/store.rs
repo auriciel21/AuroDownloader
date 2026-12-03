@@ -350,6 +350,18 @@ fn configure(conn: &Connection) -> Result<(), StoreError> {
     // Chaque tâche en cours a sa connexion : une écriture attend que l'autre finisse,
     // au lieu d'échouer aussitôt (SQLITE_BUSY).
     conn.busy_timeout(BUSY_TIMEOUT)?;
+    // Type d'un fichier d'après son nom, comme les règles et la page (SPEC §7.21) : filtre
+    // de la bibliothèque (SPEC §7.23).
+    conn.create_scalar_function(
+        "auro_category",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8
+            | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let name: String = ctx.get(0)?;
+            Ok(crate::rules::category(&name))
+        },
+    )?;
     Ok(())
 }
 

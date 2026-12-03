@@ -1658,12 +1658,44 @@ pub async fn sources(rpc: &mut Rpc, id: &str) -> Result<()> {
 
 /// Historique (F-35), page par page : un tableau, ou du CSV (RFC 4180) avec les dates en
 /// heure locale, les tailles en octets et les états du protocole.
-pub async fn history(
-    rpc: &mut Rpc,
-    query: Option<&str>,
-    tag: Option<&str>,
-    csv: bool,
-) -> Result<()> {
+/// Filtres de `auro history` (SPEC §7.23).
+#[derive(Default)]
+pub struct HistoryFilters {
+    pub query: Option<String>,
+    pub tag: Option<String>,
+    pub types: Vec<String>,
+    pub site: Option<String>,
+    pub min_size: Option<u64>,
+    pub max_size: Option<u64>,
+    /// Date locale AAAA-MM-JJ.
+    pub since: Option<String>,
+    pub states: Vec<String>,
+}
+
+/// Minuit, heure locale, de la date `AAAA-MM-JJ`, en millisecondes Unix (par SQLite, comme
+/// l'affichage).
+fn local_midnight(clock: &rusqlite::Connection, date: &str) -> Result<i64> {
+    let valid = date.len() == 10
+        && date.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
+    let ms: Option<i64> = if valid {
+        clock.query_row(
+            "SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER) * 1000",
+            [date],
+            |r| r.get(0),
+        )?
+    } else {
+        None
+    };
+    ms.ok_or_else(|| anyhow::anyhow!("--since : date AAAA-MM-JJ attendue ({date})"))
+}
+
+pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Result<()> {
     // L'heure locale, d'après SQLite (modificateur `localtime`), comme le moteur.
     let clock = rusqlite::Connection::open_in_memory()?;
     let local = |ms: i64| -> String {
@@ -1681,11 +1713,29 @@ pub async fn history(
     let (mut cursor, mut count): (Option<String>, usize) = (None, 0);
     loop {
         let mut params = json!({"limit": 500});
-        if let Some(q) = query {
+        if let Some(q) = &filters.query {
             params["query"] = json!(q);
         }
-        if let Some(t) = tag {
+        if let Some(t) = &filters.tag {
             params["tag"] = json!(t);
+        }
+        if !filters.types.is_empty() {
+            params["types"] = json!(filters.types);
+        }
+        if let Some(site) = &filters.site {
+            params["host"] = json!(site);
+        }
+        if let Some(n) = filters.min_size {
+            params["minSize"] = json!(n);
+        }
+        if let Some(n) = filters.max_size {
+            params["maxSize"] = json!(n);
+        }
+        if let Some(date) = &filters.since {
+            params["after"] = json!(local_midnight(&clock, date)?);
+        }
+        if !filters.states.is_empty() {
+            params["states"] = json!(filters.states);
         }
         if let Some(c) = &cursor {
             params["cursor"] = json!(c);
@@ -1737,6 +1787,9 @@ pub async fn history(
                 }
                 if let Some(note) = h["note"].as_str() {
                     println!("    note : {}", note.replace('\n', " / "));
+                }
+                if h["present"] == json!(false) {
+                    println!("    introuvable : {}", text("finalPath"));
                 }
             }
         }
@@ -2007,18 +2060,10 @@ fn short_id(id: &str) -> &str {
     &id[id.len().saturating_sub(8)..]
 }
 
-/// Tags ou note d'une entrée de l'historique (`history.update`) ; `id` : l'identifiant, ou
-/// ses derniers caractères (8 au moins) s'ils ne désignent qu'une entrée.
-pub async fn history_edit(
-    rpc: &mut Rpc,
-    id: &str,
-    tags: Option<Vec<String>>,
-    note: Option<Option<String>>,
-) -> Result<()> {
-    if tags.is_none() && note.is_none() {
-        bail!("rien à changer : --tags, --note ou --clear-note");
-    }
-    let full = if id.len() >= 36 {
+/// Identifiant entier d'une entrée de l'historique : `id` lui-même, ou l'unique entrée dont
+/// l'identifiant finit par lui (8 caractères au moins).
+async fn history_id(rpc: &mut Rpc, id: &str) -> Result<String> {
+    Ok(if id.len() >= 36 {
         id.to_owned()
     } else {
         if id.len() < 8 {
@@ -2049,7 +2094,42 @@ pub async fn history_edit(
             [] => bail!("aucune entrée de l'historique ne finit par {id}"),
             _ => bail!("plusieurs entrées finissent par {id} : donnez plus de caractères"),
         }
-    };
+    })
+}
+
+/// Nouvel emplacement du fichier d'une entrée (`history.locate`), vérifié par le moteur.
+pub async fn history_locate(rpc: &mut Rpc, id: &str, path: &Path) -> Result<()> {
+    let full = history_id(rpc, id).await?;
+    let path = std::path::absolute(path)?;
+    let path_text = path
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("chemin illisible : {}", path.display()))?;
+    let entry = rpc
+        .call(
+            "history.locate",
+            json!({"historyId": full, "path": path_text}),
+        )
+        .await?;
+    println!(
+        "{} : retrouvé à {}",
+        entry["displayName"].as_str().unwrap_or_default(),
+        entry["finalPath"].as_str().unwrap_or_default()
+    );
+    Ok(())
+}
+
+/// Tags ou note d'une entrée de l'historique (`history.update`) ; `id` : l'identifiant, ou
+/// ses derniers caractères (8 au moins) s'ils ne désignent qu'une entrée.
+pub async fn history_edit(
+    rpc: &mut Rpc,
+    id: &str,
+    tags: Option<Vec<String>>,
+    note: Option<Option<String>>,
+) -> Result<()> {
+    if tags.is_none() && note.is_none() {
+        bail!("rien à changer : --tags, --note ou --clear-note");
+    }
+    let full = history_id(rpc, id).await?;
     let mut params = json!({"historyId": full});
     if let Some(tags) = tags {
         params["tags"] = json!(tags);
