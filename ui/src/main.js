@@ -3,7 +3,7 @@
 // passe par le protocole du moteur (SPEC §6) ; la page ne garde que ce qu'elle affiche.
 import { translator, stateText, errorText, bytes, duration, languageName } from "./i18n.js";
 import {
-  TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName,
+  TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName, fold,
   canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canSetChecksum, detailsOutdated,
   parseChecksum, ALGO_LABELS, historyCsv, localStamp, canChooseFiles, isFinishedDownload, isMagnet,
   libraryParams, splitPath, tagsOf, sourcePage, redoParams,
@@ -572,7 +572,7 @@ function renderRow(taskId) {
 /// Met le tableau dans l'ordre de la vue ; ne déplace que les lignes mal placées, pour
 /// garder le focus de celle qui l'a.
 function renderList() {
-  const wanted = store.list(view, sort.column, sort.descending).map((task) => {
+  const wanted = store.list(view, sort.column, sort.descending, listQuery).map((task) => {
     if (!rows.has(task.taskId)) renderRow(task.taskId);
     return rows.get(task.taskId);
   });
@@ -595,10 +595,72 @@ function renderList() {
       anchor = cursor;
     }
   }
-  $("empty").hidden = wanted.length > 0;
+  const searching = listQuery.trim() !== "";
+  $("empty").hidden = wanted.length > 0 || searching;
+  $("empty-search").hidden = wanted.length > 0 || !searching;
+  if (!listSearchTimer) setText($("ls-count"), listCountText());
   renderSelection();
   renderTree();
   if (losing) (cursor ? rows.get(cursor) : $("tree").querySelector('[aria-current="true"]'))?.focus();
+}
+
+// ---------- Recherche dans la liste (Ctrl+F, étape 8.3c) ----------
+
+/// Texte cherché : la vue de l'arborescence se filtre pendant la frappe (nom, dossier ;
+/// `matchesSearch`). Le nombre de lignes et celui de la bibliothèque se disent un instant
+/// après la dernière touche, pour ne pas lire chaque lettre.
+let listQuery = "";
+let listSearchTimer = null;
+let listSearchSeq = 0;
+/// Entrées de la bibliothèque comptées au plus : `history.list` ne donne pas de total, la
+/// page en demande une de plus et dit « plus de 100 ».
+const LIBRARY_PEEK = 100;
+
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function listCountText() {
+  if (!listQuery.trim()) return "";
+  const n = body.childElementCount;
+  return n ? t("{0} dans la liste", n) : t("Rien dans la liste");
+}
+
+function searchList(text) {
+  listQuery = text;
+  renderList();
+  clearTimeout(listSearchTimer);
+  listSearchTimer = setTimeout(() => {
+    listSearchTimer = null;
+    renderSearchStatus();
+  }, 300);
+}
+
+/// Nombre de lignes montrées, et lien vers les entrées de la bibliothèque qui répondent au
+/// même texte (portée `read`), écrits ensemble dans la zone `aria-live`.
+async function renderSearchStatus() {
+  const seq = ++listSearchSeq;
+  const query = listQuery.trim();
+  let library = 0;
+  if (query && connected && caps.read) {
+    try {
+      library = (await host.call("history.list", { query, limit: LIBRARY_PEEK + 1 })).items.length;
+    } catch {
+      library = 0;
+    }
+    if (seq !== listSearchSeq) return;
+  }
+  const link = $("ls-library");
+  link.hidden = !query || library === 0;
+  setText(link, library > LIBRARY_PEEK ? t("Plus de {0} résultats dans la bibliothèque", LIBRARY_PEEK)
+    : library === 1 ? t("1 résultat dans la bibliothèque")
+      : library ? t("{0} résultats dans la bibliothèque", library) : "");
+  setText($("ls-count"), listCountText());
+}
+
+function focusListSearch() {
+  $("ls-query").focus();
+  $("ls-query").select();
 }
 
 // ---------- Sélection ----------
@@ -3772,11 +3834,16 @@ let historySeq = 0;
 let historyTimer = null;
 /// Entrée choisie dans la bibliothèque (`historyId`), dont le volet montre les détails.
 let historyChosen = null;
+/// Élément qui reprend le focus à la fermeture de la bibliothèque.
+let historyReturn = null;
 
 /// Bibliothèque (SPEC §7.23, étape 8.3b) : recherche, filtres, tableau et détails de
 /// l'entrée choisie. `query` : recherche de départ (lien de Ctrl+F, étape 8.3c).
 function openHistory(query = "") {
   if (!connected || document.querySelector("dialog[open]")) return;
+  // Le focus revient à ce qui l'a ouverte : bouton de la barre d'outils, ou lien de Ctrl+F.
+  const from = document.activeElement;
+  historyReturn = from && from !== document.body ? from : null;
   $("h-query").value = typeof query === "string" ? query : "";
   // Types de fichier, dans la langue en cours ; « Tous » reste en tête.
   const type = $("h-type");
@@ -5360,7 +5427,11 @@ function wire() {
   $("history-dialog").addEventListener("close", () => {
     clearTimeout(historyTimer);
     historySeq++;
-    $("tb-history").focus();
+    const back = historyReturn?.isConnected && !historyReturn.hidden ? historyReturn : $("tb-history");
+    historyReturn = null;
+    back.focus();
+    // Tags, notes ou effacement ont pu changer ce que la recherche y trouve.
+    renderSearchStatus();
   });
   $("sch-queue").addEventListener("change", (e) => fillSchedule(e.target.value));
   $("sch-enabled").addEventListener("change", syncScheduleForm);
@@ -5696,12 +5767,41 @@ function wire() {
       event.preventDefault();
       openAdd();
     }
+    // Recherche (étape 8.3c) : celle de la liste, ou celle de la bibliothèque ouverte ; le
+    // guide a la sienne (`guide-dialog`).
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "f") {
+      const open = document.querySelector("dialog[open]");
+      if (open?.id === "guide-dialog") return;
+      event.preventDefault();
+      if (open?.id === "history-dialog") {
+        $("h-query").focus();
+        $("h-query").select();
+      } else if (!open && !$("list-search").classList.contains("lacks")) {
+        focusListSearch();
+      }
+    }
     // Guide de l'utilisateur (étape 9d), de partout.
     if (event.key === "F1" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       openGuide();
     }
   });
+  $("ls-query").addEventListener("input", (event) => searchList(event.target.value));
+  $("ls-query").addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && event.target.value) {
+      // Échap vide le champ (et ne ferme rien d'autre).
+      event.preventDefault();
+      event.target.value = "";
+      searchList("");
+    } else if (event.key === "Enter" || event.key === "ArrowDown") {
+      // Vers la première ligne trouvée.
+      const first = visibleIds()[0];
+      if (!first) return;
+      event.preventDefault();
+      moveTo(first);
+    }
+  });
+  $("ls-library").addEventListener("click", () => openHistory(listQuery.trim()));
   $("guide-open").addEventListener("click", openGuide);
   $("guide-content").addEventListener("click", followGuideLink);
   // Recherche et impression du guide (2026-11-26).
@@ -6149,17 +6249,6 @@ async function openGuide(section) {
   } else {
     content.focus();
   }
-}
-
-/// Texte comparé sans casse ni accents, de même longueur que l'original (positions
-/// identiques) : « Empreinte » trouve « empreinte », « deja » trouve « déjà ».
-function fold(text) {
-  let out = "";
-  for (const c of text) {
-    const f = c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-    out += f.length === c.length ? f : c;
-  }
-  return out;
 }
 
 /// `NodeFilter.SHOW_TEXT` : nœuds de texte seulement (valeur du DOM, partout la même).

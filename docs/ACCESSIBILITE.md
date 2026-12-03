@@ -196,6 +196,13 @@ Colonnes :
   l'utilisateur à l'essai du 2026-12-03, couleurs d'une ligne choisie, contraste déjà
   contrôlé). Essai de l'interface validé par l'utilisateur à l'œil ; pas encore essayée avec
   un lecteur d'écran réel.
+- **Recherche de la liste (étape 8.3c, 2026-12-03).** Champ nommé dans un repère
+  `role="search"` (contrôlé par axe), Ctrl+F (`aria-keyshortcuts`) ; dans la bibliothèque
+  ouverte, Ctrl+F va à sa recherche, et le guide garde la sienne. Le nombre de lignes trouvées
+  et le lien vers la bibliothèque s'écrivent ensemble dans une zone `aria-live` présente dès le
+  chargement, 300 ms après la dernière touche (pas une annonce par lettre). Échap vide le
+  champ ; Entrée ou flèche bas va à la première ligne trouvée ; la bibliothèque ouverte par le
+  lien rend le focus au lien. Pas encore essayée avec un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

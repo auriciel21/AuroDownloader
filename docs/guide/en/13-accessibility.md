@@ -9,6 +9,9 @@ Orca (Linux) and TalkBack (Android).
 | --- | --- |
 | F1 | This guide (also from Help, in the toolbar, and in Options, About) |
 | Ctrl+N or Ctrl+L | Add |
+| Ctrl+F | Search the list (in the open library: its search) |
+| Escape, in the search | Clear the search |
+| Enter or down arrow, in the search | First row found |
 | Tab, Shift+Tab | Toolbar, categories, table |
 | Up and down arrows, Page Up, Page Down, Home, End | Previous row, next row… |
 | Shift+arrows | Extend the selection |

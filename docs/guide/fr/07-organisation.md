@@ -64,6 +64,14 @@ La première règle activée qui correspond s'applique ; « Monter » et « Desc
 l'ordre. Un torrent ne prend que le dossier. Les règles ne se modifient que dans l'application
 de l'ordinateur (pas par l'interface distante).
 
+## Rechercher dans la liste
+
+Le champ « Rechercher (Ctrl+F) », à droite de la barre d'outils, filtre la liste pendant la
+frappe : nom ou dossier, sans tenir compte des majuscules ni des accents, dans la catégorie
+choisie. Sous le champ, le nombre de lignes trouvées et, s'il y en a, un lien « N résultats
+dans la bibliothèque » qui l'ouvre sur la même recherche (téléchargements retirés de la liste
+compris). Échap vide le champ ; Entrée ou la flèche bas va à la première ligne trouvée.
+
 ## Bibliothèque
 
 « Bibliothèque » garde tous les téléchargements finis, même retirés de la liste, les plus

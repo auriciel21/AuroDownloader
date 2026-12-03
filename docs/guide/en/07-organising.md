@@ -59,6 +59,14 @@ The first enabled rule that matches applies; "Move up" and "Move down" change th
 torrent only takes the folder. Rules can only be changed in the application on the computer
 (not from the remote interface).
 
+## Searching the list
+
+The "Search (Ctrl+F)" field, to the right of the toolbar, filters the list as you type: name or
+folder, ignoring case and accents, within the chosen category. Below the field, the number of
+rows found and, if there are any, a link "N results in the library" that opens it on the same
+search (downloads removed from the list included). Escape clears the field; Enter or the down
+arrow goes to the first row found.
+
 ## Library
 
 "Library" keeps every finished download, even those removed from the list, most recent first:

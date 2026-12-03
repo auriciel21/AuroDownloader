@@ -1432,3 +1432,96 @@ test("bibliothèque : choisir une entrée, tags et note, filtres, page source, r
     for (const key of ["history.update", "history.locate"]) if (!(key in original)) delete ENGINE[key];
   }
 });
+
+test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers la bibliothèque", async () => {
+  const { document } = window;
+  const listed = [];
+  const original = ENGINE["history.list"];
+  const found = { pause: 3, tout: 101 };
+  ENGINE["history.list"] = (params) => {
+    listed.push(params);
+    const n = found[params.query.toLowerCase()] ?? 0;
+    const items = Array.from({ length: n }, (_, i) => ({
+      historyId: `h${i}`, taskId: null, displayName: `${i}.iso`, finalPath: null, totalBytes: null,
+      sourceHost: null, finalState: "completed", sha256: null, finishedAt: NOW, url: null, pageUrl: null,
+      tags: [], note: null, present: false, kind: "http",
+    }));
+    return { items, nextCursor: null };
+  };
+  const field = document.getElementById("ls-query");
+  const link = document.getElementById("ls-library");
+  const shown = () => [...document.querySelectorAll("#tasks tr[data-task-id]")].map((r) => r.dataset.taskId);
+  const type = async (text) => {
+    field.value = text;
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await settle();
+  };
+  try {
+    await closeAll();
+    document.querySelector('#tree [data-view="all"]').click();
+    await settle();
+    const all = shown().length;
+    assert.ok(all > 3);
+
+    // Ctrl+F, de la fenêtre : le champ prend le focus.
+    key(document.body, "f", { ctrlKey: true });
+    assert.equal(document.activeElement, field);
+
+    // Casse ignorée ; nombre de lignes et lien vers la bibliothèque, avec la même recherche.
+    await type("PAUSE");
+    assert.deepEqual(shown(), ["pause"]);
+    assert.equal(document.getElementById("ls-count").textContent, "1 dans la liste");
+    assert.equal(link.hidden, false);
+    assert.equal(link.textContent, "3 résultats dans la bibliothèque");
+    assert.deepEqual(listed.at(-1), { query: "PAUSE", limit: 101 });
+
+    // Accents ignorés, dans le dossier (« Téléchargements »).
+    await type("telechargements");
+    assert.equal(shown().length, all);
+    assert.equal(link.hidden, true, "rien dans la bibliothèque : pas de lien");
+
+    // Rien : le message de la recherche, pas celui d'une liste vide.
+    await type("zzz");
+    assert.deepEqual(shown(), []);
+    assert.equal(document.getElementById("empty-search").hidden, false);
+    assert.equal(document.getElementById("empty").hidden, true);
+    assert.equal(document.getElementById("ls-count").textContent, "Rien dans la liste");
+
+    // Plus de 100 entrées : dit tel quel.
+    await type("tout");
+    assert.equal(link.textContent, "Plus de 100 résultats dans la bibliothèque");
+    assert.deepEqual(await audit(document.querySelector("header")), []);
+
+    // Le lien ouvre la bibliothèque sur la même recherche ; le focus lui revient.
+    await type("pause");
+    link.focus();
+    link.click();
+    await settle();
+    const dialog = document.getElementById("history-dialog");
+    assert.ok(dialog.hasAttribute("open"));
+    assert.equal(document.getElementById("h-query").value, "pause");
+    // Ctrl+F dans la bibliothèque : sa propre recherche.
+    document.getElementById("h-type").focus();
+    key(document.getElementById("h-type"), "f", { ctrlKey: true });
+    assert.equal(document.activeElement, document.getElementById("h-query"));
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, link);
+
+    // Entrée : la première ligne trouvée ; Échap vide le champ.
+    field.focus();
+    key(field, "Enter");
+    assert.equal(document.activeElement.dataset.taskId, "pause");
+    field.focus();
+    key(field, "Escape");
+    assert.equal(field.value, "");
+    assert.equal(shown().length, all);
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal(document.getElementById("ls-count").textContent, "");
+    assert.equal(link.hidden, true);
+  } finally {
+    ENGINE["history.list"] = original;
+  }
+});

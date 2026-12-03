@@ -87,6 +87,16 @@
     <button type="button" id="tb-logout" class="tool" data-needs="remote">
       <svg aria-hidden="true"><use href="#i-logout"/></svg><span data-i18n="Se déconnecter">Se déconnecter</span></button>
   </div>
+  <!-- Recherche dans la liste (Ctrl+F, étape 8.3c) : la vue se filtre pendant la frappe ; le
+       lien ouvre la bibliothèque sur le même texte. -->
+  <div id="list-search" class="list-search" role="search" data-needs="read"
+    data-i18n-label="Recherche dans la liste" aria-label="Recherche dans la liste">
+    <input type="search" id="ls-query" autocomplete="off" spellcheck="false" aria-keyshortcuts="Control+F"
+      data-i18n-label="Rechercher dans la liste" aria-label="Rechercher dans la liste"
+      data-i18n-placeholder="Rechercher (Ctrl+F)" placeholder="Rechercher (Ctrl+F)">
+    <span id="ls-status" class="ls-status" aria-live="polite"><span id="ls-count"></span>
+      <button type="button" id="ls-library" class="ls-library" hidden></button></span>
+  </div>
   </header>
 
   <div id="banner" role="status" hidden></div>
@@ -115,6 +125,7 @@
         <tbody id="tasks"></tbody>
       </table>
       <p id="empty" hidden data-i18n="Aucun téléchargement ici.">Aucun téléchargement ici.</p>
+      <p id="empty-search" hidden data-i18n="Aucun téléchargement ne correspond à cette recherche.">Aucun téléchargement ne correspond à cette recherche.</p>
       <p id="empty-add-only" class="note" hidden data-i18n="Ce jeton permet seulement d'ajouter des téléchargements.">Ce jeton permet seulement d'ajouter des téléchargements.</p>
     </main>
   </div>

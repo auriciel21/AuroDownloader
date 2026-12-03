@@ -9,6 +9,9 @@ AuroDownloader se sert entièrement au clavier, et a été essayé avec NVDA (Wi
 | --- | --- |
 | F1 | Ce guide (aussi par Aide, dans la barre d'outils, et dans Options, À propos) |
 | Ctrl+N ou Ctrl+L | Ajouter |
+| Ctrl+F | Rechercher dans la liste (dans la bibliothèque ouverte : sa recherche) |
+| Échap, dans la recherche | Vider la recherche |
+| Entrée ou flèche bas, dans la recherche | Première ligne trouvée |
 | Tab, Maj+Tab | Barre d'outils, catégories, tableau |
 | Flèches haut et bas, Page préc., Page suiv., Début, Fin | Ligne précédente, suivante… |
 | Maj+flèches | Étendre la sélection |

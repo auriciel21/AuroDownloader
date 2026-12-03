@@ -30,6 +30,25 @@ const CATEGORY_OF = new Map(
 /// Nom affiché d'une tâche : celui du fichier, ou le nom provisoire avant préparation.
 export const taskFileName = (task) => task.fileName || task.displayName || "";
 
+/// Texte comparé sans casse ni accents, de même longueur que l'original (positions
+/// identiques) : « Empreinte » trouve « empreinte », « deja » trouve « déjà ».
+export function fold(text) {
+  let out = "";
+  for (const c of text) {
+    const f = c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    out += f.length === c.length ? f : c;
+  }
+  return out;
+}
+
+/// La tâche répond à la recherche de la liste (Ctrl+F, étape 8.3c) : le texte, sans casse
+/// ni accents, dans son nom ou son dossier ; un texte vide garde tout.
+export function matchesSearch(task, query) {
+  const q = fold((query ?? "").trim());
+  if (!q) return true;
+  return [taskFileName(task), task.displayName ?? "", task.destDir ?? ""].some((s) => fold(s).includes(q));
+}
+
 /// Type d'un fichier d'après son extension ; les archives découpées (`.r00`, `.7z.001`)
 /// sont des archives.
 export function category(name) {
@@ -585,9 +604,10 @@ export class TaskStore {
     return Boolean(s && s.enabled && !s.open);
   }
 
-  /// Tâches d'une vue de l'arborescence, triées.
-  list(view, column = "added", descending = true) {
-    return sortTasks([...this.tasks.values()].filter((t) => inView(t, view)), column, descending);
+  /// Tâches d'une vue de l'arborescence, triées ; `query` : recherche de la liste.
+  list(view, column = "added", descending = true, query = "") {
+    const shown = [...this.tasks.values()].filter((t) => inView(t, view) && matchesSearch(t, query));
+    return sortTasks(shown, column, descending);
   }
 
   /// Nombre de tâches de chaque vue : branches, branches par type, files.

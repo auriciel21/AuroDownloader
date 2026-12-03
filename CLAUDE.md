@@ -95,6 +95,9 @@ téléchargement.
   (étape 8.3b) : `ui/src/main.js` (`openHistory`, `historyAction`), aides pures de
   `model.js` (`libraryParams`, `splitPath`, `tagsOf`, `sourcePage`, `redoParams`), commandes du
   bureau `open_page` (`files::is_web_address`) et `pick_file` ; `history.kind` (migration 24).
+  Recherche de la liste (étape 8.3c) : champ `ls-query` de l'en-tête, Ctrl+F, `matchesSearch`
+  et `fold` de `model.js` (`TaskStore.list(…, query)`), lien `ls-library` vers la bibliothèque
+  (101 entrées demandées au plus : `history.list` ne compte pas).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

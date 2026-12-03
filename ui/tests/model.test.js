@@ -937,3 +937,20 @@ test("projets : instantané, project.updated, mode de la copie d'un projet", () 
   // Une notification sautée fait relire l'instantané, comme les autres.
   assert.equal(store.apply("project.updated", { rev: 5, projectId: "p0", project: null }).resync, true);
 });
+
+test("recherche de la liste (étape 8.3c) : nom ou dossier, sans casse ni accents", async () => {
+  const { fold, matchesSearch } = await import("../src/model.js");
+  assert.equal(fold("Déjà Été"), "deja ete");
+  assert.equal(fold("İstanbul"), "istanbul");
+  const t = { fileName: "Rapport annuel.PDF", displayName: "rapport", destDir: "C:\Users\moi\Téléchargements" };
+  assert.equal(matchesSearch(t, ""), true);
+  assert.equal(matchesSearch(t, "   "), true);
+  assert.equal(matchesSearch(t, " ANNUEL "), true);
+  assert.equal(matchesSearch(t, "telechargements"), true, "dossier, sans accents");
+  assert.equal(matchesSearch(t, "rapport.pdf"), false);
+  assert.equal(matchesSearch({ displayName: "file.iso" }, "file"), true, "avant la préparation");
+  const store = new TaskStore();
+  store.load(snapshot(1, [task("a", "completed"), task("b"), task("c")]));
+  assert.deepEqual(store.list("all", "name", false, "B.BIN").map((x) => x.taskId), ["b"]);
+  assert.deepEqual(store.list("completed", "name", false, "b.bin").map((x) => x.taskId), [], "dans la vue choisie");
+});
