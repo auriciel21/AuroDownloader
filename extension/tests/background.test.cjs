@@ -10,8 +10,11 @@ const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8")
 
 /// Un arrière-plan chargé ; `cancelFails` : le navigateur refuse l'annulation (téléchargement
 /// déjà fini) ; `found` : ce que `downloads.search` rend (Chrome : pas encore de nom).
-function background({ cancelFails = false, stored = {}, found = [] } = {}) {
+/// `reply` : réponse du relais, ou fonction du message envoyé qui la rend.
+function background({ cancelFails = false, stored = {}, found = [], reply = { ok: true, taskId: "t1" } } = {}) {
   const calls = [];
+  // `chrome.storage.local` : gardé en mémoire, relu par `get`.
+  const local = {};
   let onCreated;
   let onMessage;
   const changeListeners = new Set();
@@ -24,11 +27,24 @@ function background({ cancelFails = false, stored = {}, found = [] } = {}) {
     runtime: {
       id: "auro",
       onMessage: { addListener: (fn) => { onMessage = fn; } },
-      sendNativeMessage: note("relay", { ok: true, taskId: "t1" }),
+      sendNativeMessage: (host, message) => {
+        calls.push(["relay", message, host]);
+        return Promise.resolve(typeof reply === "function" ? reply(message) : reply);
+      },
     },
     i18n: { getMessage: () => "" },
     action: { setBadgeBackgroundColor: note("badge"), setBadgeText: note("badge") },
-    storage: { sync: { get: () => Promise.resolve(stored) }, local: { set: note("store") } },
+    storage: {
+      sync: { get: () => Promise.resolve(stored) },
+      local: {
+        set: (values) => {
+          calls.push(["store", values]);
+          Object.assign(local, JSON.parse(JSON.stringify(values)));
+          return Promise.resolve();
+        },
+        get: (key) => Promise.resolve(key in local ? { [key]: local[key] } : {}),
+      },
+    },
     cookies: { getAll: () => Promise.resolve([]) },
     contextMenus: { removeAll() {}, create() {}, onClicked: { addListener() {} } },
     downloads: {
@@ -65,6 +81,7 @@ function background({ cancelFails = false, stored = {}, found = [] } = {}) {
     });
   return {
     calls,
+    local,
     created: (item) => onCreated(item),
     message,
     /// Changement d'un téléchargement annoncé par le navigateur.
@@ -170,4 +187,51 @@ test("filtre par type : nom déjà connu, ou jamais venu", async () => {
   await done;
   assert.equal(relayed(late), 1);
   assert.equal(late.listening(), 0);
+});
+
+// Déjà dans la bibliothèque (F-46, étape 8.4c ; décisions de l'utilisateur du 2026-12-04) :
+// le téléchargement du navigateur est annulé, l'adresse notée pour la fenêtre de l'icône ;
+// « Télécharger quand même » la confie sans vérification, puis l'oublie.
+test("déjà dans la bibliothèque : annulé, noté, puis téléchargé quand même ou oublié", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé : gros.iso" };
+  const bg = background({ reply: (m) => (m.checkDuplicate ? ALREADY : { ok: true, taskId: "t2" }) });
+  await bg.created(ITEM);
+  const sent = bg.calls.filter((c) => c[0] === "relay").map((c) => c[1]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].checkDuplicate, true, "vérification demandée");
+  const names = bg.calls.map((c) => c[0]);
+  assert.ok(names.includes("cancel") && names.includes("erase"), names.join(" "));
+  assert.ok(bg.calls.some((c) => c[0] === "badge" && c[1]?.text === "="), "badge « = »");
+  assert.equal(bg.local.already.length, 1);
+  assert.equal(bg.local.already[0].url, ITEM.url);
+  assert.equal(bg.local.already[0].page, ITEM.referrer);
+  const id = bg.local.already[0].id;
+
+  // « Télécharger quand même » : sans vérification, avec les en-têtes de la page ; oublié.
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(await bg.message({ type: "force", id }, {})), { ok: true, taskId: "t2" });
+  const forced = bg.calls.filter((c) => c[0] === "relay").at(-1)[1];
+  assert.equal(forced.url, ITEM.url);
+  assert.equal("checkDuplicate" in forced, false);
+  assert.equal(forced.headers.Referer, ITEM.referrer);
+  assert.notEqual(forced.requestId, id, "nouvelle clé d'idempotence");
+  assert.deepEqual(bg.local.already, []);
+  assert.equal((await bg.message({ type: "force", id }, {})).code, "GONE");
+
+  // « Oublier », et rien pour une page (seule la fenêtre de l'icône le demande).
+  await bg.created({ ...ITEM, id: 8, url: "https://exemple.org/autre.iso" });
+  const other = bg.local.already[0].id;
+  assert.equal(await bg.message({ type: "forget", id: other }, { tab: { id: 1 } }), undefined);
+  assert.equal(bg.local.already.length, 1);
+  await bg.message({ type: "forget", id: other }, {});
+  assert.deepEqual(bg.local.already, []);
+});
+
+// Un refus ordinaire laisse toujours le navigateur télécharger.
+test("un autre refus laisse le téléchargement au navigateur", async () => {
+  const bg = background({ reply: { ok: false, code: "URL_INVALID", message: "adresse" } });
+  await bg.created(ITEM);
+  const names = bg.calls.map((c) => c[0]);
+  assert.ok(!names.includes("cancel"), names.join(" "));
+  assert.equal(bg.local.already, undefined);
 });

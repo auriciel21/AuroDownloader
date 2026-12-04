@@ -26,7 +26,7 @@ function messages(lang) {
 }
 
 /** Un `chrome.*` d'essai : messages de la langue, réglages vides, relais qui répond `reply`. */
-function fakeChrome(lang, nativeReply) {
+function fakeChrome(lang, nativeReply, local = {}) {
   const catalog = messages(lang);
   return {
     i18n: {
@@ -35,7 +35,7 @@ function fakeChrome(lang, nativeReply) {
     },
     storage: {
       sync: { get: async () => ({}), set: async () => {} },
-      local: { get: async () => ({ last: { at: 0, ok: true, url: "https://exemple.org/f.iso" } }) },
+      local: { get: async () => ({ last: { at: 0, ok: true, url: "https://exemple.org/f.iso" }, ...local }) },
     },
     runtime: {
       sendNativeMessage: async () => nativeReply,
@@ -47,13 +47,13 @@ function fakeChrome(lang, nativeReply) {
   };
 }
 
-async function open(page, scripts, lang, nativeReply) {
+async function open(page, scripts, lang, nativeReply, local) {
   const dom = new JSDOM(read(page), { runScripts: "outside-only", pretendToBeVisual: true, url: "https://extension.invalid/" });
   const { window } = dom;
   window.document.elementFromPoint = () => null;
   window.document.elementsFromPoint = () => [];
   window.HTMLElement.prototype.scrollIntoView ??= () => {};
-  window.chrome = fakeChrome(lang, nativeReply);
+  window.chrome = fakeChrome(lang, nativeReply, local);
   for (const script of scripts) window.eval(read(script));
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   window.eval(axe.source);
@@ -84,6 +84,24 @@ for (const lang of ["fr", "en"]) {
     const window = await open("popup.html", ["video.js", "popup.js"], lang, VIDEO);
     assert.equal(window.document.getElementById("choice").hidden, false, "choix montré");
     assert.equal(window.document.documentElement.lang, lang);
+    assert.deepEqual(await audit(window), []);
+  });
+
+  // Déjà dans la bibliothèque (F-46, étape 8.4c) : la liste, ses boutons nommés.
+  test(`fenêtre de l'icône, déjà téléchargés (${lang})`, async () => {
+    const already = [
+      { id: "dl-1", url: "https://exemple.org/pub/notice%20v2.pdf", page: null, storeId: null, at: 0 },
+      { id: "dl-2", url: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=debian.iso", page: null, storeId: null, at: 0 },
+    ];
+    const window = await open("popup.html", ["video.js", "popup.js"], lang, VIDEO, { already });
+    const doc = window.document;
+    assert.equal(doc.getElementById("already-box").hidden, false);
+    const names = [...doc.querySelectorAll("#already .name")].map((n) => n.textContent);
+    assert.deepEqual(names, ["notice v2.pdf", "debian.iso"]);
+    const labels = [...doc.querySelectorAll("#already button")].map((b) => b.getAttribute("aria-label"));
+    const m = messages(lang);
+    assert.equal(labels[0], m.popupForceLabel.message.replace("$1", "notice v2.pdf"));
+    assert.equal(labels[1], m.popupForgetLabel.message.replace("$1", "notice v2.pdf"));
     assert.deepEqual(await audit(window), []);
   });
 

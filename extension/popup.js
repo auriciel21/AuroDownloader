@@ -147,6 +147,61 @@ $("choice").addEventListener("submit", async (event) => {
   }
 });
 
+/// Nom montré d'une adresse : dernier segment du chemin, `dn` d'un lien magnet, sinon
+/// l'adresse.
+function shortName(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "magnet:") return parsed.searchParams.get("dn") || url;
+    return decodeURIComponent(parsed.pathname.split("/").pop() || "") || parsed.hostname;
+  } catch {
+    return url;
+  }
+}
+
+function smallButton(text, label, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+/// Téléchargements captés déjà dans la bibliothèque (F-46, étape 8.4c), notés par
+/// l'arrière-plan : « Télécharger quand même » ou « Oublier ».
+async function readAlready() {
+  const { already = [] } = await chrome.storage.local.get("already").catch(() => ({}));
+  const items = Array.isArray(already) ? already : [];
+  $("already").replaceChildren(...items.map((entry) => {
+    const name = shortName(entry.url);
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "name";
+    label.textContent = name;
+    label.title = entry.url;
+    const act = async (type) => {
+      if (type === "force") status(t("popupAdding"));
+      let reply;
+      try {
+        reply = await chrome.runtime.sendMessage({ type, id: entry.id });
+      } catch (e) {
+        reply = { ok: false, code: "EXTENSION", message: String(e?.message ?? e) };
+      }
+      if (type === "force") status(reply?.ok ? t("popupAdded") : refusalText(reply));
+      await readAlready();
+      ($("already").querySelector("button") ?? $("options")).focus();
+    };
+    item.append(
+      label,
+      smallButton(t("popupForce"), t("popupForceLabel", name), () => act("force")),
+      smallButton(t("popupForget"), t("popupForgetLabel", name), () => act("forget")),
+    );
+    return item;
+  }));
+  $("already-box").hidden = items.length === 0;
+}
+
 $("retry").addEventListener("click", read);
 $("options").addEventListener("click", (event) => {
   event.preventDefault();
@@ -154,3 +209,4 @@ $("options").addEventListener("click", (event) => {
   window.close();
 });
 read();
+readAlready();

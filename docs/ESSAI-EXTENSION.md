@@ -157,3 +157,22 @@ Résultat : 2026-12-03, essais 18 à 22 validés par l'utilisateur sous Chrome, 
 sous Edge et sous Firefox 161 (extension du dépôt, application installée 0.1.0). Firefox
 donne le nom du fichier dès la création du téléchargement, Chrome et Edge après : les deux
 chemins du tri sont donc essayés. Essai avec un lecteur d'écran non fait.
+
+## 7. Déjà téléchargé (étape 8.4c, 2026-12-04)
+
+Décisions de l'utilisateur du 2026-12-04 : signalé dans la fenêtre de l'icône, sans
+nouvelle permission ; le téléchargement du navigateur est annulé. Il faut l'application et
+le relais de la version qui contient l'étape 8.4c. Fichier d'essai : l'EPUB de la section 6,
+téléchargé une première fois par l'extension (il va dans la bibliothèque).
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 23 | Refusé | Ouvrir de nouveau l'adresse de l'EPUB | Rien n'est téléchargé, ni par AuroDownloader ni par le navigateur ; l'icône montre « = » quelques secondes |
+| 24 | Fenêtre de l'icône | Cliquer sur l'icône | « Déjà téléchargés » : `debian-reference.en.epub`, avec « Télécharger quand même » et « Oublier » |
+| 25 | Quand même | « Télécharger quand même » | « Ajoutée à AuroDownloader. » ; le fichier arrive dans AuroDownloader (nom suffixé), et quitte la liste |
+| 26 | Oublier | Refaire l'essai 23, puis « Oublier » dans la fenêtre de l'icône | La liste se vide ; rien n'est téléchargé |
+| 27 | Réglages | Options de l'extension, « Dernier envoi » après l'essai 23 | « … déjà dans la bibliothèque d'AuroDownloader ; le navigateur ne l'a pas téléchargé… » |
+
+Un fichier de même nom et de même taille venu d'une autre adresse est accepté par
+l'extension, puis s'arrête dans AuroDownloader avant de télécharger (« En pause (déjà dans la
+bibliothèque) ») : l'extension ne suit pas les tâches, c'est l'application qui le montre.

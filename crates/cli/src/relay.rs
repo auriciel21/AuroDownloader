@@ -12,7 +12,9 @@
 //!   un téléchargement dans le dossier du moteur ; `requestId` sert de clé d'idempotence
 //!   (un nouvel essai ne crée pas de doublon) ; `headers`, les en-têtes de la page
 //!   (`Referer`, `User-Agent`, `Cookie`), transmis à `task.add`. `url` peut être un lien
-//!   magnet ; `torrent` (un fichier `.torrent` en base64) la remplace. Réponse
+//!   magnet ; `torrent` (un fichier `.torrent` en base64) la remplace. `checkDuplicate: true`
+//!   (F-46, étape 8.4c) fait vérifier la bibliothèque : refus `ALREADY_DOWNLOADED` si
+//!   l'adresse y est déjà (sans l'entrée : le relais n'a que la portée `add`). Réponse
 //!   `{"ok": true, "taskId": …}`.
 //! - `{"type": "probe", "pageUrl": …}` : décrit la vidéo d'une page (`media.probe`) :
 //!   `{"ok": true, "title", "durationS", "formats": […], "subtitles": […]}`, chaque format
@@ -175,6 +177,11 @@ impl Relay {
         });
         if let Some(key) = text("requestId") {
             params["idempotencyKey"] = json!(key);
+        }
+        // Déjà dans la bibliothèque (F-46) : seulement si l'extension le demande ; une
+        // extension plus ancienne ajoute comme avant.
+        if message.get("checkDuplicate").and_then(Value::as_bool) == Some(true) {
+            params["checkDuplicate"] = json!(true);
         }
         // En-têtes de la page (`Referer`, `User-Agent`, `Cookie`) : le moteur les vérifie,
         // et range les secrets dans le coffre du système.

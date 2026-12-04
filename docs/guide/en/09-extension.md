@@ -48,6 +48,9 @@ downloads before AuroDownloader.
   "Download this page's video with AuroDownloader" (best quality).
 - **Icon window**: the page's video, with the choice of quality, audio only and subtitles,
   then "Download".
+- **Already downloaded**: a file already in the [library](07-organising.md#library) is
+  downloaded neither by AuroDownloader nor by the browser; the icon shows "=", and the icon
+  window lists it under "Already downloaded" with **Download anyway** and **Forget**.
 
 ## Settings
 

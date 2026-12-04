@@ -2,7 +2,8 @@
 // page d'arrière-plan sous Firefox. Capte les téléchargements selon les réglages
 // (`decide.js`) et les confie à AuroDownloader par le relais de messagerie native
 // (`auro-relay`). Le téléchargement du navigateur n'est annulé qu'une fois l'ajout
-// accepté : si le relais manque ou refuse, le navigateur continue seul.
+// accepté : si le relais manque ou refuse, le navigateur continue seul ; sauf un fichier
+// déjà dans la bibliothèque (F-46, étape 8.4c), annulé et noté pour la fenêtre de l'icône.
 // Étape 5d : liens magnet (`content.js`), fichiers `.torrent` lus par l'extension, vidéo
 // d'une page (fenêtre `popup.html`, menu contextuel).
 if (typeof importScripts === "function" && !globalThis.AuroDecide) importScripts("decide.js");
@@ -25,6 +26,26 @@ const freshKey = (kind) => `${kind}-${Date.now()}-${Math.random().toString(36).s
 
 /// Dernier clic avec Alt dans une page (`content.js`).
 let altClickAt = 0;
+
+/// Adresses captées refusées parce qu'elles sont déjà dans la bibliothèque (F-46, SPEC §7.23,
+/// étape 8.4c) : gardées pour la fenêtre de l'icône, qui propose « Télécharger quand même ».
+/// Les plus récentes seulement ; ni cookies ni en-têtes (relus au moment de l'envoi).
+const MAX_ALREADY = 10;
+
+async function alreadyList() {
+  const { already = [] } = await chrome.storage.local.get("already").catch(() => ({}));
+  return Array.isArray(already) ? already : [];
+}
+
+async function rememberAlready(entry) {
+  const kept = [entry, ...(await alreadyList()).filter((e) => e.url !== entry.url)].slice(0, MAX_ALREADY);
+  await chrome.storage.local.set({ already: kept }).catch(() => {});
+}
+
+async function forgetAlready(id) {
+  const kept = (await alreadyList()).filter((e) => e.id !== id);
+  await chrome.storage.local.set({ already: kept }).catch(() => {});
+}
 
 /// Attente du nom choisi par le navigateur, pour le filtre par type.
 const NAME_WAIT_MS = 3000;
@@ -84,6 +105,8 @@ async function submit(message, shown) {
   const reply = await relay(message);
   remember(shown, reply);
   if (reply?.ok) flash("✓", "#2b6cb0");
+  // Déjà dans la bibliothèque (F-46) : rien de cassé, la fenêtre de l'icône le dit.
+  else if (reply?.code === "ALREADY_DOWNLOADED") flash("=", "#2f6f4f");
   else flash("!", "#b45309");
   return reply;
 }
@@ -105,18 +128,29 @@ async function cookiesFor(url, storeId) {
   }
 }
 
-/// Confie une adresse à AuroDownloader, avec les en-têtes de sa page ; vrai si le moteur
-/// l'a acceptée. Un lien magnet part seul : ni cookies ni page pour un torrent.
-async function hand(url, key, { page, storeId } = {}) {
-  if (isMagnet(url)) return (await submit({ type: "add", url, requestId: key }, url))?.ok === true;
-  const stored = await chrome.storage.sync.get(null).catch(() => ({}));
-  const headers = pageHeaders(stored, {
-    url,
-    page,
-    userAgent: navigator.userAgent,
-    cookies: await cookiesFor(url, storeId),
-  });
-  return (await submit({ type: "add", url, requestId: key, headers }, url))?.ok === true;
+/// Confie une adresse à AuroDownloader, avec les en-têtes de sa page ; rend la réponse du
+/// relais. Un lien magnet part seul : ni cookies ni page pour un torrent. La bibliothèque est
+/// vérifiée (`checkDuplicate`, F-46), sauf `force` (« Télécharger quand même ») ; une adresse
+/// qui y est déjà est notée pour la fenêtre de l'icône.
+async function hand(url, key, { page, storeId, force = false } = {}) {
+  const check = force ? {} : { checkDuplicate: true };
+  let reply;
+  if (isMagnet(url)) {
+    reply = await submit({ type: "add", url, requestId: key, ...check }, url);
+  } else {
+    const stored = await chrome.storage.sync.get(null).catch(() => ({}));
+    const headers = pageHeaders(stored, {
+      url,
+      page,
+      userAgent: navigator.userAgent,
+      cookies: await cookiesFor(url, storeId),
+    });
+    reply = await submit({ type: "add", url, requestId: key, headers, ...check }, url);
+  }
+  if (reply?.code === "ALREADY_DOWNLOADED") {
+    await rememberAlready({ id: key, url, page: page ?? null, storeId: storeId ?? null, at: Date.now() });
+  }
+  return reply;
 }
 
 /// Lit un fichier `.torrent` comme le navigateur (ses cookies pour ce site) ; rend ses
@@ -175,7 +209,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const stored = await chrome.storage.sync.get(null).catch(() => ({}));
           if (!settings(stored).captureIncognito) return { ok: false, giveBack: true };
         }
-        const reply = await submit({ type: "add", url: message.url, requestId: freshKey("magnet") }, message.url);
+        const reply = await hand(message.url, freshKey("magnet"));
         return { ok: reply?.ok === true, giveBack: givesBackMagnet(reply) };
       })().then(sendResponse);
       return true;
@@ -184,6 +218,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case "video": {
       if (sender.tab) return false;
       handVideo(message).then(sendResponse);
+      return true;
+    }
+    // Fenêtre de l'icône : « Télécharger quand même » une adresse déjà dans la bibliothèque,
+    // sans vérification, ou l'« Oublier » (F-46).
+    case "force": {
+      if (sender.tab) return false;
+      (async () => {
+        const entry = (await alreadyList()).find((e) => e.id === message.id);
+        if (!entry) return { ok: false, code: "GONE", message: "" };
+        const reply = await hand(entry.url, freshKey("force"), {
+          page: entry.page ?? undefined,
+          storeId: entry.storeId ?? undefined,
+          force: true,
+        });
+        if (reply?.ok) await forgetAlready(entry.id);
+        return reply;
+      })().then(sendResponse);
+      return true;
+    }
+    case "forget": {
+      if (sender.tab) return false;
+      forgetAlready(message.id).then(() => sendResponse({ ok: true }));
       return true;
     }
     default:
@@ -216,7 +272,11 @@ chrome.downloads.onCreated.addListener(async (created) => {
     return;
   }
   const page = item.referrer || undefined;
-  if (await hand(url, requestId(item), { page, storeId: cookieStore(item) })) {
+  const reply = await hand(url, requestId(item), { page, storeId: cookieStore(item) });
+  // Confié, ou déjà dans la bibliothèque (décision de l'utilisateur du 2026-12-04 : le
+  // navigateur ne le télécharge pas de nouveau ; « Télécharger quand même » dans la fenêtre
+  // de l'icône).
+  if (reply?.ok || reply?.code === "ALREADY_DOWNLOADED") {
     // Effacée seulement si l'annulation a pris : un téléchargement que le navigateur a
     // déjà fini reste dans sa liste, au lieu d'un fichier en double invisible (audit W8).
     const cancelled = await chrome.downloads.cancel(item.id).then(() => true, () => false);

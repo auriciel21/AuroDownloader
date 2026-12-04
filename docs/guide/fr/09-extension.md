@@ -50,6 +50,10 @@ sinon il prend les téléchargements avant AuroDownloader.
   ou un son ; « Télécharger la vidéo de cette page avec AuroDownloader » (meilleure qualité).
 - **Fenêtre de l'icône** : la vidéo de la page, avec le choix de la qualité, du son seul et des
   sous-titres, puis « Télécharger ».
+- **Déjà téléchargé** : un fichier déjà dans la
+  [bibliothèque](07-organisation.md#bibliothèque) n'est téléchargé ni par AuroDownloader ni par
+  le navigateur ; l'icône montre « = », et la fenêtre de l'icône le liste sous « Déjà
+  téléchargés » avec **Télécharger quand même** et **Oublier**.
 
 ## Réglages
 

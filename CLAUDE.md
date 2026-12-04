@@ -107,7 +107,10 @@ téléchargement.
   `auro history --duplicates`. Bureau et page (étape 8.4b) : `addAlready` et case `add-force`
   d'« Ajouter », section `d-duplicate` des Propriétés, case `h-dups`, copies (`loadCopies`),
   « Mettre à la corbeille… » (`trash_file` du bureau, crate `trash`, `files::trashable`) ;
-  `data` des erreurs (`CallError::data`, `web.js`).
+  `data` des erreurs (`CallError::data`, `web.js`). Extension (étape 8.4c) : `checkDuplicate` du
+  relais (seulement s'il est demandé), `hand(…, {force})`, liste `already` de
+  `storage.local` (`rememberAlready`, messages `force` et `forget`), section `already-box` de
+  la fenêtre de l'icône.
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

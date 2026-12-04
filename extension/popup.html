@@ -22,6 +22,12 @@
       </fieldset>
       <p><button type="submit" id="download" data-i18n="popupDownload"></button></p>
     </form>
+    <!-- Téléchargements captés déjà dans la bibliothèque (F-46, étape 8.4c). -->
+    <section id="already-box" hidden aria-labelledby="already-title">
+      <h2 id="already-title" data-i18n="popupAlreadyTitle"></h2>
+      <p class="hint" data-i18n="popupAlreadyNote"></p>
+      <ul id="already"></ul>
+    </section>
     <p class="footer"><button type="button" id="retry" hidden data-i18n="popupRetry"></button>
       <a href="#" id="options" data-i18n="popupOptions"></a></p>
   </main>

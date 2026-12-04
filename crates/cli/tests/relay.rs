@@ -136,6 +136,33 @@ async fn the_relay_adds_downloads_and_nothing_else() {
     assert_eq!(sent.header("referer"), Some("https://exemple.org/"));
     assert_eq!(sent.header("user-agent"), Some("Navigateur/1"));
 
+    // Déjà dans la bibliothèque (F-46, étape 8.4c) : une fois le fichier fini, la même
+    // adresse est refusée si l'extension demande la vérification, sans l'entrée (portée
+    // `add`) ; sans la demande (extension plus ancienne), ajoutée comme avant.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while engine
+        .history(Default::default())
+        .await
+        .unwrap()
+        .iter()
+        .all(|h| h.url.as_deref() != Some(site.url("/connecte.bin").as_str()))
+    {
+        assert!(tokio::time::Instant::now() < deadline, "jamais fini");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let checked = ask(json!({
+        "type": "add",
+        "url": site.url("/connecte.bin"),
+        "requestId": "dl-44",
+        "checkDuplicate": true,
+    }))
+    .await;
+    assert_eq!(checked["ok"], false, "{checked}");
+    assert_eq!(checked["code"], "ALREADY_DOWNLOADED", "{checked}");
+    assert!(checked.get("entry").is_none(), "{checked}");
+    let old = ask(json!({"type": "add", "url": site.url("/connecte.bin"), "requestId": "dl-45", "paused": true})).await;
+    assert_eq!(old["ok"], true, "{old}");
+
     for (message, code) in [
         (json!({"type": "add"}), "BAD_MESSAGE"),
         (

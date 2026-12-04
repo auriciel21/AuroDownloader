@@ -73,7 +73,9 @@ async function showLast() {
   const when = new Date(last.at).toLocaleString(chrome.i18n.getUILanguage());
   $("last").textContent = last.ok
     ? t("lastOk", when, last.url)
-    : t("lastBad", when, last.url, `${last.message} [${last.code}]`);
+    : last.code === "ALREADY_DOWNLOADED"
+      ? t("lastAlready", when, last.url)
+      : t("lastBad", when, last.url, `${last.message} [${last.code}]`);
 }
 
 $("form").addEventListener("change", save);

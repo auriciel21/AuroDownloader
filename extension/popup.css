@@ -11,3 +11,9 @@ button[type="submit"] { background: var(--accent); color: var(--bg); border-colo
 button:disabled { opacity: 0.6; cursor: default; }
 .footer { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin: 10px 0 0; }
 .footer a { color: var(--accent); }
+/* Déjà dans la bibliothèque (étape 8.4c). */
+#already-box { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+#already-box h2 { font-size: 0.95rem; margin: 4px 0; }
+#already { list-style: none; margin: 4px 0; padding: 0; }
+#already li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 4px 0; }
+#already .name { flex: 1 1 100%; overflow-wrap: anywhere; }

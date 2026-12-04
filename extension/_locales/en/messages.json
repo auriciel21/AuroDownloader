@@ -52,10 +52,18 @@
   "popupRetry": { "message": "Try again" },
   "popupOptions": { "message": "Settings" },
   "popupNoPage": { "message": "This is not a web page: no video to look for." },
-  "popupNoVideo": { "message": "No video found on this page. " },
+  "popupNoVideo": { "message": "No video found on this page. $1" },
   "popupProtected": { "message": "This video is protected (DRM): AuroDownloader does not download it." },
   "popupToolsMissing": { "message": "The video tools (yt-dlp, ffmpeg) are not installed: install them from AuroDownloader (Options, Video)." },
   "popupUnsupported": { "message": "Videos are not supported by this AuroDownloader." },
   "popupRelayMissing": { "message": "AuroDownloader cannot be reached: install or reinstall it." },
-  "popupFailed": { "message": "Refused: " }
+  "popupFailed": { "message": "Refused: $1" },
+  "popupAlreadyTitle": { "message": "Already downloaded" },
+  "popupAlreadyNote": { "message": "AuroDownloader already has them: the browser did not download them." },
+  "popupForce": { "message": "Download anyway" },
+  "popupForceLabel": { "message": "Download $1 anyway" },
+  "popupForget": { "message": "Forget" },
+  "popupForgetLabel": { "message": "Forget $1" },
+  "popupGone": { "message": "Already removed from this list." },
+  "lastAlready": { "message": "Last sent, $1: $2 — already in the AuroDownloader library; the browser did not download it (\"Download anyway\" in the icon window)." }
 }

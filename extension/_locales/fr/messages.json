@@ -52,10 +52,18 @@
   "popupRetry": { "message": "Réessayer" },
   "popupOptions": { "message": "Réglages" },
   "popupNoPage": { "message": "Ce n'est pas une page web : pas de vidéo à chercher." },
-  "popupNoVideo": { "message": "Aucune vidéo trouvée sur cette page. " },
+  "popupNoVideo": { "message": "Aucune vidéo trouvée sur cette page. $1" },
   "popupProtected": { "message": "Cette vidéo est protégée (DRM) : AuroDownloader ne la télécharge pas." },
   "popupToolsMissing": { "message": "Les outils vidéo (yt-dlp, ffmpeg) ne sont pas installés : installez-les depuis AuroDownloader (Options, Vidéo)." },
   "popupUnsupported": { "message": "Cet AuroDownloader ne prend pas en charge la vidéo." },
   "popupRelayMissing": { "message": "AuroDownloader est injoignable : installez-le ou réinstallez-le." },
-  "popupFailed": { "message": "Refusé : " }
+  "popupFailed": { "message": "Refusé : $1" },
+  "popupAlreadyTitle": { "message": "Déjà téléchargés" },
+  "popupAlreadyNote": { "message": "AuroDownloader les a déjà : le navigateur ne les a pas téléchargés." },
+  "popupForce": { "message": "Télécharger quand même" },
+  "popupForceLabel": { "message": "Télécharger quand même $1" },
+  "popupForget": { "message": "Oublier" },
+  "popupForgetLabel": { "message": "Oublier $1" },
+  "popupGone": { "message": "Déjà retiré de cette liste." },
+  "lastAlready": { "message": "Dernier envoi, $1 : $2 — déjà dans la bibliothèque d'AuroDownloader ; le navigateur ne l'a pas téléchargé (« Télécharger quand même » dans la fenêtre de l'icône)." }
 }
