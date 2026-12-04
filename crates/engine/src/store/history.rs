@@ -6,7 +6,7 @@
 //!
 //! L'adresse et la page ne vont jamais dans un journal ni dans le diagnostic (SPEC §8.2).
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::StoreError;
 
@@ -355,7 +355,9 @@ pub fn update(
     id: &str,
     change: &HistoryChange,
 ) -> Result<Option<HistoryRow>, StoreError> {
-    let tx = conn.transaction()?;
+    // Écriture prise d'emblée : une transaction ouverte par une lecture ne peut plus écrire
+    // si une autre connexion a écrit entre-temps (SQLITE_BUSY, sans attente).
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let found = tx
         .query_row("SELECT 1 FROM history WHERE id = ?1", [id], |_| Ok(()))
         .optional()?
@@ -570,6 +572,38 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM history_tags", [], |r| r.get(0))
             .unwrap();
         assert_eq!(left, 0, "les tags partent avec leur entrée");
+    }
+
+    /// Une autre connexion écrit pendant la modification (une tâche qui finit, CI du
+    /// 2026-12-04 : « database is locked ») : la modification l'attend, au lieu d'échouer
+    /// sur une lecture devenue périmée (SQLITE_BUSY_SNAPSHOT, sans attente possible).
+    #[test]
+    fn an_update_waits_for_another_writer_instead_of_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        let mut conn = crate::store::open(&path).unwrap();
+        insert(&conn, "a", "Guide.pdf", "exemple.org", "completed", 100);
+        let mut other = crate::store::open(&path).unwrap();
+        let (began, ready) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let tx = other
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
+            insert(&tx, "b", "autre.zip", "exemple.org", "completed", 200);
+            began.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            tx.commit().unwrap();
+        });
+        ready.recv().unwrap();
+        let change = HistoryChange {
+            tags: Some(vec!["iso".into()]),
+            note: Some(Some("Notice".into())),
+        };
+        let row = update(&mut conn, "a", &change).unwrap().unwrap();
+        writer.join().unwrap();
+        assert_eq!(row.tags, ["iso"]);
+        assert_eq!(row.note.as_deref(), Some("Notice"));
+        assert_eq!(list(&conn, &HistoryFilter::default()).unwrap().len(), 2);
     }
 
     #[test]
