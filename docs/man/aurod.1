@@ -8,7 +8,7 @@ aurod \- AuroDownloader : moteur de téléchargement
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBaurod\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fB\-\-db\fR] [\fB\-\-endpoint\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-simulate\-power\fR] [\fB\-\-torrent\-peers\fR] [\fB\-\-media\-ytdlp\fR] [\fB\-\-media\-ffmpeg\fR] [\fB\-\-media\-ffprobe\fR] [\fB\-\-site\-spacing\-ms\fR] [\fB\-\-erase\-secrets\fR] 
+\fBaurod\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fB\-\-db\fR] [\fB\-\-endpoint\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-vault\-key\fR] [\fB\-\-simulate\-power\fR] [\fB\-\-torrent\-peers\fR] [\fB\-\-media\-ytdlp\fR] [\fB\-\-media\-ffmpeg\fR] [\fB\-\-media\-ffprobe\fR] [\fB\-\-site\-spacing\-ms\fR] [\fB\-\-erase\-secrets\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -31,6 +31,9 @@ Point d\*(Aqaccès local : canal nommé (Windows) ou chemin du socket (Unix)
 .TP
 \fB\-\-ca\-cert\fR \fI<FICHIER>\fR
 Autorités de certification à ajouter à celles du système (fichier PEM). La validation des certificats reste stricte
+.TP
+\fB\-\-vault\-key\fR \fI<FICHIER>\fR
+Serveur sans coffre du système (NAS, conteneur) : cookies et mots de passe chiffrés dans un fichier à côté de la base, par la clé de ce fichier (32 octets en base64, par exemple `openssl rand \-base64 32`) ; aussi par la variable AURO_VAULT_KEY_FILE. Une clé illisible ou qui n\*(Aqouvre pas le coffre existant empêche le démarrage
 .TP
 \fB\-\-simulate\-power\fR
 Essais : l\*(Aqaction de fin d\*(Aqune planification (veille, extinction) est écrite dans le journal au lieu d\*(Aqêtre exécutée

@@ -8,6 +8,9 @@
 //! - Linux : Secret Service (trousseau de la session : GNOME Keyring, KWallet…). Sans lui
 //!   (serveur sans session graphique, WSL), la mémoire du moteur.
 //! - Ailleurs (Android : Keystore, phase 4) : la mémoire du moteur.
+//! - Partout, à la place du coffre du système, si l'administrateur donne un fichier de clé
+//!   (`aurod --vault-key`) : un fichier chiffré à côté de la base (`file`, serveurs et NAS,
+//!   phase 8, étape 6a).
 //!
 //! En mémoire, un secret ne survit pas à l'arrêt du moteur : une tâche reprise ensuite
 //! part sans cet en-tête (`transfer`).
@@ -27,6 +30,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
+pub mod file;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
@@ -37,7 +41,7 @@ pub const MAX_SECRET: usize = 32 * 1024;
 
 /// Le coffre a refusé ou n'a pas répondu. Le message ne cite jamais le secret.
 #[derive(Debug, Clone, thiserror::Error)]
-#[error("coffre du système : {0}")]
+#[error("coffre des secrets : {0}")]
 pub struct VaultError(pub String);
 
 /// Échec de l'effacement des secrets d'une base ([`Vault::erase_base`]).
@@ -106,6 +110,18 @@ impl Vault {
             backend,
             namespace: String::new(),
         }
+    }
+
+    /// Le coffre en fichier de la base `db` (`file`), ouvert par la clé du fichier
+    /// `key_file`. Erreur si la clé est illisible ou n'ouvre pas le coffre existant :
+    /// `aurod` refuse alors de démarrer.
+    pub fn file(db: &std::path::Path, key_file: &std::path::Path) -> Result<Vault, VaultError> {
+        let key = file::read_key(key_file)?;
+        let backend = file::FileVault::open(&file::path_for(db), &key)?;
+        Ok(Vault {
+            backend: Arc::new(backend),
+            namespace: String::new(),
+        })
     }
 
     /// Un coffre donné (tests : coffre en panne).

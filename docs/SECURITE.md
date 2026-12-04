@@ -320,6 +320,56 @@ Risques résiduels acceptés :
   linéaire, quel que soit le nombre d'étoiles (test `a_hostile_robots_file_is_judged_quickly`,
   et un test de propriété qui compare au filtre d'avant).
 
+## Complément du 2026-12-04 : coffre en fichier (phase 8, étape 6a)
+
+Un serveur, un NAS ou un conteneur n'a pas de coffre du système (Secret Service) : sans
+lui, les cookies des tâches et les mots de passe des sites et du proxy restaient en
+mémoire, perdus à chaque redémarrage. Le coffre en fichier (`secrets::file`, SPEC 5.1) les
+garde chiffrés à côté de la base. Menaces ajoutées au modèle : une **copie des données**
+(sauvegarde, volume Docker, disque du NAS) qui tombe entre d'autres mains ; un **fichier de
+coffre abîmé ou remplacé**.
+
+Choix (décisions de l'utilisateur du 2026-12-04) et points vérifiés :
+
+- **Clé donnée, jamais fabriquée.** Le coffre ne sert que si l'administrateur donne un
+  fichier de clé (`aurod --vault-key`, `AURO_VAULT_KEY_FILE`), qu'il crée lui-même
+  (`openssl rand -base64 32`) et range hors du volume des données : secret Docker,
+  `LoadCredential` de systemd. Une copie des seules données ne livre donc pas les secrets.
+  Le moteur ne fabrique pas de clé : rangée à côté de la base, elle partirait avec elle.
+- **Chiffrement.** AES-256-GCM d'aws-lc (déjà le fournisseur de TLS, aucune dépendance
+  nouvelle hors de `zeroize`), sur tout le contenu d'un coup : ni le nombre de secrets, ni
+  leurs références, ni leurs espaces de noms ne se lisent sans la clé. En-tête
+  `AUROVLT1` en données authentifiées ; nonce de 96 bits tiré de l'aléa du système à
+  chaque écriture (risque de collision négligeable bien avant 2³² écritures).
+- **Clé fausse ou fichier abîmé.** L'étiquette de GCM échoue : `aurod` refuse de
+  démarrer, sans rien réécrire (décision de l'utilisateur). Un octet changé n'importe où,
+  un fichier coupé ou une autre clé sont refusés (test
+  `a_wrong_key_or_a_damaged_file_is_refused_and_left_alone`) ; aucun secret n'est perdu en
+  silence. Le contenu déchiffré est relu strictement (longueurs bornées, rien en trop).
+- **Écriture.** Fichier entier refait (fichier temporaire créé en `0600` sous Unix, vidé,
+  renommé, dossier vidé) : un arrêt brutal laisse l'ancien ou le nouveau. Un changement qui
+  ne s'écrit pas est annulé en mémoire et rendu en erreur, si bien que la référence n'est
+  jamais enregistrée sans son secret (ordre de la SPEC 5.1 ; test
+  `a_change_that_cannot_be_written_is_undone`).
+- **Fuites.** Les messages d'erreur ne citent ni la clé ni le contenu de son fichier (test
+  `a_key_file_must_hold_32_bytes_in_base64`) ; le fichier ne contient aucun secret ni
+  aucune référence en clair (test `secrets_survive_a_restart_and_never_appear_in_the_file`).
+  Les secrets en mémoire et la clé lue sont effacés à leur libération (`zeroize`).
+
+Risques résiduels acceptés :
+
+- **Même compte, même machine.** Un processus du compte qui fait tourner `aurod` lit la clé
+  comme lui : le coffre protège les copies des données, pas une machine compromise. C'est
+  aussi le cas du Gestionnaire d'identification de Windows et de Secret Service.
+- **Secrets en mémoire.** Déchiffrés au démarrage, ils restent dans la mémoire du moteur
+  tant qu'il tourne (une copie de sa mémoire, un fichier d'échange, les livrent), comme
+  avec les autres coffres une fois lus.
+- **Clé perdue.** Les secrets du coffre le sont aussi : l'administrateur déplace le fichier
+  `.vault` pour repartir sans eux (les tâches à cookie partent sans lui, les identifiants
+  des sites sont à ressaisir).
+- **Droits sous Windows.** Le fichier prend ceux du dossier de la base (celui de
+  l'utilisateur) ; le coffre en fichier vise d'abord les serveurs Linux.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

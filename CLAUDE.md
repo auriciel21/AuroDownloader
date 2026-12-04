@@ -64,7 +64,9 @@ téléchargement.
   `scheduler::planning` (files fermées hors plage, action de fin annoncée puis
   exécutée), `power` (veille et extinction ; branchées par `aurod` seulement). Phase 3 :
   `secrets` (coffre du système des cookies et jetons : Gestionnaire d'identification,
-  Secret Service, sinon mémoire ; un espace de noms par base), `store::headers`
+  Secret Service, sinon mémoire ; un espace de noms par base ; `secrets::file` : coffre
+  chiffré en fichier des serveurs, AES-256-GCM, `<base>.vault`, clé donnée par `aurod
+  --vault-key` ou `AURO_VAULT_KEY_FILE`, étape 8.6a), `store::headers`
   (en-têtes des tâches, secrets par référence). Hors phase (IDM, 2026-11-08) : `moves`
   (« Déplacer/Renommer », SPEC 7.12 : renommage, copie vers un autre volume, reprise au
   démarrage) et `store::moves` (emplacement d'une tâche, journal `file_moves`) ;

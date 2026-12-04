@@ -50,6 +50,13 @@ struct Args {
     #[arg(long, value_name = "FICHIER")]
     ca_cert: Option<PathBuf>,
 
+    /// Serveur sans coffre du système (NAS, conteneur) : cookies et mots de passe chiffrés
+    /// dans un fichier à côté de la base, par la clé de ce fichier (32 octets en base64,
+    /// par exemple `openssl rand -base64 32`) ; aussi par la variable AURO_VAULT_KEY_FILE.
+    /// Une clé illisible ou qui n'ouvre pas le coffre existant empêche le démarrage
+    #[arg(long, value_name = "FICHIER")]
+    vault_key: Option<PathBuf>,
+
     /// Essais : l'action de fin d'une planification (veille, extinction) est écrite dans
     /// le journal au lieu d'être exécutée
     #[arg(long)]
@@ -95,9 +102,10 @@ fn main() -> Result<()> {
         Some(db) => db,
         None => paths::database().context("dossier de données introuvable ; préciser --db")?,
     };
+    let vault = vault_for(&db, args.vault_key.or_else(vault_key_from_env))?;
     // Désinstallation (« Supprimer aussi les données », audit C4) : rien d'autre.
     if args.erase_secrets {
-        let erased = Vault::system()
+        let erased = vault
             .erase_base(&db)
             .with_context(|| format!("secrets de la base {}", db.display()))?;
         eprintln!("aurod : {erased} secrets effacés du coffre");
@@ -156,6 +164,7 @@ fn main() -> Result<()> {
         .map_or(auro_engine::linkscan::crawl::SPACING, Duration::from_millis);
     runtime.block_on(run(
         db,
+        vault,
         endpoint,
         client,
         planning,
@@ -178,8 +187,26 @@ fn check_test_setup(endpoint: &str, db: Option<&Path>, default: &str) -> Result<
     Ok(())
 }
 
+/// `AURO_VAULT_KEY_FILE`, si elle n'est pas vide.
+fn vault_key_from_env() -> Option<PathBuf> {
+    std::env::var_os("AURO_VAULT_KEY_FILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Le coffre des secrets (SPEC §5.1) : le fichier chiffré à côté de `db` si une clé est
+/// donnée (refus de démarrer si elle est illisible ou ne l'ouvre pas), sinon le coffre du
+/// système.
+fn vault_for(db: &Path, key: Option<PathBuf>) -> Result<Vault> {
+    match key {
+        Some(key) => Ok(Vault::file(db, &key)?),
+        None => Ok(Vault::system()),
+    }
+}
+
 async fn run(
     db: PathBuf,
+    vault: Vault,
     endpoint: String,
     client: Client,
     planning: Planning,
@@ -192,7 +219,7 @@ async fn run(
         // Cookies et jetons des tâches : le coffre du système (SPEC §5.1). Empreintes lues
         // dans les fichiers voisins (F-11), selon le réglage du moteur.
         transfer: Options {
-            vault: Vault::system(),
+            vault: vault.clone(),
             neighbor_checksum: true,
             torrent,
             media,
@@ -213,6 +240,7 @@ async fn run(
         version = env!("CARGO_PKG_VERSION"),
         base = %db.display(),
         point = %endpoint,
+        coffre = vault.kind(),
         "moteur démarré"
     );
     // Interface distante (SPEC §7.19) : ouverte seulement si `remote.enabled` ; suit ses
@@ -274,6 +302,30 @@ mod tests {
     fn man_pages_are_up_to_date() {
         use clap::CommandFactory;
         man_pages::check("aurod", Args::command());
+    }
+
+    /// Décision du 2026-12-04 : une clé donnée mais illisible, ou qui n'ouvre pas le coffre,
+    /// empêche le démarrage ; sans clé, le coffre du système.
+    #[test]
+    fn a_vault_key_that_does_not_open_the_vault_stops_the_start() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("auro.db");
+        let key = |name: &str, byte: u8| {
+            let path = dir.path().join(name);
+            let text = base64::engine::general_purpose::STANDARD.encode([byte; 32]);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let (right, wrong) = (key("bonne", 1), key("fausse", 2));
+        assert_eq!(vault_for(&db, None).unwrap().kind(), Vault::system().kind());
+        let vault = vault_for(&db, Some(right.clone())).unwrap();
+        assert_eq!(vault.kind(), "fichier chiffré");
+        vault.put("a=1").unwrap();
+        assert!(vault_for(&db, Some(right)).is_ok());
+        let refused = vault_for(&db, Some(wrong)).unwrap_err().to_string();
+        assert!(refused.contains("n'ouvre pas le coffre"), "{refused}");
+        assert!(vault_for(&db, Some(dir.path().join("absente"))).is_err());
     }
 
     #[test]

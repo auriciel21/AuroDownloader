@@ -2316,6 +2316,68 @@ async fn orphan_secrets_are_collected_at_start() {
     engine.shutdown().await;
 }
 
+/// Coffre en fichier (SPEC §5.1, étape 8.6a) : le cookie d'une tâche ajoutée en pause
+/// survit au redémarrage du moteur, coffre rouvert par sa clé, et part avec la tâche ; il
+/// quitte le fichier quand elle est finie.
+#[tokio::test]
+async fn the_file_vault_keeps_a_cookie_across_a_restart() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let (_, server) = fast_site(SIZE);
+    let key = dir.path().join("cle");
+    std::fs::write(
+        &key,
+        base64::engine::general_purpose::STANDARD.encode([9u8; 32]),
+    )
+    .unwrap();
+    let open = || {
+        let mut config = config(dir.path());
+        config.transfer.vault = Vault::file(&config.db_path, &key).unwrap();
+        config
+    };
+    let engine = Engine::start(open()).unwrap();
+    let id = engine
+        .add(AddTask {
+            headers: vec![("Cookie".into(), "session=s3cr3t".into())],
+            start_paused: true,
+            ..add(&server.url("/v.bin"), dir.path())
+        })
+        .await
+        .unwrap();
+    crate::testing::stop(&engine).await;
+    assert!(server.requests().is_empty(), "ajoutée en pause");
+
+    let config = open();
+    let vault = config.transfer.vault.clone();
+    let engine = Engine::start(config).unwrap();
+    let mut events = engine.subscribe();
+    engine.resume(&id).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Completed).await;
+    assert_file(dir.path(), "v.bin", SIZE);
+    let requests = server.requests();
+    assert!(!requests.is_empty());
+    for r in &requests {
+        assert_eq!(r.header("cookie"), Some("session=s3cr3t"), "{}", r.path);
+    }
+    let conn = store::open(&dir.path().join("auro.db")).unwrap();
+    let ns = settings::vault_namespace(&conn).unwrap();
+    let scoped = vault.scoped(&ns);
+    drop(conn);
+    timeout(WAIT, async {
+        while !scoped.ids().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("secret effacé du coffre");
+    crate::testing::stop(&engine).await;
+    let reopened = Vault::file(&dir.path().join("auro.db"), &key).unwrap();
+    assert!(
+        reopened.scoped(&ns).ids().unwrap().is_empty(),
+        "plus dans le fichier"
+    );
+}
+
 /// « Retélécharger » (SPEC §5.5) : une tâche terminée repart de zéro. Avec
 /// `delete_files`, sous le même nom ; sans, l'ancien fichier reste et le nouveau en prend
 /// un autre. Refusé pendant le téléchargement.

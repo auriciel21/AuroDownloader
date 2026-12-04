@@ -89,6 +89,9 @@ wat = { version = "1", optional = true }
 # Signature des publications de yt-dlp (SPEC §7.17, `media::openpgp`) : RSA PKCS #1 ;
 # déjà tirée par librqbit et rustls.
 aws-lc-rs = "1.18"
+# Coffre en fichier (SPEC §5.1, `secrets::file`) : secrets et clé effacés de la mémoire à
+# leur libération ; déjà tirée par rustls et russh.
+zeroize = "1.9"
 
 [dev-dependencies]
 wat = "1"
