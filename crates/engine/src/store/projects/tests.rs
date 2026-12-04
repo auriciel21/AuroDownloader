@@ -23,10 +23,11 @@ fn spec(name: &str) -> ProjectSpec {
         keep_tree: true,
         dest_dir: Some("/tmp/projets".into()),
         queue_id: None,
-        schedule: Some(Schedule {
+        schedule: Some(Schedule::At {
             minute: 9 * 60 + 30,
             days: 0b001_1111,
         }),
+        new_only: false,
     }
 }
 
@@ -58,6 +59,39 @@ fn a_project_is_saved_read_and_replaced_keeping_its_task() {
     assert_eq!(saved.task_id.as_deref(), Some("t1"));
     assert_eq!(saved.last_run_at, Some(7_000));
     assert!(!replace(&conn, "absent", &other, None).unwrap());
+
+    // À intervalle, nouveaux seulement (F-47) : l'heure fixe s'efface.
+    let watched = ProjectSpec {
+        schedule: Some(Schedule::Every { minutes: 90 }),
+        new_only: true,
+        ..spec("Docs")
+    };
+    assert!(replace(&conn, &id, &watched, Some(8_000)).unwrap());
+    let saved = get(&conn, &id).unwrap().unwrap();
+    assert_eq!(saved.spec, watched);
+    let (time, days): (Option<String>, i64) = conn
+        .query_row(
+            "SELECT schedule_time, schedule_days FROM projects WHERE id = ?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((time, days), (None, 0));
+    let interval = create(
+        &conn,
+        &ProjectSpec {
+            name: "Flux".into(),
+            ..watched.clone()
+        },
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        get(&conn, &interval).unwrap().unwrap().spec.schedule,
+        watched.schedule
+    );
+    assert!(delete(&conn, &interval).unwrap());
 
     // La tâche retirée : le projet reste, sans tâche.
     conn.execute("DELETE FROM tasks WHERE id = 't1'", [])

@@ -159,11 +159,14 @@ fn notification(method: &str, params: Value) -> Value {
 /// Un projet tel que le protocole le décrit (SPEC §7.18 quater).
 pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
     let s = &p.spec;
-    let schedule = s.schedule.map(|sc| {
-        json!({
-            "time": crate::schedule::hhmm(sc.minute),
-            "days": (1u8..=7).filter(|d| sc.days & (1 << (d - 1)) != 0).collect::<Vec<_>>(),
-        })
+    use crate::store::projects::Schedule;
+    let schedule = s.schedule.map(|sc| match sc {
+        Schedule::At { minute, days } => json!({
+            "time": crate::schedule::hhmm(minute),
+            "days": (1u8..=7).filter(|d| days & (1 << (d - 1)) != 0).collect::<Vec<_>>(),
+        }),
+        // À intervalle, en minutes (F-47, depuis le 2026-12-04).
+        Schedule::Every { minutes } => json!({"every": minutes}),
     });
     json!({
         "projectId": p.id,
@@ -186,6 +189,7 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
         "destDir": s.dest_dir,
         "queueId": s.queue_id,
         "schedule": schedule,
+        "newOnly": s.new_only,
         "nextRunAt": p.next_run_at,
         "taskId": p.task_id,
         "lastRunAt": p.last_run_at,

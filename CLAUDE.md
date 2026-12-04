@@ -111,6 +111,11 @@ téléchargement.
   relais (seulement s'il est demandé), `hand(…, {force})`, liste `already` de
   `storage.local` (`rememberAlready`, messages `force` et `forget`), section `already-box` de
   la fenêtre de l'icône.
+  Surveillance (F-47, étape 8.5a) : migration 26, programme `Schedule::Every` des projets
+  (`schedule_every`, 15 minutes à 7 jours, compté depuis le dernier lancement :
+  `Scheduler::next_run_of`), « nouveaux seulement » (`projects.new_only`, recopié dans
+  `site_jobs.new_only` : `site::run::file` garde sans requête un fichier déjà copié) ;
+  `schedule.every` et `newOnly` de `project.set` ; CLI `--every`, `--new-only`.
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :
@@ -467,6 +472,7 @@ cargo run -p auro-cli -- links <page|liste.csv|-> -e iso,zip --min-size 10M ; li
 cargo run -p auro-cli -- links <page> --depth 2 --max-pages 300 -e pdf ; links … --add --tree -o .
 cargo run -p auro-cli -- site <page> -o . --depth 2 --max-volume 500M ; site <page> -e pdf,zip   # copie hors ligne
 cargo run -p auro-cli -- project add <page> --name Docs -e pdf --at 03:30 --days 1-5 ; project list ; project run Docs --wait ; project remove Docs
+cargo run -p auro-cli -- project add <page> --name Veille -e pdf --every 2h --new-only   # surveiller une page
 cargo run -p auro-cli -- login set <site> -u <nom> ; login list ; login remove <site>
 cargo run -p auro-cli -- token create <nom> --scope control ; token list ; token revoke <nom|id>
 cargo run -p auro-cli -- plugin install <fichier.wasm> [--yes] ; plugin list ; plugin resolve <page>

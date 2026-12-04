@@ -208,6 +208,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0025_duplicates.sql"),
         rebuild: Some(rebuild_tasks_for_duplicates),
     },
+    Migration {
+        version: 26,
+        name: "watch",
+        sql: include_str!("../migrations/0026_watch.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
@@ -770,6 +776,52 @@ pub(crate) mod tests {
             )
             .unwrap();
         assert_eq!((check, of), (0, None));
+    }
+
+    /// Migration 26 (F-47, SPEC §7.23) : un projet et une copie d'avant gardent leur
+    /// programme, sans intervalle ni « nouveaux seulement » ; l'intervalle a ses bornes.
+    #[test]
+    fn migration_26_keeps_projects_and_bounds_the_interval() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..25]).unwrap();
+            let queue = tasks::ensure_queue(&conn, "default").unwrap();
+            insert_task(&conn, "t1", &queue, "completed").unwrap();
+            conn.execute_batch(
+                "INSERT INTO site_jobs (task_id, page_url, depth, max_pages, max_bytes)
+                 VALUES ('t1', 'https://exemple.org/', 1, 200, 1000);
+                 INSERT INTO projects (id, name, page_url, depth, max_pages, max_bytes,
+                                       schedule_time, schedule_days, task_id, created_at,
+                                       updated_at)
+                 VALUES ('p1', 'Docs', 'https://exemple.org/', 1, 200, 1000, '03:30', 31,
+                         't1', 0, 0);",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        assert_eq!(current_version(&conn).unwrap(), latest());
+        let row: (Option<String>, i64, Option<i64>, i64) = conn
+            .query_row(
+                "SELECT schedule_time, schedule_days, schedule_every, new_only FROM projects",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (Some("03:30".into()), 31, None, 0));
+        let job: i64 = conn
+            .query_row("SELECT new_only FROM site_jobs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(job, 0);
+        for (every, ok) in [(14, false), (15, true), (10_080, true), (10_081, false)] {
+            let set = conn.execute(
+                "UPDATE projects SET schedule_time = NULL, schedule_every = ?1",
+                [every],
+            );
+            assert_eq!(set.is_ok(), ok, "{every}");
+        }
     }
 
     /// Migration 18 (SPEC §7.18 ter) : `tasks` refaite pour la sorte `site` sur une base

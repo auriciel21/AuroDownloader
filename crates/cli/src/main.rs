@@ -838,9 +838,59 @@ struct ProjectArgs {
     /// Jours du programme : « 1-5 », « 6,7 » ou « tous » (1 : lundi, 7 : dimanche)
     #[arg(long, value_parser = parse_days, requires = "at")]
     days: Option<Days>,
+    /// Lancer à intervalle, compté depuis le dernier lancement : « 30m », « 2h », « 1h30 »
+    /// (15 minutes à 7 jours), à la place de --at
+    #[arg(long, value_name = "DURÉE", value_parser = parse_every, conflicts_with = "at")]
+    every: Option<u32>,
+    /// Nouveaux fichiers seulement : un fichier pris par un lancement précédent n'est
+    /// jamais redemandé, même changé sur le site (surveiller une page)
+    #[arg(long, conflicts_with = "copy")]
+    new_only: bool,
     /// Remplacer le projet de ce nom (sa tâche et ses lancements restent)
     #[arg(long)]
     replace: bool,
+}
+
+/// Un intervalle en minutes : « 45m », « 2h », « 1h30 », « 3j » ou « 3d » ; 15 minutes à
+/// 7 jours (F-47).
+fn parse_every(text: &str) -> Result<u32, String> {
+    let wrong = || format!("intervalle attendu : 30m, 2h, 1h30 ou 1j, pas « {text} »");
+    let text = text.trim().to_lowercase();
+    let mut minutes: u64 = 0;
+    let mut number = String::new();
+    let mut last_unit = None;
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            number.push(c);
+            continue;
+        }
+        let value: u64 = number.parse().map_err(|_| wrong())?;
+        number.clear();
+        let unit = match c {
+            'm' => 1,
+            'h' => 60,
+            'j' | 'd' => 24 * 60,
+            _ => return Err(wrong()),
+        };
+        minutes = minutes.saturating_add(value.saturating_mul(unit));
+        last_unit = Some(unit);
+    }
+    if !number.is_empty() {
+        // « 1h30 » : les minutes après les heures ; un nombre seul n'a pas d'unité.
+        let value: u64 = number.parse().map_err(|_| wrong())?;
+        match last_unit {
+            Some(60) => minutes = minutes.saturating_add(value),
+            _ => return Err(wrong()),
+        }
+    }
+    let (min, max) = (
+        auro_engine::store::projects::MIN_EVERY,
+        auro_engine::store::projects::MAX_EVERY,
+    );
+    match u32::try_from(minutes) {
+        Ok(m) if (min..=max).contains(&m) => Ok(m),
+        _ => Err(format!("intervalle de {min} minutes à 7 jours")),
+    }
 }
 
 #[derive(Subcommand)]
@@ -1684,6 +1734,8 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             queue,
                             at,
                             days,
+                            every,
+                            new_only,
                             replace,
                         } = *args;
                         let opts = remote::ProjectOptions {
@@ -1710,6 +1762,8 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             queue: queue.as_deref(),
                             at: at.as_deref(),
                             days: days.map(|d| d.0).unwrap_or_default(),
+                            every,
+                            new_only,
                             replace,
                         };
                         remote::project_add(&mut rpc, &opts).await
@@ -2043,6 +2097,19 @@ mod tests {
             Some(&wanted),
             "pages du paquet .deb (tauri.bundle.json) pas à jour : AURO_UPDATE_MAN=1 cargo test -p auro-cli man_pages"
         );
+    }
+
+    #[test]
+    fn intervals_are_read_in_minutes_hours_or_days() {
+        assert_eq!(parse_every("15m"), Ok(15));
+        assert_eq!(parse_every("2h"), Ok(120));
+        assert_eq!(parse_every("1h30"), Ok(90));
+        assert_eq!(parse_every("1H30M"), Ok(90));
+        assert_eq!(parse_every("7j"), Ok(10_080));
+        assert_eq!(parse_every("1d"), Ok(1_440));
+        for bad in ["14m", "8j", "90", "h", "2x", "", "1h-30"] {
+            assert!(parse_every(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -1546,6 +1546,13 @@ async fn file(
     let updating = child
         .as_ref()
         .is_some_and(|c| Path::new(&c.dest_dir) == update_dir);
+    // Nouveaux fichiers seulement (projet surveillé, F-47) : un fichier copié par un
+    // lancement précédent n'est jamais redemandé, même changé sur le site ou effacé du
+    // disque depuis (décision du 2026-12-04).
+    if place.job.new_only && !updating && item.copied_before() {
+        site::unchanged(conn, &task.id, item.seq)?;
+        return Ok(None);
+    }
     let previous = item
         .path
         .as_deref()

@@ -8,7 +8,7 @@ auro\-project\-add \- Enregistre un projet : fichiers seuls (ceux que gardent \-
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro project add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-copy\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tree\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-depth\fR] [\fB\-\-max\-pages\fR] [\fB\-\-exclude\fR] [\fB\-\-same\-folder\fR] [\fB\-\-ignore\-robots\fR] [\fB\-\-max\-volume\fR] [\fB\-e\fR|\fB\-\-ext\fR] [\fB\-\-regex\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-at\fR] [\fB\-\-days\fR] [\fB\-\-replace\fR] <\fB\-\-name\fR> <\fIPAGE\fR> 
+\fBauro project add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-copy\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tree\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-depth\fR] [\fB\-\-max\-pages\fR] [\fB\-\-exclude\fR] [\fB\-\-same\-folder\fR] [\fB\-\-ignore\-robots\fR] [\fB\-\-max\-volume\fR] [\fB\-e\fR|\fB\-\-ext\fR] [\fB\-\-regex\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-at\fR] [\fB\-\-days\fR] [\fB\-\-every\fR] [\fB\-\-new\-only\fR] [\fB\-\-replace\fR] <\fB\-\-name\fR> <\fIPAGE\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -79,6 +79,12 @@ Lancer à cette heure (HH:MM, heure de la machine du moteur) ; sans \-\-days, un
 .TP
 \fB\-\-days\fR \fI<DAYS>\fR
 Jours du programme : « 1\-5 », « 6,7 » ou « tous » (1 : lundi, 7 : dimanche)
+.TP
+\fB\-\-every\fR \fI<DURÉE>\fR
+Lancer à intervalle, compté depuis le dernier lancement : « 30m », « 2h », « 1h30 » (15 minutes à 7 jours), à la place de \-\-at
+.TP
+\fB\-\-new\-only\fR
+Nouveaux fichiers seulement : un fichier pris par un lancement précédent n\*(Aqest jamais redemandé, même changé sur le site (surveiller une page)
 .TP
 \fB\-\-replace\fR
 Remplacer le projet de ce nom (sa tâche et ses lancements restent)

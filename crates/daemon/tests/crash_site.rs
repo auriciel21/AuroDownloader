@@ -397,6 +397,7 @@ impl Bench {
                     keep_tree: !files_only,
                     filters: files_only.then_some(&filters),
                     logins: true,
+                    new_only: false,
                 },
                 tasks::Start::default(),
             )

@@ -374,6 +374,10 @@
             "keepTree": {
               "type": "boolean"
             },
+            "newOnly": {
+              "description": "Nouveaux fichiers seulement : copie d'un projet surveillé (F-47, depuis le 2026-12-04).",
+              "type": "boolean"
+            },
             "filters": {
               "description": "Filtres d'un projet ; null : fichiers cochés à l'ajout.",
               "oneOf": [

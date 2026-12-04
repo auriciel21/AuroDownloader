@@ -269,6 +269,9 @@ pub struct NewSite<'a> {
     /// Identifiants des sites permis : faux pour une copie ajoutée par une connexion à jeton
     /// (SPEC §7.18 ter, audit G2), même avec le réseau privé ouvert.
     pub logins: bool,
+    /// Nouveaux fichiers seulement (projet surveillé, F-47) : un fichier copié par un
+    /// lancement précédent n'est jamais redemandé.
+    pub new_only: bool,
 }
 
 /// Crée une copie `queued`, sa source (la page de départ), sa ligne `site_jobs` et ses
@@ -315,8 +318,8 @@ pub fn create_site_task(
     tx.execute(
         "INSERT INTO site_jobs (task_id, page_url, depth, max_pages, max_bytes, exclude,
                                 same_folder, ignore_robots, mode, keep_tree, filter_ext,
-                                filter_regex, filter_min, filter_max, logins)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                filter_regex, filter_min, filter_max, logins, new_only)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             task_id,
             new.page_url,
@@ -332,7 +335,8 @@ pub fn create_site_task(
             new.filters.and_then(|f| f.regex.clone()),
             size(new.filters.and_then(|f| f.min_size))?,
             size(new.filters.and_then(|f| f.max_size))?,
-            new.logins
+            new.logins,
+            new.new_only
         ],
     )?;
     insert_first_items(&tx, &task_id, new.page_url, new.files)?;
@@ -384,6 +388,8 @@ pub struct SiteJob {
     pub run: i64,
     /// Identifiants des sites permis ([`NewSite::logins`]).
     pub logins: bool,
+    /// Nouveaux fichiers seulement ([`NewSite::new_only`]).
+    pub new_only: bool,
 }
 
 fn bad(task_id: &str, what: &str) -> StoreError {
@@ -395,7 +401,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<SiteJob, StoreError>
         .query_row(
             "SELECT page_url, start_url, start_path, depth, max_pages, max_bytes, exclude,
                     same_folder, ignore_robots, phase, stop, mode, keep_tree, filter_ext,
-                    filter_regex, filter_min, filter_max, run, logins
+                    filter_regex, filter_min, filter_max, run, logins, new_only
              FROM site_jobs WHERE task_id = ?1",
             [task_id],
             |r| {
@@ -425,6 +431,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<SiteJob, StoreError>
                         r.get::<_, i64>(17)?,
                     ),
                     r.get::<_, bool>(18)?,
+                    r.get::<_, bool>(19)?,
                 ))
             },
         )
@@ -459,6 +466,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<SiteJob, StoreError>
         filters,
         run,
         logins: row.5,
+        new_only: row.6,
     })
 }
 
@@ -470,13 +478,14 @@ pub fn set_settings(
     settings: &Settings,
     filters: Option<&Filters>,
     keep_tree: bool,
+    new_only: bool,
 ) -> Result<(), StoreError> {
     let size = |v: Option<u64>| v.map(|v| to_i64(v, "taille")).transpose();
     conn.execute(
         "UPDATE site_jobs SET depth = ?2, max_pages = ?3, max_bytes = ?4, exclude = ?5,
                              same_folder = ?6, ignore_robots = ?7, keep_tree = ?8,
                              filter_ext = ?9, filter_regex = ?10, filter_min = ?11,
-                             filter_max = ?12
+                             filter_max = ?12, new_only = ?13
          WHERE task_id = ?1",
         params![
             task_id,
@@ -490,7 +499,8 @@ pub fn set_settings(
             filters.map(Filters::extensions_sql),
             filters.and_then(|f| f.regex.clone()),
             size(filters.and_then(|f| f.min_size))?,
-            size(filters.and_then(|f| f.max_size))?
+            size(filters.and_then(|f| f.max_size))?,
+            new_only
         ],
     )?;
     Ok(())

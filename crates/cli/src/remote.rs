@@ -434,7 +434,31 @@ pub struct ProjectOptions<'a> {
     pub at: Option<&'a str>,
     /// Jours du programme (1 à 7) ; vide : une seule fois.
     pub days: Vec<u8>,
+    /// Intervalle en minutes, à la place de l'heure (F-47).
+    pub every: Option<u32>,
+    /// Nouveaux fichiers seulement (F-47).
+    pub new_only: bool,
     pub replace: bool,
+}
+
+/// Un intervalle en clair : « 45 min », « 2 h », « 1 h 30 », « 1 j », « 1 j 2 h ».
+fn every_text(minutes: u64) -> String {
+    let (days, hours, mins) = (minutes / 1_440, minutes / 60 % 24, minutes % 60);
+    let mut parts = Vec::new();
+    if days > 0 {
+        parts.push(format!("{days} j"));
+    }
+    if hours > 0 {
+        parts.push(format!("{hours} h"));
+    }
+    if mins > 0 {
+        parts.push(if parts.is_empty() {
+            format!("{mins} min")
+        } else {
+            format!("{mins:02}")
+        });
+    }
+    parts.join(" ")
 }
 
 /// Un projet par son identifiant, ou son nom sans tenir compte de la casse.
@@ -473,10 +497,17 @@ fn project_days_text(days: &[Value]) -> String {
 fn project_lines(p: &Value) -> String {
     let mode = if p["copySite"] == true {
         "copie du site"
+    } else if p["newOnly"] == true {
+        "nouveaux fichiers seulement"
     } else {
         "fichiers seuls"
     };
     let schedule = match p["schedule"].as_object() {
+        Some(s) if s.contains_key("every") => format!(
+            "toutes les {} ; prochain lancement : {}",
+            every_text(s["every"].as_u64().unwrap_or(0)),
+            local_time(p["nextRunAt"].as_i64())
+        ),
         Some(s) => format!(
             "{} à {} ; prochain lancement : {}",
             project_days_text(
@@ -546,7 +577,12 @@ pub async fn project_add(rpc: &mut Rpc, opts: &ProjectOptions<'_>) -> Result<()>
         },
         "copySite": opts.copy,
         "keepTree": opts.tree,
-        "schedule": opts.at.map(|at| json!({"time": at, "days": opts.days})),
+        "schedule": match (opts.at, opts.every) {
+            (Some(at), _) => json!({"time": at, "days": opts.days}),
+            (None, Some(every)) => json!({"every": every}),
+            (None, None) => Value::Null,
+        },
+        "newOnly": opts.new_only,
     });
     if let Some(pages) = opts.crawl.max_pages {
         params["maxPages"] = json!(pages);
@@ -3056,6 +3092,15 @@ Inchangées : 5"
         assert!(project_lines(&manual).contains("(copie du site)"));
         assert!(project_lines(&manual).contains("à la main"));
         assert_eq!(project_days_text(&[]), "une fois");
+        assert_eq!(every_text(15), "15 min");
+        assert_eq!(every_text(90), "1 h 30");
+        assert_eq!(every_text(120), "2 h");
+        assert_eq!(every_text(1_440 + 120), "1 j 2 h");
+        let watched = json!({"name": "Veille", "pageUrl": "u", "copySite": false,
+                             "newOnly": true, "schedule": {"every": 90}, "nextRunAt": null});
+        let lines = project_lines(&watched);
+        assert!(lines.contains("nouveaux fichiers seulement"), "{lines}");
+        assert!(lines.contains("toutes les 1 h 30"), "{lines}");
         assert_eq!(
             project_days_text(&(1..=7).map(|d| json!(d)).collect::<Vec<_>>()),
             "chaque jour"

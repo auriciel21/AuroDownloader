@@ -1,7 +1,7 @@
 // Page de l'application : barre d'outils, arborescence des catégories, tableau des
 // téléchargements, menu contextuel, propriétés d'un téléchargement, options. Toute action
 // passe par le protocole du moteur (SPEC §6) ; la page ne garde que ce qu'elle affiche.
-import { translator, stateText, errorText, bytes, duration, languageName } from "./i18n.js";
+import { translator, stateText, errorText, bytes, duration, interval, languageName } from "./i18n.js";
 import {
   TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName, fold,
   canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canSetChecksum, detailsOutdated,
@@ -3727,6 +3727,7 @@ async function saveProject() {
 /// Programme d'un projet, en clair.
 function projectScheduleText(schedule) {
   if (!schedule) return t("À la main");
+  if (schedule.every) return t("Toutes les {0}", interval(schedule.every, t));
   if (!schedule.days.length) return t("Une fois, à {0}", schedule.time);
   if (schedule.days.length === 7) return t("Chaque jour à {0}", schedule.time);
   return t("{0} à {1}", schedule.days.map((d) => dayName(d, "short")).join(" "), schedule.time);

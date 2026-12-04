@@ -707,6 +707,7 @@ export const EN = {
   "Projet « {0} » enregistré ; lancement refusé : {1}": "Project \"{0}\" saved; run refused: {1}",
   "À la main": "By hand",
   "Une fois, à {0}": "Once, at {0}",
+  "Toutes les {0}": "Every {0}",
   "Chaque jour à {0}": "Every day at {0}",
   "{0} à {1}": "{0} at {1}",
   "Jamais": "Never",
@@ -997,6 +998,9 @@ export const EN = {
   "{0} min {1} s": "{0} min {1} s",
   "{0} h {1} min": "{0} h {1} min",
   "{0} j {1} h": "{0} d {1} h",
+  "{0} min": "{0} min",
+  "{0} h": "{0} h",
+  "{0} j": "{0} d",
 };
 
 /// Fonction de traduction pour `lang` (`fr` ou `en`).
@@ -1125,6 +1129,14 @@ export function languageName(code, lang, t) {
 }
 
 /// Durée en secondes, arrondie à l'unité utile ; vide si inconnue.
+/// Intervalle d'un projet, en minutes (F-47) : « 45 min », « 1 h 30 min », « 2 h », « 1 j ».
+export function interval(m, t) {
+  if (m < 60) return t("{0} min", m);
+  if (m < 1440) return m % 60 ? t("{0} h {1} min", Math.floor(m / 60), m % 60) : t("{0} h", m / 60);
+  const hours = Math.floor((m % 1440) / 60);
+  return hours ? t("{0} j {1} h", Math.floor(m / 1440), hours) : t("{0} j", Math.floor(m / 1440));
+}
+
 export function duration(s, t) {
   if (s == null || s < 0 || !Number.isFinite(s)) return "";
   s = Math.round(s);

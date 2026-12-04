@@ -67,6 +67,10 @@
             "null"
           ]
         },
+        "newOnly": {
+          "description": "Nouveaux fichiers seulement (F-47, depuis le 2026-12-04) ; faux par défaut.",
+          "type": "boolean"
+        },
         "schedule": {
           "oneOf": [
             {

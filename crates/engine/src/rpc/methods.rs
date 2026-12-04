@@ -1971,8 +1971,9 @@ fn media_request(m: &serde_json::Map<String, Value>) -> Result<MediaRequest, Rpc
 
 /// Un projet de `project.set` (SPEC §7.18 quater) : `name`, `pageUrl`, réglages de
 /// l'exploration, `filters`, `copySite` (vrai par défaut), `keepTree`, `destDir`, `queueId`,
-/// `schedule` (`{time: "HH:MM", days: [1..7]}`, jours vides : une seule fois ; absent ou
-/// `null` : à la main). Bornes vérifiées par le moteur.
+/// `schedule` (`{time: "HH:MM", days: [1..7]}`, jours vides : une seule fois ; ou
+/// `{every: minutes}`, à intervalle, F-47 ; absent ou `null` : à la main), `newOnly`
+/// (nouveaux fichiers seulement, F-47). Bornes vérifiées par le moteur.
 fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcError> {
     use crate::linkscan::crawl::DEFAULT_PAGES;
     use crate::site::run::DEFAULT_BYTES;
@@ -2014,7 +2015,21 @@ fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcEr
         Some(_) => return Err(Params::wrong("filters", "objet")),
     };
     let schedule = match p.get("schedule") {
-        None => None,
+        None | Some(Value::Null) => None,
+        Some(Value::Object(s)) if s.contains_key("every") => {
+            if s.contains_key("time") || s.contains_key("days") {
+                return Err(Params::wrong(
+                    "schedule",
+                    "{time, days} ou {every}, pas les deux",
+                ));
+            }
+            let minutes = s
+                .get("every")
+                .and_then(Value::as_u64)
+                .and_then(|m| u32::try_from(m).ok())
+                .ok_or_else(|| Params::wrong("schedule.every", "minutes, entier positif"))?;
+            Some(Schedule::Every { minutes })
+        }
         Some(Value::Object(s)) => {
             let minute = s
                 .get("time")
@@ -2034,9 +2049,14 @@ fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcEr
                     .ok_or_else(|| Params::wrong("schedule.days", "jours de 1 à 7"))?;
                 days |= 1 << (day - 1);
             }
-            Some(Schedule { minute, days })
+            Some(Schedule::At { minute, days })
         }
-        Some(_) => return Err(Params::wrong("schedule", "objet {time, days} ou null")),
+        Some(_) => {
+            return Err(Params::wrong(
+                "schedule",
+                "objet {time, days}, {every} ou null",
+            ));
+        }
     };
     Ok(ProjectSpec {
         name: p.required_str("name")?,
@@ -2062,6 +2082,7 @@ fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcEr
         dest_dir: p.str("destDir")?,
         queue_id: p.str("queueId")?,
         schedule,
+        new_only: p.bool("newOnly")?,
     })
 }
 
@@ -2196,6 +2217,8 @@ fn details_json(d: &TaskDetails) -> Value {
             // Projets (SPEC §7.18 quater, depuis le 2026-11-27) : mode, filtres, lancement.
             "mode": s.job.mode.as_sql(),
             "keepTree": s.job.keep_tree,
+            // Nouveaux fichiers seulement (projet surveillé, F-47, depuis le 2026-12-04).
+            "newOnly": s.job.new_only,
             "filters": s.job.filters.as_ref().map(|f| json!({
                 "extensions": f.extensions,
                 "regex": f.regex,

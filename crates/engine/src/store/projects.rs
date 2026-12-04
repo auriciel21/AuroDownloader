@@ -7,13 +7,21 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::site::{Filters, Settings};
 use super::{StoreError, new_id, now_ms, to_i64};
 
-/// Programme d'un projet : à `minute` (du jour, heure locale du moteur), les jours de
-/// `days` (bit 0 : lundi … bit 6 : dimanche ; 0 : une seule fois).
+/// Programme d'un projet : à heure fixe, ou à intervalle (F-47, migration 26).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Schedule {
-    pub minute: u16,
-    pub days: u8,
+pub enum Schedule {
+    /// À `minute` (du jour, heure locale du moteur), les jours de `days` (bit 0 : lundi …
+    /// bit 6 : dimanche ; 0 : une seule fois).
+    At { minute: u16, days: u8 },
+    /// Toutes les `minutes` ([`MIN_EVERY`] à [`MAX_EVERY`]), comptées depuis le dernier
+    /// lancement.
+    Every { minutes: u32 },
 }
+
+/// Intervalle le plus court d'un programme, en minutes (décision du 2026-12-04).
+pub const MIN_EVERY: u32 = 15;
+/// Intervalle le plus long : 7 jours.
+pub const MAX_EVERY: u32 = 7 * 24 * 60;
 
 /// Ce que l'on enregistre d'un projet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +38,9 @@ pub struct ProjectSpec {
     /// `None` : la file par défaut.
     pub queue_id: Option<String>,
     pub schedule: Option<Schedule>,
+    /// Nouveaux fichiers seulement (« Surveiller cette page ») : un fichier copié par un
+    /// lancement précédent n'est jamais redemandé.
+    pub new_only: bool,
 }
 
 /// Un projet enregistré.
@@ -54,7 +65,7 @@ const COLUMNS: &str = "id, name, page_url, depth, max_pages, max_bytes, exclude,
                        ignore_robots, filter_ext, filter_regex, filter_min, filter_max, \
                        copy_site, keep_tree, dest_dir, queue_id, schedule_time, schedule_days, \
                        next_run_at, task_id, last_run_at, last_skipped_at, public_only, \
-                       created_at, updated_at";
+                       created_at, updated_at, schedule_every, new_only";
 
 fn bad(what: &str) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -67,12 +78,16 @@ fn bad(what: &str) -> rusqlite::Error {
 fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
     let size = |v: Option<i64>| v.map(|v| u64::try_from(v).unwrap_or(0));
     let time: Option<String> = r.get(17)?;
-    let schedule = match time {
-        Some(text) => Some(Schedule {
+    let every: Option<i64> = r.get(26)?;
+    let schedule = match (time, every) {
+        (Some(text), _) => Some(Schedule::At {
             minute: crate::schedule::parse_hhmm(&text).ok_or_else(|| bad("heure"))?,
             days: u8::try_from(r.get::<_, i64>(18)?).map_err(|_| bad("jours"))?,
         }),
-        None => None,
+        (None, Some(minutes)) => Some(Schedule::Every {
+            minutes: u32::try_from(minutes).map_err(|_| bad("intervalle"))?,
+        }),
+        (None, None) => None,
     };
     Ok(Project {
         id: r.get(0)?,
@@ -98,6 +113,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
             dest_dir: r.get(15)?,
             queue_id: r.get(16)?,
             schedule,
+            new_only: r.get(27)?,
         },
         next_run_at: r.get(19)?,
         task_id: r.get(20)?,
@@ -138,7 +154,7 @@ pub fn name_taken(conn: &Connection, name: &str, except: Option<&str>) -> Result
     )?)
 }
 
-fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 17], StoreError> {
+fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 20], StoreError> {
     use rusqlite::types::Value;
     let int = |v: Option<u64>, what| -> Result<Value, StoreError> {
         Ok(match v {
@@ -166,9 +182,19 @@ fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 17], Store
         Value::Integer(i64::from(spec.keep_tree)),
         text(spec.dest_dir.as_ref()),
         text(spec.queue_id.as_ref()),
-        spec.schedule.map_or(Value::Null, |s| {
-            Value::Text(crate::schedule::hhmm(s.minute))
+        match spec.schedule {
+            Some(Schedule::At { minute, .. }) => Value::Text(crate::schedule::hhmm(minute)),
+            _ => Value::Null,
+        },
+        Value::Integer(match spec.schedule {
+            Some(Schedule::At { days, .. }) => i64::from(days),
+            _ => 0,
         }),
+        match spec.schedule {
+            Some(Schedule::Every { minutes }) => Value::Integer(i64::from(minutes)),
+            _ => Value::Null,
+        },
+        Value::Integer(i64::from(spec.new_only)),
     ])
 }
 
@@ -185,7 +211,7 @@ pub fn create(
         &format!(
             "INSERT INTO projects ({COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, NULL, NULL, NULL, ?21, ?22, ?22)"
+                     ?17, ?18, ?19, ?20, NULL, NULL, NULL, ?21, ?22, ?22, ?23, ?24)"
         ),
         params![
             id,
@@ -206,10 +232,12 @@ pub fn create(
             p[14],
             p[15],
             p[16],
-            spec.schedule.map_or(0, |s| i64::from(s.days)),
+            p[17],
             next_run_at,
             public_only,
-            now
+            now,
+            p[18],
+            p[19]
         ],
     )?;
     Ok(id)
@@ -230,7 +258,8 @@ pub fn replace(
                              filter_ext = ?10, filter_regex = ?11, filter_min = ?12,
                              filter_max = ?13, copy_site = ?14, keep_tree = ?15, dest_dir = ?16,
                              queue_id = ?17, schedule_time = ?18, schedule_days = ?19,
-                             next_run_at = ?20, updated_at = ?21
+                             next_run_at = ?20, updated_at = ?21, schedule_every = ?22,
+                             new_only = ?23
          WHERE id = ?1",
         params![
             id,
@@ -251,9 +280,11 @@ pub fn replace(
             p[14],
             p[15],
             p[16],
-            spec.schedule.map_or(0, |s| i64::from(s.days)),
+            p[17],
             next_run_at,
-            now_ms()
+            now_ms(),
+            p[18],
+            p[19]
         ],
     )?;
     Ok(changed == 1)
@@ -288,7 +319,9 @@ pub fn set_next_run(conn: &Connection, id: &str, next: Option<i64>) -> Result<()
     conn.execute(
         "UPDATE projects SET next_run_at = ?2,
                             schedule_time = CASE WHEN ?2 IS NULL THEN NULL ELSE schedule_time END,
-                            schedule_days = CASE WHEN ?2 IS NULL THEN 0 ELSE schedule_days END
+                            schedule_days = CASE WHEN ?2 IS NULL THEN 0 ELSE schedule_days END,
+                            schedule_every = CASE WHEN ?2 IS NULL THEN NULL
+                                                  ELSE schedule_every END
          WHERE id = ?1",
         params![id, next],
     )?;

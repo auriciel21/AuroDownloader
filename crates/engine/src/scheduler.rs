@@ -721,6 +721,8 @@ pub struct SiteRequest {
     /// Filtres d'un projet : les fichiers sont pris pendant l'exploration (pas de fichiers
     /// cochés avec eux).
     pub filters: Option<store::site::Filters>,
+    /// Nouveaux fichiers seulement (projet surveillé, F-47).
+    pub new_only: bool,
 }
 
 /// Fichiers cochés d'une copie au plus (SPEC §7.18 ter).
@@ -4555,6 +4557,7 @@ impl Scheduler {
                 filters: filters.as_ref(),
                 // Identifiants des sites : canal local seulement (SPEC §7.18 ter, audit G2).
                 logins: !task.remote,
+                new_only: request.new_only,
             },
             start,
         )?;

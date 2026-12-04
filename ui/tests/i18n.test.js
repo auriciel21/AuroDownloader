@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EN, STATES, PAUSE_REASONS, ERRORS, translator, stateText, bytes, duration } from "../src/i18n.js";
+import { EN, STATES, PAUSE_REASONS, ERRORS, translator, stateText, bytes, duration, interval } from "../src/i18n.js";
 import { SOURCE_STATES, sourceName } from "../src/model.js";
 
 const fr = translator("fr");
@@ -72,4 +72,10 @@ test("tailles et durées", () => {
   assert.equal(duration(7300, fr), "2 h 1 min");
   assert.equal(duration(90000, en), "1 d 1 h");
   assert.equal(duration(null, fr), "");
+  // Intervalle d'un projet, en minutes (F-47).
+  assert.equal(interval(15, fr), "15 min");
+  assert.equal(interval(90, fr), "1 h 30 min");
+  assert.equal(interval(120, en), "2 h");
+  assert.equal(interval(1440, en), "1 d");
+  assert.equal(interval(1560, fr), "1 j 2 h");
 });

@@ -34,6 +34,7 @@ pub(super) fn site_request(spec: &ProjectSpec) -> SiteRequest {
         files_only,
         keep_tree: spec.keep_tree,
         filters: (files_only || !spec.filters.is_empty()).then(|| spec.filters.clone()),
+        new_only: spec.new_only,
     }
 }
 
@@ -43,16 +44,28 @@ impl Scheduler {
     }
 
     /// Prochain lancement d'un programme, en millisecondes Unix, d'après l'heure locale du
-    /// moteur (horloge des plages, réglable dans les tests).
+    /// moteur (horloge des plages, réglable dans les tests). À intervalle : `last_run` (le
+    /// dernier lancement) plus l'intervalle, s'il est encore à venir, sinon maintenant plus
+    /// l'intervalle.
     /// Toujours à venir : pendant l'heure répétée du passage à l'heure d'hiver, l'heure
     /// locale suivante peut tomber, en UTC, avant maintenant ; c'est alors la suivante
     /// (audit G7).
-    fn next_run_of(&self, schedule: Schedule) -> i64 {
+    fn next_run_of(&self, schedule: Schedule, last_run: Option<i64>) -> i64 {
         let now = self.now_local();
+        let (minute, days) = match schedule {
+            Schedule::At { minute, days } => (minute, days),
+            Schedule::Every { minutes } => {
+                let every = i64::from(minutes) * 60_000;
+                return last_run
+                    .map(|at| at.saturating_add(every))
+                    .filter(|&at| at > now.utc_ms)
+                    .unwrap_or(now.utc_ms.saturating_add(every));
+            }
+        };
         let mut after = now.local_ms();
         let mut at = now.utc_ms;
         for _ in 0..3 {
-            let local = crate::schedule::next_at(schedule.minute, schedule.days, after);
+            let local = crate::schedule::next_at(minute, days, after);
             at = now.utc_of(&self.conn, local);
             if at > now.utc_ms {
                 break;
@@ -82,6 +95,15 @@ impl Scheduler {
         if projects::name_taken(&self.conn, &spec.name, project_id.as_deref())? {
             return Err(EngineError::ProjectExists(spec.name));
         }
+        if let Some(Schedule::Every { minutes }) = spec.schedule
+            && !(projects::MIN_EVERY..=projects::MAX_EVERY).contains(&minutes)
+        {
+            return Err(EngineError::BadRequest(format!(
+                "projet : un intervalle de {} minutes à {} jours",
+                projects::MIN_EVERY,
+                projects::MAX_EVERY / (24 * 60)
+            )));
+        }
         let checked = check_site(&site_request(&spec))?;
         spec.page_url = checked.page.to_string();
         spec.settings = checked.settings;
@@ -101,7 +123,12 @@ impl Scheduler {
                 sub_dir,
             )?);
         }
-        let next = spec.schedule.map(|s| self.next_run_of(s));
+        // Un projet modifié garde le compte de son intervalle depuis son dernier lancement.
+        let last_run = match &project_id {
+            Some(id) => projects::get(&self.conn, id)?.and_then(|p| p.last_run_at),
+            None => None,
+        };
+        let next = spec.schedule.map(|s| self.next_run_of(s, last_run));
         let id = match project_id {
             Some(id) => {
                 if !projects::replace(&self.conn, &id, &spec, next)? {
@@ -171,6 +198,7 @@ impl Scheduler {
                     &checked.settings,
                     checked.filters.as_ref(),
                     project.spec.keep_tree,
+                    project.spec.new_only,
                 )?;
                 self.update_site(&task.id)?;
                 task.id
@@ -191,6 +219,15 @@ impl Scheduler {
         };
         let now = self.now_local().utc_ms;
         projects::mark_run(&self.conn, project_id, &task_id, now)?;
+        // À intervalle, compté depuis ce lancement, même fait à la main.
+        if let Some(every @ Schedule::Every { .. }) = project.spec.schedule {
+            projects::set_next_run(
+                &self.conn,
+                project_id,
+                Some(self.next_run_of(every, Some(now))),
+            )?;
+            self.projects_due = None;
+        }
         self.project_changed(project_id);
         Ok(task_id)
     }
@@ -244,12 +281,13 @@ impl Scheduler {
                     tracing::warn!(projet = %project.id, erreur = %e, "projet non lancé");
                 }
             }
-            // Une seule fois : le programme s'efface ; sinon l'occurrence suivante.
+            // Une seule fois : le programme s'efface ; sinon l'occurrence suivante (à
+            // intervalle : depuis maintenant, lancé ou sauté).
             let next = project
                 .spec
                 .schedule
-                .filter(|s| s.days != 0)
-                .map(|s| self.next_run_of(s));
+                .filter(|s| !matches!(s, Schedule::At { days: 0, .. }))
+                .map(|s| self.next_run_of(s, Some(now)));
             let _ = projects::set_next_run(&self.conn, &project.id, next);
             self.project_changed(&project.id);
         }

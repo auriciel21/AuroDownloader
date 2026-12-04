@@ -1,7 +1,7 @@
 //! Projets (SPEC §7.18 quater) par le planificateur, sur un petit site local.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rusqlite::Connection;
@@ -27,6 +27,7 @@ fn at(day: i64, h: i64, m: i64) -> i64 {
 /// Une horloge par test : ils tournent en même temps.
 static CLOCK_A: AtomicI64 = AtomicI64::new(0);
 static CLOCK_B: AtomicI64 = AtomicI64::new(0);
+static CLOCK_C: AtomicI64 = AtomicI64::new(0);
 
 fn fixed(ms: i64) -> LocalNow {
     LocalNow {
@@ -42,6 +43,10 @@ fn clock_a(_: &Connection) -> LocalNow {
 
 fn clock_b(_: &Connection) -> LocalNow {
     fixed(CLOCK_B.load(Ordering::SeqCst))
+}
+
+fn clock_c(_: &Connection) -> LocalNow {
+    fixed(CLOCK_C.load(Ordering::SeqCst))
 }
 
 fn engine(dir: &Path, clock: fn(&Connection) -> LocalNow) -> Engine {
@@ -113,6 +118,7 @@ fn spec(name: &str, server: &Server, dest: &Path) -> ProjectSpec {
         dest_dir: Some(dest.to_string_lossy().into_owned()),
         queue_id: None,
         schedule: None,
+        new_only: false,
     }
 }
 
@@ -234,7 +240,7 @@ async fn a_missed_run_happens_once_and_a_busy_project_skips_its_turn() {
         .set_project(
             None,
             ProjectSpec {
-                schedule: Some(Schedule {
+                schedule: Some(Schedule::At {
                     minute: 9 * 60 + 30,
                     days: 0,
                 }),
@@ -271,7 +277,7 @@ async fn a_missed_run_happens_once_and_a_busy_project_skips_its_turn() {
         .set_project(
             None,
             ProjectSpec {
-                schedule: Some(Schedule {
+                schedule: Some(Schedule::At {
                     minute: 10 * 60 + 30,
                     days: 0x7F,
                 }),
@@ -303,5 +309,124 @@ async fn a_missed_run_happens_once_and_a_busy_project_skips_its_turn() {
     assert_eq!(skipped.task_id.as_deref(), Some(task_id.as_str()));
     finished(&engine, &task_id).await;
     finished(&engine, saved.task_id.as_deref().unwrap()).await;
+    crate::testing::stop(&engine).await;
+}
+
+/// La page surveillée : `/` lie `doc.pdf`, puis aussi `new.pdf` quand `WATCHED_NEW` est
+/// vrai ; `WATCHED_DOC` compte les requêtes vers `doc.pdf`.
+static WATCHED_NEW: AtomicBool = AtomicBool::new(false);
+static WATCHED_DOC: AtomicUsize = AtomicUsize::new(0);
+
+fn watched_site() -> Server {
+    serve_paced(
+        |r| {
+            let (kind, body): (&str, Vec<u8>) = match r.path.as_str() {
+                "/" if WATCHED_NEW.load(Ordering::SeqCst) => (
+                    "text/html",
+                    br#"<a href="/doc.pdf">a</a> <a href="/new.pdf">b</a>"#.to_vec(),
+                ),
+                "/" => ("text/html", br#"<a href="/doc.pdf">a</a>"#.to_vec()),
+                "/doc.pdf" => {
+                    WATCHED_DOC.fetch_add(1, Ordering::SeqCst);
+                    ("application/pdf", vec![b'%'; 2048])
+                }
+                "/new.pdf" if WATCHED_NEW.load(Ordering::SeqCst) => {
+                    ("application/pdf", vec![b'n'; 1024])
+                }
+                _ => return reply("404 Not Found", &[("Content-Length", "0")], b""),
+            };
+            reply(
+                "200 OK",
+                &[
+                    ("Content-Type", kind),
+                    ("Content-Length", &body.len().to_string()),
+                ],
+                &body,
+            )
+        },
+        None,
+    )
+}
+
+/// Surveillance (F-47, SPEC §7.23, décisions du 2026-12-04) : un projet à intervalle, de
+/// 15 minutes au moins, est lancé quand il est dû puis compté depuis chaque lancement, même
+/// fait à la main ; « nouveaux seulement » ne redemande jamais un fichier déjà pris, même
+/// effacé du disque, et prend le nouveau.
+#[tokio::test]
+async fn a_watched_page_runs_every_n_minutes_and_takes_only_new_files() {
+    CLOCK_C.store(at(0, 12, 0), Ordering::SeqCst);
+    let server = watched_site();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), clock_c);
+    let watched = |minutes| ProjectSpec {
+        schedule: Some(Schedule::Every { minutes }),
+        new_only: true,
+        ..spec("Veille", &server, dir.path())
+    };
+    for minutes in [14, 10_081] {
+        let refused = engine.set_project(None, watched(minutes)).await;
+        assert!(
+            matches!(refused, Err(EngineError::BadRequest(_))),
+            "{minutes} : {refused:?}"
+        );
+    }
+    let id = engine.set_project(None, watched(60)).await.unwrap();
+    let saved = project(&engine, &id).await;
+    assert_eq!(saved.next_run_at, Some(at(0, 13, 0)));
+    assert!(saved.spec.new_only);
+
+    // Dû : lancé par le moteur, puis prévu une heure plus tard.
+    CLOCK_C.store(at(0, 13, 0), Ordering::SeqCst);
+    let first = timeout(WAIT, async {
+        loop {
+            let p = project(&engine, &id).await;
+            if p.task_id.is_some() {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("lancement à l'intervalle");
+    assert_eq!(first.last_run_at, Some(at(0, 13, 0)));
+    assert_eq!(first.next_run_at, Some(at(0, 14, 0)));
+    let task_id = first.task_id.unwrap();
+    let task = finished(&engine, &task_id).await;
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    let root = dir.path().join(task.file_name.as_deref().unwrap());
+    assert_eq!(
+        std::fs::read(root.join("doc.pdf")).unwrap(),
+        vec![b'%'; 2048]
+    );
+    let hits = WATCHED_DOC.load(Ordering::SeqCst);
+    let details = engine
+        .details(&task_id, crate::scheduler::Include::default())
+        .await
+        .unwrap();
+    assert!(
+        details.site.unwrap().job.new_only,
+        "la copie suit le projet"
+    );
+
+    // Le fichier effacé du disque, un nouveau sur la page ; lancé à la main à 13:30 :
+    // l'intervalle repart de là.
+    std::fs::remove_file(root.join("doc.pdf")).unwrap();
+    WATCHED_NEW.store(true, Ordering::SeqCst);
+    CLOCK_C.store(at(0, 13, 30), Ordering::SeqCst);
+    assert_eq!(engine.run_project(&id).await.unwrap(), task_id);
+    assert_eq!(project(&engine, &id).await.next_run_at, Some(at(0, 14, 30)));
+    let again = finished(&engine, &task_id).await;
+    assert_eq!(
+        again.state,
+        TaskState::Completed,
+        "{:?}",
+        again.error_detail
+    );
+    assert_eq!(
+        std::fs::read(root.join("new.pdf")).unwrap(),
+        vec![b'n'; 1024]
+    );
+    assert!(!root.join("doc.pdf").exists(), "jamais retéléchargé");
+    assert_eq!(WATCHED_DOC.load(Ordering::SeqCst), hits, "jamais redemandé");
     crate::testing::stop(&engine).await;
 }
