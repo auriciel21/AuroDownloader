@@ -638,7 +638,10 @@ async fn an_added_task_is_followed_to_completion() {
 
 /// Audit R4 : le dernier avancement d'une tâche part juste avant son changement d'état,
 /// au lieu d'être perdu (fin) ou de suivre l'état (pause). Avancement envoyé toutes les
-/// 10 min ici : seul ce départ anticipé peut le faire arriver.
+/// 10 min ici : seul ce départ anticipé peut le faire arriver. Depuis l'empreinte de chaque
+/// fichier (étape 8.2), la tâche passe par `verifying` : l'avancement complet part avant ce
+/// premier changement, et `completed` peut suivre `verifying` sans autre avancement quand
+/// l'empreinte se calcule avant le moindre envoi (vu sur ARM64).
 #[tokio::test]
 async fn the_last_progress_comes_before_the_state_change() {
     let dir = tempfile::tempdir().unwrap();
@@ -661,17 +664,29 @@ async fn the_last_progress_comes_before_the_state_change() {
         .unwrap()
         .to_owned();
     let mut previous = Value::Null;
+    let mut last_progress = Value::Null;
     loop {
         let message = c.read().await.expect("connexion ouverte");
+        if message["method"] == "task.progress" {
+            assert_eq!(message["params"]["items"][0]["taskId"], id.as_str());
+            last_progress = message.clone();
+        }
+        if message["method"] == "task.stateChanged"
+            && message["params"]["taskId"] == id.as_str()
+            && message["params"]["from"] == "active"
+        {
+            // Premier changement d'état : l'avancement complet part juste avant.
+            assert_eq!(previous["method"], "task.progress", "{previous}");
+            assert_eq!(previous["params"]["items"][0]["doneBytes"], 512 * 1024);
+            assert!(previous["params"]["rev"].as_u64() < message["params"]["rev"].as_u64());
+        }
         if message["method"] == "task.stateChanged"
             && message["params"]["taskId"] == id.as_str()
             && message["params"]["to"] == "completed"
         {
-            assert_eq!(previous["method"], "task.progress", "{previous}");
-            let item = &previous["params"]["items"][0];
-            assert_eq!(item["taskId"], id.as_str());
-            assert_eq!(item["doneBytes"], 512 * 1024);
-            assert!(previous["params"]["rev"].as_u64() < message["params"]["rev"].as_u64());
+            let item = &last_progress["params"]["items"][0];
+            assert_eq!(item["doneBytes"], 512 * 1024, "{last_progress}");
+            assert!(last_progress["params"]["rev"].as_u64() < message["params"]["rev"].as_u64());
             break;
         }
         previous = message;
