@@ -115,7 +115,14 @@ téléchargement.
   (`schedule_every`, 15 minutes à 7 jours, compté depuis le dernier lancement :
   `Scheduler::next_run_of`), « nouveaux seulement » (`projects.new_only`, recopié dans
   `site_jobs.new_only` : `site::run::file` garde sans requête un fichier déjà copié) ;
-  `schedule.every` et `newOnly` de `project.set` ; CLI `--every`, `--new-only`.
+  `schedule.every` et `newOnly` de `project.set` ; CLI `--every`, `--new-only`. Flux (étape
+  8.5b) : `feed` (RSS, Atom, Media RSS par quick-xml sans DTD, fuzzing ; `picks` : fichiers
+  et noms « date titre.ext » ; `read` : lecture conditionnelle, flux annoncé par une page,
+  `site::html::announced_feed`), migration 27 (`projects.kind`, `feed_first`, validateurs et
+  dernier passage, table `feed_items`), `Scheduler::read_feed` hors de la boucle
+  (`Command::FeedRead`, émetteur faible), `take_feed_items` (tâches ordinaires, sous-dossier
+  au nom du projet, clé d'idempotence) ; `kind`, `firstItems` de `project.set`, `feed` du
+  projet ; CLI `--feed`, `--first`.
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :
@@ -473,6 +480,7 @@ cargo run -p auro-cli -- links <page> --depth 2 --max-pages 300 -e pdf ; links �
 cargo run -p auro-cli -- site <page> -o . --depth 2 --max-volume 500M ; site <page> -e pdf,zip   # copie hors ligne
 cargo run -p auro-cli -- project add <page> --name Docs -e pdf --at 03:30 --days 1-5 ; project list ; project run Docs --wait ; project remove Docs
 cargo run -p auro-cli -- project add <page> --name Veille -e pdf --every 2h --new-only   # surveiller une page
+cargo run -p auro-cli -- project add <flux|page> --name Podcast --feed --first 3 -e mp3 --every 1h ; project run Podcast --wait
 cargo run -p auro-cli -- login set <site> -u <nom> ; login list ; login remove <site>
 cargo run -p auro-cli -- token create <nom> --scope control ; token list ; token revoke <nom|id>
 cargo run -p auro-cli -- plugin install <fichier.wasm> [--yes] ; plugin list ; plugin resolve <page>

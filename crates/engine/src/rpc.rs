@@ -110,6 +110,7 @@ impl From<EngineError> for RpcError {
             EngineError::QueueNotFound(_) => Self::new(-32012, "QUEUE_NOT_FOUND", message),
             EngineError::ProjectNotFound(_) => Self::new(-32039, "PROJECT_NOT_FOUND", message),
             EngineError::ProjectExists(_) => Self::new(-32040, "PROJECT_EXISTS", message),
+            EngineError::ProjectBusy(_) => Self::new(-32011, "INVALID_STATE", message),
             EngineError::ScheduleNotFound(_) => Self::new(-32013, "SCHEDULE_NOT_FOUND", message),
             EngineError::LoginNotFound(_) => Self::new(-32014, "LOGIN_NOT_FOUND", message),
             EngineError::Url(_) => Self::new(-32020, "URL_INVALID", message),
@@ -159,7 +160,7 @@ fn notification(method: &str, params: Value) -> Value {
 /// Un projet tel que le protocole le décrit (SPEC §7.18 quater).
 pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
     let s = &p.spec;
-    use crate::store::projects::Schedule;
+    use crate::store::projects::{ProjectKind, Schedule};
     let schedule = s.schedule.map(|sc| match sc {
         Schedule::At { minute, days } => json!({
             "time": crate::schedule::hhmm(minute),
@@ -190,6 +191,14 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
         "queueId": s.queue_id,
         "schedule": schedule,
         "newOnly": s.new_only,
+        // Flux (F-47, depuis le 2026-12-04) : premiers éléments, dernier passage fini.
+        "kind": s.kind.as_str(),
+        "firstItems": (s.kind == ProjectKind::Feed).then_some(s.feed_first),
+        "feed": (s.kind == ProjectKind::Feed).then(|| json!({
+            "found": p.feed.found,
+            "error": p.feed.error,
+            "checkedAt": p.feed.checked_at,
+        })),
         "nextRunAt": p.next_run_at,
         "taskId": p.task_id,
         "lastRunAt": p.last_run_at,

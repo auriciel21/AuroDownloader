@@ -343,6 +343,61 @@ pub fn scan(bytes: &[u8]) -> Scan {
     scan
 }
 
+/// Le premier flux RSS ou Atom qu'annonce une page (`<link rel="alternate"
+/// type="application/rss+xml" href="…">`, ou `atom+xml`, `rdf+xml`), résolu sur le premier
+/// `<base href>` ou sur la page (F-47, SPEC §7.23).
+pub fn announced_feed(bytes: &[u8], page: &Url) -> Option<Url> {
+    let mut at = 0;
+    let mut base: Option<Url> = None;
+    while let Some(lt) = bytes
+        .get(at..)
+        .and_then(|rest| rest.iter().position(|&b| b == b'<'))
+        .map(|p| at + p)
+    {
+        if bytes[lt..].starts_with(b"<!--") {
+            at = find_ignore_case(bytes, lt + 4, b"-->").map_or(bytes.len(), |i| i + 3);
+            continue;
+        }
+        if !bytes.get(lt + 1).is_some_and(u8::is_ascii_alphabetic) {
+            at = lt + 1;
+            continue;
+        }
+        let tag = read_tag(bytes, lt);
+        at = tag.end;
+        let href = || value_of(bytes, &tag.attrs, "href").map(decode_entities);
+        match tag.name.as_str() {
+            "base" if base.is_none() => {
+                base = href().and_then(|h| page.join(h.trim()).ok());
+            }
+            "link" => {
+                let rel = lower(value_of(bytes, &tag.attrs, "rel"));
+                let kind = lower(value_of(bytes, &tag.attrs, "type"));
+                let feed = matches!(
+                    kind.split(';').next().unwrap_or_default().trim(),
+                    "application/rss+xml" | "application/atom+xml" | "application/rdf+xml"
+                );
+                if feed
+                    && rel.split_ascii_whitespace().any(|r| r == "alternate")
+                    && let Some(url) =
+                        href().and_then(|h| target(base.as_ref().unwrap_or(page), &h))
+                {
+                    return Some(url);
+                }
+            }
+            "script" | "style" => {
+                let close: &[u8] = if tag.name == "script" {
+                    b"</script"
+                } else {
+                    b"</style"
+                };
+                at = find_ignore_case(bytes, at, close).unwrap_or(bytes.len());
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Une adresse à suivre ou à copier : absolue, HTTP(S), sans ancre. `None` pour une
 /// adresse vide, une ancre seule, `data:`, `javascript:`, `mailto:`…
 pub fn target(base: &Url, raw: &str) -> Option<Url> {

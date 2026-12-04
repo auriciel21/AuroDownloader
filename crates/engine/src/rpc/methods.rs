@@ -834,11 +834,15 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(json!({}))
         }
         "project.run" => {
+            // Un flux n'a pas de tâche : il est lu en arrière-plan (project.updated).
             let task_id = ctx
                 .engine
                 .run_project(&p.required_str("projectId")?)
                 .await?;
-            Ok(json!({"taskId": task_id}))
+            Ok(match task_id {
+                Some(task_id) => json!({"taskId": task_id}),
+                None => json!({}),
+            })
         }
         "schedule.list" => {
             let items = ctx.engine.schedules().await?;
@@ -1977,7 +1981,12 @@ fn media_request(m: &serde_json::Map<String, Value>) -> Result<MediaRequest, Rpc
 fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcError> {
     use crate::linkscan::crawl::DEFAULT_PAGES;
     use crate::site::run::DEFAULT_BYTES;
-    use crate::store::projects::{ProjectSpec, Schedule};
+    use crate::store::projects::{ProjectKind, ProjectSpec, Schedule};
+    let kind = match p.str("kind")?.as_deref() {
+        None | Some("site") => ProjectKind::Site,
+        Some("feed") => ProjectKind::Feed,
+        Some(_) => return Err(Params::wrong("kind", "« site » ou « feed »")),
+    };
     let depth = p
         .u32("depth")?
         .map(|d| u8::try_from(d).map_err(|_| Params::wrong("depth", "entier de 1 à 5")))
@@ -2077,12 +2086,17 @@ fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcEr
             ignore_robots: p.bool("ignoreRobots")?,
         },
         filters,
-        copy_site: p.bool_or("copySite", true)?,
+        // Un flux ne copie pas de site : faux par défaut.
+        copy_site: p.bool_or("copySite", kind == ProjectKind::Site)?,
         keep_tree: p.bool("keepTree")?,
         dest_dir: p.str("destDir")?,
         queue_id: p.str("queueId")?,
         schedule,
         new_only: p.bool("newOnly")?,
+        kind,
+        feed_first: p
+            .u32("firstItems")?
+            .unwrap_or(crate::store::projects::DEFAULT_FEED_FIRST),
     })
 }
 

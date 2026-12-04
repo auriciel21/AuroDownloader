@@ -449,6 +449,10 @@ pub enum EngineError {
     #[error("un projet porte déjà ce nom : {0}")]
     ProjectExists(String),
 
+    /// Le flux d'un projet est en cours de lecture (F-47, SPEC §7.23).
+    #[error("le flux du projet {0} est en cours de lecture")]
+    ProjectBusy(String),
+
     #[error("planification inconnue : {0}")]
     ScheduleNotFound(String),
 
@@ -983,8 +987,14 @@ enum Command {
     },
     RunProject {
         project_id: String,
-        reply: Reply<String>,
+        reply: Reply<Option<String>>,
     },
+    /// Fin de la lecture du flux d'un projet (F-47) : le projet, l'adresse lue, le résultat.
+    FeedRead(
+        String,
+        String,
+        Box<Result<crate::feed::Read, crate::feed::ReadError>>,
+    ),
     Relocate {
         task_id: String,
         dest_dir: Option<String>,
@@ -1227,7 +1237,7 @@ impl Engine {
         let (stopped_tx, stopped) = watch::channel(false);
         let (prepared_tx, prepared) = mpsc::unbounded_channel();
         let rev = Arc::new(AtomicU64::new(0));
-        let state = Scheduler::new(
+        let mut state = Scheduler::new(
             conn,
             config,
             events.clone(),
@@ -1236,6 +1246,7 @@ impl Engine {
             download_limit,
             prepared_tx,
         );
+        state.feeds_done = commands.downgrade();
         let tools = state.tools.clone();
         let client = state.config.client.clone();
         let network_usable = Arc::clone(&state.network_shared);
@@ -1887,8 +1898,9 @@ impl Engine {
             .await
     }
 
-    /// Lance un projet ; rend sa tâche.
-    pub async fn run_project(&self, project_id: &str) -> Result<String, EngineError> {
+    /// Lance un projet ; rend sa tâche de copie (aucune pour un flux, lu en arrière-plan :
+    /// sa fin s'annonce par `Event::ProjectChanged`).
+    pub async fn run_project(&self, project_id: &str) -> Result<Option<String>, EngineError> {
         let project_id = project_id.to_owned();
         self.ask(|reply| Command::RunProject { project_id, reply })
             .await
@@ -2890,6 +2902,11 @@ struct Scheduler {
     planning: planning::State,
     /// Prochain lancement prévu d'un projet (millisecondes Unix) ; `None` : à relire.
     projects_due: Option<Option<i64>>,
+    /// Projets dont le flux est en cours de lecture (F-47).
+    feeds_reading: HashSet<String>,
+    /// Les lectures de flux y rendent leur résultat (`Command::FeedRead`) ; faible, pour
+    /// que la boucle s'arrête quand ses poignées disparaissent.
+    feeds_done: mpsc::WeakSender<Command>,
     /// Les copies vers un autre volume (SPEC §7.12) y signalent leur fin.
     moved: mpsc::UnboundedSender<(String, std::io::Result<()>)>,
     moved_rx: Option<mpsc::UnboundedReceiver<(String, std::io::Result<()>)>>,
@@ -2940,6 +2957,9 @@ impl Scheduler {
         prepared: mpsc::UnboundedSender<(u64, RunNote)>,
     ) -> Self {
         let (moved, moved_rx) = mpsc::unbounded_channel();
+        // Remplacé par le canal du moteur à son démarrage ; inerte dans les tests qui
+        // construisent la boucle à la main.
+        let feeds_done = mpsc::channel(1).0.downgrade();
         let network_usable = config.planning.network_usable;
         // La table du DHT se garde à côté de la base.
         let state_dir = config
@@ -2994,6 +3014,8 @@ impl Scheduler {
             last_run: 0,
             planning: planning::State::default(),
             projects_due,
+            feeds_reading: HashSet::new(),
+            feeds_done,
             moved,
             moved_rx: Some(moved_rx),
             network_usable,
@@ -3536,6 +3558,9 @@ impl Scheduler {
             }
             Command::RunProject { project_id, reply } => {
                 let _ = reply.send(self.run_project(&project_id));
+            }
+            Command::FeedRead(project_id, url, result) => {
+                self.feed_read(&project_id, &url, *result);
             }
             Command::Relocate {
                 task_id,

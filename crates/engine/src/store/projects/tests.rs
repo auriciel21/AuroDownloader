@@ -28,6 +28,8 @@ fn spec(name: &str) -> ProjectSpec {
             days: 0b001_1111,
         }),
         new_only: false,
+        kind: ProjectKind::Site,
+        feed_first: DEFAULT_FEED_FIRST,
     }
 }
 
@@ -48,7 +50,7 @@ fn a_project_is_saved_read_and_replaced_keeping_its_task() {
     // Une tâche (la clé étrangère l'exige), son lancement, puis un remplacement.
     let queue = crate::store::tasks::ensure_queue(&conn, "default").unwrap();
     crate::store::tests::insert_task(&conn, "t1", &queue, "completed").unwrap();
-    mark_run(&conn, &id, "t1", 7_000).unwrap();
+    mark_run(&conn, &id, Some("t1"), 7_000).unwrap();
     let mut other = spec("Docs");
     other.copy_site = true;
     other.filters = Filters::default();
@@ -140,4 +142,71 @@ fn due_projects_come_in_order_and_a_one_time_schedule_is_cleared() {
         .map(|p| p.spec.name)
         .collect();
     assert_eq!(names, ["A", "B", "C"]);
+}
+
+#[test]
+fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
+    let mut conn = open_in_memory().unwrap();
+    let feed = ProjectSpec {
+        kind: ProjectKind::Feed,
+        feed_first: 0,
+        copy_site: false,
+        ..spec("Podcast")
+    };
+    let id = create(&conn, &feed, None, false).unwrap();
+    let saved = get(&conn, &id).unwrap().unwrap();
+    assert_eq!(saved.spec, feed);
+    assert_eq!(saved.feed, FeedState::default());
+    assert!(!feed_seen_any(&conn, &id).unwrap());
+
+    let pass = |validators, found, error| FeedPass {
+        announced: None,
+        validators,
+        found,
+        error,
+        at: 9_000,
+    };
+    save_feed_pass(
+        &conn,
+        &id,
+        &FeedPass {
+            announced: Some("https://exemple.org/rss.xml"),
+            ..pass(Some((Some("\"v1\""), None)), 2, None)
+        },
+    )
+    .unwrap();
+    // Une erreur garde les validateurs d'avant.
+    save_feed_pass(&conn, &id, &pass(None, 0, Some("le serveur a répondu 500"))).unwrap();
+    let saved = get(&conn, &id).unwrap().unwrap();
+    assert_eq!(saved.spec.page_url, "https://exemple.org/rss.xml");
+    assert_eq!(
+        saved.feed,
+        FeedState {
+            etag: Some("\"v1\"".into()),
+            last_modified: None,
+            found: Some(0),
+            error: Some("le serveur a répondu 500".into()),
+            checked_at: Some(9_000),
+        }
+    );
+
+    mark_feed_items(&mut conn, &id, &[("ep-1", true), ("ep-2", false)], 9_000).unwrap();
+    mark_feed_items(&mut conn, &id, &[("ep-2", true)], 9_500).unwrap();
+    assert!(feed_seen_any(&conn, &id).unwrap());
+    let seen = feed_seen(&conn, &id, &["ep-1", "ep-2", "ep-3"]).unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(!seen.contains("ep-3"));
+    let taken: i64 = conn
+        .query_row(
+            "SELECT taken FROM feed_items WHERE item_key = 'ep-2'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(taken, 0, "un élément noté le reste tel quel");
+
+    // Oublier un flux (autre adresse, ou devenu une copie) efface tout ce qu'il a lu.
+    forget_feed(&conn, &id).unwrap();
+    assert!(!feed_seen_any(&conn, &id).unwrap());
+    assert_eq!(get(&conn, &id).unwrap().unwrap().feed, FeedState::default());
 }

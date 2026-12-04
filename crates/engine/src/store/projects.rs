@@ -18,6 +18,38 @@ pub enum Schedule {
     Every { minutes: u32 },
 }
 
+/// Sorte d'un projet (F-47, migration 27).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectKind {
+    /// Copie d'un site, ou ses fichiers seuls : une tâche de copie, reprise à chaque
+    /// lancement.
+    Site,
+    /// Flux RSS, Atom ou podcast : une tâche ordinaire par fichier de ses éléments nouveaux.
+    Feed,
+}
+
+impl ProjectKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProjectKind::Site => "site",
+            ProjectKind::Feed => "feed",
+        }
+    }
+
+    pub fn from_sql(s: &str) -> Option<Self> {
+        match s {
+            "site" => Some(ProjectKind::Site),
+            "feed" => Some(ProjectKind::Feed),
+            _ => None,
+        }
+    }
+}
+
+/// Éléments pris au premier passage d'un flux, par défaut (décision du 2026-12-04).
+pub const DEFAULT_FEED_FIRST: u32 = 5;
+/// Éléments pris au premier passage d'un flux, au plus.
+pub const MAX_FEED_FIRST: u32 = 100;
+
 /// Intervalle le plus court d'un programme, en minutes (décision du 2026-12-04).
 pub const MIN_EVERY: u32 = 15;
 /// Intervalle le plus long : 7 jours.
@@ -41,6 +73,35 @@ pub struct ProjectSpec {
     /// Nouveaux fichiers seulement (« Surveiller cette page ») : un fichier copié par un
     /// lancement précédent n'est jamais redemandé.
     pub new_only: bool,
+    pub kind: ProjectKind,
+    /// Flux : éléments pris au premier passage (0 à [`MAX_FEED_FIRST`]) ; sans effet pour
+    /// une copie.
+    pub feed_first: u32,
+}
+
+/// Lectures d'un flux : validateurs et dernier passage fini.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FeedState {
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    /// Éléments nouveaux pris au dernier passage ; `None` avant le premier.
+    pub found: Option<u32>,
+    /// Erreur du dernier passage.
+    pub error: Option<String>,
+    /// Fin du dernier passage (millisecondes Unix).
+    pub checked_at: Option<i64>,
+}
+
+/// Fin d'un passage d'un flux.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedPass<'a> {
+    /// Le flux qu'annonçait la page : il remplace son adresse.
+    pub announced: Option<&'a str>,
+    /// Validateurs de la réponse ; `None` : ceux d'avant restent (`304`, erreur).
+    pub validators: Option<(Option<&'a str>, Option<&'a str>)>,
+    pub found: u32,
+    pub error: Option<&'a str>,
+    pub at: i64,
 }
 
 /// Un projet enregistré.
@@ -59,13 +120,15 @@ pub struct Project {
     pub public_only: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    pub feed: FeedState,
 }
 
 const COLUMNS: &str = "id, name, page_url, depth, max_pages, max_bytes, exclude, same_folder, \
                        ignore_robots, filter_ext, filter_regex, filter_min, filter_max, \
                        copy_site, keep_tree, dest_dir, queue_id, schedule_time, schedule_days, \
                        next_run_at, task_id, last_run_at, last_skipped_at, public_only, \
-                       created_at, updated_at, schedule_every, new_only";
+                       created_at, updated_at, schedule_every, new_only, kind, feed_first, \
+                       feed_etag, feed_modified, feed_found, feed_error, feed_checked_at";
 
 fn bad(what: &str) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -114,6 +177,11 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
             queue_id: r.get(16)?,
             schedule,
             new_only: r.get(27)?,
+            kind: ProjectKind::from_sql(&r.get::<_, String>(28)?).ok_or_else(|| bad("sorte"))?,
+            feed_first: r
+                .get::<_, Option<i64>>(29)?
+                .map_or(Ok(DEFAULT_FEED_FIRST), u32::try_from)
+                .map_err(|_| bad("premiers éléments"))?,
         },
         next_run_at: r.get(19)?,
         task_id: r.get(20)?,
@@ -122,6 +190,17 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
         public_only: r.get(23)?,
         created_at: r.get(24)?,
         updated_at: r.get(25)?,
+        feed: FeedState {
+            etag: r.get(30)?,
+            last_modified: r.get(31)?,
+            found: r
+                .get::<_, Option<i64>>(32)?
+                .map(u32::try_from)
+                .transpose()
+                .map_err(|_| bad("éléments trouvés"))?,
+            error: r.get(33)?,
+            checked_at: r.get(34)?,
+        },
     })
 }
 
@@ -154,7 +233,7 @@ pub fn name_taken(conn: &Connection, name: &str, except: Option<&str>) -> Result
     )?)
 }
 
-fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 20], StoreError> {
+fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 22], StoreError> {
     use rusqlite::types::Value;
     let int = |v: Option<u64>, what| -> Result<Value, StoreError> {
         Ok(match v {
@@ -195,6 +274,11 @@ fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 20], Store
             _ => Value::Null,
         },
         Value::Integer(i64::from(spec.new_only)),
+        Value::Text(spec.kind.as_str().into()),
+        match spec.kind {
+            ProjectKind::Feed => Value::Integer(i64::from(spec.feed_first)),
+            ProjectKind::Site => Value::Null,
+        },
     ])
 }
 
@@ -211,7 +295,8 @@ pub fn create(
         &format!(
             "INSERT INTO projects ({COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, NULL, NULL, NULL, ?21, ?22, ?22, ?23, ?24)"
+                     ?17, ?18, ?19, ?20, NULL, NULL, NULL, ?21, ?22, ?22, ?23, ?24, ?25, ?26,
+                     NULL, NULL, NULL, NULL, NULL)"
         ),
         params![
             id,
@@ -237,7 +322,9 @@ pub fn create(
             public_only,
             now,
             p[18],
-            p[19]
+            p[19],
+            p[20],
+            p[21]
         ],
     )?;
     Ok(id)
@@ -259,7 +346,7 @@ pub fn replace(
                              filter_max = ?13, copy_site = ?14, keep_tree = ?15, dest_dir = ?16,
                              queue_id = ?17, schedule_time = ?18, schedule_days = ?19,
                              next_run_at = ?20, updated_at = ?21, schedule_every = ?22,
-                             new_only = ?23
+                             new_only = ?23, kind = ?24, feed_first = ?25
          WHERE id = ?1",
         params![
             id,
@@ -284,7 +371,9 @@ pub fn replace(
             next_run_at,
             now_ms(),
             p[18],
-            p[19]
+            p[19],
+            p[20],
+            p[21]
         ],
     )?;
     Ok(changed == 1)
@@ -295,12 +384,105 @@ pub fn delete(conn: &Connection, id: &str) -> Result<bool, StoreError> {
     Ok(conn.execute("DELETE FROM projects WHERE id = ?1", [id])? == 1)
 }
 
-/// Un lancement : sa tâche, son heure.
-pub fn mark_run(conn: &Connection, id: &str, task_id: &str, at: i64) -> Result<(), StoreError> {
+/// Un lancement : sa tâche (aucune pour un flux), son heure.
+pub fn mark_run(
+    conn: &Connection,
+    id: &str,
+    task_id: Option<&str>,
+    at: i64,
+) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE projects SET task_id = ?2, last_run_at = ?3 WHERE id = ?1",
         params![id, task_id, at],
     )?;
+    Ok(())
+}
+
+/// Fin d'un passage d'un flux : son adresse (flux annoncé), ses validateurs, ce qu'il a
+/// trouvé.
+pub fn save_feed_pass(conn: &Connection, id: &str, pass: &FeedPass<'_>) -> Result<(), StoreError> {
+    let (keep, etag, modified) = match pass.validators {
+        Some((etag, modified)) => (false, etag, modified),
+        None => (true, None, None),
+    };
+    conn.execute(
+        "UPDATE projects SET page_url = COALESCE(?2, page_url),
+                            feed_etag = CASE WHEN ?3 THEN feed_etag ELSE ?4 END,
+                            feed_modified = CASE WHEN ?3 THEN feed_modified ELSE ?5 END,
+                            feed_found = ?6, feed_error = ?7, feed_checked_at = ?8
+         WHERE id = ?1",
+        params![
+            id,
+            pass.announced,
+            keep,
+            etag,
+            modified,
+            pass.found,
+            pass.error,
+            pass.at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Oublie ce qu'un flux a lu (validateurs, dernier passage, éléments vus) : son adresse a
+/// changé, ou il est devenu une copie ; le prochain passage est un premier passage.
+pub fn forget_feed(conn: &Connection, id: &str) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE projects SET feed_etag = NULL, feed_modified = NULL, feed_found = NULL,
+                            feed_error = NULL, feed_checked_at = NULL
+         WHERE id = ?1",
+        [id],
+    )?;
+    conn.execute("DELETE FROM feed_items WHERE project_id = ?1", [id])?;
+    Ok(())
+}
+
+/// Un flux a-t-il déjà vu un élément ? Sinon, son prochain passage est le premier.
+pub fn feed_seen_any(conn: &Connection, id: &str) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM feed_items WHERE project_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Les clés de `keys` qu'un flux a déjà vues.
+pub fn feed_seen(
+    conn: &Connection,
+    id: &str,
+    keys: &[&str],
+) -> Result<std::collections::HashSet<String>, StoreError> {
+    let mut stmt =
+        conn.prepare_cached("SELECT 1 FROM feed_items WHERE project_id = ?1 AND item_key = ?2")?;
+    let mut seen = std::collections::HashSet::new();
+    for key in keys {
+        if stmt.exists(params![id, key])? {
+            seen.insert((*key).to_owned());
+        }
+    }
+    Ok(seen)
+}
+
+/// Note des éléments vus (`taken` : ses fichiers sont des tâches), en une transaction ; un
+/// élément déjà noté le reste tel quel.
+pub fn mark_feed_items(
+    conn: &mut Connection,
+    id: &str,
+    items: &[(&str, bool)],
+    at: i64,
+) -> Result<(), StoreError> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    {
+        let mut stmt = tx.prepare_cached(
+            "INSERT OR IGNORE INTO feed_items (project_id, item_key, seen_at, taken)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (key, taken) in items {
+            stmt.execute(params![id, key, at, taken])?;
+        }
+    }
+    tx.commit()?;
     Ok(())
 }
 

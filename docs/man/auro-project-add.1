@@ -8,7 +8,7 @@ auro\-project\-add \- Enregistre un projet : fichiers seuls (ceux que gardent \-
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro project add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-copy\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tree\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-depth\fR] [\fB\-\-max\-pages\fR] [\fB\-\-exclude\fR] [\fB\-\-same\-folder\fR] [\fB\-\-ignore\-robots\fR] [\fB\-\-max\-volume\fR] [\fB\-e\fR|\fB\-\-ext\fR] [\fB\-\-regex\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-at\fR] [\fB\-\-days\fR] [\fB\-\-every\fR] [\fB\-\-new\-only\fR] [\fB\-\-replace\fR] <\fB\-\-name\fR> <\fIPAGE\fR> 
+\fBauro project add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-copy\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tree\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-depth\fR] [\fB\-\-max\-pages\fR] [\fB\-\-exclude\fR] [\fB\-\-same\-folder\fR] [\fB\-\-ignore\-robots\fR] [\fB\-\-max\-volume\fR] [\fB\-e\fR|\fB\-\-ext\fR] [\fB\-\-regex\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-at\fR] [\fB\-\-days\fR] [\fB\-\-every\fR] [\fB\-\-new\-only\fR] [\fB\-\-feed\fR] [\fB\-\-first\fR] [\fB\-\-replace\fR] <\fB\-\-name\fR> <\fIPAGE\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -85,6 +85,12 @@ Lancer à intervalle, compté depuis le dernier lancement : « 30m », « 2h »,
 .TP
 \fB\-\-new\-only\fR
 Nouveaux fichiers seulement : un fichier pris par un lancement précédent n\*(Aqest jamais redemandé, même changé sur le site (surveiller une page)
+.TP
+\fB\-\-feed\fR
+Flux RSS, Atom ou podcast : chaque fichier de ses éléments nouveaux (pièces jointes, sinon lien gardé par \-e) devient une tâche, « date titre.ext », dans un sous\-dossier au nom du projet ; une page qui annonce son flux est suivie
+.TP
+\fB\-\-first\fR \fI<N>\fR
+Flux : éléments pris au premier passage, les plus récents (0 à 100, 5 par défaut) ; ensuite, seulement les nouveaux
 .TP
 \fB\-\-replace\fR
 Remplacer le projet de ce nom (sa tâche et ses lancements restent)

@@ -5,17 +5,29 @@
 //! Un projet a une tâche de copie, créée à son premier lancement et reprise aux suivants :
 //! mise à jour sur place (`update_site`) d'une copie finie ou en échec, reprise d'une copie
 //! en pause ; une copie annulée ou retirée en fait créer une nouvelle.
+//!
+//! Un flux (F-47, SPEC §7.23) n'a pas de tâche à lui : il est lu hors de la boucle, puis
+//! chaque fichier de ses éléments nouveaux devient une tâche ordinaire, dans un sous-dossier
+//! au nom du projet. Au premier passage, seuls ses `feed_first` éléments les plus récents
+//! sont pris ; les autres sont notés vus.
 
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{AddTask, EngineError, Event, Scheduler, SiteRequest, check_site};
-use crate::store::projects::{self, Project, ProjectSpec, Schedule};
+use super::{AddTask, Command, EngineError, Event, Scheduler, SiteRequest, check_site};
+use crate::feed;
+use crate::net::filename::{NameRules, sanitize};
+use crate::store::projects::{self, FeedPass, Project, ProjectKind, ProjectSpec, Schedule};
 use crate::store::tasks::{self, TaskState, load_task};
 
 /// Nom d'un projet au plus, en caractères.
 pub const MAX_PROJECT_NAME: usize = 100;
+
+/// Éléments nouveaux d'un flux pris en un passage, au plus ; les suivants attendent le
+/// passage suivant (un flux dont les clés changent à chaque lecture ne télécharge pas tout
+/// d'un coup).
+pub const MAX_FEED_ITEMS_PER_PASS: usize = 100;
 
 /// La copie que lance un projet. Une copie sans aucun filtre ne prend pas de fichier ; des
 /// fichiers seuls sans filtre les prennent tous (comme `auro links` sans option).
@@ -104,6 +116,22 @@ impl Scheduler {
                 projects::MAX_EVERY / (24 * 60)
             )));
         }
+        if spec.kind == ProjectKind::Feed {
+            if spec.copy_site {
+                return Err(EngineError::BadRequest(
+                    "projet : un flux ne copie pas de site".into(),
+                ));
+            }
+            if spec.feed_first > projects::MAX_FEED_FIRST {
+                return Err(EngineError::BadRequest(format!(
+                    "projet : de 0 à {} éléments au premier passage",
+                    projects::MAX_FEED_FIRST
+                )));
+            }
+            // Chaque élément n'est pris qu'une fois : « nouveaux seulement » n'a pas de sens.
+            spec.new_only = false;
+            spec.keep_tree = false;
+        }
         let checked = check_site(&site_request(&spec))?;
         spec.page_url = checked.page.to_string();
         spec.settings = checked.settings;
@@ -123,16 +151,24 @@ impl Scheduler {
                 sub_dir,
             )?);
         }
-        // Un projet modifié garde le compte de son intervalle depuis son dernier lancement.
-        let last_run = match &project_id {
-            Some(id) => projects::get(&self.conn, id)?.and_then(|p| p.last_run_at),
+        let previous = match &project_id {
+            Some(id) => projects::get(&self.conn, id)?,
             None => None,
         };
+        // Un projet modifié garde le compte de son intervalle depuis son dernier lancement.
+        let last_run = previous.as_ref().and_then(|p| p.last_run_at);
         let next = spec.schedule.map(|s| self.next_run_of(s, last_run));
         let id = match project_id {
             Some(id) => {
                 if !projects::replace(&self.conn, &id, &spec, next)? {
                     return Err(EngineError::ProjectNotFound(id));
+                }
+                // Un autre flux, ou plus un flux : ce qu'il a vu ne vaut plus.
+                if previous.is_some_and(|p| {
+                    p.spec.kind == ProjectKind::Feed
+                        && (spec.kind != ProjectKind::Feed || p.spec.page_url != spec.page_url)
+                }) {
+                    projects::forget_feed(&self.conn, &id)?;
                 }
                 id
             }
@@ -158,11 +194,36 @@ impl Scheduler {
         Ok(())
     }
 
-    /// Lance un projet : sa copie mise à jour, reprise, ou créée. Une copie qui tourne encore
-    /// est refusée (`INVALID_STATE`).
-    pub(super) fn run_project(&mut self, project_id: &str) -> Result<String, EngineError> {
+    /// Lance un projet : sa copie mise à jour, reprise, ou créée, et rend sa tâche ; ou la
+    /// lecture de son flux, sans tâche. Une copie qui tourne encore, ou un flux en cours de
+    /// lecture, est refusé (`INVALID_STATE`).
+    pub(super) fn run_project(&mut self, project_id: &str) -> Result<Option<String>, EngineError> {
         let project = projects::get(&self.conn, project_id)?
             .ok_or_else(|| EngineError::ProjectNotFound(project_id.to_owned()))?;
+        let task_id = match project.spec.kind {
+            ProjectKind::Site => Some(self.run_copy(&project)?),
+            ProjectKind::Feed => {
+                self.read_feed(&project)?;
+                None
+            }
+        };
+        let now = self.now_local().utc_ms;
+        projects::mark_run(&self.conn, project_id, task_id.as_deref(), now)?;
+        // À intervalle, compté depuis ce lancement, même fait à la main.
+        if let Some(every @ Schedule::Every { .. }) = project.spec.schedule {
+            projects::set_next_run(
+                &self.conn,
+                project_id,
+                Some(self.next_run_of(every, Some(now))),
+            )?;
+            self.projects_due = None;
+        }
+        self.project_changed(project_id);
+        Ok(task_id)
+    }
+
+    /// La copie d'un projet : mise à jour, reprise, ou créée.
+    fn run_copy(&mut self, project: &Project) -> Result<String, EngineError> {
         let task = match &project.task_id {
             Some(id) => load_task(&self.conn, id).ok(),
             None => None,
@@ -217,19 +278,198 @@ impl Scheduler {
                 tasks::Start::default(),
             )?,
         };
-        let now = self.now_local().utc_ms;
-        projects::mark_run(&self.conn, project_id, &task_id, now)?;
-        // À intervalle, compté depuis ce lancement, même fait à la main.
-        if let Some(every @ Schedule::Every { .. }) = project.spec.schedule {
-            projects::set_next_run(
+        Ok(task_id)
+    }
+
+    /// Lit le flux d'un projet hors de la boucle ; le résultat revient par
+    /// `Command::FeedRead`.
+    fn read_feed(&mut self, project: &Project) -> Result<(), EngineError> {
+        if self.feeds_reading.contains(&project.id) {
+            return Err(EngineError::ProjectBusy(project.id.clone()));
+        }
+        let url = crate::net::parse_url(&project.spec.page_url)?;
+        let client = if project.public_only {
+            self.config.client.restricted().map_err(EngineError::Url)?
+        } else {
+            self.config.client.clone()
+        };
+        let (etag, modified) = (
+            project.feed.etag.clone(),
+            project.feed.last_modified.clone(),
+        );
+        let (id, read_url, done) = (
+            project.id.clone(),
+            project.spec.page_url.clone(),
+            self.feeds_done.clone(),
+        );
+        self.feeds_reading.insert(project.id.clone());
+        tokio::spawn(async move {
+            let result = feed::read(&client, &url, etag.as_deref(), modified.as_deref()).await;
+            if let Some(commands) = done.upgrade() {
+                let _ = commands
+                    .send(Command::FeedRead(id, read_url, Box::new(result)))
+                    .await;
+            }
+        });
+        Ok(())
+    }
+
+    /// Fin de la lecture d'un flux : ses éléments nouveaux deviennent des tâches, le passage
+    /// s'enregistre et s'annonce. Le résultat d'un projet supprimé, ou dont l'adresse a
+    /// changé pendant la lecture, est oublié.
+    pub(super) fn feed_read(
+        &mut self,
+        project_id: &str,
+        read_url: &str,
+        result: Result<feed::Read, feed::ReadError>,
+    ) {
+        self.feeds_reading.remove(project_id);
+        let Ok(Some(project)) = projects::get(&self.conn, project_id) else {
+            return;
+        };
+        if project.spec.kind != ProjectKind::Feed || project.spec.page_url != read_url {
+            return;
+        }
+        let at = self.now_local().utc_ms;
+        let saved = match result {
+            Err(e) => {
+                tracing::warn!(projet = %project_id, erreur = %e, "flux non lu");
+                let error = e.to_string();
+                projects::save_feed_pass(
+                    &self.conn,
+                    project_id,
+                    &FeedPass {
+                        announced: None,
+                        validators: None,
+                        found: 0,
+                        error: Some(&error),
+                        at,
+                    },
+                )
+            }
+            Ok(feed::Read::NotModified) => projects::save_feed_pass(
                 &self.conn,
                 project_id,
-                Some(self.next_run_of(every, Some(now))),
-            )?;
-            self.projects_due = None;
+                &FeedPass {
+                    announced: None,
+                    validators: None,
+                    found: 0,
+                    error: None,
+                    at,
+                },
+            ),
+            Ok(feed::Read::Feed {
+                feed,
+                etag,
+                last_modified,
+                announced,
+            }) => {
+                let (found, error) = self.take_feed_items(&project, &feed);
+                let announced = announced.map(|u| u.to_string());
+                projects::save_feed_pass(
+                    &self.conn,
+                    project_id,
+                    &FeedPass {
+                        announced: announced.as_deref(),
+                        validators: Some((etag.as_deref(), last_modified.as_deref())),
+                        found,
+                        error: error.as_deref(),
+                        at,
+                    },
+                )
+            }
+        };
+        if let Err(e) = saved {
+            tracing::warn!(projet = %project_id, erreur = %e, "passage du flux non enregistré");
         }
         self.project_changed(project_id);
-        Ok(task_id)
+    }
+
+    /// Les éléments nouveaux d'un flux en tâches, puis notés vus ; rend leur nombre, et la
+    /// première erreur d'ajout (l'élément n'est alors pas noté : il revient au passage
+    /// suivant, ses fichiers déjà ajoutés retrouvés par leur clé d'idempotence).
+    fn take_feed_items(&mut self, project: &Project, read: &feed::Feed) -> (u32, Option<String>) {
+        let items = feed::newest_first(&read.items);
+        let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
+        let seen = projects::feed_seen_any(&self.conn, &project.id)
+            .and_then(|any| Ok((any, projects::feed_seen(&self.conn, &project.id, &keys)?)));
+        let (first, seen) = match seen {
+            Ok(found) => (!found.0, found.1),
+            Err(e) => return (0, Some(e.to_string())),
+        };
+        let filters = &project.spec.filters;
+        let regex = filters
+            .regex
+            .as_deref()
+            .and_then(|r| crate::rules::compile(r).ok());
+        let today = self.today();
+        let folder = match sanitize(&project.spec.name, NameRules::native()) {
+            name if name.is_empty() || name == "." || name == ".." => "Flux".to_owned(),
+            name => name,
+        };
+        let mut handled = std::collections::HashSet::new();
+        let fresh = items
+            .into_iter()
+            .filter(|i| !seen.contains(&i.key) && handled.insert(i.key.as_str()));
+        let mut marks: Vec<(&str, bool)> = Vec::new();
+        let (mut found, mut error) = (0u32, None);
+        for (n, item) in fresh.enumerate() {
+            if first && n >= project.spec.feed_first as usize {
+                marks.push((&item.key, false));
+                continue;
+            }
+            if n >= MAX_FEED_ITEMS_PER_PASS {
+                break;
+            }
+            let mut added = 0;
+            let mut failed = false;
+            let picks = feed::picks(item, filters, regex.as_ref(), today);
+            for (i, pick) in picks.iter().enumerate() {
+                let task = AddTask {
+                    url: pick.url.to_string(),
+                    dest_dir: project.spec.dest_dir.clone(),
+                    queue_id: project.spec.queue_id.clone(),
+                    file_name: pick.name.clone(),
+                    sub_dir: vec![folder.clone()],
+                    idempotency_key: Some(feed_task_key(&project.id, &item.key, i)),
+                    remote: project.public_only,
+                    public_only: project.public_only,
+                    ..AddTask::default()
+                };
+                match self.add(task) {
+                    Ok(_) => added += 1,
+                    Err(e) => {
+                        tracing::warn!(projet = %project.id, erreur = %e, "fichier d'un flux non ajouté");
+                        error.get_or_insert_with(|| e.to_string());
+                        failed = true;
+                    }
+                }
+            }
+            if failed {
+                continue;
+            }
+            if added > 0 {
+                found += 1;
+            }
+            marks.push((&item.key, added > 0));
+        }
+        let at = self.now_local().utc_ms;
+        if let Err(e) = projects::mark_feed_items(&mut self.conn, &project.id, &marks, at) {
+            error.get_or_insert_with(|| e.to_string());
+        }
+        (found, error)
+    }
+
+    /// Le jour local du moteur : celui d'un élément sans date.
+    fn today(&self) -> feed::Day {
+        let local = self.now_local().local_ms();
+        let date = time::OffsetDateTime::from_unix_timestamp(local.div_euclid(1000))
+            .map_or(time::Date::MIN, |d| d.date());
+        feed::Day {
+            year: date.year(),
+            month: u8::from(date.month()),
+            day: date.day(),
+        }
     }
 
     /// Annonce un projet tel qu'il est maintenant.
@@ -273,7 +513,7 @@ impl Scheduler {
         for project in due {
             match self.run_project(&project.id) {
                 Ok(_) => {}
-                Err(EngineError::InvalidState { .. }) => {
+                Err(EngineError::InvalidState { .. } | EngineError::ProjectBusy(_)) => {
                     let _ = projects::mark_skipped(&self.conn, &project.id, now);
                     tracing::info!(projet = %project.id, "projet encore en cours : occurrence sautée");
                 }
@@ -305,6 +545,15 @@ impl Scheduler {
             }
         }
     }
+}
+
+/// Clé d'idempotence du `n`-ième fichier d'un élément d'un flux : un passage repris après
+/// un arrêt ne l'ajoute pas deux fois.
+fn feed_task_key(project_id: &str, item_key: &str, n: usize) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(item_key.as_bytes());
+    let hex: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
+    format!("feed:{project_id}:{hex}:{n}")
 }
 
 #[cfg(test)]

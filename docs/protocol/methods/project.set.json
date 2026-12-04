@@ -71,6 +71,19 @@
           "description": "Nouveaux fichiers seulement (F-47, depuis le 2026-12-04) ; faux par défaut.",
           "type": "boolean"
         },
+        "kind": {
+          "description": "« site » (par défaut) ou « feed » : flux RSS, Atom ou podcast, lu à chaque lancement ; chaque fichier de ses éléments nouveaux devient une tâche (F-47, depuis le 2026-12-04). Une page web qui annonce son flux est suivie.",
+          "enum": [
+            "site",
+            "feed"
+          ]
+        },
+        "firstItems": {
+          "description": "Flux : éléments pris au premier passage, les plus récents ; 5 par défaut.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
         "schedule": {
           "oneOf": [
             {

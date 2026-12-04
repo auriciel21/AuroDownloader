@@ -1392,6 +1392,59 @@
           "description": "Nouveaux fichiers seulement (« Surveiller cette page ») : un fichier copié par un lancement précédent n'est jamais redemandé (F-47, depuis le 2026-12-04).",
           "type": "boolean"
         },
+        "kind": {
+          "description": "Copie d'un site (ou ses fichiers), ou flux RSS, Atom ou podcast (F-47, depuis le 2026-12-04).",
+          "enum": [
+            "site",
+            "feed"
+          ]
+        },
+        "firstItems": {
+          "description": "Flux : éléments pris au premier passage, les plus récents ; null pour une copie.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "feed": {
+          "description": "Flux : dernier passage fini (éléments nouveaux pris, erreur, heure) ; null pour une copie.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "found": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "checkedAt": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "found",
+                "error",
+                "checkedAt"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "nextRunAt": {
           "type": [
             "integer",
@@ -1437,6 +1490,9 @@
         "queueId",
         "schedule",
         "newOnly",
+        "kind",
+        "firstItems",
+        "feed",
         "nextRunAt",
         "taskId",
         "lastRunAt",

@@ -10,7 +10,7 @@ use tokio::time::timeout;
 use crate::net::Client;
 use crate::schedule::{LocalNow, Zone};
 use crate::scheduler::{Config, DISK_RECHECK, Engine, EngineError, Planning};
-use crate::store::projects::{ProjectSpec, Schedule};
+use crate::store::projects::{DEFAULT_FEED_FIRST, ProjectKind, ProjectSpec, Schedule};
 use crate::store::site::{Filters, Settings};
 use crate::store::tasks::TaskState;
 use crate::testing::{Pace, Server, reply, serve_paced};
@@ -28,6 +28,7 @@ fn at(day: i64, h: i64, m: i64) -> i64 {
 static CLOCK_A: AtomicI64 = AtomicI64::new(0);
 static CLOCK_B: AtomicI64 = AtomicI64::new(0);
 static CLOCK_C: AtomicI64 = AtomicI64::new(0);
+static CLOCK_D: AtomicI64 = AtomicI64::new(0);
 
 fn fixed(ms: i64) -> LocalNow {
     LocalNow {
@@ -47,6 +48,10 @@ fn clock_b(_: &Connection) -> LocalNow {
 
 fn clock_c(_: &Connection) -> LocalNow {
     fixed(CLOCK_C.load(Ordering::SeqCst))
+}
+
+fn clock_d(_: &Connection) -> LocalNow {
+    fixed(CLOCK_D.load(Ordering::SeqCst))
 }
 
 fn engine(dir: &Path, clock: fn(&Connection) -> LocalNow) -> Engine {
@@ -119,6 +124,8 @@ fn spec(name: &str, server: &Server, dest: &Path) -> ProjectSpec {
         queue_id: None,
         schedule: None,
         new_only: false,
+        kind: ProjectKind::Site,
+        feed_first: DEFAULT_FEED_FIRST,
     }
 }
 
@@ -177,7 +184,7 @@ async fn a_project_is_saved_run_and_updated_in_place() {
     bad.settings.depth = 9;
     assert!(engine.set_project(None, bad).await.is_err());
 
-    let task_id = engine.run_project(&id).await.unwrap();
+    let task_id = engine.run_project(&id).await.unwrap().unwrap();
     // Sa copie tourne : un second lancement est refusé.
     assert!(matches!(
         engine.run_project(&id).await,
@@ -197,7 +204,7 @@ async fn a_project_is_saved_run_and_updated_in_place() {
 
     // Relancé : la même tâche, mise à jour sur place.
     CLOCK_A.store(at(0, 13, 0), Ordering::SeqCst);
-    assert_eq!(engine.run_project(&id).await.unwrap(), task_id);
+    assert_eq!(engine.run_project(&id).await.unwrap().unwrap(), task_id);
     let again = finished(&engine, &task_id).await;
     assert_eq!(again.state, TaskState::Completed);
     assert_eq!(again.file_name, task.file_name, "même dossier");
@@ -207,7 +214,7 @@ async fn a_project_is_saved_run_and_updated_in_place() {
     let mut moved = spec("Docs", &server, dir.path());
     moved.page_url = server.url("/?autre");
     engine.set_project(Some(id.clone()), moved).await.unwrap();
-    let other = engine.run_project(&id).await.unwrap();
+    let other = engine.run_project(&id).await.unwrap().unwrap();
     assert_ne!(other, task_id);
     finished(&engine, &other).await;
 
@@ -286,7 +293,7 @@ async fn a_missed_run_happens_once_and_a_busy_project_skips_its_turn() {
         )
         .await
         .unwrap();
-    let task_id = engine.run_project(&daily).await.unwrap();
+    let task_id = engine.run_project(&daily).await.unwrap().unwrap();
     CLOCK_B.store(at(1, 10, 31), Ordering::SeqCst);
     let skipped = timeout(WAIT, async {
         loop {
@@ -413,7 +420,7 @@ async fn a_watched_page_runs_every_n_minutes_and_takes_only_new_files() {
     std::fs::remove_file(root.join("doc.pdf")).unwrap();
     WATCHED_NEW.store(true, Ordering::SeqCst);
     CLOCK_C.store(at(0, 13, 30), Ordering::SeqCst);
-    assert_eq!(engine.run_project(&id).await.unwrap(), task_id);
+    assert_eq!(engine.run_project(&id).await.unwrap().unwrap(), task_id);
     assert_eq!(project(&engine, &id).await.next_run_at, Some(at(0, 14, 30)));
     let again = finished(&engine, &task_id).await;
     assert_eq!(
@@ -428,5 +435,223 @@ async fn a_watched_page_runs_every_n_minutes_and_takes_only_new_files() {
     );
     assert!(!root.join("doc.pdf").exists(), "jamais retéléchargé");
     assert_eq!(WATCHED_DOC.load(Ordering::SeqCst), hits, "jamais redemandé");
+    crate::testing::stop(&engine).await;
+}
+
+/// Le flux de test : `/blog` l'annonce ; `/rss.xml` donne les épisodes 1 à `FEED_EPISODES`
+/// (le plus récent d'abord), son `ETag` change avec leur nombre, `304` quand il n'a pas
+/// changé ; `FEED_FAIL` le fait répondre `500`. L'épisode 6 joint aussi une vidéo.
+static FEED_EPISODES: AtomicUsize = AtomicUsize::new(7);
+static FEED_FAIL: AtomicBool = AtomicBool::new(false);
+
+fn feed_site() -> Server {
+    serve_paced(
+        |r| {
+            let count = FEED_EPISODES.load(Ordering::SeqCst);
+            let etag = format!("\"v{count}\"");
+            let (kind, body): (&str, Vec<u8>) = match r.path.as_str() {
+                "/blog" => (
+                    "text/html",
+                    br#"<html><head><link rel="alternate" type="application/rss+xml" href="/rss.xml"></head></html>"#
+                        .to_vec(),
+                ),
+                "/rss.xml" if FEED_FAIL.load(Ordering::SeqCst) => {
+                    return reply("500 Internal Server Error", &[("Content-Length", "0")], b"");
+                }
+                "/rss.xml" if r.header("If-None-Match") == Some(etag.as_str()) => {
+                    return reply("304 Not Modified", &[("ETag", &etag)], b"");
+                }
+                "/rss.xml" => {
+                    let items: String = (1..=count)
+                        .rev()
+                        .map(|n| {
+                            let video = if n == 6 {
+                                r#"<media:content url="/ep6.mp4" type="video/mp4"/>"#
+                            } else {
+                                ""
+                            };
+                            format!(
+                                r#"<item><title>Épisode {n}</title><guid>ep-{n}</guid>
+<pubDate>Mon, {n:02} Nov 2026 10:00:00 GMT</pubDate>
+<enclosure url="/ep{n}.mp3" length="100" type="audio/mpeg"/>{video}</item>"#
+                            )
+                        })
+                        .collect();
+                    let doc = format!(
+                        r#"<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Podcast</title>{items}</channel></rss>"#
+                    );
+                    return reply(
+                        "200 OK",
+                        &[
+                            ("Content-Type", "application/rss+xml"),
+                            ("ETag", &etag),
+                            ("Content-Length", &doc.len().to_string()),
+                        ],
+                        doc.as_bytes(),
+                    );
+                }
+                path if path.starts_with("/ep") => {
+                    ("audio/mpeg", path.as_bytes().repeat(10))
+                }
+                _ => return reply("404 Not Found", &[("Content-Length", "0")], b""),
+            };
+            reply(
+                "200 OK",
+                &[
+                    ("Content-Type", kind),
+                    ("Content-Length", &body.len().to_string()),
+                ],
+                &body,
+            )
+        },
+        None,
+    )
+}
+
+/// Le projet après son passage fini à `checked_at`.
+async fn feed_pass(engine: &Engine, id: &str, checked_at: i64) -> crate::store::projects::Project {
+    timeout(WAIT, async {
+        loop {
+            let p = project(engine, id).await;
+            if p.feed.checked_at == Some(checked_at) {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("passage du flux")
+}
+
+/// Les tâches terminées, par nom de fichier, quand il y en a `count`.
+async fn feed_files(engine: &Engine, count: usize) -> Vec<crate::store::tasks::TaskRow> {
+    timeout(WAIT, async {
+        loop {
+            let mut tasks = engine.snapshot().await.unwrap().tasks;
+            if tasks.len() == count && tasks.iter().all(|t| t.state == TaskState::Completed) {
+                tasks.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+                return tasks;
+            }
+            assert!(tasks.len() <= count, "trop de tâches : {}", tasks.len());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("fichiers du flux")
+}
+
+/// Flux (F-47, SPEC §7.23, décisions du 2026-12-04) : la page annonce son flux, suivi et
+/// gardé ; le premier passage prend les N plus récents, les suivants seulement les
+/// nouveaux, en tâches ordinaires nommées « date titre.ext » dans un sous-dossier au nom du
+/// projet ; les filtres limitent les pièces jointes ; un flux inchangé (`304`) ne prend
+/// rien ; une erreur se garde jusqu'au passage suivant.
+#[tokio::test]
+async fn a_feed_takes_its_latest_items_then_only_new_ones() {
+    let clock = at(0, 12, 0);
+    CLOCK_D.store(clock, Ordering::SeqCst);
+    let server = feed_site();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), clock_d);
+    let feed = |first| ProjectSpec {
+        page_url: server.url("/blog"),
+        filters: Filters {
+            extensions: vec!["mp3".into()],
+            ..Filters::default()
+        },
+        kind: ProjectKind::Feed,
+        feed_first: first,
+        ..spec("Podcast", &server, dir.path())
+    };
+    let refused = engine.set_project(None, feed(101)).await;
+    assert!(
+        matches!(refused, Err(EngineError::BadRequest(_))),
+        "{refused:?}"
+    );
+    let copy = ProjectSpec {
+        copy_site: true,
+        ..feed(3)
+    };
+    let refused = engine.set_project(None, copy).await;
+    assert!(
+        matches!(refused, Err(EngineError::BadRequest(_))),
+        "{refused:?}"
+    );
+    let id = engine.set_project(None, feed(3)).await.unwrap();
+
+    // Premier passage : la page annonce le flux ; les 3 plus récents, en mp3 seulement.
+    assert_eq!(
+        engine.run_project(&id).await.unwrap(),
+        None,
+        "pas de tâche à lui"
+    );
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(
+        p.spec.page_url,
+        server.url("/rss.xml"),
+        "le flux annoncé, gardé"
+    );
+    assert_eq!((p.feed.found, p.feed.error.as_deref()), (Some(3), None));
+    assert_eq!(p.feed.etag.as_deref(), Some("\"v7\""));
+    assert_eq!(p.task_id, None);
+    assert_eq!(p.last_run_at, Some(clock));
+    let tasks = feed_files(&engine, 3).await;
+    let names: Vec<&str> = tasks
+        .iter()
+        .filter_map(|t| t.file_name.as_deref())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "2026-11-05 Épisode 5.mp3",
+            "2026-11-06 Épisode 6.mp3",
+            "2026-11-07 Épisode 7.mp3"
+        ]
+    );
+    let folder = dir.path().join("Podcast");
+    assert_eq!(
+        std::fs::read(folder.join("2026-11-07 Épisode 7.mp3")).unwrap(),
+        b"/ep7.mp3".repeat(10)
+    );
+
+    // Inchangé : `304`, rien de pris.
+    let clock = at(0, 13, 0);
+    CLOCK_D.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(p.feed.found, Some(0));
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|r| r.path == "/rss.xml" && r.header("If-None-Match") == Some("\"v7\"")),
+        "lecture conditionnelle"
+    );
+
+    // Un nouvel épisode : lui seul ; les anciens (1 à 4) ne sont jamais pris.
+    FEED_EPISODES.store(8, Ordering::SeqCst);
+    let clock = at(0, 14, 0);
+    CLOCK_D.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(p.feed.found, Some(1));
+    let tasks = feed_files(&engine, 4).await;
+    assert_eq!(
+        tasks.last().unwrap().file_name.as_deref(),
+        Some("2026-11-08 Épisode 8.mp3")
+    );
+    let asked: Vec<String> = server.requests().into_iter().map(|r| r.path).collect();
+    for never in ["/ep1.mp3", "/ep4.mp3", "/ep6.mp4"] {
+        assert!(!asked.iter().any(|p| p == never), "{never} demandé");
+    }
+
+    // En erreur : gardée, sans rien prendre ; le passage suivant repart.
+    FEED_FAIL.store(true, Ordering::SeqCst);
+    let clock = at(0, 15, 0);
+    CLOCK_D.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(p.feed.found, Some(0));
+    assert_eq!(p.feed.error.as_deref(), Some("le serveur a répondu 500"));
+    assert_eq!(p.feed.etag.as_deref(), Some("\"v8\""), "validateurs gardés");
     crate::testing::stop(&engine).await;
 }

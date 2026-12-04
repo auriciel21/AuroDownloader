@@ -438,6 +438,10 @@ pub struct ProjectOptions<'a> {
     pub every: Option<u32>,
     /// Nouveaux fichiers seulement (F-47).
     pub new_only: bool,
+    /// Flux RSS, Atom ou podcast (F-47).
+    pub feed: bool,
+    /// Flux : éléments pris au premier passage ; `None` : 5, la valeur du moteur.
+    pub first: Option<u32>,
     pub replace: bool,
 }
 
@@ -495,7 +499,9 @@ fn project_days_text(days: &[Value]) -> String {
 
 /// Un projet, sur trois lignes.
 fn project_lines(p: &Value) -> String {
-    let mode = if p["copySite"] == true {
+    let mode = if p["kind"] == "feed" {
+        "flux"
+    } else if p["copySite"] == true {
         "copie du site"
     } else if p["newOnly"] == true {
         "nouveaux fichiers seulement"
@@ -533,11 +539,25 @@ fn project_lines(p: &Value) -> String {
             local_time(Some(at))
         ));
     }
+    if p["kind"] == "feed" {
+        last.push_str(&format!(" ; {}", feed_text(&p["feed"])));
+    }
     format!(
         "{}  ({mode})  {}\n  {schedule}\n  {last}",
         p["name"].as_str().unwrap_or("?"),
         p["pageUrl"].as_str().unwrap_or("?")
     )
+}
+
+/// Le dernier passage d'un flux, en clair.
+fn feed_text(feed: &Value) -> String {
+    match (feed["found"].as_u64(), feed["error"].as_str()) {
+        (_, Some(error)) => format!("dernier passage en erreur : {error}"),
+        (Some(0), None) => "rien de nouveau au dernier passage".to_owned(),
+        (Some(1), None) => "1 élément nouveau au dernier passage".to_owned(),
+        (Some(n), None) => format!("{n} éléments nouveaux au dernier passage"),
+        (None, None) => "jamais lu".to_owned(),
+    }
 }
 
 /// Les projets enregistrés.
@@ -584,6 +604,12 @@ pub async fn project_add(rpc: &mut Rpc, opts: &ProjectOptions<'_>) -> Result<()>
         },
         "newOnly": opts.new_only,
     });
+    if opts.feed {
+        params["kind"] = json!("feed");
+        if let Some(first) = opts.first {
+            params["firstItems"] = json!(first);
+        }
+    }
     if let Some(pages) = opts.crawl.max_pages {
         params["maxPages"] = json!(pages);
     }
@@ -615,15 +641,46 @@ pub async fn project_add(rpc: &mut Rpc, opts: &ProjectOptions<'_>) -> Result<()>
     Ok(())
 }
 
-/// Lance un projet ; rend sa tâche.
-pub async fn project_run(rpc: &mut Rpc, which: &str) -> Result<String> {
-    let id = project_id(rpc, which).await?;
-    let task = rpc.call("project.run", json!({"projectId": id})).await?;
-    task["taskId"]
-        .as_str()
-        .map(str::to_owned)
-        .context("réponse sans tâche")
+/// Lance un projet ; rend sa tâche. Un flux n'en a pas : sa lecture est annoncée, et
+/// attendue avec `wait` (son bilan affiché ; une erreur de lecture en est une).
+pub async fn project_run(rpc: &mut Rpc, which: &str, wait: bool) -> Result<Option<String>> {
+    let project = find_project(rpc, which)
+        .await?
+        .with_context(|| format!("projet inconnu : {which} (auro project list)"))?;
+    let id = project["projectId"].as_str().unwrap_or_default().to_owned();
+    let before = project["feed"]["checkedAt"].as_i64();
+    let started = rpc.call("project.run", json!({"projectId": id})).await?;
+    if let Some(task) = started["taskId"].as_str() {
+        return Ok(Some(task.to_owned()));
+    }
+    println!("Lecture du flux lancée.");
+    if !wait {
+        println!("Son résultat : auro project list");
+        return Ok(None);
+    }
+    let deadline = std::time::Instant::now() + FEED_WAIT;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if let Some(p) = find_project(rpc, &id).await?
+            && p["feed"]["checkedAt"].as_i64() != before
+        {
+            if let Some(error) = p["feed"]["error"].as_str() {
+                bail!("flux non lu : {error}");
+            }
+            println!(
+                "{} ; pour suivre les fichiers : auro watch",
+                feed_text(&p["feed"])
+            );
+            return Ok(None);
+        }
+        if std::time::Instant::now() > deadline {
+            bail!("flux toujours en lecture après {} s", FEED_WAIT.as_secs());
+        }
+    }
 }
+
+/// Attente de la lecture d'un flux (`auro project run --wait`), au plus.
+const FEED_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Supprime un projet ; sa tâche et ses fichiers restent.
 pub async fn project_remove(rpc: &mut Rpc, which: &str) -> Result<()> {
@@ -767,11 +824,14 @@ pub async fn get(target: &Target, new: NewTask<'_>) -> Result<()> {
             println!("Tâche {id}");
             vec![id]
         }
-        NewTask::Project(which) => {
-            let id = project_run(&mut rpc, which).await?;
-            println!("Tâche {id}");
-            vec![id]
-        }
+        NewTask::Project(which) => match project_run(&mut rpc, which, true).await? {
+            Some(id) => {
+                println!("Tâche {id}");
+                vec![id]
+            }
+            // Un flux : sa lecture attendue, ses fichiers sont des tâches ordinaires.
+            None => return Ok(()),
+        },
     };
     follow.targets.extend(ids.iter().cloned());
     follow.refresh(&mut rpc).await?;
@@ -3104,6 +3164,24 @@ Inchangées : 5"
         assert_eq!(
             project_days_text(&(1..=7).map(|d| json!(d)).collect::<Vec<_>>()),
             "chaque jour"
+        );
+        let feed = |found: Value, error: Value| {
+            project_lines(&json!({"name": "Podcast", "pageUrl": "u", "kind": "feed",
+                                  "copySite": false, "schedule": {"every": 60},
+                                  "nextRunAt": null, "taskId": null,
+                                  "feed": {"found": found, "error": error, "checkedAt": 1}}))
+        };
+        let lines = feed(json!(3), Value::Null);
+        assert!(lines.contains("(flux)"), "{lines}");
+        assert!(
+            lines.contains("3 éléments nouveaux au dernier passage"),
+            "{lines}"
+        );
+        assert!(feed(json!(0), Value::Null).contains("rien de nouveau"));
+        assert!(feed(Value::Null, Value::Null).contains("jamais lu"));
+        assert!(
+            feed(json!(0), json!("le serveur a répondu 500"))
+                .contains("dernier passage en erreur : le serveur a répondu 500")
         );
     }
 

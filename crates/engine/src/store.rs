@@ -214,6 +214,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0026_watch.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 27,
+        name: "feeds",
+        sql: include_str!("../migrations/0027_feeds.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
@@ -557,8 +563,9 @@ pub fn now_ms() -> i64 {
 pub(crate) mod tests {
     use super::*;
 
-    const EXPECTED_TABLES: [&str; 27] = [
+    const EXPECTED_TABLES: [&str; 28] = [
         "event_log",
+        "feed_items",
         "file_moves",
         "history",
         "history_tags",
@@ -629,7 +636,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn migrations_create_the_27_tables_of_the_spec() {
+    fn migrations_create_the_28_tables_of_the_spec() {
         let conn = open_in_memory().unwrap();
         assert_eq!(table_names(&conn), EXPECTED_TABLES);
         assert_eq!(current_version(&conn).unwrap(), latest());
@@ -748,7 +755,12 @@ pub(crate) mod tests {
         let conn = open(&path).unwrap();
         assert_eq!(current_version(&conn).unwrap(), latest());
         assert!(dir.path().join("auro.db.bak-v24").exists());
-        assert_eq!(rows_of_every_table(&conn), before_rows);
+        // Tables venues après la 25 (vides) : `feed_items` (migration 27).
+        let after_rows: Vec<_> = rows_of_every_table(&conn)
+            .into_iter()
+            .filter(|(t, _)| t != "feed_items")
+            .collect();
+        assert_eq!(after_rows, before_rows);
         assert_eq!(task_indexes(&conn), before_indexes);
         let broken: i64 = conn
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
@@ -824,6 +836,64 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn migration_27_makes_projects_copies_and_keeps_the_items_of_a_feed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..26]).unwrap();
+            conn.execute_batch(
+                "INSERT INTO projects (id, name, page_url, depth, max_pages, max_bytes,
+                                       schedule_every, created_at, updated_at)
+                 VALUES ('p1', 'Docs', 'https://exemple.org/', 1, 200, 1000, 60, 0, 0);",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        assert_eq!(current_version(&conn).unwrap(), latest());
+        let row: (String, Option<i64>, Option<i64>) = conn
+            .query_row(
+                "SELECT kind, feed_first, feed_found FROM projects",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("site".into(), None, None), "une copie, comme avant");
+        for (first, ok) in [(-1, false), (0, true), (100, true), (101, false)] {
+            let set = conn.execute(
+                "UPDATE projects SET kind = 'feed', feed_first = ?1",
+                [first],
+            );
+            assert_eq!(set.is_ok(), ok, "{first}");
+        }
+        assert!(
+            conn.execute("UPDATE projects SET kind = 'autre'", [])
+                .is_err()
+        );
+        conn.execute(
+            "INSERT INTO feed_items (project_id, item_key, seen_at, taken)
+             VALUES ('p1', 'ep-1', 0, 1)",
+            [],
+        )
+        .unwrap();
+        assert!(
+            conn.execute(
+                "INSERT INTO feed_items (project_id, item_key, seen_at, taken)
+                 VALUES ('inconnu', 'ep-1', 0, 1)",
+                [],
+            )
+            .is_err(),
+            "d'un projet qui existe"
+        );
+        conn.execute("DELETE FROM projects", []).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM feed_items", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "les éléments vus partent avec leur projet");
+    }
+
     /// Migration 18 (SPEC §7.18 ter) : `tasks` refaite pour la sorte `site` sur une base
     /// remplie. Toutes ses lignes et celles qui la référencent restent, avec leurs valeurs ;
     /// ses index aussi ; les clés étrangères sont rétablies et toujours appliquées.
@@ -856,7 +926,7 @@ pub(crate) mod tests {
             .filter(|(t, _)| {
                 !matches!(
                     t.as_str(),
-                    "site_jobs" | "site_items" | "projects" | "history_tags"
+                    "site_jobs" | "site_items" | "projects" | "history_tags" | "feed_items"
                 )
             })
             .collect();

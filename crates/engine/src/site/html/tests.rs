@@ -233,3 +233,32 @@ proptest! {
         prop_assert_eq!(String::from_utf8(out).unwrap(), expected);
     }
 }
+
+#[test]
+fn the_feed_a_page_announces() {
+    let feed = |html: &str| announced_feed(html.as_bytes(), &page()).map(|u| u.to_string());
+    assert_eq!(
+        feed(
+            r#"<html><head><!-- <link rel="alternate" type="application/rss+xml" href="/faux.xml"> -->
+<script>var s = '<link rel="alternate" type="application/rss+xml" href="/script.xml">';</script>
+<link rel="stylesheet" href="s.css">
+<link rel="alternate" hreflang="en" href="/en/">
+<LINK REL="Alternate" TYPE="application/atom+xml" HREF="atom.xml?a=1&amp;b=2">
+<link rel="alternate" type="application/rss+xml" href="/rss.xml">"#
+        ),
+        Some("https://exemple.org/doc/atom.xml?a=1&b=2".into()),
+        "le premier, hors commentaires et scripts"
+    );
+    assert_eq!(
+        feed(
+            r#"<base href="https://cdn.exemple.org/x/"><base href="/ignorée/">
+<link rel="alternate" type="application/rss+xml; charset=utf-8" href="flux">"#
+        ),
+        Some("https://cdn.exemple.org/x/flux".into())
+    );
+    assert_eq!(
+        feed(r#"<link rel="alternate" type="application/rss+xml" href="javascript:x">"#),
+        None
+    );
+    assert_eq!(feed("<p>rien</p>"), None);
+}

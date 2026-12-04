@@ -763,7 +763,8 @@ enum ProjectAction {
     /// filtre). Un nom déjà pris est refusé, sauf avec --replace
     Add(Box<ProjectArgs>),
     /// Lance un projet (nom ou identifiant) : sa copie mise à jour sur place, reprise ou
-    /// créée ; avec --wait, la suit jusqu'à la fin (Ctrl-C la met en pause)
+    /// créée ; avec --wait, la suit jusqu'à la fin (Ctrl-C la met en pause). Un flux est lu
+    /// en arrière-plan ; avec --wait, attend la fin de sa lecture
     Run {
         project: String,
         #[arg(long)]
@@ -846,6 +847,16 @@ struct ProjectArgs {
     /// jamais redemandé, même changé sur le site (surveiller une page)
     #[arg(long, conflicts_with = "copy")]
     new_only: bool,
+    /// Flux RSS, Atom ou podcast : chaque fichier de ses éléments nouveaux (pièces jointes,
+    /// sinon lien gardé par -e) devient une tâche, « date titre.ext », dans un sous-dossier
+    /// au nom du projet ; une page qui annonce son flux est suivie
+    #[arg(long, conflicts_with_all = ["copy", "tree", "new_only"])]
+    feed: bool,
+    /// Flux : éléments pris au premier passage, les plus récents (0 à 100, 5 par défaut) ;
+    /// ensuite, seulement les nouveaux
+    #[arg(long, value_name = "N", requires = "feed",
+          value_parser = clap::value_parser!(u32).range(0..=100))]
+    first: Option<u32>,
     /// Remplacer le projet de ce nom (sa tâche et ses lancements restent)
     #[arg(long)]
     replace: bool,
@@ -1736,6 +1747,8 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             days,
                             every,
                             new_only,
+                            feed,
+                            first,
                             replace,
                         } = *args;
                         let opts = remote::ProjectOptions {
@@ -1764,13 +1777,16 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             days: days.map(|d| d.0).unwrap_or_default(),
                             every,
                             new_only,
+                            feed,
+                            first,
                             replace,
                         };
                         remote::project_add(&mut rpc, &opts).await
                     }
                     ProjectAction::Run { project, .. } => {
-                        let task = remote::project_run(&mut rpc, &project).await?;
-                        println!("Tâche {task} ; pour la suivre : auro watch");
+                        if let Some(task) = remote::project_run(&mut rpc, &project, false).await? {
+                            println!("Tâche {task} ; pour la suivre : auro watch");
+                        }
                         Ok(())
                     }
                     ProjectAction::Remove { project } => {

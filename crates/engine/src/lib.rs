@@ -11,6 +11,7 @@
 //! Torrent, média, post-traitement et plugins arriveront avec leurs phases.
 
 pub mod claims;
+pub mod feed;
 pub mod io;
 pub mod launch;
 pub mod limit;
