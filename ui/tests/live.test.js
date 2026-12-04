@@ -1242,7 +1242,8 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     assert.equal($("l-filters").hidden, false, "les filtres, sans liens analysés");
     assert.equal($("l-site").checked, false);
     assert.equal($("l-tree").checked, true);
-    assert.equal($("l-p-scheduled").checked, true);
+    assert.equal($("l-p-at").checked, true);
+    assert.equal($("l-p-every").disabled, true, "intervalle non choisi");
     assert.equal($("l-p-time").value, "03:30");
     assert.deepEqual([...$("l-p-days").querySelectorAll("input:checked")].map((b) => b.value), ["1", "2", "3", "4", "5"]);
     assert.equal($("l-p-run").checked, false);
@@ -1268,7 +1269,7 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
       projectId: "p1", name: "Docs 2", pageUrl: "https://exemple.org/docs/", depth: 2, maxPages: 200, exclude: "",
       sameFolder: false, ignoreRobots: false,
       filters: { extensions: ["pdf"], regex: null, minSize: MIB, maxSize: null },
-      copySite: false, keepTree: true, schedule: { time: "03:30", days: [1, 2, 3, 4, 5] },
+      copySite: false, keepTree: true, schedule: { time: "03:30", days: [1, 2, 3, 4, 5] }, newOnly: false,
       destDir: "/home/essai/Docs", maxBytes: 1024 * MIB,
     }]);
     assert.equal(sent.length, 0, "pas de lancement : « Lancer maintenant » décoché");
@@ -1310,8 +1311,8 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     assert.equal($("l-p-run").checked, true);
     assert.equal($("l-p-back").hidden, false);
     assert.equal($("l-p-time").disabled, true, "programme décoché");
-    $("l-p-scheduled").checked = true;
-    $("l-p-scheduled").dispatchEvent(new window.Event("change"));
+    $("l-p-at").checked = true;
+    $("l-p-at").dispatchEvent(new window.Event("change"));
     assert.equal($("l-p-time").disabled, false);
     $("l-p-days").querySelectorAll("input").forEach((b) => { b.checked = false; });
     $("l-p-save").click();
@@ -1320,7 +1321,7 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
       name: "exemple.org", pageUrl: "https://exemple.org/docs/", depth: 1, maxPages: 200,
       exclude: "(?i)logout|signout|deconnexion|déconnexion|[?&;]C=[NMSD][;&]O=[AD]", sameFolder: false, ignoreRobots: false,
       filters: { extensions: [], regex: null, minSize: null, maxSize: null },
-      copySite: false, keepTree: false, schedule: { time: "03:00", days: [] },
+      copySite: false, keepTree: false, schedule: { time: "03:00", days: [] }, newOnly: false,
     }]);
     assert.deepEqual(sent.shift(), ["project.run", { projectId: "neuf" }]);
     assert.equal($("links-dialog").open, false);
@@ -1332,6 +1333,147 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     $("l-depth").value = "1";
     await closeAll();
     notify("task.removed", { taskId: "projtache" });
+    await settle();
+  }
+});
+
+test("flux et surveillance : « Nouveau flux… », « Modifier » un flux, intervalle, « Surveiller cette page… »", async () => {
+  await closeAll();
+  const document = window.document;
+  const $ = (id) => document.getElementById(id);
+  listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl", "site", "projects"], scope: "admin" } } });
+  await settle();
+  rev = 1;
+  const sent = [];
+  for (const method of ["project.set", "project.run"]) {
+    ENGINE[method] = (params) => {
+      sent.push([method, params]);
+      return method === "project.set" ? { projectId: params.projectId ?? "neuf" } : {};
+    };
+  }
+  const podcast = {
+    projectId: "f1", name: "Podcast", kind: "feed", firstItems: 3, pageUrl: "https://exemple.org/flux.xml",
+    depth: 1, maxPages: 200, maxBytes: 1024 * MIB, exclude: null, sameFolder: false, ignoreRobots: false,
+    filters: { extensions: ["mp3"], regex: "episode", minSize: null, maxSize: null },
+    copySite: false, keepTree: false, newOnly: false, destDir: "/home/essai/Podcasts", queueId: null,
+    schedule: { every: 120 }, nextRunAt: NOW + 3600_000, taskId: null, lastRunAt: NOW - 60_000, lastSkippedAt: null,
+    publicOnly: false, feed: { found: 2, error: null, checkedAt: NOW - 30_000 },
+  };
+  try {
+    // Un flux : sa sorte, son programme et sa dernière lecture dans le tableau.
+    notify("project.updated", { projectId: "f1", project: podcast });
+    await settle();
+    $("tb-projects").click();
+    await settle();
+    const cells = [...$("pj-table").tBodies[0].rows[0].cells].map((c) => c.textContent);
+    assert.equal(cells[1], "Flux : https://exemple.org/flux.xml");
+    assert.match(cells[2], /^Toutes les /);
+    assert.match(cells[4], / — 2 élément\(s\) nouveau\(x\)$/);
+    assert.equal($("pj-feed").disabled, false);
+
+    // « Modifier » un flux : la boîte « Flux », remplie ; « Projets » se ferme.
+    $("pj-table").querySelector('button[data-action="edit"]').click();
+    await settle();
+    assert.equal($("projects-dialog").open, false);
+    assert.ok($("feed-dialog").open);
+    assert.equal($("feed-title").textContent, "Modifier le flux");
+    assert.equal(document.activeElement, $("fd-name"));
+    assert.equal($("fd-name").value, "Podcast");
+    assert.equal($("fd-url").value, "https://exemple.org/flux.xml");
+    assert.equal($("fd-first").value, "3");
+    assert.equal($("fd-ext").value, "mp3");
+    assert.equal($("fd-interval").checked, true);
+    assert.equal($("fd-every").value, "2");
+    assert.equal($("fd-unit").value, "hours");
+    assert.equal($("fd-time").disabled, true, "heure fixe non choisie");
+    assert.equal($("fd-run").checked, false);
+    assert.equal($("fd-dest").textContent, "/home/essai/Podcasts");
+    assert.deepEqual(await audit($("feed-dialog")), []);
+
+    // Un intervalle trop court : refusé, lié au champ, qui prend le focus ; rien d'envoyé.
+    $("fd-every").value = "10";
+    $("fd-unit").value = "minutes";
+    $("fd-save").click();
+    await settle();
+    assert.equal(sent.length, 0);
+    assert.equal(document.activeElement, $("fd-every"));
+    assert.equal($("fd-every").getAttribute("aria-invalid"), "true");
+    assertAlertIn($("feed-dialog"), /Intervalle refusé : de 15 minutes à 7 jours/);
+
+    // Enregistré : ce que la boîte montre, et ce qu'elle garde (dossier, expression).
+    $("fd-every").value = "30";
+    $("fd-save").click();
+    await settle();
+    assert.deepEqual(sent.pop(), ["project.set", {
+      name: "Podcast", kind: "feed", pageUrl: "https://exemple.org/flux.xml", firstItems: 3,
+      filters: { extensions: ["mp3"], regex: "episode", minSize: null, maxSize: null },
+      copySite: false, schedule: { every: 30 }, projectId: "f1", destDir: "/home/essai/Podcasts",
+    }]);
+    assert.equal(sent.length, 0, "pas de lecture : « Lire maintenant » décoché");
+    assert.equal($("feed-dialog").open, false);
+    assert.ok($("projects-dialog").open, "« Projets » rouverte");
+
+    // « Nouveau flux… » : lu toutes les heures, et tout de suite.
+    $("pj-feed").click();
+    await settle();
+    assert.ok($("feed-dialog").open);
+    assert.equal($("feed-title").textContent, "Nouveau flux");
+    assert.equal(document.activeElement, $("fd-url"));
+    assert.equal($("fd-interval").checked, true);
+    assert.equal($("fd-every").value, "1");
+    assert.equal($("fd-unit").value, "hours");
+    assert.equal($("fd-first").value, "5");
+    assert.equal($("fd-run").checked, true);
+    $("fd-url").value = "https://exemple.org/blog/";
+    $("fd-name").value = "Blog";
+    $("fd-save").click();
+    await settle();
+    assert.deepEqual(sent.shift(), ["project.set", {
+      name: "Blog", kind: "feed", pageUrl: "https://exemple.org/blog/", firstItems: 5,
+      filters: { extensions: [], regex: null, minSize: null, maxSize: null }, copySite: false, schedule: { every: 60 },
+    }]);
+    assert.deepEqual(sent.shift(), ["project.run", { projectId: "neuf" }]);
+    assert.ok($("projects-dialog").open);
+
+    // « Surveiller cette page… » : fichiers seuls, nouveaux seulement, toutes les heures.
+    await closeAll();
+    $("tb-links").click();
+    await settle();
+    $("l-source").value = "https://exemple.org/docs/";
+    $("l-ext").value = "pdf";
+    assert.equal($("l-watch").hidden, false);
+    $("l-watch").click();
+    await settle();
+    assert.equal($("l-project-box").hidden, false);
+    assert.equal($("l-p-new-only").checked, true);
+    assert.equal($("l-p-interval").checked, true);
+    assert.equal($("l-p-every").value, "1");
+    assert.equal($("l-p-unit").value, "hours");
+    assert.equal($("l-site").checked, false);
+    assert.equal($("l-p-new-only").disabled, false);
+    assert.deepEqual(await audit($("links-dialog")), []);
+    // Copier le site : « Nouveaux fichiers seulement » ne s'applique pas.
+    $("l-site").checked = true;
+    $("l-site").dispatchEvent(new window.Event("change"));
+    assert.equal($("l-p-new-only").disabled, true);
+    $("l-site").checked = false;
+    $("l-site").dispatchEvent(new window.Event("change"));
+    $("l-p-run").checked = false;
+    $("l-p-save").click();
+    await settle();
+    const [method, params] = sent.shift();
+    assert.equal(method, "project.set");
+    assert.deepEqual(params.schedule, { every: 60 });
+    assert.equal(params.newOnly, true);
+    assert.equal(params.copySite, false);
+    assert.deepEqual(params.filters.extensions, ["pdf"]);
+    assert.equal(sent.length, 0);
+  } finally {
+    for (const m of ["project.set", "project.run"]) delete ENGINE[m];
+    $("l-crawl").checked = false;
+    $("l-ext").value = "";
+    await closeAll();
+    notify("project.updated", { projectId: "f1", project: null });
     await settle();
   }
 });

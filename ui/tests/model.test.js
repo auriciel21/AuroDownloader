@@ -11,6 +11,7 @@ import {
   splitListen, joinListen, pageLink, isLoopbackUrl, qrUrls, qrPath, remoteSettled, plannedUrls,
   splitList, splitArgs, ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   isFileTransferUrl, sshServer, pendingKeyFor, blockedByHostKey, projectParams, projectFields, sizeField,
+  scheduleParams, scheduleFields, feedParams, feedFields, feedPass,
 } from "../src/model.js";
 
 const task = (id, state = "queued", extra = {}) => ({
@@ -854,7 +855,7 @@ test("exploration d'un site : modèles, paramètres et arborescence (SPEC 7.18 b
 const PROJECT_FIELDS = {
   name: " Docs ", source: "https://exemple.org/docs/", depth: "2", maxPages: "50", exclude: "(?i)logout",
   sameFolder: true, ignoreRobots: false, extensions: ".PDF, zip pdf", min: "1M", max: "", regex: "rapport",
-  copySite: false, keepTree: true, scheduled: true, time: "03:30", days: [5, 1, 3, 1],
+  copySite: false, keepTree: true, mode: "time", time: "03:30", days: [5, 1, 3, 1],
 };
 
 test("projets : les champs de la boîte « Liens » font les paramètres de project.set", () => {
@@ -862,12 +863,17 @@ test("projets : les champs de la boîte « Liens » font les paramètres de proj
     name: "Docs", pageUrl: "https://exemple.org/docs/", depth: 2, maxPages: 50, exclude: "(?i)logout",
     sameFolder: true, ignoreRobots: false,
     filters: { extensions: ["pdf", "zip"], regex: "rapport", minSize: 1024 * 1024, maxSize: null },
-    copySite: false, keepTree: true, schedule: { time: "03:30", days: [1, 3, 5] },
+    copySite: false, keepTree: true, schedule: { time: "03:30", days: [1, 3, 5] }, newOnly: false,
   } });
-  // Une copie garde toujours l'arborescence ; sans programme, à la main.
-  const copy = projectParams({ ...PROJECT_FIELDS, copySite: true, scheduled: false }).params;
+  // Une copie garde toujours l'arborescence ; sans programme, à la main ; « nouveaux
+  // seulement » ne vaut que pour des fichiers seuls.
+  const copy = projectParams({ ...PROJECT_FIELDS, copySite: true, mode: "manual", newOnly: true }).params;
   assert.equal(copy.keepTree, false);
   assert.equal(copy.schedule, null);
+  assert.equal(copy.newOnly, false);
+  const watched = projectParams({ ...PROJECT_FIELDS, mode: "every", every: "2", unit: "hours", newOnly: true }).params;
+  assert.deepEqual(watched.schedule, { every: 120 });
+  assert.equal(watched.newOnly, true);
   // Modifié : son identifiant, et ce que la boîte ne montre pas ; sous-dossier de la page.
   const kept = projectParams({ ...PROJECT_FIELDS, subDir: "a\\b" }, { projectId: "p1", destDir: "/d", queueId: null, maxBytes: 5 }).params;
   assert.equal(kept.projectId, "p1");
@@ -892,7 +898,8 @@ test("projets : champs refusés", () => {
   assert.equal(error({ regex: "(?i)rapport" }), undefined, "syntaxe du moteur");
   assert.equal(error({ time: "" }), "time");
   assert.equal(error({ time: "25:00" }), "time");
-  assert.equal(error({ scheduled: false, time: "" }), undefined);
+  assert.equal(error({ mode: "manual", time: "" }), undefined);
+  assert.equal(error({ mode: "every", every: "10", unit: "minutes" }), "every");
   assert.equal(error({ subDir: "a/../b" }), "subDir");
 });
 
@@ -907,8 +914,9 @@ test("projets : un projet enregistré remplit la boîte, et ses champs le redonn
   assert.equal(fields.extensions, "pdf, zip");
   assert.equal(fields.min, "3G");
   assert.equal(fields.max, "1500");
-  assert.equal(fields.scheduled, false);
+  assert.equal(fields.mode, "manual");
   assert.deepEqual(fields.days, [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(fields.newOnly, false);
   const back = projectParams(fields, project).params;
   assert.deepEqual(back.filters, project.filters);
   assert.equal(back.exclude, "");
@@ -916,6 +924,77 @@ test("projets : un projet enregistré remplit la boîte, et ses champs le redonn
   assert.equal(sizeField(null), "");
   assert.equal(sizeField(2048), "2K");
   assert.equal(sizeField(5 * 1024 ** 4), "5T");
+});
+
+// Surveillance et flux (F-47, étape 8.5c).
+test("programme : à la main, à heure fixe, à intervalle (15 minutes à 7 jours)", () => {
+  assert.deepEqual(scheduleParams({ mode: "manual", time: "" }), { schedule: null });
+  assert.deepEqual(scheduleParams({ mode: "time", time: "07:15:00", days: [7, 1, 1] }), { schedule: { time: "07:15", days: [1, 7] } });
+  assert.deepEqual(scheduleParams({ mode: "every", every: "15", unit: "minutes" }), { schedule: { every: 15 } });
+  assert.deepEqual(scheduleParams({ mode: "every", every: " 168 ", unit: "hours" }), { schedule: { every: 10080 } });
+  for (const [every, unit] of [["14", "minutes"], ["169", "hours"], ["0", "hours"], ["1.5", "hours"], ["", "hours"], ["-1", "minutes"]]) {
+    assert.deepEqual(scheduleParams({ mode: "every", every, unit }), { error: "every" }, `${every} ${unit}`);
+  }
+  // Un intervalle en heures rondes s'écrit en heures ; sinon en minutes.
+  assert.deepEqual(scheduleFields({ every: 120 }), { mode: "every", time: "03:00", days: [1, 2, 3, 4, 5, 6, 7], every: "2", unit: "hours" });
+  assert.equal(scheduleFields({ every: 90 }).every, "90");
+  assert.equal(scheduleFields({ every: 90 }).unit, "minutes");
+  assert.deepEqual(scheduleFields({ time: "03:30", days: [1] }).mode, "time");
+  // Sans programme : à la main, une heure proposée pour l'intervalle.
+  assert.deepEqual(scheduleFields(null), { mode: "manual", time: "03:00", days: [1, 2, 3, 4, 5, 6, 7], every: "1", unit: "hours" });
+  // Un projet à intervalle le reste quand on le modifie (il passait à l'heure fixe).
+  const project = { name: "Veille", pageUrl: "https://exemple.org/", depth: 1, maxPages: 200, filters: {}, schedule: { every: 45 }, newOnly: true };
+  const back = projectParams(projectFields(project)).params;
+  assert.deepEqual(back.schedule, { every: 45 });
+  assert.equal(back.newOnly, true);
+});
+
+test("flux : les champs de la boîte « Flux » font les paramètres de project.set", () => {
+  const fields = { name: " Podcast ", url: " https://exemple.org/flux.xml ", first: "3", extensions: "MP3, .ogg", mode: "every", every: "1", unit: "hours" };
+  assert.deepEqual(feedParams(fields), { params: {
+    name: "Podcast", kind: "feed", pageUrl: "https://exemple.org/flux.xml", firstItems: 3,
+    filters: { extensions: ["mp3", "ogg"], regex: null, minSize: null, maxSize: null },
+    copySite: false, schedule: { every: 60 },
+  } });
+  // Modifié : son identifiant, son dossier, et les filtres que la boîte ne montre pas.
+  const kept = feedParams({ ...fields, subDir: "Podcasts" }, {
+    projectId: "p2", destDir: "/d", queueId: null, filters: { extensions: ["mp3"], regex: "ep", minSize: 5, maxSize: null },
+  }).params;
+  assert.equal(kept.projectId, "p2");
+  assert.equal(kept.destDir, "/d");
+  assert.ok(!("queueId" in kept));
+  assert.deepEqual(kept.filters, { extensions: ["mp3", "ogg"], regex: "ep", minSize: 5, maxSize: null });
+  assert.equal(kept.subDir, "Podcasts");
+  const error = (extra) => feedParams({ ...fields, ...extra }).error;
+  assert.equal(error({ name: "" }), "name");
+  assert.equal(error({ url: "flux.xml" }), "url");
+  assert.equal(error({ url: "ftp://exemple.org/flux.xml" }), "url");
+  assert.equal(error({ url: "http://exemple.org" }), undefined);
+  assert.equal(error({ first: "101" }), "first");
+  assert.equal(error({ first: "-1" }), "first");
+  assert.equal(error({ first: "0" }), undefined);
+  assert.equal(error({ every: "5", unit: "minutes" }), "every");
+  assert.equal(error({ subDir: ".." }), "subDir");
+});
+
+test("flux : un nouveau flux est lu toutes les heures ; un flux enregistré remplit la boîte", () => {
+  assert.deepEqual(feedFields(null), {
+    name: "", url: "", first: "5", extensions: "", mode: "every", time: "03:00", days: [1, 2, 3, 4, 5, 6, 7], every: "1", unit: "hours",
+  });
+  const feed = { name: "Podcast", kind: "feed", pageUrl: "https://exemple.org/flux.xml", firstItems: 0, filters: { extensions: ["mp3"] }, schedule: null };
+  const fields = feedFields(feed);
+  assert.equal(fields.first, "0");
+  assert.equal(fields.extensions, "mp3");
+  assert.equal(fields.mode, "manual");
+  assert.deepEqual(feedParams(fields).params.schedule, null);
+});
+
+test("flux : dernière lecture, en cours, en échec ou ses éléments nouveaux", () => {
+  assert.equal(feedPass({ kind: "feed", lastRunAt: null, feed: null }), null);
+  assert.deepEqual(feedPass({ lastRunAt: 10, feed: null }), { reading: true });
+  assert.deepEqual(feedPass({ lastRunAt: 10, feed: { checkedAt: 5, found: 2, error: null } }), { reading: true });
+  assert.deepEqual(feedPass({ lastRunAt: 10, feed: { checkedAt: 12, found: 2, error: null } }), { found: 2 });
+  assert.deepEqual(feedPass({ lastRunAt: 10, feed: { checkedAt: 12, found: 0, error: "le serveur a répondu 404" } }), { error: "le serveur a répondu 404" });
 });
 
 test("projets : instantané, project.updated, mode de la copie d'un projet", () => {

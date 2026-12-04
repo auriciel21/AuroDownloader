@@ -13,7 +13,8 @@ import {
   subDirParts, scopeAllows, pastedToken, isToken, pluginCandidate, pluginLinkName,
   splitListen, joinListen, pageLink, isLoopbackUrl, qrUrls, qrPath, remoteSettled, plannedUrls,
   ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
-  pendingKeyFor, blockedByHostKey, projectParams, projectFields,
+  pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
+  feedPass,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -3544,9 +3545,10 @@ let projectsReturn = false;
 /// Annonce à faire une fois la boîte « Liens » fermée (et « Projets » rouverte).
 let linksNotice = "";
 
-/// Cases des jours du programme, cochées selon `days`.
-function projectDayBoxes(days) {
-  const box = $("l-p-days");
+/// Cases des jours du programme `prefix` (`l-p` : mode projet de la boîte « Liens », `fd` :
+/// boîte « Flux »), cochées selon `days`.
+function projectDayBoxes(days, prefix = "l-p") {
+  const box = $(`${prefix}-days`);
   const labels = [];
   for (let day = 1; day <= 7; day++) {
     const label = document.createElement("label");
@@ -3563,6 +3565,38 @@ function projectDayBoxes(days) {
     labels.push(label);
   }
   box.replaceChildren(box.querySelector("legend"), ...labels);
+}
+
+/// Remplit le programme `prefix` (champs de `scheduleFields`).
+function fillRunSchedule(prefix, f) {
+  const radio = { manual: "manual", time: "at", every: "interval" }[f.mode] ?? "manual";
+  $(`${prefix}-${radio}`).checked = true;
+  $(`${prefix}-time`).value = f.time;
+  projectDayBoxes(f.days, prefix);
+  $(`${prefix}-every`).value = f.every;
+  $(`${prefix}-unit`).value = f.unit;
+  syncRunSchedule(prefix);
+}
+
+/// Le programme `prefix` tel que ses champs le montrent, pour `scheduleParams`.
+function readRunSchedule(prefix) {
+  const mode = $(`${prefix}-at`).checked ? "time" : $(`${prefix}-interval`).checked ? "every" : "manual";
+  return {
+    mode,
+    time: $(`${prefix}-time`).value,
+    days: [...$(`${prefix}-days`).querySelectorAll("input:checked")].map((box) => Number(box.value)),
+    every: $(`${prefix}-every`).value,
+    unit: $(`${prefix}-unit`).value,
+  };
+}
+
+/// Seuls les champs du choix coché servent.
+function syncRunSchedule(prefix) {
+  const { mode } = readRunSchedule(prefix);
+  $(`${prefix}-time`).disabled = mode !== "time";
+  $(`${prefix}-days`).disabled = mode !== "time";
+  $(`${prefix}-every`).disabled = mode !== "every";
+  $(`${prefix}-unit`).disabled = mode !== "every";
 }
 
 /// Hôte d'une adresse, nom proposé à un nouveau projet ; vide si illisible.
@@ -3591,8 +3625,9 @@ function restoreLinkFields(values) {
 }
 
 /// Passe la boîte « Liens » en mode projet : `project` (« Modifier ») remplit ses champs ;
-/// sans lui, le projet garde ce que la boîte montre.
-function enterProjectMode(project) {
+/// sans lui, le projet garde ce que la boîte montre. `watch` (« Surveiller cette page… »,
+/// F-47) : fichiers seuls, nouveaux seulement, toutes les heures.
+function enterProjectMode(project, { watch = false } = {}) {
   projectEdit = { project, saved: projectsReturn ? linkFieldValues() : null };
   const f = project ? projectFields(project) : null;
   if (f) {
@@ -3613,9 +3648,9 @@ function enterProjectMode(project) {
   }
   $("l-crawl").checked = true;
   $("l-p-name").value = f?.name ?? pageHost($("l-source").value);
-  $("l-p-scheduled").checked = f?.scheduled ?? false;
-  $("l-p-time").value = f?.time ?? "03:00";
-  projectDayBoxes(f?.days ?? [1, 2, 3, 4, 5, 6, 7]);
+  if (watch) $("l-site").checked = false;
+  $("l-p-new-only").checked = f?.newOnly ?? watch;
+  fillRunSchedule("l-p", f ?? scheduleFields(watch ? { every: 60 } : null));
   // Un projet neuf se lance d'habitude tout de suite ; un projet modifié, à son heure.
   $("l-p-run").checked = !project;
   $("l-dest").textContent = project?.destDir ?? store.settings["downloads.dir"] ?? t("(aucun)");
@@ -3642,11 +3677,11 @@ function syncProjectMode() {
   $("l-later").hidden = on;
   $("l-start").hidden = on;
   $("l-project").hidden = on || !projectsCapable || !crawlCapable;
+  $("l-watch").hidden = $("l-project").hidden;
   // Un projet explore toujours le site.
   $("l-crawl").disabled = on;
-  const scheduled = $("l-p-scheduled").checked;
-  $("l-p-time").disabled = !scheduled;
-  $("l-p-days").disabled = !scheduled;
+  syncRunSchedule("l-p");
+  $("l-p-new-only").disabled = siteChosen();
   $("l-p-save").disabled = !connected;
   setCrawled(crawled);
   renderLinkList();
@@ -3663,6 +3698,7 @@ const PROJECT_ERRORS = {
   max: ["l-max", () => t("Taille maximale illisible (exemples : 500K, 10M, 1G).")],
   regex: ["l-regex", (m) => t("Expression régulière illisible : {0}", m)],
   time: ["l-p-time", () => t("Heure du lancement illisible.")],
+  every: ["l-p-every", () => t("Intervalle refusé : de 15 minutes à 7 jours.")],
   subDir: ["l-subdir", () => t("Sous-dossier refusé : « . » et « .. » ne sont pas permis.")],
 };
 
@@ -3686,9 +3722,8 @@ async function saveProject() {
     regex: $("l-regex").value,
     copySite: siteCapable && $("l-site").checked,
     keepTree: $("l-tree").checked,
-    scheduled: $("l-p-scheduled").checked,
-    time: $("l-p-time").value,
-    days: [...$("l-p-days").querySelectorAll("input:checked")].map((box) => Number(box.value)),
+    newOnly: $("l-p-new-only").checked,
+    ...readRunSchedule("l-p"),
     subDir: caps.remote ? $("l-subdir").value : undefined,
   }, project
     ? { projectId: project.projectId, destDir: project.destDir, queueId: project.queueId, maxBytes: project.maxBytes }
@@ -3736,10 +3771,25 @@ function projectScheduleText(schedule) {
 /// États où la copie d'un projet tourne : « Lancer » est refusé (`INVALID_STATE`).
 const PROJECT_BUSY = new Set(["queued", "active", "retry_wait", "verifying", "post_processing"]);
 
-/// Dernier lancement : sa date, l'état de sa copie et ses nombres ; un lancement sauté.
+/// Dernière lecture d'un flux, en clair (après sa date).
+function feedPassText(p) {
+  const pass = feedPass(p);
+  if (!pass) return null;
+  if (pass.reading) return t("lecture en cours");
+  if (pass.error) return t("lecture en échec : {0}", pass.error);
+  return pass.found ? t("{0} élément(s) nouveau(x)", pass.found) : t("rien de nouveau");
+}
+
+/// Dernier lancement : sa date, l'état de sa copie et ses nombres ; un lancement sauté. Un
+/// flux : sa dernière lecture.
 function projectLastText(p) {
   if (!p.lastRunAt) return t("Jamais");
   const parts = [dateText(p.lastRunAt)];
+  if (p.kind === "feed") {
+    const pass = feedPassText(p);
+    if (pass) parts.push(pass);
+    return parts.join(" — ");
+  }
   const task = p.taskId ? store.tasks.get(p.taskId) : null;
   if (task) {
     parts.push(stateText(task, t));
@@ -3785,7 +3835,7 @@ function renderProjects() {
       return td;
     };
     cell(p.name);
-    cell(p.pageUrl, "path");
+    cell(p.kind === "feed" ? t("Flux : {0}", p.pageUrl) : p.pageUrl, "path");
     cell(projectScheduleText(p.schedule));
     cell(p.nextRunAt ? dateText(p.nextRunAt) : "—");
     cell(projectLastText(p));
@@ -3816,6 +3866,7 @@ function renderProjects() {
     : t("Aucun projet : enregistrez une exploration depuis la boîte « Liens », ou créez-en un avec « Nouveau projet… ».");
   if ($("pj-status").textContent !== status) $("pj-status").textContent = status;
   $("pj-new").disabled = !connected || !crawlCapable;
+  $("pj-feed").disabled = !connected;
   if (keep) {
     const again = body.querySelector(`button[data-project="${CSS.escape(keep[0])}"][data-action="${keep[1]}"]`);
     (again && !again.disabled ? again : $("pj-new")).focus();
@@ -3850,12 +3901,12 @@ async function projectAction(event) {
   const project = store.projects.get(button.dataset.project);
   if (!project) return;
   $("pj-error").hidden = true;
-  if (button.dataset.action === "edit") return editProject(project);
+  if (button.dataset.action === "edit") return project.kind === "feed" ? openFeed(project) : editProject(project);
   try {
     if (button.dataset.action === "run") {
       await host.call("project.run", { projectId: project.projectId });
       if (view.startsWith("completed")) chooseView("all");
-      announce(t("Projet « {0} » lancé", project.name));
+      announce(project.kind === "feed" ? t("Lecture du flux « {0} » lancée", project.name) : t("Projet « {0} » lancé", project.name));
     } else {
       await host.call("project.delete", { projectId: project.projectId });
       announce(t("Projet « {0} » supprimé ; sa tâche et ses fichiers restent", project.name));
@@ -3864,6 +3915,100 @@ async function projectAction(event) {
     $("pj-error").textContent = refused(e);
     $("pj-error").hidden = false;
   }
+}
+
+// ---------- Flux (F-47, SPEC §7.18 quater, « Flux » ; étape 8.5c) ----------
+
+/// Boîte « Flux » ouverte : `{ project }` (`null` : nouveau flux) ; annonce à faire une fois
+/// « Projets » rouverte.
+let feedEdit = null;
+let feedNotice = "";
+
+/// « Nouveau flux… » ou « Modifier » d'un flux, depuis « Projets », qui se rouvre à la
+/// fermeture.
+function openFeed(project) {
+  feedEdit = { project };
+  $("projects-dialog").close();
+  const f = feedFields(project);
+  $("feed-title").textContent = project ? t("Modifier le flux") : t("Nouveau flux");
+  $("fd-name").value = f.name;
+  $("fd-url").value = f.url;
+  $("fd-first").value = f.first;
+  $("fd-ext").value = f.extensions;
+  fillRunSchedule("fd", f);
+  $("fd-subdir").value = "";
+  $("fd-run").checked = !project;
+  $("fd-dest").textContent = project?.destDir ?? store.settings["downloads.dir"] ?? t("(aucun)");
+  clearFieldErrors($("feed-dialog"));
+  $("fd-error").hidden = true;
+  $("fd-save").disabled = !connected;
+  const dialog = $("feed-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+  $(project ? "fd-name" : "fd-url").focus();
+}
+
+/// Champ et texte d'une erreur de `feedParams`.
+const FEED_ERRORS = {
+  name: ["fd-name", () => t("Nom du flux : de 1 à 100 caractères.")],
+  url: ["fd-url", () => t("Adresse refusée : celle d'un flux ou d'une page web, en http ou https.")],
+  first: ["fd-first", () => t("Éléments de la première lecture : de 0 à 100.")],
+  time: ["fd-time", () => t("Heure du lancement illisible.")],
+  every: ["fd-every", () => t("Intervalle refusé : de 15 minutes à 7 jours.")],
+  subDir: ["fd-subdir", () => t("Sous-dossier refusé : « . » et « .. » ne sont pas permis.")],
+};
+
+/// « Enregistrer le flux » : `project.set`, puis `project.run` si « Lire maintenant ».
+async function saveFeed() {
+  if (!feedEdit) return;
+  const project = feedEdit.project;
+  clearFieldErrors($("feed-dialog"));
+  $("fd-error").hidden = true;
+  const read = feedParams({
+    name: $("fd-name").value,
+    url: $("fd-url").value,
+    first: $("fd-first").value,
+    extensions: $("fd-ext").value,
+    ...readRunSchedule("fd"),
+    subDir: caps.remote ? $("fd-subdir").value : undefined,
+  }, project
+    ? { projectId: project.projectId, destDir: project.destDir, queueId: project.queueId, filters: project.filters }
+    : {});
+  if (read.error) {
+    const [field, text] = FEED_ERRORS[read.error];
+    return linkedError(field, "fd-error", text());
+  }
+  const name = read.params.name;
+  $("fd-save").disabled = true;
+  let projectId;
+  try {
+    projectId = (await host.call("project.set", read.params)).projectId;
+  } catch (e) {
+    $("fd-save").disabled = !connected;
+    $("fd-error").textContent = refused(e);
+    $("fd-error").hidden = false;
+    return;
+  }
+  let notice = t("Flux « {0} » enregistré", name);
+  if ($("fd-run").checked) {
+    try {
+      await host.call("project.run", { projectId });
+      notice = t("Flux « {0} » enregistré, lecture lancée", name);
+      if (view.startsWith("completed")) chooseView("all");
+    } catch (e) {
+      notice = t("Flux « {0} » enregistré ; lecture refusée : {1}", name, e?.message ?? String(e));
+    }
+  }
+  feedNotice = notice;
+  $("feed-dialog").close("saved");
+}
+
+function closeFeed() {
+  feedEdit = null;
+  const notice = feedNotice;
+  feedNotice = "";
+  openProjects();
+  if (notice) announce(notice);
 }
 
 let historyItems = [];
@@ -5444,9 +5589,26 @@ function wire() {
     event.preventDefault();
     saveProject();
   });
-  $("l-p-scheduled").addEventListener("change", syncProjectMode);
+  for (const prefix of ["l-p", "fd"]) {
+    for (const mode of ["manual", "at", "interval"]) {
+      $(`${prefix}-${mode}`).addEventListener("change", () => syncRunSchedule(prefix));
+    }
+  }
+  $("l-watch").addEventListener("click", () => enterProjectMode(null, { watch: true }));
+  $("l-site").addEventListener("change", () => {
+    $("l-p-new-only").disabled = siteChosen();
+  });
   $("pj-table").addEventListener("click", projectAction);
   $("pj-new").addEventListener("click", () => editProject(null));
+  $("pj-feed").addEventListener("click", () => openFeed(null));
+  $("fd-save").addEventListener("click", saveFeed);
+  // Entrée dans un champ enregistre (sinon le premier bouton du formulaire, « Annuler »).
+  $("feed-form").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;
+    event.preventDefault();
+    saveFeed();
+  });
+  $("feed-dialog").addEventListener("close", closeFeed);
   $("projects-dialog").addEventListener("close", () => {
     if (!$("links-dialog").open) $("tb-projects").focus();
   });

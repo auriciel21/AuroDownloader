@@ -112,24 +112,32 @@ disque » n'efface que ce que la copie a écrit.
 
 ## Projets : explorations enregistrées et programmées
 
-Un projet garde une exploration pour la refaire à la main ou à heure fixe : la page de
-départ, les réglages de l'exploration, les filtres (extensions, tailles, expression sur
+Un projet garde une exploration pour la refaire à la main, à heure fixe ou à intervalle : la
+page de départ, les réglages de l'exploration, les filtres (extensions, tailles, expression sur
 l'adresse), le choix entre la copie du site et les fichiers seuls, l'arborescence du site
 et le dossier. Il ne garde pas les fichiers cochés : chaque lancement explore de nouveau le
 site et prend les fichiers qui passent les filtres, nouveaux compris.
 
 Dans la boîte « Liens », **Enregistrer comme projet…** (avec « Explorer le site ») montre
-la partie **Projet** : **Nom du projet** (celui du site, proposé), **Lancer à heure fixe**
-avec l'**Heure** et les jours (sans jour coché : une seule fois) et **Lancer maintenant**.
+la partie **Projet** : **Nom du projet** (celui du site, proposé), **Nouveaux fichiers
+seulement** (voir [Surveiller une page](#surveiller-une-page)), le **Programme** et **Lancer
+maintenant**. Le programme est l'un de trois choix :
+
+- **À la main** ;
+- **À heure fixe**, avec l'**Heure** et les jours (sans jour coché : une seule fois) ;
+- **À intervalle** : **Toutes les** N **minutes** ou **heures**, de 15 minutes à 7 jours,
+  compté depuis le dernier lancement.
+
 **Enregistrer le projet** l'enregistre ; **Retour aux liens** revient à l'ajout. Les filtres
 de la boîte choisissent les fichiers ; sans **Copier le site pour la navigation hors ligne**,
 le projet ne télécharge que ces fichiers (« Fichiers seuls »), à plat ou avec **Garder
 l'arborescence du site**, et sa ligne s'appelle « Fichiers : exemple.org ».
 
-La boîte **Projets** (barre d'outils) liste les projets : nom, page de départ, programme,
+La boîte **Projets** (barre d'outils) liste les projets : nom, adresse, programme,
 prochain et dernier lancement, avec l'état de sa copie et ses nombres. **Lancer** le lance
 tout de suite, **Modifier** rouvre la boîte « Liens » remplie, **Supprimer** le supprime
-(sa tâche et ses fichiers restent) ; **Nouveau projet…** en crée un.
+(sa tâche et ses fichiers restent) ; **Nouveau projet…** en crée un, **Nouveau flux…** suit
+un flux (voir [Flux RSS, Atom et podcasts](#flux-rss-atom-et-podcasts)).
 
 Un projet n'a qu'une tâche, reprise à chaque lancement : sa copie est mise à jour sur place,
 dans le même dossier. Les pages sont relues ; une ressource ou un fichier que le serveur dit
@@ -138,6 +146,38 @@ Propriétés) ; un fichier changé remplace l'ancien ; un fichier disparu du sit
 disque. Un lancement manqué (ordinateur éteint, moteur arrêté) se fait une fois au démarrage
 suivant ; si la copie tourne encore à l'heure dite, ce lancement est sauté. Retirer la tâche
 de la liste ne supprime pas le projet : son lancement suivant fait une nouvelle copie.
+
+## Surveiller une page
+
+**Surveiller cette page…** (boîte « Liens ») enregistre un projet qui guette les nouveaux
+fichiers d'une page : la partie **Projet** s'ouvre déjà réglée, en fichiers seuls, avec
+**Nouveaux fichiers seulement** coché et **À intervalle**, toutes les heures. Chaque
+lancement explore la page selon les réglages et les filtres de la boîte, et ne prend que
+les fichiers qu'aucun lancement précédent n'a pris : un fichier déjà pris n'est jamais
+redemandé ni retéléchargé, même s'il a changé sur le site. La case vaut pour tout projet de
+fichiers seuls ; elle ne s'applique pas à une copie du site.
+
+## Flux RSS, Atom et podcasts
+
+Un flux est un projet qui suit un flux RSS, Atom ou de podcast. **Nouveau flux…** (boîte
+**Projets**) ouvre la boîte **Nouveau flux** :
+
+- **Nom** : celui du flux, et du sous-dossier où vont ses fichiers ;
+- **Adresse du flux ou de sa page** : l'adresse du flux, ou celle d'une page qui l'annonce
+  (le flux annoncé est suivi, et son adresse gardée) ;
+- **Éléments pris à la première lecture** : les plus récents, de 0 à 100 (5 par défaut) ;
+  les autres sont notés comme vus. Ensuite, seulement les nouveaux ;
+- **Extensions (facultatif)** : sans extension, toutes les pièces jointes d'un élément (les
+  épisodes d'un podcast) ; un élément sans pièce jointe n'apporte son lien que s'il a l'une
+  de ces extensions ;
+- le **Programme** (toutes les heures, proposé) et **Lire maintenant**.
+
+Chaque fichier d'un élément nouveau devient un téléchargement ordinaire de la liste, dans un
+sous-dossier au nom du flux, nommé par la date de l'élément et son titre (« 2026-12-04
+Épisode 12.mp3 »). Un élément n'est pris qu'une fois. La lecture se fait en arrière-plan :
+dans la boîte **Projets**, l'adresse s'écrit « Flux : … », et le dernier lancement dit le
+nombre d'éléments nouveaux, ou l'erreur de la lecture. **Modifier** rouvre la boîte du flux.
+Une lecture qui ne trouve rien de changé ne coûte presque rien au serveur.
 
 ## Liens copiés
 

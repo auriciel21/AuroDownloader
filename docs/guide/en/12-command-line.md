@@ -39,6 +39,8 @@ auro links <page> -e iso,zip --min-size 10M --add -o .
 auro site <page> -o . --depth 2 ; auro site <page> -e pdf   # offline copy
 auro project add <page> --name Docs -e pdf --at 03:30 --days 1-5   # scheduled project
 auro project list ; auro project run Docs --wait ; auro project remove Docs
+auro project add <page> --name Watch -e pdf --every 2h --new-only   # watch a page
+auro project add <feed|page> --name Podcast --feed --first 3 -e mp3 --every 1h   # feed
 auro video info <page> ; auro video get <page> --subs fr,en
 auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Night
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep

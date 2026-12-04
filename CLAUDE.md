@@ -122,7 +122,11 @@ téléchargement.
   dernier passage, table `feed_items`), `Scheduler::read_feed` hors de la boucle
   (`Command::FeedRead`, émetteur faible), `take_feed_items` (tâches ordinaires, sous-dossier
   au nom du projet, clé d'idempotence) ; `kind`, `firstItems` de `project.set`, `feed` du
-  projet ; CLI `--feed`, `--first`.
+  projet ; CLI `--feed`, `--first`. Interface (étape 8.5c) : boîte « Flux » (`feed-dialog`,
+  `openFeed`, `saveFeed`), programme à trois choix (`scheduleParams`, `scheduleFields` de
+  `model.js` ; `fillRunSchedule`, `readRunSchedule` de `main.js`, préfixes `l-p` et `fd`),
+  `feedParams`, `feedFields`, `feedPass`, case `l-p-new-only`, bouton `l-watch`
+  (« Surveiller cette page… »).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

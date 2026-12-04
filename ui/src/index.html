@@ -55,8 +55,8 @@
       <svg aria-hidden="true"><use href="#i-links"/></svg><span data-i18n="Liens">Liens</span></button>
     <!-- Projets enregistrés (F-44, SPEC 7.18 quater) : si le moteur annonce `projects`. -->
     <button type="button" id="tb-projects" class="tool" data-needs="read" hidden
-      data-i18n-title="Explorations enregistrées, relancées à la main ou à heure fixe"
-      title="Explorations enregistrées, relancées à la main ou à heure fixe">
+      data-i18n-title="Explorations et flux enregistrés, relancés à la main, à heure fixe ou à intervalle"
+      title="Explorations et flux enregistrés, relancés à la main, à heure fixe ou à intervalle">
       <svg aria-hidden="true"><use href="#i-projects"/></svg><span data-i18n="Projets">Projets</span></button>
     <button type="button" id="tb-resume" data-needs="control" class="tool resume">
       <svg aria-hidden="true"><use href="#i-resume"/></svg><span data-i18n="Reprendre">Reprendre</span></button>
@@ -395,18 +395,34 @@
         <label class="field"><span data-i18n="Nom du projet">Nom du projet</span>
           <input id="l-p-name" type="text" maxlength="100" spellcheck="false" autocomplete="off" aria-describedby="l-p-note"></label>
         <span class="note" id="l-p-note" data-i18n="Le projet garde la page, les réglages de l'exploration, les filtres, le choix entre copie du site et fichiers seuls, et le dossier. Chaque lancement explore de nouveau le site et prend les fichiers qui passent les filtres ; une copie déjà faite est mise à jour sur place.">Le projet garde la page, les réglages de l'exploration, les filtres, le choix entre copie du site et fichiers seuls, et le dossier. Chaque lancement explore de nouveau le site et prend les fichiers qui passent les filtres ; une copie déjà faite est mise à jour sur place.</span>
-        <label class="check"><input id="l-p-scheduled" type="checkbox"><span data-i18n="Lancer à heure fixe">Lancer à heure fixe</span></label>
-        <div class="row" id="l-p-when">
-          <label class="time"><span data-i18n="Heure">Heure</span> <input id="l-p-time" type="time" value="03:00"></label>
-          <fieldset id="l-p-days" class="days" aria-describedby="l-p-days-note"><legend class="visually-hidden" data-i18n="Jours">Jours</legend></fieldset>
-        </div>
-        <span class="note" id="l-p-days-note" data-i18n="Sans jour coché : une seule fois. Un lancement manqué (ordinateur éteint) se fait une fois au démarrage suivant.">Sans jour coché : une seule fois. Un lancement manqué (ordinateur éteint) se fait une fois au démarrage suivant.</span>
+        <label class="check"><input id="l-p-new-only" type="checkbox" aria-describedby="l-p-new-only-note"><span data-i18n="Nouveaux fichiers seulement">Nouveaux fichiers seulement</span></label>
+        <span class="note" id="l-p-new-only-note" data-i18n="Un fichier pris par un lancement précédent n'est jamais redemandé, même changé sur le site. Pour des fichiers seuls, sans copie du site.">Un fichier pris par un lancement précédent n'est jamais redemandé, même changé sur le site. Pour des fichiers seuls, sans copie du site.</span>
+        <fieldset id="l-p-schedule" class="schedule">
+          <legend data-i18n="Programme">Programme</legend>
+          <label class="check"><input type="radio" name="l-p-mode" id="l-p-manual" value="manual"><span data-i18n="À la main">À la main</span></label>
+          <label class="check"><input type="radio" name="l-p-mode" id="l-p-at" value="time"><span data-i18n="À heure fixe">À heure fixe</span></label>
+          <div class="row sub" id="l-p-when">
+            <label class="time"><span data-i18n="Heure">Heure</span> <input id="l-p-time" type="time" value="03:00"></label>
+            <fieldset id="l-p-days" class="days" aria-describedby="l-p-days-note"><legend class="visually-hidden" data-i18n="Jours">Jours</legend></fieldset>
+          </div>
+          <span class="note sub" id="l-p-days-note" data-i18n="Sans jour coché : une seule fois. Un lancement manqué (ordinateur éteint) se fait une fois au démarrage suivant.">Sans jour coché : une seule fois. Un lancement manqué (ordinateur éteint) se fait une fois au démarrage suivant.</span>
+          <label class="check"><input type="radio" name="l-p-mode" id="l-p-interval" value="every"><span data-i18n="À intervalle">À intervalle</span></label>
+          <div class="row sub" id="l-p-often">
+            <label class="time"><span data-i18n="Toutes les">Toutes les</span> <input id="l-p-every" type="number" min="1" max="10080" step="1" value="1" aria-describedby="l-p-every-note"></label>
+            <label class="time"><span class="visually-hidden" data-i18n="Unité">Unité</span> <select id="l-p-unit">
+              <option value="minutes" data-i18n="minutes">minutes</option>
+              <option value="hours" data-i18n="heures">heures</option>
+            </select></label>
+          </div>
+          <span class="note sub" id="l-p-every-note" data-i18n="De 15 minutes à 7 jours, compté depuis le dernier lancement.">De 15 minutes à 7 jours, compté depuis le dernier lancement.</span>
+        </fieldset>
         <label class="check"><input id="l-p-run" type="checkbox"><span data-i18n="Lancer maintenant">Lancer maintenant</span></label>
       </fieldset>
       <p id="l-error" class="form-error" role="alert" hidden></p>
       <div class="buttons">
         <button value="cancel" formnovalidate data-i18n="Annuler">Annuler</button>
         <span class="row">
+          <button type="button" id="l-watch" data-needs="admin" hidden data-i18n="Surveiller cette page…">Surveiller cette page…</button>
           <button type="button" id="l-project" data-needs="admin" hidden data-i18n="Enregistrer comme projet…">Enregistrer comme projet…</button>
           <button type="button" id="l-p-back" hidden data-i18n="Retour aux liens">Retour aux liens</button>
           <button value="later" id="l-later" data-i18n="Télécharger plus tard">Télécharger plus tard</button>
@@ -643,12 +659,12 @@
   <dialog id="projects-dialog" class="wide" aria-labelledby="projects-title" aria-describedby="pj-note">
     <form method="dialog">
       <h2 id="projects-title" data-i18n="Projets">Projets</h2>
-      <p class="note flush" id="pj-note" data-i18n="Un projet est une exploration enregistrée : relancée à la main ou à heure fixe, elle met à jour sa copie sur place.">Un projet est une exploration enregistrée : relancée à la main ou à heure fixe, elle met à jour sa copie sur place.</p>
+      <p class="note flush" id="pj-note" data-i18n="Un projet est une exploration ou un flux enregistré, relancé à la main, à heure fixe ou à intervalle : une exploration met à jour sa copie sur place, un flux télécharge ses éléments nouveaux.">Un projet est une exploration ou un flux enregistré, relancé à la main, à heure fixe ou à intervalle : une exploration met à jour sa copie sur place, un flux télécharge ses éléments nouveaux.</p>
       <div class="history-box" id="pj-box">
         <table id="pj-table">
           <thead><tr>
             <th scope="col" data-i18n="Nom">Nom</th>
-            <th scope="col" data-i18n="Page de départ">Page de départ</th>
+            <th scope="col" data-i18n="Adresse">Adresse</th>
             <th scope="col" data-i18n="Programme">Programme</th>
             <th scope="col" data-i18n="Prochain lancement">Prochain lancement</th>
             <th scope="col" data-i18n="Dernier lancement">Dernier lancement</th>
@@ -660,8 +676,65 @@
       <p class="note flush" id="pj-status" role="status"></p>
       <p id="pj-error" class="form-error" role="alert" hidden></p>
       <div class="buttons">
-        <button type="button" id="pj-new" data-needs="admin" data-i18n="Nouveau projet…">Nouveau projet…</button>
+        <span class="row">
+          <button type="button" id="pj-new" data-needs="admin" data-i18n="Nouveau projet…">Nouveau projet…</button>
+          <button type="button" id="pj-feed" data-needs="admin" data-i18n="Nouveau flux…">Nouveau flux…</button>
+        </span>
         <button value="close" data-i18n="Fermer">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Flux RSS, Atom ou podcast (F-47, SPEC 7.18 quater, « Flux » ; étape 8.5c) : « Nouveau
+       flux… » et « Modifier » de la boîte « Projets ». -->
+  <dialog id="feed-dialog" aria-labelledby="feed-title" aria-describedby="fd-note">
+    <form method="dialog" id="feed-form">
+      <h2 id="feed-title" data-i18n="Nouveau flux">Nouveau flux</h2>
+      <p class="note flush" id="fd-note" data-i18n="Flux RSS, Atom ou de podcast : à chaque lecture, chaque fichier de ses éléments nouveaux devient un téléchargement, nommé par sa date et son titre, dans un sous-dossier au nom du flux.">Flux RSS, Atom ou de podcast : à chaque lecture, chaque fichier de ses éléments nouveaux devient un téléchargement, nommé par sa date et son titre, dans un sous-dossier au nom du flux.</p>
+      <label class="field"><span data-i18n="Nom">Nom</span>
+        <input id="fd-name" type="text" maxlength="100" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span data-i18n="Adresse du flux ou de sa page">Adresse du flux ou de sa page</span>
+        <input id="fd-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://" aria-describedby="fd-url-note">
+        <span class="note" id="fd-url-note" data-i18n="Une page qui annonce son flux convient : le flux annoncé est suivi.">Une page qui annonce son flux convient : le flux annoncé est suivi.</span></label>
+      <label class="field"><span data-i18n="Éléments pris à la première lecture">Éléments pris à la première lecture</span>
+        <input id="fd-first" type="number" min="0" max="100" step="1" value="5" aria-describedby="fd-first-note">
+        <span class="note" id="fd-first-note" data-i18n="Les plus récents, de 0 à 100 ; les autres sont notés comme vus. Ensuite, seulement les nouveaux.">Les plus récents, de 0 à 100 ; les autres sont notés comme vus. Ensuite, seulement les nouveaux.</span></label>
+      <label class="field"><span data-i18n="Extensions (facultatif)">Extensions (facultatif)</span>
+        <input id="fd-ext" type="text" spellcheck="false" autocomplete="off" placeholder="mp3, ogg" aria-describedby="fd-ext-note">
+        <span class="note" id="fd-ext-note" data-i18n="Sans extension : toutes les pièces jointes. Un élément sans pièce jointe n'apporte son lien que s'il a l'une de ces extensions.">Sans extension : toutes les pièces jointes. Un élément sans pièce jointe n'apporte son lien que s'il a l'une de ces extensions.</span></label>
+      <fieldset id="fd-schedule" class="schedule">
+          <legend data-i18n="Programme">Programme</legend>
+          <label class="check"><input type="radio" name="fd-mode" id="fd-manual" value="manual"><span data-i18n="À la main">À la main</span></label>
+          <label class="check"><input type="radio" name="fd-mode" id="fd-at" value="time"><span data-i18n="À heure fixe">À heure fixe</span></label>
+          <div class="row sub" id="fd-when">
+            <label class="time"><span data-i18n="Heure">Heure</span> <input id="fd-time" type="time" value="03:00"></label>
+            <fieldset id="fd-days" class="days" aria-describedby="fd-days-note"><legend class="visually-hidden" data-i18n="Jours">Jours</legend></fieldset>
+          </div>
+          <span class="note sub" id="fd-days-note" data-i18n="Sans jour coché : une seule fois. Un lancement manqué (ordinateur éteint) se fait une fois au démarrage suivant.">Sans jour coché : une seule fois. Un lancement manqué (ordinateur éteint) se fait une fois au démarrage suivant.</span>
+          <label class="check"><input type="radio" name="fd-mode" id="fd-interval" value="every"><span data-i18n="À intervalle">À intervalle</span></label>
+          <div class="row sub" id="fd-often">
+            <label class="time"><span data-i18n="Toutes les">Toutes les</span> <input id="fd-every" type="number" min="1" max="10080" step="1" value="1" aria-describedby="fd-every-note"></label>
+            <label class="time"><span class="visually-hidden" data-i18n="Unité">Unité</span> <select id="fd-unit">
+              <option value="minutes" data-i18n="minutes">minutes</option>
+              <option value="hours" data-i18n="heures">heures</option>
+            </select></label>
+          </div>
+          <span class="note sub" id="fd-every-note" data-i18n="De 15 minutes à 7 jours, compté depuis la dernière lecture.">De 15 minutes à 7 jours, compté depuis la dernière lecture.</span>
+        </fieldset>
+      <div class="field">
+        <span data-i18n="Enregistrer dans">Enregistrer dans</span>
+        <span id="fd-dest" class="path"></span>
+      </div>
+      <label class="field" data-needs="remote">
+        <span data-i18n="Sous-dossier (facultatif)">Sous-dossier (facultatif)</span>
+        <input id="fd-subdir" type="text" spellcheck="false" autocomplete="off" placeholder="Podcasts" aria-describedby="fd-subdir-note">
+        <span class="note" id="fd-subdir-note" data-i18n="Créé dans le dossier ci-dessus.">Créé dans le dossier ci-dessus.</span>
+      </label>
+      <label class="check"><input id="fd-run" type="checkbox"><span data-i18n="Lire maintenant">Lire maintenant</span></label>
+      <p id="fd-error" class="form-error" role="alert" hidden></p>
+      <div class="buttons">
+        <button value="cancel" formnovalidate data-i18n="Annuler">Annuler</button>
+        <button type="button" id="fd-save" class="primary" data-i18n="Enregistrer le flux">Enregistrer le flux</button>
       </div>
     </form>
   </dialog>

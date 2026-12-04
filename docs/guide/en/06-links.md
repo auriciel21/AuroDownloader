@@ -102,24 +102,34 @@ a login form is not filled in; the copy stops exploring after 1 GiB of pages and
 
 ## Projects: saved and scheduled explorations
 
-A project keeps an exploration to run it again by hand or at a set time: the start page,
+A project keeps an exploration to run it again by hand, at a set time or at an interval:
+the start page,
 the exploration settings, the filters (extensions, sizes, expression on the address), the
 choice between the site copy and files only, the tree of the site and the folder. It does
 not keep the checked files: each run explores the site again and takes the files that pass
 the filters, new ones included.
 
 In the "Links" dialog, **Save as project…** (with "Explore the site") shows the **Project**
-part: **Project name** (the site's, proposed), **Run at a set time** with the **Time** and
-the days (with no day checked: once only) and **Run now**. **Save the project** saves it;
+part: **Project name** (the site's, proposed), **New files only** (see [Watch a
+page](#watch-a-page)), the **Schedule** and **Run now**. The schedule is one of three
+choices:
+
+- **By hand**;
+- **At a set time**, with the **Time** and the days (with no day checked: once only);
+- **At an interval**: **Every** N **minutes** or **hours**, from 15 minutes to 7 days,
+  counted from the last run.
+
+**Save the project** saves it;
 **Back to the links** returns to adding. The filters of the dialog choose the files; without
 **Copy the site for offline browsing**, the project only downloads those files ("files
 only"), flat or with **Keep the tree of the site**, and its row is called "Files:
 example.org".
 
-The **Projects** dialog (toolbar) lists the projects: name, start page, schedule, next and
+The **Projects** dialog (toolbar) lists the projects: name, address, schedule, next and
 last run, with the state of its copy and its numbers. **Run** runs it at once, **Edit**
 reopens the "Links" dialog filled in, **Delete** deletes it (its task and its files stay);
-**New project…** creates one.
+**New project…** creates one, **New feed…** follows a feed (see [RSS, Atom and podcast
+feeds](#rss-atom-and-podcast-feeds)).
 
 A project has a single task, taken up again at each run: its copy is updated in place, in
 the same folder. Pages are read again; a resource or file that the server says is unchanged
@@ -128,6 +138,37 @@ changed file replaces the old one; a file gone from the site stays on the disk. 
 (computer off, engine stopped) is done once at the next start; if the copy is still running
 at the set time, that run is skipped. Removing the task from the list does not delete the
 project: its next run makes a new copy.
+
+## Watch a page
+
+**Watch this page…** (the "Links" dialog) saves a project that looks out for the new files
+of a page: the **Project** part opens already set, files only, with **New files only**
+checked and **At an interval**, every hour. Each run explores the page according to the
+settings and filters of the dialog, and only takes the files that no earlier run took: a
+file already taken is never requested or downloaded again, even if it changed on the site.
+The box applies to any files-only project; it does not apply to a site copy.
+
+## RSS, Atom and podcast feeds
+
+A feed is a project that follows an RSS, Atom or podcast feed. **New feed…** (the
+**Projects** dialog) opens the **New feed** dialog:
+
+- **Name**: the feed's, and that of the subfolder its files go into;
+- **Address of the feed or of its page**: the address of the feed, or that of a page that
+  announces it (the announced feed is followed, and its address kept);
+- **Items taken at the first read**: the most recent ones, from 0 to 100 (5 by default);
+  the others are marked as seen. After that, only the new ones;
+- **Extensions (optional)**: with no extension, all the attachments of an item (the
+  episodes of a podcast); an item without an attachment brings its link only if it has one
+  of these extensions;
+- the **Schedule** (every hour, proposed) and **Read now**.
+
+Each file of a new item becomes an ordinary download of the list, in a subfolder named after
+the feed, named by the item's date and title ("2026-12-04 Episode 12.mp3"). An item is
+taken only once. The read happens in the background: in the **Projects** dialog, the
+address reads "Feed: …", and the last run gives the number of new items, or the error of
+the read. **Edit** reopens the feed's dialog. A read that finds nothing changed costs the
+server almost nothing.
 
 ## Copied links
 

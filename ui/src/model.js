@@ -952,10 +952,48 @@ function engineRegexError(pattern) {
   }
 }
 
+/// Intervalle d'un projet, en minutes (F-47) : de 15 minutes à 7 jours (`store::projects`).
+export const MIN_EVERY = 15;
+export const MAX_EVERY = 7 * 24 * 60;
+
+/// Programme d'un projet lu de ses champs (décision du 2026-12-04, étape 8.5c) : `mode`
+/// (`manual`, `time` ou `every`), `time` et `days` (heure fixe), `every` et `unit`
+/// (`minutes` ou `hours`). `{schedule}` (`null` : à la main), ou `{error}` (`time`, `every`).
+export function scheduleParams(f) {
+  if (f.mode === "time") {
+    if (!/^([01]\d|2[0-3]):[0-5]\d/.test(f.time ?? "")) return { error: "time" };
+    const days = [...new Set(f.days ?? [])].filter((d) => Number.isInteger(d) && d >= 1 && d <= 7).sort();
+    return { schedule: { time: f.time.slice(0, 5), days } };
+  }
+  if (f.mode === "every") {
+    const text = String(f.every ?? "").trim();
+    if (!/^\d{1,6}$/.test(text)) return { error: "every" };
+    const minutes = Number(text) * (f.unit === "hours" ? 60 : 1);
+    if (minutes < MIN_EVERY || minutes > MAX_EVERY) return { error: "every" };
+    return { schedule: { every: minutes } };
+  }
+  return { schedule: null };
+}
+
+/// Champs du programme d'un projet enregistré. Sans intervalle, `every` (en minutes) est
+/// celui que les champs proposent ; un intervalle en heures rondes s'écrit en heures.
+export function scheduleFields(schedule, every = 60) {
+  const minutes = schedule?.every ?? every;
+  const hours = minutes % 60 === 0;
+  return {
+    mode: !schedule ? "manual" : schedule.every ? "every" : "time",
+    time: schedule?.time ?? "03:00",
+    days: schedule?.days ?? [1, 2, 3, 4, 5, 6, 7],
+    every: String(hours ? minutes / 60 : minutes),
+    unit: hours ? "hours" : "minutes",
+  };
+}
+
 /// Paramètres de `project.set` lus des champs de la boîte « Liens » en mode projet :
 /// `{params}`, ou `{error}` (`name`, `page`, `depth`, `maxPages`, `exclude`, `min`, `max`,
-/// `regex`, `time`, `days`, `subDir` ; `message` pour une expression). `keep` : ce que la
+/// `regex`, `time`, `every`, `subDir` ; `message` pour une expression). `keep` : ce que la
 /// boîte ne montre pas et qu'un projet modifié garde (`destDir`, `queueId`, `maxBytes`).
+/// « Nouveaux fichiers seulement » ne vaut que pour des fichiers seuls (F-47).
 export function projectParams(f, keep = {}) {
   const name = (f.name ?? "").trim();
   if (!name || [...name].length > MAX_PROJECT_NAME) return { error: "name" };
@@ -970,12 +1008,8 @@ export function projectParams(f, keep = {}) {
   const regex = (f.regex ?? "").trim();
   const message = regex ? engineRegexError(regex) : null;
   if (message !== null) return { error: "regex", message };
-  let schedule = null;
-  if (f.scheduled) {
-    if (!/^([01]\d|2[0-3]):[0-5]\d/.test(f.time ?? "")) return { error: "time" };
-    const days = [...new Set(f.days ?? [])].filter((d) => Number.isInteger(d) && d >= 1 && d <= 7).sort();
-    schedule = { time: f.time.slice(0, 5), days };
-  }
+  const { schedule, error } = scheduleParams(f);
+  if (error) return { error };
   const params = {
     name,
     ...crawl.params,
@@ -983,6 +1017,7 @@ export function projectParams(f, keep = {}) {
     copySite: !!f.copySite,
     keepTree: !f.copySite && !!f.keepTree,
     schedule,
+    newOnly: !f.copySite && !!f.newOnly,
   };
   if (keep.projectId) params.projectId = keep.projectId;
   for (const key of ["destDir", "queueId", "maxBytes"]) {
@@ -1022,10 +1057,80 @@ export function projectFields(p) {
     regex: p.filters?.regex ?? "",
     copySite: !!p.copySite,
     keepTree: !!p.keepTree,
-    scheduled: !!p.schedule,
-    time: p.schedule?.time ?? "03:00",
-    days: p.schedule?.days ?? [1, 2, 3, 4, 5, 6, 7],
+    newOnly: !!p.newOnly,
+    ...scheduleFields(p.schedule),
   };
+}
+
+/// Éléments d'un flux pris à sa première lecture : de 0 à 100, 5 par défaut
+/// (`store::projects`).
+export const MAX_FEED_FIRST = 100;
+export const DEFAULT_FEED_FIRST = 5;
+
+/// Paramètres de `project.set` d'un flux (F-47, étape 8.5c), lus de la boîte « Flux » :
+/// `{params}`, ou `{error}` (`name`, `url`, `first`, `time`, `every`, `subDir`). `keep` :
+/// ce que la boîte ne montre pas et qu'un flux modifié garde (`projectId`, `destDir`,
+/// `queueId`, `filters` : expression et tailles écrites par la ligne de commande).
+export function feedParams(f, keep = {}) {
+  const name = (f.name ?? "").trim();
+  if (!name || [...name].length > MAX_PROJECT_NAME) return { error: "name" };
+  const url = (f.url ?? "").trim();
+  let parsed = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    // Illisible : refusé ci-dessous.
+  }
+  if (!parsed || !/^https?:$/.test(parsed.protocol) || !parsed.hostname) return { error: "url" };
+  const first = String(f.first ?? "").trim();
+  if (!/^\d{1,3}$/.test(first) || Number(first) > MAX_FEED_FIRST) return { error: "first" };
+  const { schedule, error } = scheduleParams(f);
+  if (error) return { error };
+  const params = {
+    name,
+    kind: "feed",
+    pageUrl: url,
+    firstItems: Number(first),
+    filters: {
+      extensions: splitList(f.extensions, { extensions: true }),
+      regex: keep.filters?.regex ?? null,
+      minSize: keep.filters?.minSize ?? null,
+      maxSize: keep.filters?.maxSize ?? null,
+    },
+    copySite: false,
+    schedule,
+  };
+  for (const key of ["projectId", "destDir", "queueId"]) {
+    if (keep[key] != null) params[key] = keep[key];
+  }
+  if (f.subDir !== undefined) {
+    const parts = subDirParts(f.subDir);
+    if (parts === null) return { error: "subDir" };
+    if (parts) params.subDir = parts;
+  }
+  return { params };
+}
+
+/// Les champs de la boîte « Flux » : ceux d'un flux enregistré (« Modifier »), sinon ceux
+/// d'un nouveau flux, lu toutes les heures (décision du 2026-12-04).
+export function feedFields(p) {
+  return {
+    name: p?.name ?? "",
+    url: p?.pageUrl ?? "",
+    first: String(p?.firstItems ?? DEFAULT_FEED_FIRST),
+    extensions: (p?.filters?.extensions ?? []).join(", "),
+    ...scheduleFields(p ? p.schedule : { every: 60 }),
+  };
+}
+
+/// Dernière lecture d'un flux : `reading` (lancée, pas finie), `error` (son message),
+/// `found` (éléments nouveaux), ou `null` avant la première.
+export function feedPass(p) {
+  const feed = p?.feed;
+  if (p?.lastRunAt && !(feed?.checkedAt >= p.lastRunAt)) return { reading: true };
+  if (!feed?.checkedAt) return null;
+  if (feed.error) return { error: feed.error };
+  return { found: feed.found ?? 0 };
 }
 
 /// Un lien classé « page » (sans extension, ou extension de page web) que le serveur décrit
