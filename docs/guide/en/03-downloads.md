@@ -27,6 +27,12 @@ Optional fields:
 If the address is refused, the box stays open and says why, with the cursor in the field
 concerned.
 
+**Already downloaded**: an address already in the [library](07-organising.md#library) stays in
+the field, with the date and location of the file; tick **Download them anyway**, then "Start",
+to add it again. A file with the same name and size from another address stops before
+downloading, "Paused (already in the library)": its Properties offer **Download it anyway** and
+**Show in the library**; "Cancel" removes it.
+
 A page of a file host supported by a [plugin](08-options.md#plugins) is read by that plugin;
 "Add these pages as they are, without a plugin" avoids it.
 

@@ -196,6 +196,14 @@ Colonnes :
   l'utilisateur à l'essai du 2026-12-03, couleurs d'une ligne choisie, contraste déjà
   contrôlé). Essai de l'interface validé par l'utilisateur à l'œil ; pas encore essayée avec
   un lecteur d'écran réel.
+- **Doublons (étape 8.4b, 2026-12-04).** Boîte « Ajouter » : une adresse déjà téléchargée
+  est dite dans le message d'erreur lié au champ (lu avec lui), et listée sous lui ; la case
+  « Les télécharger quand même » est décrite par cette liste. Section « Déjà dans la
+  bibliothèque » des Propriétés titrée (`h3`) ; « Doublons seulement » est une case nommée des
+  filtres ; « Mettre à la corbeille… » ouvre une confirmation (titre, texte qui décrit la
+  boîte, « Annuler » en premier), la confirmation de l'action est écrite dans la zone
+  `role="status"` du volet, et le focus revient au nom de l'entrée. Contrôlés par axe ; pas
+  encore essayés avec un lecteur d'écran réel.
 - **Recherche de la liste (étape 8.3c, 2026-12-03).** Champ nommé dans un repère
   `role="search"` (contrôlé par axe), Ctrl+F (`aria-keyshortcuts`) ; dans la bibliothèque
   ouverte, Ctrl+F va à sa recherche, et le guide garde la sienne. Le nombre de lignes trouvées

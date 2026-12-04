@@ -690,7 +690,7 @@ const LIBRARY_SIZES = {
 /// « Bibliothèque » : `type`, `site`, `size` (clé de LIBRARY_SIZES), `days` (« 1 » :
 /// depuis minuit, heure locale ; sinon autant de jours en arrière) et `state`, vides pour
 /// tous. `now` : l'heure, en millisecondes.
-export function libraryParams({ query = "", type = "", site = "", size = "", days = "", state = "" }, now) {
+export function libraryParams({ query = "", type = "", site = "", size = "", days = "", state = "", duplicates = false }, now) {
   const params = {};
   if (query.trim()) params.query = query.trim();
   if (type) params.types = [type];
@@ -705,6 +705,8 @@ export function libraryParams({ query = "", type = "", site = "", size = "", day
     params.after = now - n * 86_400_000;
   }
   if (state) params.states = [state];
+  // Doublons (F-46) : entrées dont la SHA-256 se répète.
+  if (duplicates) params.duplicates = true;
   return params;
 }
 

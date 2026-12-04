@@ -84,7 +84,7 @@ const UPDATE = {
 };
 
 /** Faux hôte de la bibliothèque (étape 8.3b) : pages ouvertes, fichiers demandés. */
-const LIBRARY = { pages: [], picked: [], pick: null };
+const LIBRARY = { pages: [], picked: [], pick: null, trashed: [] };
 
 let window;
 const calls = [];
@@ -159,6 +159,8 @@ before(async () => {
           // Bibliothèque (étape 8.3b).
           case "open_page": LIBRARY.pages.push(args.url); return null;
           case "pick_file": LIBRARY.picked.push(args.near); return LIBRARY.pick;
+          // Doublons (étape 8.4b).
+          case "trash_file": LIBRARY.trashed.push(args.path); return null;
           case "take_opened": return [];
           default: return null;
         }
@@ -1523,5 +1525,136 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
     assert.equal(link.hidden, true);
   } finally {
     ENGINE["history.list"] = original;
+  }
+});
+
+/** Une entrée de la bibliothèque, pour les tests des doublons (F-46). */
+function libraryEntry(over) {
+  return {
+    historyId: "h1", taskId: null, displayName: "notice.pdf", finalPath: "/dl/notice.pdf", totalBytes: 4096,
+    sourceHost: "exemple.org", finalState: "completed", sha256: "cd".repeat(32), finishedAt: NOW - 86_400_000,
+    url: "https://exemple.org/notice.pdf", pageUrl: null, tags: [], note: null, present: true, kind: "http", ...over,
+  };
+}
+
+test("ajout : une adresse déjà téléchargée est signalée dans la boîte, puis ajoutée quand même (F-46)", async () => {
+  await closeAll();
+  const { document } = window;
+  const sent = [];
+  const original = ENGINE["task.add"];
+  const entry = libraryEntry({});
+  ENGINE["task.add"] = (params) => {
+    sent.push(params);
+    if (params.checkDuplicate) {
+      throw { code: "ALREADY_DOWNLOADED", message: "déjà téléchargé : notice.pdf", data: { code: "ALREADY_DOWNLOADED", entry } };
+    }
+    return { taskId: "nouvelle" };
+  };
+  try {
+    document.getElementById("tb-add").click();
+    await settle();
+    const box = document.getElementById("add-dialog");
+    const urls = document.getElementById("urls");
+    urls.value = "https://exemple.org/notice.pdf";
+    document.getElementById("add-start").click();
+    await settle();
+    assert.ok(box.open, "restée ouverte");
+    assert.equal(sent.at(-1).checkDuplicate, true);
+    assert.equal(urls.value, "https://exemple.org/notice.pdf", "l'adresse reste dans le champ");
+    assert.equal(document.getElementById("add-already-row").hidden, false);
+    assert.match(document.getElementById("add-already").textContent, /^notice\.pdf : déjà téléchargé le .+ \(\/dl\/notice\.pdf\)$/);
+    assertAlertIn(box, /déjà téléchargé.*Les télécharger quand même/);
+    assert.deepEqual(await audit(box), []);
+
+    document.getElementById("add-force").checked = true;
+    document.getElementById("add-start").click();
+    await settle();
+    assert.equal(box.open, false, "ajoutée, boîte fermée");
+    assert.equal("checkDuplicate" in sent.at(-1), false, "sans vérification");
+    assert.equal(document.getElementById("add-force").checked, false, "case remise à zéro");
+    assert.equal(document.getElementById("add-already-row").hidden, true);
+  } finally {
+    if (original) ENGINE["task.add"] = original;
+    else delete ENGINE["task.add"];
+  }
+});
+
+test("Propriétés : une tâche arrêtée devant un doublon se télécharge quand même, ou mène à la bibliothèque (F-46)", async () => {
+  await closeAll();
+  const { document } = window;
+  notify("task.added", { task: task("doublon", "paused", { pauseReason: "duplicate", duplicateOf: "h1", fileName: null, doneBytes: 0 }) });
+  await settle();
+  assert.match(row("doublon").textContent, /déjà dans la bibliothèque/);
+  row("doublon").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+  await settle();
+  const details = document.getElementById("details");
+  assert.ok(details.open);
+  assert.equal(document.getElementById("d-duplicate").hidden, false);
+  assert.deepEqual(await audit(details), []);
+  const before = calls.length;
+  document.getElementById("d-duplicate-go").click();
+  await settle();
+  assert.ok(calls.slice(before).includes("task.resume"), calls.slice(before).join(", "));
+  document.getElementById("d-duplicate-show").click();
+  await settle();
+  assert.equal(details.open, false);
+  assert.ok(document.getElementById("history-dialog").open, "bibliothèque ouverte");
+  assert.equal(document.getElementById("h-query").value, "doublon.iso");
+  await closeAll();
+  notify("task.removed", { taskIds: ["doublon"] });
+  await settle();
+});
+
+test("bibliothèque : doublons seulement, autres copies, mise à la corbeille confirmée (F-46)", async () => {
+  await closeAll();
+  const { document } = window;
+  const listed = [];
+  const items = [
+    libraryEntry({}),
+    libraryEntry({ historyId: "h2", finalPath: "/rangement/notice.pdf", finishedAt: NOW - 3_600_000 }),
+  ];
+  const original = ENGINE["history.list"];
+  ENGINE["history.list"] = (params) => {
+    listed.push(params);
+    const shown = params.sha256 ? items.filter((h) => h.sha256 === params.sha256) : items;
+    return { items: shown, nextCursor: null };
+  };
+  try {
+    document.getElementById("tb-history").click();
+    await settle();
+    const dialog = document.getElementById("history-dialog");
+    const dups = document.getElementById("h-dups");
+    dups.checked = true;
+    dups.dispatchEvent(new window.Event("change"));
+    await settle();
+    assert.equal(listed.at(-1).duplicates, true);
+
+    // Choisir la première : ses autres copies, lues par leur empreinte.
+    dialog.querySelectorAll("#h-table button.pick")[0].click();
+    await settle();
+    assert.ok(listed.some((p) => p.sha256 === "cd".repeat(32)), JSON.stringify(listed));
+    assert.equal(document.getElementById("hd-copies-box").hidden, false);
+    assert.match(document.getElementById("hd-copies").textContent, /\/rangement\/notice\.pdf/);
+    assert.doesNotMatch(document.getElementById("hd-copies").textContent, /\/dl\/notice\.pdf/, "pas elle-même");
+    assert.deepEqual(await audit(dialog), []);
+
+    // Corbeille : confirmée, puis l'entrée est introuvable.
+    const trash = document.getElementById("hd-trash");
+    assert.equal(trash.disabled, false);
+    trash.click();
+    await settle();
+    const confirm = document.getElementById("history-trash-dialog");
+    assert.ok(confirm.open);
+    assert.match(document.getElementById("ht-text").textContent, /notice\.pdf.*\/dl\/notice\.pdf/);
+    assert.deepEqual(await audit(confirm), []);
+    confirm.close("confirm");
+    await settle();
+    assert.deepEqual(LIBRARY.trashed, ["/dl/notice.pdf"]);
+    assert.equal(document.getElementById("hd-done").textContent, "« notice.pdf » est dans la corbeille");
+    assert.equal(trash.disabled, true, "plus rien à mettre à la corbeille");
+    assert.ok(dialog.querySelector("#h-table span.missing"), "marquée introuvable");
+  } finally {
+    ENGINE["history.list"] = original;
+    await closeAll();
   }
 });

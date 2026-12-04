@@ -28,6 +28,13 @@ pause.
 Si l'adresse est refusée, la boîte reste ouverte et dit pourquoi, le curseur dans le champ en
 cause.
 
+**Déjà téléchargé** : une adresse déjà dans la [bibliothèque](07-organisation.md#bibliothèque)
+reste dans le champ, avec la date et l'emplacement du fichier ; cochez **Les télécharger quand
+même**, puis « Démarrer », pour l'ajouter de nouveau. Un fichier de même nom et de même taille
+venu d'une autre adresse s'arrête avant de télécharger, « En pause (déjà dans la
+bibliothèque) » : ses Propriétés proposent **Le télécharger quand même** et **Voir dans la
+bibliothèque** ; « Annuler » le retire.
+
 Une page d'un hébergeur de fichiers pris en charge par un [plugin](08-options.md#plugins) est
 lue par lui ; « Ajouter ces pages telles quelles, sans plugin » l'évite.
 

@@ -104,7 +104,10 @@ téléchargement.
   `ALREADY_DOWNLOADED` avec `data.entry` selon la portée : `RpcError::extra`), pause à la
   préparation (`transfer::execute`, `store::history::same_file`,
   `store::tasks::pause_as_duplicate`), filtres `duplicates` et `sha256` ; CLI `--force`,
-  `auro history --duplicates`.
+  `auro history --duplicates`. Bureau et page (étape 8.4b) : `addAlready` et case `add-force`
+  d'« Ajouter », section `d-duplicate` des Propriétés, case `h-dups`, copies (`loadCopies`),
+  « Mettre à la corbeille… » (`trash_file` du bureau, crate `trash`, `files::trashable`) ;
+  `data` des erreurs (`CallError::data`, `web.js`).
   Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
   ReFS), réglage `downloads.preallocate`, vrai par défaut.
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :

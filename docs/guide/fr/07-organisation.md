@@ -82,7 +82,8 @@ SHA-256.
 - **Rechercher (nom, dossier, site, adresse, tags ou note)** : la liste se filtre pendant la
   frappe.
 - **Filtres** : Type (Documents, Vidéos, Archives…), Site (et ses sous-domaines), Taille,
-  Fini (Aujourd'hui, Ces 7 derniers jours…), État ; ils se combinent avec la recherche.
+  Fini (Aujourd'hui, Ces 7 derniers jours…), État, **Doublons seulement** (fichiers de même
+  empreinte téléchargés plusieurs fois) ; ils se combinent avec la recherche.
 - Un fichier déplacé ou effacé hors d'AuroDownloader est marqué « (introuvable) ».
 - **Afficher plus** : les entrées suivantes, par pages.
 - Cliquer sur un nom (ou Entrée) montre ses **Détails** : Adresse, Page source, Emplacement,
@@ -93,7 +94,11 @@ SHA-256.
   - **Retélécharger** : l'ajoute de nouveau à la liste, dans son dossier (une vidéo, par sa
     page) ;
   - **Le retrouver…** (fichier introuvable) : choisissez-le à son nouvel emplacement ;
-    AuroDownloader ne le retient que si c'est bien le même fichier (même empreinte).
+    AuroDownloader ne le retient que si c'est bien le même fichier (même empreinte) ;
+  - **Mettre à la corbeille…** (application de bureau) : après confirmation, le fichier va
+    dans la corbeille du système, d'où il peut ressortir ; l'entrée reste, « (introuvable) ».
+- **Autres copies (même empreinte)** : les autres emplacements du même fichier, sous les
+  détails. Rien n'est jamais effacé ni fusionné sans vous.
 - **Tags, séparés par des virgules** et **Note**, puis « Enregistrer les tags et la note » :
   la recherche les trouve.
 - **Exporter en CSV…** : la liste filtrée, à ouvrir dans un tableur.

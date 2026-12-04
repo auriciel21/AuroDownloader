@@ -180,6 +180,13 @@
           <span data-i18n="Ajouter ces pages telles quelles, sans plugin">Ajouter ces pages telles quelles, sans plugin</span></label>
       </div>
       <div id="add-plugin-pages" class="metalink-list" hidden></div>
+      <!-- Déjà téléchargées (F-46, SPEC §7.23, étape 8.4b) : les adresses refusées restent dans
+           le champ ; la case les fait ajouter de nouveau. -->
+      <div id="add-already-row" hidden>
+        <ul id="add-already" class="already-list"></ul>
+        <label class="check"><input type="checkbox" id="add-force" aria-describedby="add-already">
+          <span data-i18n="Les télécharger quand même">Les télécharger quand même</span></label>
+      </div>
       <div class="field" id="add-torrents-field">
         <span id="add-torrents-title" data-i18n="Fichiers .torrent ou Metalink">Fichiers .torrent ou Metalink</span>
         <ul id="add-torrents" class="torrent-list" aria-labelledby="add-torrents-title"></ul>
@@ -445,6 +452,8 @@
             <option value="failed" data-i18n="En échec">En échec</option>
             <option value="cancelled" data-i18n="Annulés">Annulés</option>
           </select></label>
+        <label class="check"><input type="checkbox" id="h-dups">
+          <span data-i18n="Doublons seulement">Doublons seulement</span></label>
       </fieldset>
       <div class="history-box">
         <table id="h-table">
@@ -468,6 +477,11 @@
           <dt data-i18n="Emplacement">Emplacement</dt><dd id="hd-path"></dd>
           <dt>SHA-256</dt><dd id="hd-sha"></dd>
         </dl>
+        <!-- Même SHA-256 ailleurs dans la bibliothèque (F-46, étape 8.4b). -->
+        <div id="hd-copies-box" hidden>
+          <h4 id="hd-copies-title" data-i18n="Autres copies (même empreinte)">Autres copies (même empreinte)</h4>
+          <ul id="hd-copies" class="already-list" aria-labelledby="hd-copies-title"></ul>
+        </div>
         <p class="row hd-actions">
           <button type="button" id="hd-open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
           <button type="button" id="hd-reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
@@ -475,6 +489,7 @@
           <button type="button" id="hd-copy" data-i18n="Copier l'adresse">Copier l'adresse</button>
           <button type="button" id="hd-redo" data-needs="add" data-i18n="Retélécharger">Retélécharger</button>
           <button type="button" id="hd-locate" data-needs="control pick" data-i18n="Le retrouver…">Le retrouver…</button>
+          <button type="button" id="hd-trash" data-needs="files trash" class="danger" data-i18n="Mettre à la corbeille…">Mettre à la corbeille…</button>
         </p>
         <p id="hd-done" class="hd-done" role="status"></p>
         <label class="field">
@@ -497,6 +512,17 @@
     </form>
   </dialog>
 
+  <!-- « Mettre à la corbeille… » (F-46, étape 8.4b) : corbeille du système, bureau seulement. -->
+  <dialog id="history-trash-dialog" aria-labelledby="ht-title" aria-describedby="ht-text">
+    <form method="dialog">
+      <h2 id="ht-title" data-i18n="Mettre à la corbeille">Mettre à la corbeille</h2>
+      <p id="ht-text"></p>
+      <div class="buttons">
+        <button value="cancel" data-i18n="Annuler">Annuler</button>
+        <button value="confirm" class="danger" data-i18n="Mettre à la corbeille">Mettre à la corbeille</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="history-clear-dialog" aria-labelledby="hc-title" aria-describedby="hc-text">
     <form method="dialog">
       <h2 id="hc-title" data-i18n="Effacer l'historique">Effacer l'historique</h2>
@@ -662,6 +688,16 @@
         <div id="f-finished"><dt data-i18n="Fini le">Fini le</dt><dd id="d-finished"></dd></div>
       </dl>
       <div id="d-meter" class="meter big"><progress id="d-progress" max="1" value="0"></progress><div class="meter-fill"></div></div>
+      <!-- Arrêtée à sa préparation : même nom et même taille qu'un fichier de la bibliothèque
+           (F-46, SPEC §7.23, étape 8.4b). -->
+      <section id="d-duplicate" class="hostkey-section" aria-labelledby="d-duplicate-title" hidden>
+        <h3 id="d-duplicate-title" data-i18n="Déjà dans la bibliothèque">Déjà dans la bibliothèque</h3>
+        <p class="note flush" data-i18n="Un fichier de même nom et de même taille est déjà dans la bibliothèque : rien n'a été téléchargé. Vous pouvez le télécharger quand même, ou annuler cette tâche.">Un fichier de même nom et de même taille est déjà dans la bibliothèque : rien n'a été téléchargé. Vous pouvez le télécharger quand même, ou annuler cette tâche.</p>
+        <div class="row">
+          <button type="button" id="d-duplicate-go" data-needs="control" data-i18n="Le télécharger quand même">Le télécharger quand même</button>
+          <button type="button" id="d-duplicate-show" data-needs="read" data-i18n="Voir dans la bibliothèque">Voir dans la bibliothèque</button>
+        </div>
+      </section>
       <section id="d-hostkey" class="hostkey-section" aria-labelledby="d-hostkey-title" data-needs="admin" hidden>
         <h3 id="d-hostkey-title" data-i18n="Clé du serveur SSH">Clé du serveur SSH</h3>
         <p id="d-hostkey-text" class="note flush"></p>

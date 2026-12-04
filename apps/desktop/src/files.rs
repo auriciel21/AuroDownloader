@@ -184,9 +184,36 @@ pub fn is_web_address(url: &str) -> bool {
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// Fichier que la bibliothèque peut mettre à la corbeille (doublon, F-46, SPEC §7.23) : un
+/// chemin absolu vers un fichier ordinaire qui existe ; ni un dossier, ni un lien symbolique
+/// (la corbeille recevrait le lien, ou un dossier entier).
+pub fn trashable(path: &str) -> Result<PathBuf, String> {
+    let file = PathBuf::from(path);
+    if !file.is_absolute() {
+        return Err("chemin refusé : un chemin absolu est attendu".into());
+    }
+    let meta = std::fs::symlink_metadata(&file).map_err(|_| "fichier introuvable".to_owned())?;
+    if !meta.file_type().is_file() {
+        return Err("seulement un fichier : ni un dossier, ni un lien".into());
+    }
+    Ok(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_existing_plain_file_goes_to_the_trash() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("doublon.pdf");
+        std::fs::write(&file, b"copie").unwrap();
+        assert_eq!(trashable(file.to_str().unwrap()).unwrap(), file);
+        assert!(trashable("doublon.pdf").is_err(), "relatif");
+        assert!(trashable(dir.path().to_str().unwrap()).is_err(), "dossier");
+        let gone = dir.path().join("absent.pdf");
+        assert!(trashable(gone.to_str().unwrap()).is_err(), "absent");
+    }
 
     #[test]
     fn only_web_addresses_are_opened() {

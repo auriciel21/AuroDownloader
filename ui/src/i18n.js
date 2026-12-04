@@ -279,6 +279,23 @@ export const EN = {
   "disque plein": "disk full",
   "réseau": "network",
   "fichier distant modifié": "remote file changed",
+  "déjà dans la bibliothèque": "already in the library",
+  "Déjà dans la bibliothèque": "Already in the library",
+  "Un fichier de même nom et de même taille est déjà dans la bibliothèque : rien n'a été téléchargé. Vous pouvez le télécharger quand même, ou annuler cette tâche.": "A file with the same name and size is already in the library: nothing was downloaded. You can download it anyway, or cancel this task.",
+  "Le télécharger quand même": "Download it anyway",
+  "Voir dans la bibliothèque": "Show in the library",
+  "« {0} » sera téléchargé": "\u201c{0}\u201d will be downloaded",
+  "Les télécharger quand même": "Download them anyway",
+  "{0} : déjà dans la bibliothèque": "{0}: already in the library",
+  "{0} : déjà téléchargé le {1} ({2})": "{0}: already downloaded on {1} ({2})",
+  "introuvable depuis": "missing since",
+  "Cochez « Les télécharger quand même » pour les ajouter de nouveau.": "Tick \u201cDownload them anyway\u201d to add them again.",
+  "Doublons seulement": "Duplicates only",
+  "Autres copies (même empreinte)": "Other copies (same checksum)",
+  "Mettre à la corbeille…": "Move to the recycle bin…",
+  "Mettre à la corbeille": "Move to the recycle bin",
+  "« {0} » ira dans la corbeille du système ({1}). Vous pourrez l'en sortir tant qu'elle n'est pas vidée.": "\u201c{0}\u201d will go to the system recycle bin ({1}). You can restore it until the bin is emptied.",
+  "« {0} » est dans la corbeille": "\u201c{0}\u201d is in the recycle bin",
   // Codes d'erreur (SPEC §6.8)
   "réseau ou serveur injoignable": "network or server unreachable",
   "délai dépassé": "timed out",
@@ -1009,6 +1026,7 @@ export const PAUSE_REASONS = {
   disk_full: "disque plein",
   network: "réseau",
   file_changed: "fichier distant modifié",
+  duplicate: "déjà dans la bibliothèque",
 };
 
 export const ERRORS = {

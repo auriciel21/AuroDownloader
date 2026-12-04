@@ -29,6 +29,10 @@ const PROGRESS_INTERVAL_MS: u64 = 500;
 pub struct CallError {
     pub code: String,
     pub message: String,
+    /// Tout `data` de l'erreur du moteur (`entry` d'`ALREADY_DOWNLOADED`, F-46) ; absent
+    /// quand le moteur n'a pas répondu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 impl CallError {
@@ -36,6 +40,7 @@ impl CallError {
         CallError {
             code: "ENGINE_DOWN".into(),
             message: "moteur injoignable".into(),
+            data: None,
         }
     }
 
@@ -49,6 +54,7 @@ impl CallError {
                 .as_str()
                 .unwrap_or("erreur du moteur")
                 .to_owned(),
+            data: error.get("data").filter(|d| d.is_object()).cloned(),
         }
     }
 }

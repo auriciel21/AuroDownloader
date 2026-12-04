@@ -954,3 +954,9 @@ test("recherche de la liste (étape 8.3c) : nom ou dossier, sans casse ni accent
   assert.deepEqual(store.list("all", "name", false, "B.BIN").map((x) => x.taskId), ["b"]);
   assert.deepEqual(store.list("completed", "name", false, "b.bin").map((x) => x.taskId), [], "dans la vue choisie");
 });
+
+test("bibliothèque : le filtre des doublons (F-46)", async () => {
+  const { libraryParams } = await import("../src/model.js");
+  assert.deepEqual(libraryParams({ duplicates: true }, 0), { duplicates: true });
+  assert.deepEqual(libraryParams({ duplicates: false }, 0), {});
+});

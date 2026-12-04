@@ -771,6 +771,9 @@ dialog.wide.library { width: min(860px, calc(100vw - 32px)); }
 .hd-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 4px 0 8px; }
 .hd-facts dt { color: var(--muted); }
 .hd-facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
+/* Adresses déjà téléchargées (« Ajouter ») et autres copies d'un fichier (bibliothèque). */
+.already-list { margin: 2px 0 6px; padding-left: 20px; font-size: 13px; overflow-wrap: anywhere; }
+#hd-copies-box h4 { margin: 4px 0 2px; font-size: 13px; color: var(--muted); }
 .hd-actions { flex-wrap: wrap; gap: 4px; }
 /* Ce que la dernière action a fait, visible quelques secondes. */
 .hd-done { color: var(--done); min-height: 1.4em; margin: 0 0 6px; }

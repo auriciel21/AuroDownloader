@@ -75,7 +75,8 @@ address, the page where the link was found, its location and its SHA-256 checksu
 
 - **Search (name, folder, site, address, tags or note)**: the list filters as you type.
 - **Filters**: Type (Documents, Videos, Archives…), Site (and its subdomains), Size, Finished
-  (Today, Last 7 days…), State; they combine with the search.
+  (Today, Last 7 days…), State, **Duplicates only** (files with the same checksum downloaded
+  several times); they combine with the search.
 - A file moved or deleted outside AuroDownloader is marked "(missing)".
 - **Show more**: the next entries, page by page.
 - Clicking a name (or Enter) shows its **Details**: Address, Source page, Location, SHA-256,
@@ -85,7 +86,11 @@ address, the page where the link was found, its location and its SHA-256 checksu
   - **Copy the address**;
   - **Download again**: adds it to the list again, in its folder (a video, through its page);
   - **Locate it…** (missing file): choose it at its new location; AuroDownloader only keeps
-    it if it is the same file (same checksum).
+    it if it is the same file (same checksum);
+  - **Move to the recycle bin…** (desktop application): after confirmation, the file goes to
+    the system recycle bin, from where it can be restored; the entry stays, "(missing)".
+- **Other copies (same checksum)**: the other locations of the same file, below the details.
+  Nothing is ever deleted or merged without you.
 - **Tags, separated by commas** and **Note**, then "Save the tags and note": the search finds
   them.
 - **Export as CSV…**: the filtered list, to open in a spreadsheet.

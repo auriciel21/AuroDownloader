@@ -37,6 +37,9 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tokio = { version = "1.54.1", features = ["io-util", "macros", "rt", "sync", "time"] }
 tauri-plugin-updater = "2"
+# « Mettre à la corbeille… » d'un doublon de la bibliothèque (F-46, étape 8.4b) : corbeille
+# du système, sur demande et après confirmation.
+trash = "5.4"
 
 # Association aux liens magnet et aux .torrent (clés de l'utilisateur), étape 5b.
 [target.'cfg(windows)'.dependencies]

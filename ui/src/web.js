@@ -70,6 +70,8 @@ export function webHost() {
         pending.reject({
           code: message.error.data?.code ?? "INTERNAL",
           message: message.error.message ?? "",
+          // `entry` d'ALREADY_DOWNLOADED (F-46).
+          data: message.error.data ?? null,
         });
       } else {
         pending.resolve(message.result);

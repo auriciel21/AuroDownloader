@@ -380,6 +380,17 @@ async fn pick_file(app: AppHandle, near: String) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Met à la corbeille du système un fichier de la bibliothèque (doublon, F-46, SPEC §7.23),
+/// après confirmation dans la page : un fichier ordinaire seulement (`files::trashable`).
+#[tauri::command]
+async fn trash_file(path: String) -> Result<(), String> {
+    let file = files::trashable(&path)?;
+    tokio::task::spawn_blocking(move || trash::delete(&file))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("mise à la corbeille impossible : {e}"))
+}
+
 /// Ouvre dans le navigateur la page de départ d'une copie de site (SPEC §7.18 ter).
 #[tauri::command]
 fn open_site(app: AppHandle, dir: String, name: String, start: String) -> Result<(), String> {
@@ -769,6 +780,7 @@ fn main() {
             open_file,
             open_page,
             pick_file,
+            trash_file,
             open_site,
             reveal_file,
             open_extensions,

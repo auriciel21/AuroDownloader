@@ -54,6 +54,8 @@ const caps = {
   // Bibliothèque (étape 8.3b) : ouvrir une page web, choisir un fichier (« Le retrouver… »).
   pages: typeof host.openPage === "function",
   pick: typeof host.pickFile === "function",
+  // Corbeille du système (F-46, étape 8.4b) : bureau seulement.
+  trash: typeof host.trashFile === "function",
   // Mises à jour de l'application (étape 8b) : vrai quand l'hôte dit que cette installation
   // se met à jour (`refreshUpdateStatus`).
   updates: false,
@@ -1302,6 +1304,7 @@ function renderDetails() {
   renderSources(task);
   renderTorrentFiles(task);
   renderHostKey(task);
+  renderDuplicate(task);
   renderSite(task);
 }
 
@@ -2458,6 +2461,7 @@ function openAdd() {
   readWaitingMetalinks();
   renderAddPluginPages();
   renderPluginMatch();
+  renderAddAlready();
   const dialog = $("add-dialog");
   dialog.returnValue = "";
   dialog.showModal();
@@ -2477,12 +2481,32 @@ function addFailed(text, fieldId = "urls") {
   renderAddTorrents();
   renderAddPluginPages();
   renderPluginMatch();
+  renderAddAlready();
   fieldError($(fieldId), text);
   $(fieldId).focus();
 }
 
 /// Un ajout attend le moteur : un second « Démarrer » n'en lance pas un autre.
 let addBusy = false;
+
+/// Adresses refusées au dernier ajout car déjà dans la bibliothèque (F-46, SPEC §7.23) :
+/// `{url, entry}` (`entry` : l'entrée trouvée, si le moteur la donne).
+let addAlready = [];
+
+function alreadyText(url, entry) {
+  if (!entry) return t("{0} : déjà dans la bibliothèque", url);
+  const where = entry.present === false ? t("introuvable depuis") : entry.finalPath ?? "";
+  return t("{0} : déjà téléchargé le {1} ({2})", entry.displayName, dateText(entry.finishedAt), where);
+}
+
+function renderAddAlready() {
+  $("add-already").replaceChildren(...addAlready.map(({ url, entry }) => {
+    const item = document.createElement("li");
+    item.textContent = alreadyText(url, entry);
+    return item;
+  }));
+  $("add-already-row").hidden = addAlready.length === 0;
+}
 
 /// « Démarrer » ou « Télécharger plus tard » (`choice`), la boîte ouverte.
 async function submitAdd(choice) {
@@ -2600,13 +2624,17 @@ async function addFromDialog(choice) {
   const failedTorrents = [];
   const failedMetalinks = [];
   const failedPages = [];
+  const already = [];
   let firstError = null;
+  // Déjà dans la bibliothèque (F-46) : vérifié, sauf « Les télécharger quand même ».
+  const force = $("add-force").checked;
   // Sans destDir : le dossier des téléchargements du moteur. « Sans plugin » : la page
   // telle quelle (`plugin: false`).
   const add = async (source) => {
     const params = { sources: [source, ...(source.url ? mirrors : [])], startPaused: choice === "later", ...sub };
     if (checksum) params.checksum = checksum;
     if (noPlugin && source.url) params.plugin = false;
+    if (!force) params.checkDuplicate = true;
     await host.call("task.add", params);
   };
   for (const url of urls) {
@@ -2614,6 +2642,11 @@ async function addFromDialog(choice) {
       await add({ url });
     } catch (e) {
       failed.push(url);
+      if (e?.code === "ALREADY_DOWNLOADED") {
+        const entry = e.data?.entry ?? null;
+        already.push({ url, entry });
+        firstError ??= { message: alreadyText(url, entry) };
+      }
       firstError ??= e;
     }
   }
@@ -2673,15 +2706,19 @@ async function addFromDialog(choice) {
   addTorrents = failedTorrents;
   addMetalinks = failedMetalinks;
   addPluginPages = failedPages;
+  addAlready = already;
   const refusedCount = failed.length + failedTorrents.length + failedMetalinks.length + failedPages.length;
   if (!refusedCount) {
     $("add-checksum").value = "";
     $("add-mirrors").value = "";
     $("add-no-plugin").checked = false;
     $("add-plugin-row").hidden = true;
+    $("add-force").checked = false;
+    renderAddAlready();
   }
   if (refusedCount) {
-    addFailed(t("{0} ajout(s) refusé(s) : {1}", refusedCount, firstError?.message ?? ""));
+    const hint = already.length ? ` ${t("Cochez « Les télécharger quand même » pour les ajouter de nouveau.")}` : "";
+    addFailed(t("{0} ajout(s) refusé(s) : {1}", refusedCount, firstError?.message ?? "") + hint);
     return;
   }
   dialog.close(choice);
@@ -3849,6 +3886,7 @@ function openHistory(query = "") {
   const type = $("h-type");
   type.replaceChildren(type.options[0], ...CATEGORIES.map((cat) => new Option(t(CATEGORY_LABELS[cat]), cat)));
   for (const id of ["h-type", "h-site", "h-size", "h-date", "h-state"]) $(id).value = "";
+  $("h-dups").checked = false;
   historyItems = [];
   historyNext = null;
   historyChosen = null;
@@ -3869,6 +3907,7 @@ function historyParams() {
     size: $("h-size").value,
     days: $("h-date").value,
     state: $("h-state").value,
+    duplicates: $("h-dups").checked,
   }, Date.now());
 }
 
@@ -3973,8 +4012,77 @@ function renderHistoryDetails() {
   $("hd-copy").disabled = !entry.url;
   $("hd-redo").disabled = !redoParams(entry, "");
   $("hd-locate").disabled = entry.present !== false;
+  // Un fichier seulement : ni une copie de site, ni un dossier de torrent (le bureau refuse).
+  $("hd-trash").disabled = !present || entry.kind === "site";
   $("hd-tags").value = (entry.tags ?? []).join(", ");
   $("hd-note").value = entry.note ?? "";
+  if (historyCopies.for !== entry.historyId) loadCopies(entry);
+  renderCopies();
+}
+
+/// Autres copies de l'entrée choisie : même SHA-256 ailleurs dans la bibliothèque (F-46),
+/// relues à chaque nouveau choix.
+let historyCopies = { for: null, items: [] };
+let copiesSeq = 0;
+
+async function loadCopies(entry) {
+  const seq = ++copiesSeq;
+  historyCopies = { for: entry.historyId, items: [] };
+  if (!entry.sha256 || !connected) return;
+  try {
+    const page = await host.call("history.list", { sha256: entry.sha256, limit: 50 });
+    if (seq !== copiesSeq) return;
+    historyCopies = { for: entry.historyId, items: page.items.filter((h) => h.historyId !== entry.historyId) };
+  } catch {
+    return;
+  }
+  renderCopies();
+}
+
+function renderCopies() {
+  const items = historyCopies.for === historyChosen ? historyCopies.items : [];
+  $("hd-copies-box").hidden = items.length === 0;
+  $("hd-copies").replaceChildren(...items.map((h) => {
+    const item = document.createElement("li");
+    const where = h.finalPath ?? h.displayName;
+    const shown = h.present === false ? t("{0} — introuvable", where) : where;
+    item.textContent = t("{0} ({1})", shown, dateText(h.finishedAt));
+    return item;
+  }));
+}
+
+/// Entrée à mettre à la corbeille, le temps de la confirmation.
+let trashEntry = null;
+
+function openTrash() {
+  const entry = chosenEntry();
+  if (!entry || !connected || !caps.trash) return;
+  trashEntry = entry;
+  $("ht-text").textContent = t("« {0} » ira dans la corbeille du système ({1}). Vous pourrez l'en sortir tant qu'elle n'est pas vidée.",
+    entry.displayName, entry.finalPath);
+  const dialog = $("history-trash-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+async function closeTrash() {
+  const entry = trashEntry;
+  trashEntry = null;
+  if ($("history-trash-dialog").returnValue !== "confirm" || !entry) {
+    $("hd-trash").focus();
+    return;
+  }
+  try {
+    await host.trashFile(entry.finalPath);
+    replaceHistory({ ...entry, present: false });
+    historyDone(t("« {0} » est dans la corbeille", entry.displayName));
+  } catch (e) {
+    showError(refused(e));
+  }
+  // Le bouton est désormais grisé : le focus revient au nom de l'entrée.
+  const chosen = [...$("h-table").querySelectorAll("button.pick")]
+    .find((b) => b.getAttribute("aria-pressed") === "true");
+  (chosen ?? $("h-query")).focus();
 }
 
 /// Ce que la dernière action du volet a fait : écrit sous ses boutons, visible (remarque de
@@ -4362,6 +4470,14 @@ async function deleteLogin() {
 /// laquelle : relues quand la tâche s'arrête de nouveau.
 let detailsKeys = null;
 let detailsKeysFor = null;
+/// Section « Déjà dans la bibliothèque » des Propriétés (F-46, SPEC §7.23) : tâche arrêtée
+/// à sa préparation devant un fichier de même nom et de même taille.
+function renderDuplicate(task) {
+  $("d-duplicate").hidden = !(task.state === "paused" && task.pauseReason === "duplicate");
+  $("d-duplicate-go").disabled = !connected;
+  $("d-duplicate-show").disabled = !connected;
+}
+
 /// Clé en attente proposée dans la boîte « Accepter la clé ».
 let offeredKey = null;
 
@@ -5404,9 +5520,11 @@ function wire() {
     }
   });
   // Filtres de la bibliothèque : relus aussitôt, le site après la frappe.
-  for (const id of ["h-type", "h-size", "h-date", "h-state"]) {
+  for (const id of ["h-type", "h-size", "h-date", "h-state", "h-dups"]) {
     $(id).addEventListener("change", () => loadHistory(true));
   }
+  $("hd-trash").addEventListener("click", openTrash);
+  $("history-trash-dialog").addEventListener("close", closeTrash);
   $("h-site").addEventListener("input", () => {
     clearTimeout(historyTimer);
     historyTimer = setTimeout(() => loadHistory(true), 250);
@@ -5566,6 +5684,23 @@ function wire() {
   $("hostkeys").addEventListener("change", syncHostKeyButtons);
   $("hostkey-forget").addEventListener("click", forgetHostKey);
   $("d-hostkey-accept").addEventListener("click", offerHostKey);
+  $("d-duplicate-go").addEventListener("click", async () => {
+    const task = store.tasks.get(detailsTask);
+    if (!task) return;
+    try {
+      await host.call("task.resume", { taskIds: [task.taskId] });
+      announce(t("« {0} » sera téléchargé", taskName(task)));
+    } catch (e) {
+      showError(refused(e));
+    }
+  });
+  $("d-duplicate-show").addEventListener("click", () => {
+    const task = store.tasks.get(detailsTask);
+    $("details").close();
+    // Le focus sur sa ligne d'abord : la bibliothèque le lui rendra.
+    if (task) rows.get(task.taskId)?.focus();
+    openHistory(task ? taskFileName(task) : "");
+  });
   $("hostkey-dialog").querySelector("form").addEventListener("submit", (event) => {
     if (event.submitter?.value === "accept") acceptHostKey(event);
   });

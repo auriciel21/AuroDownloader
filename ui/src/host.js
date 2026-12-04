@@ -34,6 +34,8 @@
 // - bibliothèque (étape 8.3b), facultatifs : openPage(url) ouvre une page web (http ou
 //   https) dans le navigateur ; pickFile(near) rend le chemin d'un fichier choisi, en
 //   partant du dossier near, ou null. Sans eux, ni « Page source » ni « Le retrouver… ».
+//   trashFile(path) (étape 8.4b), facultatif : met ce fichier à la corbeille du système.
+//   Sans lui, pas de « Mettre à la corbeille… ».
 // - pickKey() (étape 6d), facultatif : rend le chemin d'un fichier de clé privée SSH choisi,
 //   ou null. Sans lui, le chemin s'écrit à la main.
 // - mises à jour de l'application (étape 8b), facultatives : updateStatus() rend {kind
@@ -84,6 +86,7 @@ export function tauriHost() {
     pickKey: () => invoke("pick_key"),
     openPage: (url) => invoke("open_page", { url }),
     pickFile: (near) => invoke("pick_file", { near }),
+    trashFile: (path) => invoke("trash_file", { path }),
     // Diagnostic (N-12) : archive enregistrée où l'utilisateur la choisit.
     saveDiagnostic: (diagnostic) => invoke("save_diagnostic", { diagnostic }),
     // Plugins d'hébergeurs (étape 4c) : fichier choisi, lu pour le moteur.
