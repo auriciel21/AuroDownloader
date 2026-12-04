@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use reqwest::Url;
 use rusqlite::Connection;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -36,7 +37,7 @@ use crate::io::{
 use crate::limit::Throttle;
 use crate::mirrors;
 use crate::net::auth::{Auth, Login, Site};
-use crate::net::{Client, NetError, RangeRequest, headers, sums};
+use crate::net::{Body, Client, NetError, RangeRequest, headers, sums};
 use crate::pieces;
 use crate::secrets::{Vault, VaultError};
 use crate::segmenter::{
@@ -742,6 +743,9 @@ async fn execute(
         Err(stop) => return Ok(Err(stop)),
     };
 
+    // Adresse atteinte par la préparation, et la source qui l'a demandée : les segments de
+    // cette exécution y vont (SPEC §7.4, « Redirections »).
+    let mut reached: Option<(String, Url)> = None;
     // Préparation (SPEC §7.1), une seule fois par tâche.
     if task.file_name.is_none() {
         let probe = match client
@@ -763,6 +767,7 @@ async fn execute(
                 Err(stop) => return Ok(Err(stop)),
             },
         };
+        reached = Some((source.url.clone(), probe.final_url.clone()));
         // Redirection de HTTPS vers HTTP : notée dans la tâche, annoncée à sa préparation
         // (SPEC §8.1, audit T11).
         if probe.downgraded {
@@ -886,6 +891,7 @@ async fn execute(
             &task,
             &task_headers,
             &auth,
+            reached.as_ref(),
             opts,
             stop,
             on_progress,
@@ -908,6 +914,7 @@ async fn download(
     task: &TaskRow,
     task_headers: &[(String, String)],
     auth: &Option<Arc<Auth>>,
+    reached: Option<&(String, Url)>,
     opts: &Options,
     stop: &mut watch::Receiver<bool>,
     on_progress: &mut (dyn FnMut(Progress) + Send),
@@ -988,11 +995,12 @@ async fn download(
             Ok(found) => found,
             Err(stop) => return Ok(Err(stop)),
         };
-    let mut all = vec![Arc::new(Target::of(
-        &source,
-        task_headers.to_vec(),
-        auth.clone(),
-    ))];
+    let reached = reached
+        .filter(|(asked, _)| *asked == source.url)
+        .map(|(_, url)| url);
+    let mut all = vec![Arc::new(
+        Target::of(&source, task_headers.to_vec(), auth.clone()).reaching(reached),
+    )];
     all.extend(targets);
     part.checkpoint_after(opts.checkpoint_bytes);
     let part = Arc::new(part);
@@ -1647,6 +1655,36 @@ struct Target {
     /// Morceaux faux déjà envoyés (F-12, SPEC §7.9) : une source qui en a moins passe
     /// avant elle.
     bad_pieces: u32,
+    /// Adresse atteinte par les redirections pendant l'exécution.
+    reached: tokio::sync::Mutex<Reached>,
+}
+
+/// Adresse atteinte par les redirections d'une source pendant une exécution (SPEC §7.4,
+/// « Redirections ») : ses segments y vont tous, pour que leurs octets et leur `If-Range`
+/// viennent du même serveur. Un site qui renvoie chaque requête vers un miroir pris au
+/// hasard, chacun avec son `ETag`, mettait sinon la tâche en pause `file_changed` (Hacker
+/// Public Radio, essai réel du 2026-12-04). Gardée en mémoire seulement : chaque exécution
+/// repart de l'adresse de la source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Reached {
+    /// Pas encore connue : la prochaine requête la cherche, les autres attendent sa réponse.
+    Unknown,
+    /// Aucune redirection : l'adresse de la source.
+    Direct,
+    /// Cette adresse, jusqu'à la fin de l'exécution ou jusqu'à ce qu'elle soit refusée.
+    At(String),
+}
+
+/// Refus d'une adresse atteinte (lien signé expiré, miroir retiré) : la requête repart de
+/// l'adresse de la source.
+fn reached_refused(e: &NetError) -> bool {
+    matches!(
+        e,
+        NetError::Status {
+            status: 401 | 403 | 404 | 410,
+            ..
+        }
+    )
 }
 
 impl Target {
@@ -1667,6 +1705,96 @@ impl Target {
             peak: AtomicUsize::new(0),
             received: AtomicU64::new(0),
             bad_pieces: 0,
+            reached: tokio::sync::Mutex::new(Reached::Unknown),
+        }
+    }
+
+    /// Adresse déjà atteinte (préparation de cette exécution) : les requêtes y vont
+    /// d'emblée.
+    fn reaching(mut self, reached: Option<&Url>) -> Self {
+        if let Some(url) = reached {
+            let known = if url.as_str() == self.url {
+                Reached::Direct
+            } else {
+                Reached::At(url.to_string())
+            };
+            self.reached = tokio::sync::Mutex::new(known);
+        }
+        self
+    }
+
+    /// Requête d'une plage (ou du fichier entier) à l'adresse atteinte par les
+    /// redirections ([`Reached`]). Tant qu'elle n'est pas connue, une seule requête la
+    /// cherche à l'adresse de la source ; les autres attendent sa réponse. Les secrets de
+    /// la tâche ne partent vers une autre origine que comme pendant une redirection
+    /// (`mirrors::headers_for`, audit T7) ; les identifiants du site gardent leur portée.
+    async fn open(
+        &self,
+        client: &Client,
+        fetch: &Fetch,
+        first: u64,
+        last: u64,
+    ) -> Result<Body, NetError> {
+        let mut known = self.reached.lock().await;
+        match known.clone() {
+            Reached::Direct => {
+                drop(known);
+                return self
+                    .request(client, fetch, first, last, &self.url, &self.headers)
+                    .await;
+            }
+            Reached::At(url) => {
+                drop(known);
+                let headers = crate::mirrors::headers_for(&self.headers, &self.url, &url);
+                match self
+                    .request(client, fetch, first, last, &url, &headers)
+                    .await
+                {
+                    Err(e) if reached_refused(&e) => {
+                        known = self.reached.lock().await;
+                        *known = Reached::Unknown;
+                    }
+                    done => return done,
+                }
+            }
+            Reached::Unknown => {}
+        }
+        let body = self
+            .request(client, fetch, first, last, &self.url, &self.headers)
+            .await?;
+        *known = match body.final_url() {
+            Some(url) if url.as_str() != self.url => Reached::At(url.to_string()),
+            _ => Reached::Direct,
+        };
+        Ok(body)
+    }
+
+    async fn request(
+        &self,
+        client: &Client,
+        fetch: &Fetch,
+        first: u64,
+        last: u64,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<Body, NetError> {
+        match fetch {
+            Fetch::Ranges { total } => {
+                let req = RangeRequest {
+                    first,
+                    last,
+                    total: *total,
+                    if_range: self.if_range.as_deref(),
+                };
+                client
+                    .get_range_as(url, headers, &req, self.auth.as_deref())
+                    .await
+            }
+            Fetch::Whole { total } => {
+                client
+                    .get_all_as(url, headers, *total, self.auth.as_deref())
+                    .await
+            }
         }
     }
 
@@ -2521,26 +2649,7 @@ async fn pump(
             return Err(Failure::Misplaced { first });
         }
         let last = first + writer.remaining() - 1;
-        let request = async {
-            match fetch {
-                Fetch::Ranges { total } => {
-                    let req = RangeRequest {
-                        first,
-                        last,
-                        total: *total,
-                        if_range: target.if_range.as_deref(),
-                    };
-                    client
-                        .get_range_as(&target.url, &target.headers, &req, target.auth.as_deref())
-                        .await
-                }
-                Fetch::Whole { total } => {
-                    client
-                        .get_all_as(&target.url, &target.headers, *total, target.auth.as_deref())
-                        .await
-                }
-            }
-        };
+        let request = target.open(client, fetch, first, last);
         let mut body = tokio::select! {
             biased;
             _ = halted(halt) => return Ok(()),
@@ -2608,5 +2717,7 @@ pub fn requeue(conn: &mut Connection, task_id: &str) -> Result<(), TransferError
 mod mirror_tests;
 #[cfg(test)]
 mod piece_tests;
+#[cfg(test)]
+mod redirect_tests;
 #[cfg(test)]
 mod tests;

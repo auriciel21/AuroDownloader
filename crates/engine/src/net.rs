@@ -1320,6 +1320,14 @@ impl Body {
         Body(Inner::Http { response, read })
     }
 
+    /// Adresse qui a répondu, après les redirections ; `None` hors de HTTP.
+    pub fn final_url(&self) -> Option<&Url> {
+        match &self.0 {
+            Inner::Http { response, .. } => Some(response.url()),
+            Inner::Ftp(_) | Inner::Sftp(_) => None,
+        }
+    }
+
     /// Morceau suivant ; `None` à la fin du corps. Une coupure avant la fin annoncée par
     /// le serveur est une erreur réseau. Le délai de lecture court à partir de cet appel :
     /// le temps passé entre deux appels (attente de débit) ne compte pas.
