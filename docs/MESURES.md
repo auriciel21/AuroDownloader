@@ -801,3 +801,55 @@ Mio/s sans bridage, 108 à 114 à 16 connexions, 70 à 73 en automatique).
   avec musl. Elle ne dit rien d'auro.
 - Le banc de la CI (`perf`, chaque lundi) reste sur glibc : il mesure le moteur des paquets
   de bureau. Les binaires musl ne sont mesurés qu'ici.
+
+## 2026-12-05, second relevé : porte de la phase 8 (Linux et Windows)
+
+Code de 36ce84f (phase 8 et correctifs de sa revue), rustc 1.100.0, même machine (Intel
+Core i7-3930K, 12 processeurs logiques). Linux : distribution WSL 2 Ubuntu (glibc), aria2
+1.35.0, curl 7.68.0. Windows 11 : aria2 1.37.0 (winget), poste de travail ouvert. 512 Mio,
+médiane de 5, outils alternés, l'un après l'autre, rien d'autre ne tournant :
+`cargo test --release -p auro-cli --test perf_vs_aria2 -- --ignored --nocapture`.
+
+Linux (WSL 2) :
+
+| Scénario | Outil | Débit (Mio/s) | Débit auro / aria2 | Processus et vidage, auro / aria2 (porte) | Processus seul (indicatif) | Machine (indicatif) | Cœur à 1 Gbit/s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| local, sans bridage | auro -c 4 | 287,5 | 1,18 | 0,81 | 0,87 | 0,77 | 15,4 % |
+| local, sans bridage | aria2c -x 4 | 244,4 | | | | | 17,7 % |
+| local HTTPS, sans bridage | auro -c 4 | 300,8 | 1,54 | 0,80 | 0,83 | 0,83 | 28,6 % |
+| local HTTPS, sans bridage | aria2c -x 4 | 195,9 | | | | | 34,4 % |
+| local, 8 Mio/s par connexion | auro -c 16 | 113,3 | 1,41 | 0,98 | 1,06 | 0,98 | 21,9 % |
+| local, 8 Mio/s par connexion | auro (automatique) | 73,1 | 0,91 | 0,93 | 1,01 | 1,22 | 21,0 % |
+| local, 8 Mio/s par connexion | aria2c -x 16 | 80,1 | | | | | 20,8 % |
+| local HTTPS, 8 Mio/s par connexion | auro -c 16 | 111,0 | 1,51 | 0,91 | 0,94 | 1,09 | 39,8 % |
+| local HTTPS, 8 Mio/s par connexion | auro (automatique) | 71,6 | 0,97 | 0,96 | 0,99 | 0,85 | 41,7 % |
+| local HTTPS, 8 Mio/s par connexion | aria2c -x 16 | 73,5 | | | | | 42,1 % |
+
+Windows 11 :
+
+| Scénario | Outil | Débit (Mio/s) | Débit auro / aria2 | Processus et vidage, auro / aria2 (porte) | Processus seul | Machine (indicatif) | Cœur à 1 Gbit/s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| local, sans bridage | auro -c 4 | 136,5 | 1,56 | 0,50 | 0,50 | 0,75 | 35,3 % |
+| local, sans bridage | aria2c -x 4 | 87,3 | | | | | 70,1 % |
+| local HTTPS, sans bridage | auro -c 4 | 112,0 | 1,42 | 0,66 | 0,66 | 0,63 | 55,7 % |
+| local HTTPS, sans bridage | aria2c -x 4 | 78,9 | | | | | 83,9 % |
+| local, 8 Mio/s par connexion | auro -c 16 | 96,1 | 1,24 | 0,56 | 0,56 | 0,77 | 29,4 % |
+| local, 8 Mio/s par connexion | auro (automatique) | 69,1 | 0,89 | 0,56 | 0,56 | 1,29 | 29,7 % |
+| local, 8 Mio/s par connexion | aria2c -x 16 | 77,3 | | | | | 52,7 % |
+| local HTTPS, 8 Mio/s par connexion | auro -c 16 | 90,7 | 1,15 | 0,76 | 0,76 | 1,22 | 53,0 % |
+| local HTTPS, 8 Mio/s par connexion | auro (automatique) | 66,1 | 0,84 | 0,80 | 0,80 | 1,19 | 55,8 % |
+| local HTTPS, 8 Mio/s par connexion | aria2c -x 16 | 78,9 | | | | | 69,5 % |
+
+**Lecture :**
+- Porte de N-01 tenue sur les deux systèmes, en HTTP et en HTTPS : à nombre de connexions
+  égal, processeur par octet (processus et vidage) de 0,80 à 0,98 fois celui d'aria2 sous
+  Linux, de 0,50 à 0,76 sous Windows ; débit de 1,15 à 1,56 fois le sien.
+- Comparé à la porte de l'étape 10 (2026-11-25), rien n'a reculé au-delà du bruit : la
+  phase 8 ne touche pas au chemin chaud du transfert (la SHA-256 de chaque fichier est
+  hors du banc, `--no-file-sha256`, relevé du 2026-12-03). Sous Linux, le 0,98 à 16
+  connexions bridées (0,95 le 2026-11-25) reste dans le bruit de WSL, aria2 compris.
+- Mode automatique : 0,84 à 0,97 face à `aria2c -x 16`, comme aux relevés du 2026-11-25
+  (0,89 à 1,13) et de la CI (0,89 et 0,97) ; hors de la porte (pas à nombre de connexions
+  égal), même lecture : montée progressive des connexions sur 7 s de mesure. Le banc le
+  marque d'un avertissement, sans échec.
+- Processeur de la machine : indicatif (±30 % sous WSL, poste ouvert sous Windows).
