@@ -27,6 +27,8 @@ téléchargement.
   refermant puis rouvrant une boîte ; zones `aria-live` créées d'avance, dans la boîte
   ouverte ; erreur liée au champ avant son focus ; sous Android, l'arbre réel
   (`AccessibilityNodeInfo`), pas celui de Compose ; sous WebKitGTK, nommer les lignes.
+- `docs/AUDIT-BIBLIOTHEQUE.md` : audit de la phase 8 avant la publication de la 0.2.0
+  (2026-12-05) : risques de perte, constats B1 à B5, correctifs et suivi.
 - `docs/MESURES.md` : relevés datés du banc de performance face à aria2. Ajouter une
   section datée à chaque nouvelle campagne, sans réécrire les anciennes.
 - `docs/guide` : guide de l'utilisateur (phase 7, étape 9), en français (`fr`) et en anglais

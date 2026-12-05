@@ -6,7 +6,7 @@ import {
   TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName, fold,
   canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canSetChecksum, detailsOutdated,
   parseChecksum, ALGO_LABELS, historyCsv, localStamp, canChooseFiles, isFinishedDownload, isMagnet,
-  libraryParams, splitPath, tagsOf, sourcePage, redoParams,
+  libraryParams, splitPath, tagsOf, sourcePage, redoParams, otherCopies,
   shareRatio, qualityChoices, exactFormat, formatContent, parseMirrors, canAddMirror, sourceName,
   SOURCE_STATES, MAX_SOURCES, isMetalinkName, isMetalinkUrl, scanRequest, linkFilter, reclassifyLink,
   CRAWL_TEMPLATES, templateExtensions, matchingTemplate, crawlParams, siteSubDir,
@@ -4178,7 +4178,7 @@ async function loadCopies(entry) {
   try {
     const page = await host.call("history.list", { sha256: entry.sha256, limit: 50 });
     if (seq !== copiesSeq) return;
-    historyCopies = { for: entry.historyId, items: page.items.filter((h) => h.historyId !== entry.historyId) };
+    historyCopies = { for: entry.historyId, items: otherCopies(entry, page.items) };
   } catch {
     return;
   }

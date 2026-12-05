@@ -408,7 +408,7 @@ test("historique en CSV (F-35) : champs protégés, dates locales, octets", asyn
 });
 
 test("bibliothèque (SPEC 7.23) : filtres, chemins, tags, page source, retéléchargement", async () => {
-  const { libraryParams, splitPath, tagsOf, sourcePage, redoParams, historyCsv } = await import("../src/model.js");
+  const { libraryParams, splitPath, tagsOf, sourcePage, redoParams, otherCopies, historyCsv } = await import("../src/model.js");
   const now = new Date(2026, 11, 3, 15, 30).getTime();
   assert.deepEqual(libraryParams({}, now), {}, "rien : tout");
   assert.deepEqual(
@@ -432,6 +432,14 @@ test("bibliothèque (SPEC 7.23) : filtres, chemins, tags, page source, retéléc
   assert.deepEqual(redoParams({ url: "magnet:?xt=urn:btih:abc", kind: "torrent" }, ""), { sources: [{ url: "magnet:?xt=urn:btih:abc" }] });
   assert.equal(redoParams({ url: "https://e.org/", kind: "site" }, ""), null);
   assert.equal(redoParams({ url: null, kind: "http" }, ""), null);
+  // Copies (F-46) : ni l'entrée, ni une entrée au même chemin (audit B3).
+  const chosen = { historyId: "b", finalPath: "C:\\dl\\f.iso" };
+  const same = [
+    { historyId: "a", finalPath: "C:\\dl\\f.iso" },
+    chosen,
+    { historyId: "c", finalPath: "D:\\copie\\f.iso" },
+  ];
+  assert.deepEqual(otherCopies(chosen, same).map((h) => h.historyId), ["c"]);
   const csv = historyCsv([{ finishedAt: now, finalState: "completed", totalBytes: 1, displayName: "a",
     sourceHost: "e.org", finalPath: "/a", sha256: "ab", url: "https://e.org/a", pageUrl: "https://e.org/",
     tags: ["x", "y"], note: "n" }], { headers: ["h"], stateLabel: () => "T" });

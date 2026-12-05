@@ -734,6 +734,12 @@ export function sourcePage(entry) {
   return page && /^https?:\/\//i.test(page) ? page : null;
 }
 
+/// Autres copies d'une entrée parmi celles de même SHA-256 (F-46) : ni elle-même, ni une
+/// entrée au même chemin (le même fichier, retéléchargé au même endroit : audit B3).
+export function otherCopies(entry, items) {
+  return items.filter((h) => h.historyId !== entry.historyId && h.finalPath !== entry.finalPath);
+}
+
 /// Paramètres de `task.add` pour retélécharger une entrée comme elle l'a été (une vidéo par
 /// sa page), dans son dossier si `dir` ; `null` si impossible (sans adresse, copie de site).
 export function redoParams(entry, dir) {

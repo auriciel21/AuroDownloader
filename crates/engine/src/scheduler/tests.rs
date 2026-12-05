@@ -2380,7 +2380,9 @@ async fn the_file_vault_keeps_a_cookie_across_a_restart() {
 
 /// « Retélécharger » (SPEC §5.5) : une tâche terminée repart de zéro. Avec
 /// `delete_files`, sous le même nom ; sans, l'ancien fichier reste et le nouveau en prend
-/// un autre. Refusé pendant le téléchargement.
+/// un autre. Refusé pendant le téléchargement. Ajoutée avec la vérification « déjà
+/// téléchargé », comme par les clients (F-46) : le retéléchargement ne s'arrête jamais
+/// devant sa propre entrée de la bibliothèque (audit B1).
 #[tokio::test]
 async fn a_completed_task_is_downloaded_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -2388,7 +2390,10 @@ async fn a_completed_task_is_downloaded_again() {
     let engine = Engine::start(config(dir.path())).unwrap();
     let mut events = engine.subscribe();
     let id = engine
-        .add(add(&server.url("/encore.bin"), dir.path()))
+        .add(AddTask {
+            check_duplicate: true,
+            ..add(&server.url("/encore.bin"), dir.path())
+        })
         .await
         .unwrap();
     wait_state(&mut events, &id, TaskState::Completed).await;

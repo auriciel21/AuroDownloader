@@ -86,7 +86,8 @@ pub struct HistoryFilter {
     pub types: Vec<String>,
     /// États de fin (`completed`, `failed`, `cancelled`) ; vide : tous.
     pub states: Vec<String>,
-    /// Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre (F-46).
+    /// Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre, à un
+    /// autre chemin (F-46, audit B3).
     pub duplicates: bool,
     /// Seulement les entrées de cette SHA-256 (hexadécimal, casse ignorée) : les copies
     /// d'un même fichier (F-46).
@@ -287,9 +288,12 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
            AND (?11 IS NULL OR auro_category(display_name)
                                IN (SELECT value FROM json_each(?11)))
            AND (?12 IS NULL OR final_state IN (SELECT value FROM json_each(?12)))
+           -- Doublon : le même contenu à un autre chemin. Un fichier retéléchargé au même
+           -- endroit n'est pas le doublon de lui-même (audit B3).
            AND (?13 = 0 OR (sha256 IS NOT NULL
                             AND EXISTS (SELECT 1 FROM history d
-                                         WHERE d.sha256 = history.sha256 AND d.id <> history.id)))
+                                         WHERE d.sha256 = history.sha256 AND d.id <> history.id
+                                           AND d.final_path IS NOT history.final_path)))
            AND (?14 IS NULL OR sha256 = lower(?14))
          ORDER BY finished_at DESC, id DESC
          LIMIT ?5"
@@ -820,5 +824,39 @@ mod tests {
         let row = relocate(&conn, "a", "/ailleurs/f.iso").unwrap().unwrap();
         assert_eq!(row.final_path.as_deref(), Some("/ailleurs/f.iso"));
         assert_eq!(relocate(&conn, "inconnue", "/x").unwrap(), None);
+    }
+
+    /// Doublons (F-46) : le même contenu à deux chemins. Un fichier retéléchargé au même
+    /// chemin, ou effacé puis téléchargé de nouveau, a deux entrées pour un seul fichier :
+    /// pas un doublon (audit B3).
+    #[test]
+    fn a_file_downloaded_again_at_the_same_place_is_not_its_own_duplicate() {
+        let conn = open_in_memory().unwrap();
+        let row = |id: &str, path: &str, sha: &str, at: i64| {
+            conn.execute(
+                "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
+                                      source_host, final_state, sha256, finished_at)
+                 VALUES (?1, NULL, 'f.iso', ?2, 42, 'h', 'completed', ?3, ?4)",
+                params![id, path, sha, at],
+            )
+            .unwrap();
+        };
+        row("ancienne", "/dl/f.iso", "aa", 1);
+        row("refaite", "/dl/f.iso", "aa", 2);
+        let duplicates = |conn: &Connection| {
+            let rows = list(
+                conn,
+                &HistoryFilter {
+                    duplicates: true,
+                    ..HistoryFilter::default()
+                },
+            )
+            .unwrap();
+            ids(&rows).join(",")
+        };
+        assert_eq!(duplicates(&conn), "", "un seul fichier");
+        row("copie", "/autre/f.iso", "aa", 3);
+        row("autre", "/dl/g.iso", "bb", 4);
+        assert_eq!(duplicates(&conn), "copie,refaite,ancienne");
     }
 }

@@ -60,7 +60,7 @@
           }
         },
         "duplicates": {
-          "description": "Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre (F-46, depuis le 2026-12-03).",
+          "description": "Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre, à un autre chemin (F-46, depuis le 2026-12-03 ; même chemin écarté depuis l'audit B3 de la 0.2.0).",
           "type": "boolean"
         },
         "sha256": {

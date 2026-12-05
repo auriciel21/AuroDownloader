@@ -1239,6 +1239,9 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
            checksum_source = NULL,
            -- Le fichier sera un autre : son empreinte se recalcule (SPEC §7.23).
            sha256 = NULL,
+           -- Retéléchargement demandé : jamais arrêté devant le fichier qu'il remplace, ni
+           -- devant sa propre entrée de la bibliothèque (F-46, audit B1).
+           check_duplicate = 0, duplicate_of = NULL,
            updated_at = ?2
          WHERE id = ?1",
         params![task_id, now_ms()],
