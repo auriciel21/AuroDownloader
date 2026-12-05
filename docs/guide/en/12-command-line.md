@@ -68,3 +68,46 @@ A displayed address never shows its password.
 
 `aurod` is the engine, without a window. For a server or a NAS, it runs on its own, and is
 used through `auro` or through [remote access](11-remote-access.md).
+
+### Linux server
+
+Each release includes one archive per architecture,
+`AuroDownloader-server_<version>_linux_x86_64.tar.gz` or `_aarch64`: `aurod` and `auro`
+without any dependency (for any distribution and most NAS), a `systemd` service and an
+installation script. Without `sudo`, as the user who will run the engine:
+
+```
+tar xzf AuroDownloader-server_*_linux_x86_64.tar.gz
+cd AuroDownloader-server_*/
+./install.sh
+loginctl enable-linger
+```
+
+The engine then runs as a user service (`systemctl --user status aurod`), even with no
+open session thanks to `enable-linger`. Next: a downloads folder (`auro dir
+/srv/downloads`), remote access (`auro remote enable --listen 0.0.0.0:7380`, then `auro
+remote hosts nas.home`) and one token per device (`auro token create phone`).
+`./install.sh --uninstall` removes the program and keeps the database and the downloads.
+The archive's `README.txt` gives the details.
+
+Without a keyring on the server, the cookies and passwords of sites stay in memory and are
+lost when the engine stops. To keep them, encrypted in a file next to the database, create
+a key (`openssl rand -base64 32`, readable by you only) and uncomment the
+`AURO_VAULT_KEY_FILE` line of the service. Losing the key means losing these secrets.
+
+### Docker
+
+The repository contains a `Dockerfile` and an example `compose.yaml`; the image is not
+published yet, it is built from the repository:
+
+```
+docker compose up -d --build
+docker exec aurodownloader auro token create phone
+```
+
+Settings through variables: `PUID` and `PGID` (owner of the downloaded files, 1000 by
+default), `AURO_HOSTS` (accepted names of the server), `AURO_LISTEN` (`0.0.0.0:7380` by
+default, `off` to turn remote access off), `AURO_VAULT_KEY_FILE` (key of the vault, as a
+Docker secret: see `compose.yaml`). Volumes: `/data` (database, logs, certificate) and
+`/downloads`. Publish the same port on both sides (`7380:7380`): remote access checks the
+requested port.

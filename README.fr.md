@@ -56,6 +56,7 @@ Une fois la version 1 sortie, depuis la page des
 | Windows 10 et 11 (x64, ARM64) | `AuroDownloader_<version>_x64-setup.exe` ou `_arm64-setup.exe`, installé pour l'utilisateur courant |
 | Linux (x86_64, aarch64) | paquet `.deb` ou `.AppImage` (WebKitGTK 4.1 : Ubuntu 22.04, Debian 12 ou plus récents) |
 | Android 8 et plus (arm64) | `AuroDownloader_<version>_arm64.apk` |
+| Serveur Linux ou NAS (x86_64, aarch64) | `AuroDownloader-server_<version>_linux_<arch>.tar.gz` : moteur et ligne de commande sans dépendance, service `systemd` ; ou l'image Docker construite depuis le `Dockerfile` (`compose.yaml`). Voir le [guide](docs/guide/fr/12-ligne-de-commande.md#le-moteur-seul) |
 
 L'extension de navigateur n'est pas encore dans les boutiques des navigateurs. Les
 installateurs du bureau la mettent dans le dossier `extensions` de l'installation (Options,

@@ -154,6 +154,53 @@ jobs:
           ./install.sh --uninstall --prefix "$t/prefix"
           test ! -e "$bin/aurod"
 
+  # Image Docker (étape 8.6c) : construite sur chaque architecture, lancée et essayée ;
+  # jamais publiée (décision de l'utilisateur du 2026-12-04).
+  docker:
+    name: image Docker (${{ matrix.arch }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image
+        run: docker build -t aurodownloader:essai .
+      - name: Lancée et essayée
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/docker"
+          mkdir -p "$d/dl"
+          # /data absent : créé par Docker à root, rendu à PUID par le démarrage.
+          docker run -d --name essai -p 127.0.0.1:7380:7380 \
+            -e PUID="$(id -u)" -e PGID="$(id -g)" -e AURO_HOSTS=essai.local \
+            -v "$d/data:/data" -v "$d/dl:/downloads" aurodownloader:essai
+          s=starting
+          for i in $(seq 1 60); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' essai)
+            [ "$s" = healthy ] && break
+            [ "$(docker inspect -f '{{.State.Running}}' essai)" = true ] || break
+            sleep 2
+          done
+          docker logs essai
+          test "$s" = healthy
+          docker exec essai auro --no-start remote status
+          docker exec essai auro --no-start token create essai --scope read
+          test "$(stat -c %u "$d/data/aurodownloader/auro.db")" = "$(id -u)"
+          # Page servie en TLS ; noms acceptés : AURO_HOSTS appliqué, un autre refusé.
+          r="--resolve essai.local:7380:127.0.0.1 --resolve autre.local:7380:127.0.0.1"
+          test "$(curl -sk $r -o /dev/null -w '%{http_code}' https://essai.local:7380/)" = 200
+          test "$(curl -sk $r -o /dev/null -w '%{http_code}' https://autre.local:7380/)" = 421
+          docker stop -t 60 essai
+          test "$(docker inspect -f '{{.State.ExitCode}}' essai)" = 0
+          docker logs essai 2>&1 | tail -3
+
   licenses:
     name: licences
     if: github.event_name != 'schedule'

@@ -278,6 +278,19 @@ auro engine stop</code></pre>
 <p><code>auro</code> returns 0 when everything is done, 1 after an error or when part of the request was refused (for instance one file of a Metalink, the others being added), 2 for a mistyped command, and 130 when Ctrl-C stops a follow-up (<code>get</code> then pauses its tasks). A displayed address never shows its password.</p>
 <h3 id="guide-12-command-line-the-engine-alone" tabindex="-1">The engine alone</h3>
 <p><code>aurod</code> is the engine, without a window. For a server or a NAS, it runs on its own, and is used through <code>auro</code> or through <a href="#guide-11-remote-access">remote access</a>.</p>
+<h4 id="guide-12-command-line-linux-server" tabindex="-1">Linux server</h4>
+<p>Each release includes one archive per architecture, <code>AuroDownloader-server_&lt;version&gt;_linux_x86_64.tar.gz</code> or <code>_aarch64</code>: <code>aurod</code> and <code>auro</code> without any dependency (for any distribution and most NAS), a <code>systemd</code> service and an installation script. Without <code>sudo</code>, as the user who will run the engine:</p>
+<pre><code>tar xzf AuroDownloader-server_*_linux_x86_64.tar.gz
+cd AuroDownloader-server_*/
+./install.sh
+loginctl enable-linger</code></pre>
+<p>The engine then runs as a user service (<code>systemctl --user status aurod</code>), even with no open session thanks to <code>enable-linger</code>. Next: a downloads folder (<code>auro dir /srv/downloads</code>), remote access (<code>auro remote enable --listen 0.0.0.0:7380</code>, then <code>auro remote hosts nas.home</code>) and one token per device (<code>auro token create phone</code>). <code>./install.sh --uninstall</code> removes the program and keeps the database and the downloads. The archive's <code>README.txt</code> gives the details.</p>
+<p>Without a keyring on the server, the cookies and passwords of sites stay in memory and are lost when the engine stops. To keep them, encrypted in a file next to the database, create a key (<code>openssl rand -base64 32</code>, readable by you only) and uncomment the <code>AURO_VAULT_KEY_FILE</code> line of the service. Losing the key means losing these secrets.</p>
+<h4 id="guide-12-command-line-docker" tabindex="-1">Docker</h4>
+<p>The repository contains a <code>Dockerfile</code> and an example <code>compose.yaml</code>; the image is not published yet, it is built from the repository:</p>
+<pre><code>docker compose up -d --build
+docker exec aurodownloader auro token create phone</code></pre>
+<p>Settings through variables: <code>PUID</code> and <code>PGID</code> (owner of the downloaded files, 1000 by default), <code>AURO_HOSTS</code> (accepted names of the server), <code>AURO_LISTEN</code> (<code>0.0.0.0:7380</code> by default, <code>off</code> to turn remote access off), <code>AURO_VAULT_KEY_FILE</code> (key of the vault, as a Docker secret: see <code>compose.yaml</code>). Volumes: <code>/data</code> (database, logs, certificate) and <code>/downloads</code>. Publish the same port on both sides (<code>7380:7380</code>): remote access checks the requested port.</p>
 </section>
 <section aria-labelledby="guide-13-accessibility">
 <h2 id="guide-13-accessibility" tabindex="-1">Accessibility</h2>

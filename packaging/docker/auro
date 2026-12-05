@@ -1,0 +1,8 @@
+#!/bin/sh
+# `docker exec <conteneur> auro …` : lancé en root, la CLI passe à l'utilisateur du moteur
+# (PUID:PGID), seul admis sur son point d'accès local (SPEC 6.2).
+if [ "$(id -u)" = 0 ]; then
+  exec setpriv --reuid="${PUID:-1000}" --regid="${PGID:-1000}" --clear-groups \
+    /usr/local/libexec/aurodownloader/auro "$@"
+fi
+exec /usr/local/libexec/aurodownloader/auro "$@"

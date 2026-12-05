@@ -57,7 +57,7 @@ if [ "$action" = uninstall ]; then
     systemctl --user disable --now aurod.service >/dev/null 2>&1 || true
   fi
   rm -f "$unit"
-  has_systemd && systemctl --user daemon-reload || true
+  if has_systemd; then systemctl --user daemon-reload || true; fi
   rm -f "$bin/aurod" "$bin/auro"
   for page in "$here"/man/*.1; do
     [ -f "$page" ] && rm -f "$man/$(basename "$page")"

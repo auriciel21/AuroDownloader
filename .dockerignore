@@ -1,0 +1,14 @@
+# Image Docker (Dockerfile, étape 8.6c) : seulement ce que la construction lit.
+*
+!.cargo
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!LICENSE
+!crates
+!third_party
+!ui/src
+!docs/man
+!packaging/linux
+!packaging/docker
+**/target

@@ -70,3 +70,46 @@ Une adresse affichée ne montre jamais son mot de passe.
 
 `aurod` est le moteur, sans fenêtre. Pour un serveur ou un NAS, il se lance seul, et l'on
 s'en sert par `auro` ou par l'[accès à distance](11-acces-distant.md).
+
+### Serveur Linux
+
+Chaque publication joint une archive par architecture,
+`AuroDownloader-server_<version>_linux_x86_64.tar.gz` ou `_aarch64` : `aurod` et `auro` sans
+aucune dépendance (pour toute distribution et la plupart des NAS), un service `systemd` et
+un script d'installation. Sans `sudo`, par l'utilisateur qui fera tourner le moteur :
+
+```
+tar xzf AuroDownloader-server_*_linux_x86_64.tar.gz
+cd AuroDownloader-server_*/
+./install.sh
+loginctl enable-linger
+```
+
+Le moteur tourne alors en service de l'utilisateur (`systemctl --user status aurod`),
+même sans session ouverte grâce à `enable-linger`. Ensuite : un dossier des téléchargements
+(`auro dir /srv/telechargements`), l'accès à distance (`auro remote enable --listen
+0.0.0.0:7380`, puis `auro remote hosts nas.maison`) et un jeton par appareil
+(`auro token create telephone`). `./install.sh --uninstall` retire le programme et garde la
+base et les téléchargements. Le fichier `LISEZMOI.txt` de l'archive donne le détail.
+
+Sans trousseau sur le serveur, les cookies et mots de passe des sites restent en mémoire et
+se perdent à l'arrêt. Pour les garder, chiffrés dans un fichier à côté de la base, créez une
+clé (`openssl rand -base64 32`, lisible par vous seul) et décommentez la ligne
+`AURO_VAULT_KEY_FILE` du service. Perdre la clé, c'est perdre ces secrets.
+
+### Docker
+
+Le dépôt contient un `Dockerfile` et un exemple `compose.yaml` ; l'image n'est pas encore
+publiée, elle se construit depuis le dépôt :
+
+```
+docker compose up -d --build
+docker exec aurodownloader auro token create telephone
+```
+
+Réglages par variables : `PUID` et `PGID` (propriétaire des fichiers téléchargés, 1000 par
+défaut), `AURO_HOSTS` (noms du serveur acceptés), `AURO_LISTEN` (`0.0.0.0:7380` par défaut,
+`off` pour couper l'accès à distance), `AURO_VAULT_KEY_FILE` (clé du coffre, en secret de
+Docker : voir `compose.yaml`). Volumes : `/data` (base, journaux, certificat) et
+`/downloads`. Publiez le même port des deux côtés (`7380:7380`) : l'accès à distance
+vérifie le port demandé.

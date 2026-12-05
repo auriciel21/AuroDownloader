@@ -1,0 +1,42 @@
+# AuroDownloader pour serveur et NAS : exemple pour Docker Compose (SPEC 4.6, étape 8.6c).
+# Image construite depuis ce dépôt (pas encore publiée) :
+#
+#   docker compose up -d --build
+#   docker exec aurodownloader auro token create telephone
+#
+# puis, sur un autre appareil : https://<nom ou adresse du serveur>:7380, avec ce jeton
+# (le certificat est fabriqué par le moteur : le navigateur le signale la première fois).
+services:
+  aurodownloader:
+    build: .
+    image: aurodownloader:local
+    container_name: aurodownloader
+    restart: unless-stopped
+    environment:
+      # Utilisateur propriétaire des fichiers téléchargés (`id` sur le serveur).
+      PUID: "1000"
+      PGID: "1000"
+      # Noms du serveur acceptés par l'accès à distance (les adresses IP le sont toujours).
+      AURO_HOSTS: "nas.maison"
+      # Écoute de l'accès à distance ; « off » la coupe.
+      AURO_LISTEN: "0.0.0.0:7380"
+      # Clé du coffre des secrets (cookies, mots de passe des sites), sinon gardés en
+      # mémoire et perdus à chaque arrêt. Créer la clé une fois, sur le serveur :
+      #   (umask 077 && openssl rand -base64 32 > vault.key)
+      # puis décommenter ces lignes et la section `secrets` plus bas. Perdre la clé, c'est
+      # perdre ces secrets ; la garder à part de /data. Elle doit appartenir à PUID.
+      # AURO_VAULT_KEY_FILE: /run/secrets/vault_key
+    # secrets:
+    #   - vault_key
+    ports:
+      # Même port des deux côtés : l'accès à distance vérifie le port demandé (en-tête Host).
+      - "7380:7380"
+    volumes:
+      - ./data:/data
+      - ./downloads:/downloads
+    # Le temps d'enregistrer les téléchargements en cours.
+    stop_grace_period: 60s
+
+# secrets:
+#   vault_key:
+#     file: ./vault.key

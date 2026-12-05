@@ -265,6 +265,11 @@ téléchargement.
   l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`
   (sans root, `--prefix`, `--no-service`, `--uninstall`), `README.txt`, `LISEZMOI.txt` ;
   travail `server` de `ci.yml` (construite et essayée) et de `release.yml`.
+- `Dockerfile`, `compose.yaml`, `.dockerignore` et `packaging/docker` (étape 8.6c) : image du
+  moteur seul (binaires de `archive.sh`, `debian:stable-slim`, `tini`), démarrage
+  `entrypoint.sh` (`PUID`/`PGID`, `AURO_LISTEN`, `AURO_HOSTS` appliqués par la CLI, puis
+  `aurod`), `auro` qui passe à l'utilisateur du moteur sous `docker exec` ; travail `docker`
+  de `ci.yml` (construite et essayée, jamais publiée). Docker Desktop seulement sous Windows.
 - `third_party` : copies corrigées de `librqbit` et `librqbit-dualstack-sockets` (liaison à une
   interface sous Windows), branchées par `[patch.crates-io]` dans les deux espaces de
   travail, hors de l'espace de travail ; modifications et mise à jour dans

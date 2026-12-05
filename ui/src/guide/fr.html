@@ -278,6 +278,19 @@ auro engine stop</code></pre>
 <p><code>auro</code> rend 0 quand tout est fait, 1 après une erreur ou quand une partie a été refusée (par exemple un fichier d'un Metalink, les autres étant ajoutés), 2 pour une commande mal écrite, et 130 quand Ctrl-C arrête un suivi (<code>get</code> met alors ses tâches en pause). Une adresse affichée ne montre jamais son mot de passe.</p>
 <h3 id="guide-12-ligne-de-commande-le-moteur-seul" tabindex="-1">Le moteur seul</h3>
 <p><code>aurod</code> est le moteur, sans fenêtre. Pour un serveur ou un NAS, il se lance seul, et l'on s'en sert par <code>auro</code> ou par l'<a href="#guide-11-acces-distant">accès à distance</a>.</p>
+<h4 id="guide-12-ligne-de-commande-serveur-linux" tabindex="-1">Serveur Linux</h4>
+<p>Chaque publication joint une archive par architecture, <code>AuroDownloader-server_&lt;version&gt;_linux_x86_64.tar.gz</code> ou <code>_aarch64</code> : <code>aurod</code> et <code>auro</code> sans aucune dépendance (pour toute distribution et la plupart des NAS), un service <code>systemd</code> et un script d'installation. Sans <code>sudo</code>, par l'utilisateur qui fera tourner le moteur :</p>
+<pre><code>tar xzf AuroDownloader-server_*_linux_x86_64.tar.gz
+cd AuroDownloader-server_*/
+./install.sh
+loginctl enable-linger</code></pre>
+<p>Le moteur tourne alors en service de l'utilisateur (<code>systemctl --user status aurod</code>), même sans session ouverte grâce à <code>enable-linger</code>. Ensuite : un dossier des téléchargements (<code>auro dir /srv/telechargements</code>), l'accès à distance (<code>auro remote enable --listen 0.0.0.0:7380</code>, puis <code>auro remote hosts nas.maison</code>) et un jeton par appareil (<code>auro token create telephone</code>). <code>./install.sh --uninstall</code> retire le programme et garde la base et les téléchargements. Le fichier <code>LISEZMOI.txt</code> de l'archive donne le détail.</p>
+<p>Sans trousseau sur le serveur, les cookies et mots de passe des sites restent en mémoire et se perdent à l'arrêt. Pour les garder, chiffrés dans un fichier à côté de la base, créez une clé (<code>openssl rand -base64 32</code>, lisible par vous seul) et décommentez la ligne <code>AURO_VAULT_KEY_FILE</code> du service. Perdre la clé, c'est perdre ces secrets.</p>
+<h4 id="guide-12-ligne-de-commande-docker" tabindex="-1">Docker</h4>
+<p>Le dépôt contient un <code>Dockerfile</code> et un exemple <code>compose.yaml</code> ; l'image n'est pas encore publiée, elle se construit depuis le dépôt :</p>
+<pre><code>docker compose up -d --build
+docker exec aurodownloader auro token create telephone</code></pre>
+<p>Réglages par variables : <code>PUID</code> et <code>PGID</code> (propriétaire des fichiers téléchargés, 1000 par défaut), <code>AURO_HOSTS</code> (noms du serveur acceptés), <code>AURO_LISTEN</code> (<code>0.0.0.0:7380</code> par défaut, <code>off</code> pour couper l'accès à distance), <code>AURO_VAULT_KEY_FILE</code> (clé du coffre, en secret de Docker : voir <code>compose.yaml</code>). Volumes : <code>/data</code> (base, journaux, certificat) et <code>/downloads</code>. Publiez le même port des deux côtés (<code>7380:7380</code>) : l'accès à distance vérifie le port demandé.</p>
 </section>
 <section aria-labelledby="guide-13-accessibilite">
 <h2 id="guide-13-accessibilite" tabindex="-1">Accessibilité</h2>

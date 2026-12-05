@@ -55,6 +55,7 @@ page:
 | Windows 10 and 11 (x64, ARM64) | `AuroDownloader_<version>_x64-setup.exe` or `_arm64-setup.exe`, installed for the current user |
 | Linux (x86_64, aarch64) | `.deb` package or `.AppImage` (WebKitGTK 4.1: Ubuntu 22.04, Debian 12 or later) |
 | Android 8 and later (arm64) | `AuroDownloader_<version>_arm64.apk` |
+| Linux server or NAS (x86_64, aarch64) | `AuroDownloader-server_<version>_linux_<arch>.tar.gz`: engine and command line without dependencies, `systemd` service; or the Docker image built from the `Dockerfile` (`compose.yaml`). See the [guide](docs/guide/en/12-command-line.md#the-engine-alone) |
 
 The browser extension is not yet in the browser stores. The desktop installers put it in the
 `extensions` folder of the installation (Options, General, "Open the extensions folder"), to

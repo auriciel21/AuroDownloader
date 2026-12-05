@@ -19,3 +19,8 @@ ui/src/guide/*.html text eol=lf
 crates/engine/src/media/testdata/** -text
 # Archive pour serveur (étape 8.6b) : unité systemd et notices livrées telles quelles sous Linux.
 packaging/linux/** text eol=lf
+# Image Docker (étape 8.6c) : scripts copiés tels quels dans l'image, même construite sous Windows.
+packaging/docker/** text eol=lf
+Dockerfile          text eol=lf
+.dockerignore       text eol=lf
+compose.yaml        text eol=lf
