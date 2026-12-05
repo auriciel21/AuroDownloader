@@ -110,6 +110,50 @@ jobs:
           sh scripts/version.sh --check "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' apps/desktop/tauri.conf.json)"
 
   # Licences des dépendances (N-11, SPEC 8.3), les deux espaces de travail Cargo.
+  # Archive pour serveur et NAS (étape 8.6b) : aurod et auro statiques (musl), construits
+  # comme à la publication, puis installés par install.sh (sans service : pas de session
+  # systemd ici) et essayés : un moteur démarré sur une base temporaire, puis arrêté.
+  server:
+    name: serveur Linux (${{ matrix.arch }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # branche stable
+        with:
+          targets: ${{ matrix.arch }}-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: musl
+      - name: Archive
+        run: sh packaging/linux/archive.sh ${{ matrix.arch }}-unknown-linux-musl dist
+      - name: Installée et essayée
+        run: |
+          set -eu
+          t=$(mktemp -d)
+          tar xzf dist/AuroDownloader-server_*_linux_${{ matrix.arch }}.tar.gz -C "$t"
+          cd "$t"/AuroDownloader-server_*/
+          ./install.sh --no-service --prefix "$t/prefix"
+          bin="$t/prefix/bin"
+          test -x "$bin/aurod" && test -f "$t/prefix/share/man/man1/aurod.1"
+          "$bin/auro" --endpoint "$t/aurod.sock" engine start --db "$t/essai.db"
+          "$bin/auro" --endpoint "$t/aurod.sock" --no-start list
+          "$bin/auro" --endpoint "$t/aurod.sock" --no-start engine stop
+          ./install.sh --uninstall --prefix "$t/prefix"
+          test ! -e "$bin/aurod"
+
   licenses:
     name: licences
     if: github.event_name != 'schedule'

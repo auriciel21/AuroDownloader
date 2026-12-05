@@ -29,6 +29,13 @@ use client::{Rpc, Target};
 use display::Limit;
 use remote::AddOptions;
 
+/// Binaires statiques de l'archive pour serveur (musl, étape 8.6b) : mimalloc à la place de
+/// l'allocateur de musl, trop coûteux en processeur avec beaucoup de connexions
+/// (`docs/MESURES.md`, 2026-12-05) ; `auro direct` et `get` téléchargent aussi.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(
     name = "auro",
@@ -2081,7 +2088,8 @@ mod tests {
 
     /// Pages de manuel d'`auro` (étape 9a), et leur installation par le paquet `.deb` :
     /// `bundle.linux.deb.files` de `apps/desktop/tauri.bundle.json` donne toutes les pages de
-    /// `docs/man` (celles d'`aurod` comprises), sous `/usr/share/man/man1`.
+    /// `docs/man` (celles d'`aurod` comprises), sous `/usr/share/man/man1`. Ses autres
+    /// fichiers (le service systemd de l'utilisateur, étape 8.6b) restent tels quels.
     #[test]
     fn man_pages_are_up_to_date() {
         use clap::CommandFactory;
@@ -2101,16 +2109,24 @@ mod tests {
                 )
             })
             .collect();
-        let files = &mut bundle["bundle"]["linux"]["deb"]["files"];
+        const MAN: &str = "/usr/share/man/man1/";
+        let files = bundle["bundle"]["linux"]["deb"]["files"]
+            .as_object_mut()
+            .expect("bundle.linux.deb.files");
         if std::env::var_os("AURO_UPDATE_MAN").is_some() {
-            *files = serde_json::Value::Object(wanted);
+            files.retain(|key, _| !key.starts_with(MAN));
+            files.extend(wanted);
             let text = serde_json::to_string_pretty(&bundle).unwrap() + "\n";
             std::fs::write(&path, text).unwrap();
             return;
         }
+        let installed: serde_json::Map<String, serde_json::Value> = files
+            .iter()
+            .filter(|(key, _)| key.starts_with(MAN))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
         assert_eq!(
-            files.as_object(),
-            Some(&wanted),
+            installed, wanted,
             "pages du paquet .deb (tauri.bundle.json) pas à jour : AURO_UPDATE_MAN=1 cargo test -p auro-cli man_pages"
         );
     }

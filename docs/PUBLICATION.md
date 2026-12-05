@@ -155,12 +155,15 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
      ses secrets existent (section 7) ;
    - construit les installateurs NSIS (x64 et ARM64), les `.deb` et AppImage (x64 et
      aarch64), qui gardent l'extension dans leur dossier `extensions`, l'APK (arm64) ;
+   - construit les archives pour serveur (`AuroDownloader-server_…_linux_x86_64.tar.gz` et
+     `…_aarch64.tar.gz` : `aurod` et `auro` statiques, service systemd, `install.sh`) ;
    - fait signer les installateurs Windows par SignPath si elle est configurée (non retenue :
      sinon, ajoute aux notes l'avertissement des installateurs non signés) ;
    - signe les installateurs et les AppImage pour la mise à jour, puis l'APK ;
    - prépare un **brouillon** de publication avec `latest.json` et `SHA256SUMS`.
 5. Relire le brouillon (onglet « Releases ») : quatre installateurs ou AppImage avec leur
-   `.sig`, deux `.deb`, l'APK, l'extension (`_extension.zip`, et `_firefox.xpi` si la
+   `.sig`, deux `.deb`, deux archives pour serveur, l'APK, l'extension (`_extension.zip`, et
+   `_firefox.xpi` si la
    signature Firefox est configurée), `latest.json`, `SHA256SUMS` ; essayer au moins un
    installateur.
    Puis, dans « Edit », **« Release label » à « Latest »**, et « Publish release ».

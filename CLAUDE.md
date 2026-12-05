@@ -260,6 +260,11 @@ téléchargement.
   SFTP : SOCKS5, réseau public), `store::host_keys` ; méthodes `hostkey.list`,
   `hostkey.accept` (relance les tâches bloquées), `hostkey.remove` ; CLI `auro hostkey`,
   `auro login set --key` ; serveur de test `testing::sftp` (russh, tests seulement).
+- `packaging/linux` (étape 8.6b) : archive pour serveur et NAS, `archive.sh <cible musl>`
+  (`aurod` et `auro` statiques, vérifiés par `readelf` ; allocateur `mimalloc` sous musl seulement, `docs/MESURES.md` du 2026-12-05), `aurod.service` (service `systemd` de
+  l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`
+  (sans root, `--prefix`, `--no-service`, `--uninstall`), `README.txt`, `LISEZMOI.txt` ;
+  travail `server` de `ci.yml` (construite et essayée) et de `release.yml`.
 - `third_party` : copies corrigées de `librqbit` et `librqbit-dualstack-sockets` (liaison à une
   interface sous Windows), branchées par `[patch.crates-io]` dans les deux espaces de
   travail, hors de l'espace de travail ; modifications et mise à jour dans

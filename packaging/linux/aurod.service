@@ -1,0 +1,35 @@
+# AuroDownloader : le moteur (aurod) en service systemd de l'utilisateur (SPEC 4.6,
+# phase 8, étape 6b). Installé désactivé par le paquet .deb (/usr/lib/systemd/user), ou
+# par install.sh de l'archive pour serveur (~/.config/systemd/user, ExecStart réécrit).
+#
+#   systemctl --user enable --now aurod     démarrer, et à chaque ouverture de session
+#   loginctl enable-linger                  le garder sans session ouverte (serveur, NAS)
+#   journalctl --user -u aurod              messages de démarrage ; journaux : logs/
+#                                           à côté de la base
+#
+# Même base et même point d'accès que l'application de bureau et la CLI : si l'application
+# est ouverte, elle se sert de ce moteur au lieu d'en lancer un autre.
+
+[Unit]
+Description=AuroDownloader, moteur de téléchargement (aurod)
+Documentation=man:aurod(1) man:auro(1)
+# Une clé du coffre fausse ou illisible empêche le démarrage : pas de relance sans fin.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/aurod
+# Coffre chiffré en fichier, pour un serveur sans trousseau (Secret Service) : créer la
+# clé, une seule fois, puis retirer le # de la ligne Environment :
+#   install -d -m 700 ~/.config/aurodownloader
+#   (umask 077 && openssl rand -base64 32 > ~/.config/aurodownloader/vault.key)
+# Garder une copie de la clé hors du serveur : sans elle, les secrets rangés sont perdus.
+#Environment=AURO_VAULT_KEY_FILE=%h/.config/aurodownloader/vault.key
+Restart=on-failure
+RestartSec=5
+# aurod s'arrête proprement sur SIGTERM (fichiers vidés, base fermée).
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

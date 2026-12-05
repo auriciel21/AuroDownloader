@@ -102,7 +102,8 @@
           "/usr/share/man/man1/auro-video.1": "../../docs/man/auro-video.1",
           "/usr/share/man/man1/auro-watch.1": "../../docs/man/auro-watch.1",
           "/usr/share/man/man1/auro.1": "../../docs/man/auro.1",
-          "/usr/share/man/man1/aurod.1": "../../docs/man/aurod.1"
+          "/usr/share/man/man1/aurod.1": "../../docs/man/aurod.1",
+          "/usr/lib/systemd/user/aurod.service": "../../packaging/linux/aurod.service"
         }
       }
     },

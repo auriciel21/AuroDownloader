@@ -756,3 +756,48 @@ Machine de référence : Intel Core i7-3930K (2011 : ni instructions SHA, ni AVX
   un processeur aux instructions SHA (la plupart depuis 2017 à 2019) dépasse 1 Gio/s.
 - Sous WSL, la relecture passe par le système de fichiers Linux de la distribution ; la
   différence avec Windows n'est pas étudiée ici.
+
+## 2026-12-05 : binaires statiques musl de l'archive pour serveur (étape 8.6b)
+
+L'archive pour serveur et NAS (SPEC 4.6, étape 8.6b) livre `aurod` et `auro` liés
+statiquement à musl. Trois passages du banc face à aria2, l'un après l'autre, dans la
+distribution WSL 2 Ubuntu-24.04, même code (8.6b avant son commit), même machine (Intel Core
+i7-3930K), aria2 du paquet Ubuntu, 512 Mio, médiane de 5 :
+`cargo test --release --target <cible> -p auro-cli --test perf_vs_aria2 -- --ignored --nocapture`.
+
+1. glibc : `x86_64-unknown-linux-gnu` ;
+2. musl : `x86_64-unknown-linux-musl`, allocateur de musl ;
+3. musl et mimalloc : la même cible, `mimalloc` en allocateur global d'`aurod` et d'`auro`
+   (`#[cfg(target_env = "musl")]`, décision de l'utilisateur du même jour).
+
+Processus d'auro et vidage, auro / aria2 (porte), et cœur à 1 Gbit/s du processus d'auro
+(aria2 du même passage entre parenthèses) :
+
+| Scénario | glibc | musl | musl et mimalloc |
+| --- | --- | --- | --- |
+| local, auro -c 4 | 0,68 ; 14,3 % (20,9 %) | 0,72 ; 17,6 % (24,3 %) | 0,81 ; 19,9 % (24,4 %) |
+| local HTTPS, auro -c 4 | 0,80 ; 29,5 % (36,8 %) | 0,86 ; 32,5 % (37,9 %) | 0,96 ; 34,1 % (35,4 %) |
+| local bridé, auro -c 16 | 1,05 ; 25,7 % (24,5 %) | 1,05 ; 26,2 % (25,0 %) | 0,88 ; 21,8 % (24,9 %) |
+| local bridé, auro (automatique) | 1,01 ; 24,7 % | 1,09 ; 27,3 % | 0,92 ; 23,0 % |
+| HTTPS bridé, auro -c 16 | 0,94 ; 45,5 % (48,3 %) | 1,28 ; 55,0 % (43,1 %) | 1,07 ; 43,3 % (40,5 %) |
+| HTTPS bridé, auro (automatique) | 0,85 ; 41,3 % | 1,35 ; 58,3 % | 1,09 ; 44,2 % |
+
+« Bridé » : 8 Mio/s par connexion. Débits d'auro égaux d'un passage à l'autre (150 à 219
+Mio/s sans bridage, 108 à 114 à 16 connexions, 70 à 73 en automatique).
+
+**Lecture :**
+- L'allocateur de musl coûte cher avec beaucoup de connexions chiffrées : en HTTPS à 16
+  connexions, 55 et 58 % d'un cœur contre 45 et 41 % avec glibc (21 à 41 % de plus).
+  Sans bridage, à 4 connexions, l'écart reste faible (3 points).
+- mimalloc ramène musl au niveau de glibc là où il le fallait : 43 et 44 % en HTTPS à 16
+  connexions. Les rapports face à aria2 (1,07 et 1,09) dépassent encore 1,0, mais aria2
+  lui-même varie de 40,5 à 48,3 % d'un passage à l'autre sur ce scénario : à cette échelle,
+  sous WSL, l'écart est dans le bruit. Le coût d'auro en cœur, lui, est celui de glibc.
+- Sans bridage, à 4 connexions, musl et mimalloc reste un peu au-dessus de glibc (19,9 %
+  contre 14,3 % en clair, 34,1 % contre 29,5 % en HTTPS) ; écart non étudié plus avant, la
+  porte y est tenue (0,81 et 0,96).
+- La ligne « curl (sans disque) » mesure surtout le serveur local du banc, compilé dans le
+  binaire de test pour la même cible et sans mimalloc : 3 040 Mio/s avec glibc, 652 et 595
+  avec musl. Elle ne dit rien d'auro.
+- Le banc de la CI (`perf`, chaque lundi) reste sur glibc : il mesure le moteur des paquets
+  de bureau. Les binaires musl ne sont mesurés qu'ici.

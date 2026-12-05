@@ -17,3 +17,5 @@ Cargo.lock  text eol=lf
 ui/src/guide/*.html text eol=lf
 # Jeu d'essai signé (SPEC 7.17) : octets exacts, sans conversion des fins de ligne.
 crates/engine/src/media/testdata/** -text
+# Archive pour serveur (étape 8.6b) : unité systemd et notices livrées telles quelles sous Linux.
+packaging/linux/** text eol=lf

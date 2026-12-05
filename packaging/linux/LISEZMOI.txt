@@ -1,0 +1,76 @@
+AuroDownloader pour serveur et NAS (Linux x86_64 ou aarch64)
+=============================================================
+
+Le moteur (aurod) et la ligne de commande (auro), sans interface graphique : on les pilote
+depuis un navigateur, l'application de bureau, le téléphone ou un script. Binaires
+statiques : ils tournent sur toute distribution Linux, sans dépendance.
+Licence : GPL-3.0 ou ultérieure (fichier LICENSE). English: README.txt.
+
+Installation
+------------
+Sous le compte qui fera tourner le moteur, sans sudo :
+
+    tar xzf AuroDownloader-server_*.tar.gz
+    cd AuroDownloader-server_*/
+    ./install.sh
+
+Le script copie aurod et auro dans ~/.local/bin, les pages de manuel dans
+~/.local/share/man/man1, puis installe, active et démarre le service systemd de
+l'utilisateur (~/.config/systemd/user/aurod.service). Options : --prefix DIR,
+--no-service (binaires seuls), --uninstall. Relancé avec une archive plus récente, il
+remplace les binaires et redémarre le service.
+
+Pour que le moteur tourne sans session ouverte et démarre avec la machine :
+
+    loginctl enable-linger
+
+Sans systemd (certains NAS) : ./install.sh --no-service, puis « auro engine start » au
+démarrage, par le moyen du système (planificateur de tâches du NAS, @reboot de cron…).
+
+Accès à distance
+----------------
+    auro dir /srv/telechargements           # dossier des ajouts faits sans dossier
+    auro remote enable --listen 0.0.0.0:7380
+    auro remote hosts nas.maison            # le nom par lequel on joindra le serveur
+    auro token create telephone             # le jeton s'affiche une seule fois
+
+Puis ouvrir https://nas.maison:7380/ et coller le jeton. Hors de la boucle locale, l'accès
+est toujours en TLS : un certificat est fabriqué à côté de la base (le navigateur avertit
+la première fois), ou le vôtre : auro remote cert --file cert.pem --key cle.pem.
+Portées des jetons : read, add, control (par défaut), admin ; voir « man auro-token-create ».
+
+Secrets (cookies, mots de passe des sites, du proxy)
+----------------------------------------------------
+Sur un bureau, ils vont au trousseau du système (Secret Service). Un serveur n'en a souvent
+pas : sans trousseau, ils ne restent qu'en mémoire et se perdent à l'arrêt du moteur. Pour
+les garder, donner au moteur une clé de coffre chiffré :
+
+    install -d -m 700 ~/.config/aurodownloader
+    (umask 077 && openssl rand -base64 32 > ~/.config/aurodownloader/vault.key)
+
+puis retirer le # de la ligne Environment=AURO_VAULT_KEY_FILE de
+~/.config/systemd/user/aurod.service, et :
+
+    systemctl --user daemon-reload && systemctl --user restart aurod
+
+Les secrets vont alors, chiffrés (AES-256-GCM), dans auro.vault à côté de la base. Garder
+une copie de la clé hors du serveur : sans elle, ces secrets sont perdus. Une clé fausse
+ou illisible empêche le moteur de démarrer, sans rien toucher.
+
+Où sont les choses
+------------------
+    ~/.local/share/aurodownloader/auro.db     la base (tâches, historique, réglages)
+    ~/.local/share/aurodownloader/logs/       les journaux
+    auro dir                                  le dossier des téléchargements : celui du
+                                              système s'il existe (souvent pas sur un
+                                              serveur), sinon à régler (auro dir <dossier>)
+    systemctl --user status aurod             l'état du service
+    journalctl --user -u aurod                ses messages de démarrage
+
+Le paquet .deb de l'application de bureau installe aussi ce service, désactivé
+(/usr/lib/systemd/user/aurod.service) : « systemctl --user enable --now aurod » l'active.
+Le service, l'application et auro partagent la même base et le même point d'accès :
+l'application ouverte se sert du moteur du service au lieu d'en lancer un autre.
+
+Désinstallation : ./install.sh --uninstall (la base, les téléchargements et la clé
+restent).

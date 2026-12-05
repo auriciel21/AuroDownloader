@@ -20,6 +20,13 @@ use auro_engine::torrent;
 use auro_engine::transfer::Options;
 use clap::Parser;
 
+/// Binaires statiques de l'archive pour serveur (musl, étape 8.6b) : l'allocateur de musl
+/// coûtait jusqu'à 41 % de processeur en plus en HTTPS à 16 connexions (`docs/MESURES.md`,
+/// 2026-12-05) ; mimalloc à la place, pour ces cibles seulement.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(
     name = "aurod",
