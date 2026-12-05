@@ -132,6 +132,80 @@ pub async fn check_public(url: &Url) -> Result<(), super::NetError> {
     Ok(())
 }
 
+/// Garde du réseau local (audit G1, décision de l'utilisateur du 2026-12-01 ; flux : audit
+/// S1, 2026-12-05) : quand la page de départ (ou le flux) est sur le réseau public, une
+/// adresse d'un autre hôte qui désigne le réseau local, écrite telle quelle ou résolue ici,
+/// n'est pas lue : une page ou un flux publics ne font pas envoyer de requêtes à la box ou à
+/// l'imprimante de l'utilisateur. Copie d'un site : élément en échec, `ADDRESS_FORBIDDEN`,
+/// lien en ligne ; flux : fichier non ajouté. Un site ou un flux du réseau local garde
+/// l'accès au réseau local ; une connexion à jeton a déjà le client restreint. Une
+/// redirection d'une adresse publique vers le réseau local n'est pas vue ici (risque
+/// résiduel, `docs/SECURITE.md`) : le proxy de l'utilisateur reste suivi.
+pub(crate) struct LocalGuard {
+    start_host: String,
+    /// Réponse déjà trouvée pour un hôte, le temps d'une exécution.
+    hosts: std::sync::Mutex<std::collections::HashMap<String, bool>>,
+}
+
+impl LocalGuard {
+    /// La garde d'une copie partie de `start`, ou d'un flux lu à `start`, s'il en faut une.
+    pub(crate) async fn new(
+        start: &Url,
+        public_only: bool,
+        start_public: bool,
+    ) -> Option<LocalGuard> {
+        if public_only {
+            return None;
+        }
+        if !start_public
+            && matches!(
+                check_public(start).await,
+                Err(super::NetError::AddressForbidden)
+            )
+        {
+            return None;
+        }
+        Some(LocalGuard {
+            start_host: start.host_str().unwrap_or_default().to_owned(),
+            hosts: std::sync::Mutex::default(),
+        })
+    }
+
+    /// L'hôte de départ : toujours permis, sans vérification.
+    pub(crate) fn start_host(&self) -> &str {
+        &self.start_host
+    }
+
+    /// L'adresse peut-elle être lue ? Un nom introuvable passe : sa lecture échouera.
+    pub(crate) async fn allows(&self, url: &Url) -> bool {
+        let Some(host) = url.host_str() else {
+            return false;
+        };
+        if host == self.start_host {
+            return true;
+        }
+        let known = |hosts: &std::sync::Mutex<std::collections::HashMap<String, bool>>| {
+            hosts
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(host)
+                .copied()
+        };
+        if let Some(ok) = known(&self.hosts) {
+            return ok;
+        }
+        let ok = !matches!(
+            check_public(url).await,
+            Err(super::NetError::AddressForbidden)
+        );
+        self.hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(host.to_owned(), ok);
+        ok
+    }
+}
+
 /// Résolveur des clients restreints : celui du système, dont les réponses hors du réseau
 /// public sont écartées ; aucune réponse publique : la connexion est refusée.
 #[derive(Debug, Default)]

@@ -9,6 +9,9 @@
 #    des espaces ou des virgules ; vide : aucun nom, adresses IP seulement).
 # 3. aurod au premier plan (tini le surveille et lui passe SIGTERM : arrêt propre).
 set -eu
+# Pas d'expansion des noms de fichiers : AURO_HOSTS est découpé en mots, jamais en motifs
+# (`*` reste un nom refusé par le moteur, audit S3).
+set -f
 
 auro=/usr/local/libexec/aurodownloader/auro
 listen=${AURO_LISTEN:-0.0.0.0:7380}
@@ -20,8 +23,8 @@ if [ "$(id -u)" = 0 ]; then
   case "$PUID:$PGID" in
     *[!0-9:]* | :* | *:) echo "auro : PUID et PGID doivent être des nombres" >&2; exit 2 ;;
   esac
-  if [ "$PUID" = 0 ]; then
-    echo "auro : PUID=0 refusé, le moteur ne tourne pas en root" >&2
+  if [ "$PUID" = 0 ] || [ "$PGID" = 0 ]; then
+    echo "auro : PUID=0 et PGID=0 refusés, le moteur ne tourne pas en root" >&2
     exit 2
   fi
   getent group "$PGID" >/dev/null || echo "auro:x:$PGID:" >> /etc/group
@@ -40,7 +43,9 @@ if [ "$(id -u)" = 0 ]; then
   if [ -d /downloads ] && [ "$(stat -c %u /downloads)" = 0 ] && [ -z "$(ls -A /downloads)" ]; then
     chown "$PUID:$PGID" /downloads
   fi
-  run() { setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"; }
+  # no_new_privs (audit S3) : ni le moteur ni ses programmes (yt-dlp, ffmpeg, commandes de
+  # fin) ne reprennent de droits par un programme setuid de l'image.
+  run() { setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --no-new-privs "$@"; }
 else
   run() { "$@"; }
 fi
@@ -92,6 +97,6 @@ wait "$pid" || true
 [ "$status" = 0 ] || { echo "auro : réglages refusés (AURO_LISTEN, AURO_HOSTS ?)" >&2; exit "$status"; }
 
 if [ "$(id -u)" = 0 ]; then
-  exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups /usr/local/bin/aurod
+  exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups --no-new-privs /usr/local/bin/aurod
 fi
 exec /usr/local/bin/aurod

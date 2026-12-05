@@ -370,6 +370,85 @@ Risques résiduels acceptés :
 - **Droits sous Windows.** Le fichier prend ceux du dossier de la base (celui de
   l'utilisateur) ; le coffre en fichier vise d'abord les serveurs Linux.
 
+## Complément du 2026-12-05 : porte de la phase 8 (bibliothèque, flux, serveur et NAS)
+
+La phase 8 (SPEC 7.23) garde l'adresse d'origine de chaque fichier et sa page, lit des flux
+RSS et Atom à intervalle, retrouve et met à la corbeille des fichiers, et fait tourner le
+moteur seul sur un serveur, un NAS ou dans un conteneur Docker. Revue faite pour la porte
+de la phase (décision de l'utilisateur du 2026-12-05). Menaces ajoutées au modèle : un
+**flux hostile** auquel l'utilisateur s'abonne ; un **fichier de la bibliothèque** au nom
+choisi par un serveur, exporté puis ouvert dans un tableur ; le **démarrage de l'image
+Docker**, en root.
+
+Points vérifiés sans défaut :
+
+- **Page** : aucune valeur venue du moteur n'est écrite en HTML (`innerHTML` seulement pour
+  des constantes et pour le guide de l'application) ; notes, étiquettes, adresses et titres
+  de flux le sont comme du texte.
+- **Bibliothèque** : `history.update` et `history.clear` en portée `control`,
+  `history.locate` sur le canal local seulement (il lit un fichier choisi par
+  l'utilisateur, et ne retient le chemin qu'après une empreinte identique) ; l'entrée déjà
+  téléchargée (`ALREADY_DOWNLOADED`, `data.entry`) n'est rendue qu'à une portée qui peut
+  lire ; requêtes et filtres liés en paramètres SQL.
+- **Bureau** : « Mettre à la corbeille… » (`trash_file`) n'accepte qu'un fichier ordinaire
+  en chemin absolu, ni dossier ni lien, après une confirmation, et seule la page de
+  l'application peut l'appeler (la page distante n'a pas cette commande) ; « Ouvrir la page
+  source » (`open_page`) n'ouvre que du `http` ou du `https`, sans espace ni caractère de
+  contrôle.
+- **Flux** : lus sans DTD ni entité externe, 16 Mio et 2 000 éléments au plus, 16 pièces
+  jointes par élément, 100 éléments pris par passage, fuzzing par proptest ; noms de
+  fichiers par `sanitize` dans un sous-dossier au nom nettoyé du projet ; un projet créé
+  par jeton lit par le client restreint au réseau public, et ses tâches aussi.
+- **Image Docker** : le moteur ne tourne jamais en root ; `chown -R` ne suit pas les liens
+  symboliques ; `/downloads` n'est jamais changé sauf un volume neuf vide ; l'accès à
+  distance garde TLS, les jetons et la vérification de `Host` (`421`).
+
+Constats corrigés (avec un test qui échouait avant le correctif, ou un essai réel) :
+
+- **S1, flux et réseau local.** Un flux public, ou une page publique qui annonce un flux,
+  pouvait citer une adresse du réseau local (box, imprimante, `127.0.0.1`) : le moteur y
+  lisait le flux annoncé, ou ajoutait la pièce jointe comme une tâche ordinaire, et
+  envoyait ces `GET`. C'est le cas G1 des copies de sites, que les flux n'avaient pas. La
+  garde de G1 (`net::reach::LocalGuard`) sert désormais aux deux : quand l'adresse du
+  projet est publique, un flux annoncé sur le réseau local n'est pas lu, et les fichiers
+  d'un autre hôte du réseau local ne sont pas pris ; le passage le dit, l'élément est noté
+  vu (décision de l'utilisateur du 2026-12-05). Au plus 64 hôtes différents vérifiés par
+  lecture (pas de résolution sans fin pour un flux hostile). Tests :
+  `a_public_feed_never_makes_the_engine_read_the_local_network`,
+  `a_public_feed_never_names_a_local_host_to_take`.
+- **S2, formules dans l'export CSV.** Un nom de fichier venu d'un serveur, ou une note
+  écrite par un jeton, qui commence par `=` devenait une formule à l'ouverture du CSV de la
+  bibliothèque dans un tableur (défaut présent depuis l'historique, F-35 ; la phase 8 y a
+  ajouté adresses, notes et étiquettes). Une valeur qui commence par `=`, `+`, `-`, `@`,
+  une tabulation ou un retour chariot prend une apostrophe devant, dans l'export de la page
+  et dans `auro history --csv` (décision de l'utilisateur). Tests de `csvField` et de
+  `csv_field`.
+- **S3, durcissement de l'image Docker** (pas de faille trouvée) : `setpriv
+  --no-new-privs` pour le moteur, ses programmes (yt-dlp, ffmpeg, commandes de fin) et
+  `docker exec … auro`, qui ne peuvent plus reprendre de droits par un programme setuid de
+  l'image (`su`…) ; `PGID=0` refusé comme `PUID=0` ; `AURO_HOSTS` découpé en mots sans
+  expansion des motifs (`set -f`). Essai réel dans la distribution d'essai : `NoNewPrivs: 1`
+  pour `aurod`, `PGID=0` refusé (code 2), `AURO_HOSTS='*'` jamais remplacé par un nom de
+  fichier.
+
+Risques résiduels acceptés :
+
+- **Adresse entière rendue à toute portée.** L'adresse d'origine et la page source sont
+  gardées en entier (paramètres compris) et rendues à toute portée, `read` comprise
+  (décision de l'utilisateur du 2026-12-03 : la version 1 figée du protocole rend l'adresse
+  dans `task.get`) : le détenteur d'un jeton voit les liens signés et les pages visitées.
+  Jamais dans les journaux ni le diagnostic ; le mode « sans historique » et la durée de
+  conservation les limitent.
+- **Corbeille.** `trash_file` fait confiance à la page de l'application pour le chemin ; il
+  ne vérifie pas que le fichier appartient à la bibliothèque.
+- **Redirection vers le réseau local**, et nom dont la réponse change (rebinding) : comme
+  pour G1, la garde des flux juge l'adresse citée, pas celles des redirections.
+- **Image Docker non reproductible.** Images de base désignées par leur étiquette
+  (`rust:1-bookworm`, `debian:stable-slim`) et chaîne Rust `stable` installée à la
+  construction : à figer par leur empreinte avant toute publication de l'image (GHCR, sur
+  décision de l'utilisateur). Le port de l'exemple `compose.yaml` est publié sur toutes les
+  interfaces de l'hôte, protégé par TLS, les jetons et `Host`.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

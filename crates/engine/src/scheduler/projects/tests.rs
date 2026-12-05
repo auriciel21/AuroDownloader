@@ -1,7 +1,7 @@
 //! Projets (SPEC §7.18 quater) par le planificateur, sur un petit site local.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use rusqlite::Connection;
@@ -653,5 +653,143 @@ async fn a_feed_takes_its_latest_items_then_only_new_ones() {
     assert_eq!(p.feed.found, Some(0));
     assert_eq!(p.feed.error.as_deref(), Some("le serveur a répondu 500"));
     assert_eq!(p.feed.etag.as_deref(), Some("\"v8\""), "validateurs gardés");
+    crate::testing::stop(&engine).await;
+}
+
+/// Port du serveur de `guarded_feed_site`, pour les adresses absolues qu'il écrit.
+static GUARDED_PORT: AtomicU16 = AtomicU16::new(0);
+static CLOCK_E: AtomicI64 = AtomicI64::new(0);
+
+fn clock_e(_: &Connection) -> LocalNow {
+    fixed(CLOCK_E.load(Ordering::SeqCst))
+}
+
+/// Un flux dont l'épisode 1 est sur son hôte et l'épisode 2 sur `localhost` (même serveur,
+/// autre nom : réseau local) ; `/blog` annonce un flux sur `localhost`.
+fn guarded_feed_site() -> Server {
+    let server = serve_paced(
+        |r| {
+            let port = GUARDED_PORT.load(Ordering::SeqCst);
+            let (kind, body): (&str, Vec<u8>) = match r.path.as_str() {
+                "/blog" => (
+                    "text/html",
+                    format!(
+                        r#"<html><head><link rel="alternate" type="application/rss+xml" href="http://localhost:{port}/rss.xml"></head></html>"#
+                    )
+                    .into_bytes(),
+                ),
+                "/rss.xml" => (
+                    "application/rss+xml",
+                    format!(
+                        r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Podcast</title>
+<item><title>Épisode 2</title><guid>ep-2</guid><pubDate>Mon, 02 Nov 2026 10:00:00 GMT</pubDate>
+<enclosure url="http://localhost:{port}/ep2.mp3" type="audio/mpeg"/></item>
+<item><title>Épisode 1</title><guid>ep-1</guid><pubDate>Sun, 01 Nov 2026 10:00:00 GMT</pubDate>
+<enclosure url="/ep1.mp3" type="audio/mpeg"/></item></channel></rss>"#
+                    )
+                    .into_bytes(),
+                ),
+                path if path.starts_with("/ep") => ("audio/mpeg", path.as_bytes().repeat(10)),
+                _ => return reply("404 Not Found", &[("Content-Length", "0")], b""),
+            };
+            reply(
+                "200 OK",
+                &[
+                    ("Content-Type", kind),
+                    ("Content-Length", &body.len().to_string()),
+                ],
+                &body,
+            )
+        },
+        None,
+    );
+    let base = server.url("");
+    let port = base.rsplit(':').next().unwrap().trim_end_matches('/');
+    GUARDED_PORT.store(port.parse().unwrap(), Ordering::SeqCst);
+    server
+}
+
+/// Garde du réseau local des flux (audit S1, décision de l'utilisateur du 2026-12-05 : comme
+/// G1) : un flux public (simulé : `site_start_public`) ne fait pas lire au moteur une pièce
+/// jointe du réseau local ; le passage le dit, l'élément est noté vu et ne revient pas ; une
+/// page publique qui annonce un flux du réseau local n'est pas suivie.
+#[tokio::test]
+async fn a_public_feed_never_makes_the_engine_read_the_local_network() {
+    let clock = at(0, 12, 0);
+    CLOCK_E.store(clock, Ordering::SeqCst);
+    let server = guarded_feed_site();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            site_start_public: true,
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning {
+            clock: clock_e,
+            check_every: Duration::from_millis(20),
+            ..Planning::default()
+        },
+    })
+    .unwrap();
+    let feed = |name: &str, path: &str| ProjectSpec {
+        page_url: server.url(path),
+        filters: Filters::default(),
+        kind: ProjectKind::Feed,
+        feed_first: 5,
+        ..spec(name, &server, dir.path())
+    };
+    let id = engine
+        .set_project(None, feed("Podcast", "/rss.xml"))
+        .await
+        .unwrap();
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(p.feed.found, Some(1));
+    assert_eq!(
+        p.feed.error.as_deref(),
+        Some("adresse du réseau local refusée : le flux est sur le réseau public")
+    );
+    let tasks = feed_files(&engine, 1).await;
+    assert_eq!(
+        tasks[0].file_name.as_deref(),
+        Some("2026-11-01 Épisode 1.mp3")
+    );
+
+    // Passage suivant : l'élément refusé est vu, il ne revient pas.
+    let clock = at(0, 13, 0);
+    CLOCK_E.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!((p.feed.found, p.feed.error.as_deref()), (Some(0), None));
+
+    // Une page publique qui annonce un flux du réseau local.
+    let page = engine
+        .set_project(None, feed("Page", "/blog"))
+        .await
+        .unwrap();
+    engine.run_project(&page).await.unwrap();
+    let p = feed_pass(&engine, &page, clock).await;
+    assert_eq!(p.feed.found, Some(0));
+    assert!(p.feed.error.is_some(), "flux annoncé refusé");
+    assert_eq!(
+        p.spec.page_url,
+        server.url("/blog"),
+        "flux annoncé non gardé"
+    );
+
+    let asked: Vec<String> = server.requests().into_iter().map(|r| r.path).collect();
+    assert!(
+        !asked.iter().any(|p| p == "/ep2.mp3"),
+        "pièce jointe locale lue"
+    );
+    assert_eq!(
+        asked.iter().filter(|p| *p == "/rss.xml").count(),
+        2,
+        "flux annoncé lu : {asked:?}"
+    );
+    assert_eq!(engine.snapshot().await.unwrap().tasks.len(), 1);
     crate::testing::stop(&engine).await;
 }

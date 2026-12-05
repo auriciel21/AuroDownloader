@@ -179,6 +179,10 @@ dans la boîte **Projets**, l'adresse s'écrit « Flux : … », et le dernier l
 nombre d'éléments nouveaux, ou l'erreur de la lecture. **Modifier** rouvre la boîte du flux.
 Une lecture qui ne trouve rien de changé ne coûte presque rien au serveur.
 
+Un flux pris sur Internet ne fait jamais télécharger un fichier de votre réseau local (box,
+imprimante, NAS) : un tel fichier n'est pas pris, et la lecture le dit (« adresse du réseau
+local refusée »). Le flux d'un appareil de votre réseau local, lui, y garde l'accès.
+
 ## Liens copiés
 
 Option « Proposer d'ajouter les liens copiés » (Options, Général, désactivée par défaut) :

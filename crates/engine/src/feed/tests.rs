@@ -365,6 +365,61 @@ fn dates_are_read_leniently() {
     }
 }
 
+/// Garde du réseau local (audit S1) : un flux public (simulé) ne fait pas prendre les
+/// fichiers d'un hôte du réseau local, écrit ou nommé `localhost` ; son propre hôte passe ;
+/// au-delà de `MAX_CHECKED_HOSTS` hôtes différents, les suivants ne sont pas pris. Adresses
+/// écrites en clair seulement : aucune résolution.
+#[tokio::test]
+async fn a_public_feed_never_names_a_local_host_to_take() {
+    let start = Url::parse("http://127.0.0.1:8080/rss.xml").unwrap();
+    let guard = LocalGuard::new(&start, false, true).await.expect("garde");
+    assert!(
+        LocalGuard::new(&start, false, false).await.is_none(),
+        "un flux du réseau local garde l'accès au réseau local"
+    );
+    assert!(
+        LocalGuard::new(&start, true, true).await.is_none(),
+        "connexion à jeton : le client restreint suffit"
+    );
+    let item = |n: usize, url: &str| Item {
+        key: format!("e{n}"),
+        title: None,
+        link: None,
+        published: None,
+        enclosures: vec![Enclosure {
+            url: Url::parse(url).unwrap(),
+            length: None,
+            mime: None,
+        }],
+    };
+    let mut items = vec![
+        item(0, "http://127.0.0.1:8080/a.mp3"),
+        item(1, "http://192.168.1.1/b.mp3"),
+        Item {
+            link: Some(Url::parse("http://localhost:8080/c.mp3").unwrap()),
+            ..item(2, "http://[::1]/c.mp3")
+        },
+    ];
+    // Hôtes publics : 3 locaux déjà comptés, puis 61 publics vérifiés, puis refusés.
+    items.extend((0..70).map(|n| item(10 + n, &format!("http://1.1.{}.{n}/f.mp3", n / 50))));
+    let feed = Feed {
+        format: Format::Rss,
+        title: None,
+        items,
+    };
+    let refused = refused_hosts(&guard, &feed).await;
+    for local in ["192.168.1.1", "localhost", "[::1]"] {
+        assert_eq!(refused.get(local), Some(&Refusal::LocalNetwork), "{local}");
+    }
+    assert!(!refused.contains_key("127.0.0.1"), "l'hôte du flux");
+    let checked = MAX_CHECKED_HOSTS - 3;
+    for n in 0..70 {
+        let host = format!("1.1.{}.{n}", n / 50);
+        let want = (n >= checked).then_some(&Refusal::TooManyHosts);
+        assert_eq!(refused.get(&host), want, "{host}");
+    }
+}
+
 proptest! {
     #[test]
     fn any_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {

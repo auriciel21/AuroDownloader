@@ -121,8 +121,9 @@ pub struct Options {
     /// Temps entre deux débuts de lecture d'une copie de site sur un même hôte (SPEC
     /// §7.18 ter : 250 ms ; plus court dans les tests).
     pub site_spacing: Duration,
-    /// Essais seulement : la page de départ d'une copie de site comptée comme publique,
-    /// pour exercer la garde du réseau local sur un serveur de test local (audit G1).
+    /// Essais seulement : la page de départ d'une copie de site, ou l'adresse du flux d'un
+    /// projet, comptée comme publique, pour exercer la garde du réseau local sur un serveur
+    /// de test local (audits G1 et S1).
     pub site_start_public: bool,
     /// SHA-256 de chaque fichier fini, pour la bibliothèque (SPEC §7.23) ; vrai par défaut.
     /// Faux seulement pour le banc face à aria2, qui ne mesure que le transfert (décision de

@@ -316,12 +316,19 @@ pub fn read_line_stdin() -> anyhow::Result<String> {
 }
 
 /// Champ CSV (RFC 4180) : entre guillemets s'il contient une virgule, un guillemet ou un
-/// saut de ligne, les guillemets doublés.
+/// saut de ligne, les guillemets doublés. Un texte qui commence par `=`, `+`, `-`, `@`, une
+/// tabulation ou un retour chariot prend une apostrophe devant : un tableur le lit comme du
+/// texte, pas comme une formule (audit S2, décision de l'utilisateur du 2026-12-05).
 pub fn csv_field(text: &str) -> String {
+    let text = if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    };
     if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
-        text.to_owned()
+        text
     }
 }
 
@@ -336,6 +343,11 @@ mod tests {
         assert_eq!(csv_field("a,b"), "\"a,b\"");
         assert_eq!(csv_field("dit \"oui\""), "\"dit \"\"oui\"\"\"");
         assert_eq!(csv_field("deux\nlignes"), "\"deux\nlignes\"");
+        // Jamais une formule (audit S2).
+        assert_eq!(csv_field("=1+1"), "'=1+1");
+        assert_eq!(csv_field("-notes.txt"), "'-notes.txt");
+        assert_eq!(csv_field("@SUM(A1),x"), "\"'@SUM(A1),x\"");
+        assert_eq!(csv_field("a=b"), "a=b");
     }
 
     #[test]

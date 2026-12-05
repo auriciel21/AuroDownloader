@@ -12,7 +12,7 @@
 //! limitent aussi les pièces jointes ; fichiers nommés « date titre.ext ».
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -20,6 +20,7 @@ use reqwest::Url;
 use sha2::{Digest, Sha256};
 
 use crate::net::filename::{NameRules, sanitize};
+use crate::net::reach::LocalGuard;
 use crate::store::site::Filters;
 
 /// Taille maximale d'un flux lu (un flux de podcast avec ses notes peut peser plusieurs Mio).
@@ -120,8 +121,29 @@ pub enum Read {
         etag: Option<String>,
         last_modified: Option<String>,
         /// L'adresse était une page web : le flux qu'elle annonce, lu à sa place.
-        announced: Option<Url>,
+        announced: Option<Box<Url>>,
+        /// Hôtes cités par le flux dont les fichiers ne sont pas pris (audit S1).
+        refused: HashMap<String, Refusal>,
     },
+}
+
+/// Hôtes différents de celui du flux vérifiés au plus par la garde du réseau local, à
+/// chaque lecture (audit S1) : un flux ordinaire n'en cite que quelques-uns ; au-delà,
+/// leurs fichiers ne sont pas pris (pas de résolution sans fin pour un flux hostile).
+pub const MAX_CHECKED_HOSTS: usize = 64;
+
+/// Pourquoi les fichiers d'un hôte cité par un flux ne sont pas pris (audit S1, décision de
+/// l'utilisateur du 2026-12-05 : comme G1 pour les copies de sites ; l'élément est noté vu).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refusal {
+    /// Il désigne le réseau local, cité par un flux du réseau public.
+    #[error("adresse du réseau local refusée : le flux est sur le réseau public")]
+    LocalNetwork,
+    /// Au-delà de [`MAX_CHECKED_HOSTS`] hôtes différents.
+    #[error(
+        "plus de {MAX_CHECKED_HOSTS} hôtes différents dans le flux : les suivants ne sont pas pris"
+    )]
+    TooManyHosts,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -138,40 +160,74 @@ pub enum ReadError {
 
 /// Lit le flux de `url`, avec les validateurs de la lecture précédente (`304` : rien de
 /// neuf). Une page web qui annonce un flux (`<link rel="alternate">`) : ce flux est lu à
-/// sa place, une fois.
-pub async fn read(
+/// sa place, une fois. Avec la garde du réseau local (`url` sur le réseau public, audit
+/// S1) : un flux annoncé sur le réseau local n'est pas lu (`ADDRESS_FORBIDDEN`), et les
+/// hôtes du réseau local cités par le flux sont rendus dans `refused`.
+pub(crate) async fn read(
     client: &crate::net::Client,
     url: &Url,
     etag: Option<&str>,
     last_modified: Option<&str>,
+    guard: Option<&LocalGuard>,
 ) -> Result<Read, ReadError> {
     let known = (etag.is_some() || last_modified.is_some()).then_some((etag, last_modified));
     let Some(got) = get(client, url, known).await? else {
         return Ok(Read::NotModified);
     };
-    let error = match parse(&got.bytes, &got.url) {
-        Ok(feed) => {
-            return Ok(Read::Feed {
-                feed,
-                etag: got.etag,
-                last_modified: got.last_modified,
-                announced: None,
-            });
+    let (feed, got, announced) = match parse(&got.bytes, &got.url) {
+        Ok(feed) => (feed, got, None),
+        Err(error) => {
+            let Some(announced) = crate::site::html::announced_feed(&got.bytes, &got.url) else {
+                return Err(error.into());
+            };
+            if let Some(guard) = guard
+                && !guard.allows(&announced).await
+            {
+                return Err(crate::net::NetError::AddressForbidden.into());
+            }
+            let Some(got) = get(client, &announced, None).await? else {
+                return Err(ReadError::Status(304));
+            };
+            (parse(&got.bytes, &got.url)?, got, Some(Box::new(announced)))
         }
-        Err(e) => e,
     };
-    let Some(announced) = crate::site::html::announced_feed(&got.bytes, &got.url) else {
-        return Err(error.into());
-    };
-    let Some(got) = get(client, &announced, None).await? else {
-        return Err(ReadError::Status(304));
+    let refused = match guard {
+        Some(guard) => refused_hosts(guard, &feed).await,
+        None => HashMap::new(),
     };
     Ok(Read::Feed {
-        feed: parse(&got.bytes, &got.url)?,
+        feed,
         etag: got.etag,
         last_modified: got.last_modified,
-        announced: Some(announced),
+        announced,
+        refused,
     })
+}
+
+/// Hôtes des liens et des pièces jointes du flux que la garde refuse, dans l'ordre du
+/// document : ceux du réseau local, et ceux au-delà de [`MAX_CHECKED_HOSTS`] (audit S1).
+async fn refused_hosts(guard: &LocalGuard, feed: &Feed) -> HashMap<String, Refusal> {
+    let mut refused = HashMap::new();
+    let mut checked = HashSet::new();
+    let mut urls: Vec<&Url> = Vec::new();
+    for item in &feed.items {
+        urls.extend(&item.link);
+        urls.extend(item.enclosures.iter().map(|e| &e.url));
+    }
+    for url in urls {
+        let Some(host) = url.host_str() else {
+            continue;
+        };
+        if host == guard.start_host() || !checked.insert(host) {
+            continue;
+        }
+        if checked.len() > MAX_CHECKED_HOSTS {
+            refused.insert(host.to_owned(), Refusal::TooManyHosts);
+        } else if !guard.allows(url).await {
+            refused.insert(host.to_owned(), Refusal::LocalNetwork);
+        }
+    }
+    refused
 }
 
 /// Une réponse lue en entier.

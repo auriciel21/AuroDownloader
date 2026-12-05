@@ -28,7 +28,8 @@ use crate::linkscan::robots::Robots;
 use crate::linkscan::{MAX_INPUT, PAGE_EXTENSIONS, extension};
 use crate::net::auth::Auth;
 use crate::net::filename::{NameRules, name_from_url, sanitize};
-use crate::net::{Client, NetError, Opened, reach};
+use crate::net::reach::LocalGuard;
+use crate::net::{Client, NetError, Opened};
 use crate::store::claims::ClaimKind;
 use crate::store::now_ms;
 use crate::store::site::{
@@ -60,70 +61,6 @@ const PAGES_DIR: &str = ".auro-pages";
 /// Mise à jour : fichiers changés téléchargés à côté (un sous-dossier par lancement), puis
 /// mis à la place de l'ancien (SPEC §7.18 quater).
 const UPDATE_DIR: &str = ".auro-maj";
-
-/// Garde du réseau local (audit G1, décision de l'utilisateur du 2026-12-01) : quand la page
-/// de départ est sur le réseau public, une adresse d'un autre hôte qui désigne le réseau
-/// local, écrite telle quelle ou résolue ici, n'est pas lue (élément en échec,
-/// `ADDRESS_FORBIDDEN`, lien en ligne) : une page publique ne fait pas envoyer de requêtes à
-/// la box ou à l'imprimante de l'utilisateur. Une copie d'un site du réseau local garde
-/// l'accès au réseau local ; celle d'une connexion à jeton a déjà le client restreint. Une
-/// redirection d'une adresse publique vers le réseau local n'est pas vue ici (risque
-/// résiduel, `docs/SECURITE.md`) : le proxy de l'utilisateur reste suivi.
-struct LocalGuard {
-    start_host: String,
-    /// Réponse déjà trouvée pour un hôte, le temps d'une exécution.
-    hosts: std::sync::Mutex<HashMap<String, bool>>,
-}
-
-impl LocalGuard {
-    /// La garde d'une copie partie de `start`, s'il en faut une.
-    async fn new(start: &Url, public_only: bool, start_public: bool) -> Option<LocalGuard> {
-        if public_only {
-            return None;
-        }
-        if !start_public
-            && matches!(
-                reach::check_public(start).await,
-                Err(NetError::AddressForbidden)
-            )
-        {
-            return None;
-        }
-        Some(LocalGuard {
-            start_host: start.host_str().unwrap_or_default().to_owned(),
-            hosts: std::sync::Mutex::default(),
-        })
-    }
-
-    /// L'adresse peut-elle être lue ? Un nom introuvable passe : sa lecture échouera.
-    async fn allows(&self, url: &Url) -> bool {
-        let Some(host) = url.host_str() else {
-            return false;
-        };
-        if host == self.start_host {
-            return true;
-        }
-        let known = |hosts: &std::sync::Mutex<HashMap<String, bool>>| {
-            hosts
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(host)
-                .copied()
-        };
-        if let Some(ok) = known(&self.hosts) {
-            return ok;
-        }
-        let ok = !matches!(
-            reach::check_public(url).await,
-            Err(NetError::AddressForbidden)
-        );
-        self.hosts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(host.to_owned(), ok);
-        ok
-    }
-}
 
 /// Ce dont une exécution a besoin.
 pub struct Context<'a> {

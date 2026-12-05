@@ -170,6 +170,10 @@ address reads "Feed: …", and the last run gives the number of new items, or th
 the read. **Edit** reopens the feed's dialog. A read that finds nothing changed costs the
 server almost nothing.
 
+A feed taken from the Internet never makes AuroDownloader download a file from your local
+network (router, printer, NAS): such a file is not taken, and the read says so ("adresse du
+réseau local refusée"). The feed of a device on your local network keeps access to it.
+
 ## Copied links
 
 Option "Offer to add copied links" (Options, General, off by default): when you copy the

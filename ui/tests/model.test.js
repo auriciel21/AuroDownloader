@@ -385,6 +385,12 @@ test("historique en CSV (F-35) : champs protégés, dates locales, octets", asyn
   assert.equal(csvField("a,b", ";"), "a,b");
   assert.equal(csvField('dit "oui"', ","), '"dit ""oui"""');
   assert.equal(csvField(null, ";"), "");
+  // Jamais une formule (audit S2).
+  assert.equal(csvField('=HYPERLINK("http://x")', ";"), `"'=HYPERLINK(""http://x"")"`);
+  for (const lead of ["+1", "-notes.txt", "@SUM(A1)", "\tx"]) {
+    assert.equal(csvField(lead, ";"), `'${lead}`, lead);
+  }
+  assert.equal(csvField("a=b", ";"), "a=b");
   const at = new Date(2026, 10, 8, 9, 5, 7).getTime();
   assert.equal(localStamp(at), "2026-11-08 09:05:07");
   const csv = historyCsv([

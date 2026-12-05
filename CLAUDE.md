@@ -120,7 +120,7 @@ téléchargement.
   `schedule.every` et `newOnly` de `project.set` ; CLI `--every`, `--new-only`. Flux (étape
   8.5b) : `feed` (RSS, Atom, Media RSS par quick-xml sans DTD, fuzzing ; `picks` : fichiers
   et noms « date titre.ext » ; `read` : lecture conditionnelle, flux annoncé par une page,
-  `site::html::announced_feed`), migration 27 (`projects.kind`, `feed_first`, validateurs et
+  `site::html::announced_feed` ; garde du réseau local `net::reach::LocalGuard`, commune avec `site::run`, audits G1 et S1), migration 27 (`projects.kind`, `feed_first`, validateurs et
   dernier passage, table `feed_items`), `Scheduler::read_feed` hors de la boucle
   (`Command::FeedRead`, émetteur faible), `take_feed_items` (tâches ordinaires, sous-dossier
   au nom du projet, clé d'idempotence) ; `kind`, `firstItems` de `project.set`, `feed` du

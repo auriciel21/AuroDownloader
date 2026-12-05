@@ -642,9 +642,13 @@ export class TaskStore {
 // ---------- Historique (F-35) ----------
 
 /// Champ CSV (RFC 4180) : entre guillemets s'il contient le séparateur, un guillemet ou un
-/// saut de ligne, les guillemets doublés.
+/// saut de ligne, les guillemets doublés. Un texte qui commence par `=`, `+`, `-`, `@`, une
+/// tabulation ou un retour chariot prend une apostrophe devant : le tableur le lit comme du
+/// texte, pas comme une formule (audit S2, décision de l'utilisateur du 2026-12-05 ; un nom
+/// de fichier vient du serveur, une note d'un jeton).
 export function csvField(text, sep) {
-  const s = text == null ? "" : String(text);
+  let s = text == null ? "" : String(text);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return s.includes(sep) || /["\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 

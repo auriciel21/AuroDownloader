@@ -211,6 +211,26 @@ Colonnes :
   chargement, 300 ms après la dernière touche (pas une annonce par lettre). Échap vide le
   champ ; Entrée ou flèche bas va à la première ligne trouvée ; la bibliothèque ouverte par le
   lien rend le focus au lien. Pas encore essayée avec un lecteur d'écran réel.
+- **Flux et surveillance (étape 8.5c, 2026-12-04).** Boîte « Flux » contrôlée par axe
+  (balisage et page vivante, boîte ouverte) : champs nommés et décrits par leur note,
+  programme en groupe « Programme » (`fieldset`, `legend`) de trois boutons radio
+  exclusifs (« À la main », « À heure fixe », « À intervalle »), jours en groupe nommé,
+  unité de l'intervalle nommée (« Unité », masqué à l'œil) ; un intervalle refusé est une
+  erreur liée au champ (A15), dans la zone d'alerte de la boîte au premier plan (A14). Même
+  programme dans la boîte « Projets » ; « Surveiller cette page… » de la boîte « Liens » est
+  un bouton nommé qui ouvre le mode projet préréglé. Essai de l'interface validé par
+  l'utilisateur à l'œil le 2026-12-04 ; pas encore essayée avec un lecteur d'écran réel.
+- **Extension, déjà téléchargés (étape 8.4c, 2026-12-04).** Section « Déjà téléchargés »
+  de la fenêtre de l'icône titrée (`h2`, `aria-labelledby`), liste de noms ;
+  chaque bouton porte le nom du fichier dans son nom accessible (« Télécharger quand même
+  notice v2.pdf », « Oublier notice v2.pdf »). Contrôlée par axe en français et en
+  anglais ; les essais navigateur 23 à 27 (`docs/ESSAI-EXTENSION.md`) viennent avec la
+  version 0.2.0.
+- **Essais réels de la phase 8.** Bibliothèque, doublons, recherche de la liste, Projets et
+  Flux n'ont pas encore été essayés avec un lecteur d'écran réel. Revue de la porte de la
+  phase 8 (2026-12-05) : aucun défaut trouvé dans le balisage ni dans les tests ; essai NVDA
+  sur la variante d'essai après la version 0.2.0, hors de la porte (décision de
+  l'utilisateur du 2026-12-05).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

@@ -11,6 +11,7 @@
 //! au nom du projet. Au premier passage, seuls ses `feed_first` éléments les plus récents
 //! sont pris ; les autres sont notés vus.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -18,6 +19,7 @@ use tokio::time::Instant;
 use super::{AddTask, Command, EngineError, Event, Scheduler, SiteRequest, check_site};
 use crate::feed;
 use crate::net::filename::{NameRules, sanitize};
+use crate::net::reach::LocalGuard;
 use crate::store::projects::{self, FeedPass, Project, ProjectKind, ProjectSpec, Schedule};
 use crate::store::tasks::{self, TaskState, load_task};
 
@@ -302,9 +304,21 @@ impl Scheduler {
             project.spec.page_url.clone(),
             self.feeds_done.clone(),
         );
+        let (public_only, start_public) =
+            (project.public_only, self.config.transfer.site_start_public);
         self.feeds_reading.insert(project.id.clone());
         tokio::spawn(async move {
-            let result = feed::read(&client, &url, etag.as_deref(), modified.as_deref()).await;
+            // Garde du réseau local (audit S1) : un flux public ne fait pas lire le réseau
+            // local ; un projet à jeton a déjà le client restreint.
+            let guard = LocalGuard::new(&url, public_only, start_public).await;
+            let result = feed::read(
+                &client,
+                &url,
+                etag.as_deref(),
+                modified.as_deref(),
+                guard.as_ref(),
+            )
+            .await;
             if let Some(commands) = done.upgrade() {
                 let _ = commands
                     .send(Command::FeedRead(id, read_url, Box::new(result)))
@@ -363,8 +377,9 @@ impl Scheduler {
                 etag,
                 last_modified,
                 announced,
+                refused,
             }) => {
-                let (found, error) = self.take_feed_items(&project, &feed);
+                let (found, error) = self.take_feed_items(&project, &feed, &refused);
                 let announced = announced.map(|u| u.to_string());
                 projects::save_feed_pass(
                     &self.conn,
@@ -387,8 +402,14 @@ impl Scheduler {
 
     /// Les éléments nouveaux d'un flux en tâches, puis notés vus ; rend leur nombre, et la
     /// première erreur d'ajout (l'élément n'est alors pas noté : il revient au passage
-    /// suivant, ses fichiers déjà ajoutés retrouvés par leur clé d'idempotence).
-    fn take_feed_items(&mut self, project: &Project, read: &feed::Feed) -> (u32, Option<String>) {
+    /// suivant, ses fichiers déjà ajoutés retrouvés par leur clé d'idempotence). Un fichier
+    /// d'un hôte de `refused` n'est pas pris, et l'erreur le dit (audit S1).
+    fn take_feed_items(
+        &mut self,
+        project: &Project,
+        read: &feed::Feed,
+        refused: &HashMap<String, feed::Refusal>,
+    ) -> (u32, Option<String>) {
         let items = feed::newest_first(&read.items);
         let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
         let seen = projects::feed_seen_any(&self.conn, &project.id)
@@ -425,6 +446,13 @@ impl Scheduler {
             let mut failed = false;
             let picks = feed::picks(item, filters, regex.as_ref(), today);
             for (i, pick) in picks.iter().enumerate() {
+                // Hôte refusé par la garde du réseau local (audit S1) : fichier non pris,
+                // l'élément est noté vu (décision de l'utilisateur du 2026-12-05).
+                if let Some(refusal) = pick.url.host_str().and_then(|h| refused.get(h)) {
+                    tracing::warn!(projet = %project.id, erreur = %refusal, "fichier d'un flux non pris");
+                    error.get_or_insert_with(|| refusal.to_string());
+                    continue;
+                }
                 let task = AddTask {
                     url: pick.url.to_string(),
                     dest_dir: project.spec.dest_dir.clone(),
