@@ -222,3 +222,5 @@ Suivi :
 
 - **B1 et B3, faits le 2026-12-05** : correctifs, tests, SPEC 5.5 et 7.23, schéma de
   `history.list`.
+- **0.2.0 publiée le 2026-12-07** sur le commit 2f5ff59, B1 et B3 compris
+  (`docs/PUBLICATION.md`, section 6 ter).

@@ -232,6 +232,41 @@ Essai de bout en bout de la mise à jour, sur l'installation 0.1.0 du mainteneur
 maintenant » répond « AuroDownloader est à jour (version 0.1.1) ». Aucune migration de la
 base dans cette version.
 
+## 6 ter. Version 0.2.0 (2026-12-07)
+
+Première pose de l'étiquette `v0.2.0` le 2026-12-05 (commit 6289970). Workflow réussi, mais
+sans `.xpi` : Mozilla a mis la version « En attente de validation », et la signature a
+dépassé ses 30 minutes. Décision du mainteneur : attendre 24 heures avant de publier sans
+lui.
+
+En attendant, audit de la phase 8 (`docs/AUDIT-BIBLIOTHEQUE.md`) : un défaut grave
+(B1 : « Retélécharger » s'arrêtait devant sa propre entrée de la bibliothèque) a fait
+**refaire la version** avant toute publication, comme le prévoit la section 5. Brouillon et
+étiquette supprimés, correctifs B1 et B3 (commit 2f5ff59, CI verte), étiquette reposée sur
+lui avec les mêmes notes. Le second passage du workflow a réussi ; Mozilla y a refusé la
+signature en quelques secondes, ce numéro de version lui ayant déjà été envoyé (section 7).
+L'extension était identique entre les deux commits.
+
+Toujours « En attente de validation » après plus de 24 heures : publiée le 2026-12-07
+**sans `.xpi`**, « Release label » à « Latest ». Une publication étant immuable, le `.xpi`
+ne pourra plus y être joint : celui de la 0.2.0 ira dans la 0.2.1. L'extension Firefox 0.1.1
+déjà installée reste utilisable avec le moteur 0.2.0 (protocole inchangé) ; seul lui manque
+l'avertissement « déjà téléchargé ». Les installateurs de cette version n'ont pas le `.xpi`
+dans leur dossier `extensions` ; l'archive `_extension.zip` est jointe comme d'habitude.
+
+Vérifié après la publication : les 11 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées pour les fichiers publiés ; `latest.json` de la dernière version annonce 0.2.0,
+ses quatre paquets pointent vers `v0.2.0` et chaque signature est celle de son `.sig`.
+
+Mise à jour depuis l'installation 0.1.1 du mainteneur (Windows x64) : moteur arrêté par
+« Quitter et arrêter les téléchargements » et `auro.db` copiée à part ; la mise à jour
+proposée, installée sur accord, a redémarré l'application. Options › À propos montre
+« AuroDownloader 0.2.0, moteur 0.2.0 ». Le moteur a fait sa copie `auro.db.bak-v21`,
+puis migré la base de la version 21 à la 27 avant de démarrer, sans avertissement dans son
+journal. Les tâches sont intactes, et la Bibliothèque montre tout l'historique (118
+entrées) ; les fichiers déplacés à la main depuis leur téléchargement y sont marqués
+« introuvable », comme prévu (SPEC 7.23).
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
@@ -262,6 +297,8 @@ Un numéro de version déjà envoyé à Mozilla ne peut pas l'être de nouveau :
 workflow ne le signera pas. Si Mozilla l'a signé après coup, le `.xpi` se télécharge depuis
 le Developer Hub (« Gérer le statut et les versions ») et peut être joint à la main au
 brouillon, sous le nom `AuroDownloader_<version>_firefox.xpi` ; les installateurs de cette
-version ne l'auront pas.
+version ne l'auront pas. Ce n'est possible qu'avant « Publish release » : une publication
+est immuable. Mozilla peut tarder plusieurs jours (0.2.0, section 6 ter) : fixer d'avance
+l'attente acceptable, puis publier sans `.xpi`, qui ira dans la version suivante.
 
 Les clés se révoquent ou se refont sur la même page ; remplacer alors les deux secrets.
