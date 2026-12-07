@@ -233,3 +233,5 @@ Suivi :
     adresse au mot de passe. SPEC 5.1, guide.
   - B4 : « Le retrouver… » enregistre la SHA-256 du fichier accepté par la taille.
     SPEC 7.23, schéma de `history.locate`, guide.
+- **0.2.1 publiée le 2026-12-08** sur le commit 2794c19, B2 et B4 compris
+  (`docs/PUBLICATION.md`, section 6 quater). B5 reste un risque résiduel noté, sans correctif.

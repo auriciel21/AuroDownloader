@@ -923,7 +923,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   section 6 bis ; « Release label » à « Latest » à la publication). **Version 0.2.0 publiée le
   2026-12-07** (étiquette `v0.2.0`, commit 2f5ff59, refaite après l'audit de la bibliothèque ;
   sans `.xpi`, Mozilla en attente) : mise à jour réussie depuis l'installation 0.1.1 de
-  l'utilisateur, base migrée de 21 à 27 (section 6 ter). Phase 8
+  l'utilisateur, base migrée de 21 à 27 (section 6 ter). **Version 0.2.1 publiée le
+  2026-12-08** (étiquette `v0.2.1`, commit 2794c19 ; correctifs B2 et B4 ; `.xpi` signé) : mise
+  à jour réussie depuis l'installation 0.2.0 de l'utilisateur (section 6 quater). Phase 8
   « Bibliothèque », plan validé par l'utilisateur le 2026-12-03 (SPEC 7.23, F-45 à F-47 ;
   décisions : adresse d'origine gardée entière en base locale, rendue à toute portée ;
   SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué

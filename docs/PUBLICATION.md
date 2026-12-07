@@ -271,6 +271,25 @@ journal. Les tâches sont intactes, et la Bibliothèque montre tout l'historique
 entrées) ; les fichiers déplacés à la main depuis leur téléchargement y sont marqués
 « introuvable », comme prévu (SPEC 7.23).
 
+## 6 quater. Version 0.2.1 (2026-12-08)
+
+Correctifs B2 et B4 de l'audit de la bibliothèque (commit 2277228), version portée par le
+commit 2794c19 (CI verte), étiquette `v0.2.1` avec les notes en français et en anglais.
+Workflow réussi ; Mozilla a signé l'extension en deux minutes et demie, sans mise en
+attente : 17 fichiers, dont `_firefox.xpi` (fichiers de signature, identifiant, version
+0.2.1, contenu égal à `extension/` ; Mozilla ne fait que remettre en forme les espaces de
+`manifest.json`, au contenu JSON inchangé). Publiée avec « Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.2.1, ses quatre paquets
+pointent vers `v0.2.1` et chaque signature est celle de son `.sig`.
+
+Mise à jour depuis l'installation 0.2.0 du mainteneur (Windows x64), par « Rechercher
+maintenant » : Options › À propos montre « AuroDownloader 0.2.1, moteur 0.2.1 », et le
+journal du moteur son démarrage en 0.2.1, sans avertissement. Pas de migration, donc pas de
+copie `auro.db.bak-v…` ; aucune adresse enregistrée ne portait de mot de passe (le
+nettoyage du démarrage n'a rien écrit au journal).
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
