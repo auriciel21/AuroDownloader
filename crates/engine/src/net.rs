@@ -1415,13 +1415,61 @@ pub fn is_file_transfer(url: &str) -> bool {
     parse_task_url(url).is_ok_and(|u| ftp::is_ftp(&u) || sftp::is_sftp(&u))
 }
 
-/// L'adresse d'une tâche de téléchargement direct, analysée : HTTP(S), FTP(S) ou SFTP.
+/// L'adresse d'une tâche de téléchargement direct, analysée : HTTP(S), FTP(S) ou SFTP. Jamais
+/// de mot de passe : l'ajout l'a déjà rangé au coffre ([`split_credentials`]).
 pub fn parse_task_url(url: &str) -> Result<Url, NetError> {
     let parsed = Url::parse(url).map_err(|e| NetError::InvalidUrl(e.to_string()))?;
     match parsed.scheme() {
-        "ftp" | "ftps" | "sftp" => Ok(parsed),
+        "ftp" | "ftps" | "sftp" => without_password_only(parsed),
         _ => parse_url(url),
     }
+}
+
+/// Refus d'un mot de passe écrit dans une adresse (audit B2 de la 0.2.0, SPEC §5.1 et
+/// §7.14) : seule l'adresse d'un téléchargement direct HTTPS, FTP(S) ou SFTP en accepte un,
+/// rangé au coffre à l'ajout ; partout ailleurs (miroirs, adresse actualisée, page d'une
+/// vidéo, copie de site, projets, flux, Metalink, liens), les identifiants de sites.
+pub const PASSWORD_IN_URL: &str =
+    "mot de passe écrit dans l'adresse : refusé (le donner dans les identifiants de sites)";
+
+fn without_password_only(url: Url) -> Result<Url, NetError> {
+    if url.password().is_some() {
+        return Err(NetError::InvalidUrl(PASSWORD_IN_URL.into()));
+    }
+    Ok(url)
+}
+
+/// L'adresse porte un mot de passe (`https://nom:mot@hôte/…`).
+pub fn has_password(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| u.password().is_some())
+}
+
+/// Retire les identifiants d'une adresse (`https://nom:mot@hôte/…`, `ftp://…`) : l'adresse
+/// nettoyée, et le nom et le mot de passe décodés s'il y en avait un. L'ajout d'une tâche
+/// range le mot de passe au coffre (en-tête `Authorization`), jamais en base (SPEC §5.1).
+pub fn split_credentials(url: &str) -> Result<(String, Option<(String, String)>), NetError> {
+    let mut parsed = Url::parse(url).map_err(|e| NetError::InvalidUrl(e.to_string()))?;
+    // Le nom seul (`sftp://moi@hôte/f`) n'est pas un secret : il reste dans l'adresse, et
+    // le mot de passe ou la clé de l'identifiant du site pour ce nom servira. En faire un
+    // en-tête au mot de passe vide masquait celui du site (audit F1).
+    if parsed.password().is_none() {
+        return Ok((url.to_owned(), None));
+    }
+    let user = dial::decode_userinfo(parsed.username());
+    let pass = parsed
+        .password()
+        .map(dial::decode_userinfo)
+        .unwrap_or_default();
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    Ok((parsed.to_string(), Some((user, pass))))
+}
+
+/// Valeur de l'en-tête `Authorization` qui porte des identifiants écrits dans une adresse.
+pub fn basic_header(user: &str, pass: &str) -> String {
+    use base64::Engine as _;
+    let token = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{pass}"));
+    format!("Basic {token}")
 }
 
 /// Vérifie qu'une adresse est utilisable (HTTP ou HTTPS) avant de créer une tâche.
@@ -1445,11 +1493,11 @@ pub fn check_url(url: &str) -> Result<(), NetError> {
     parse_url(url).map(|_| ())
 }
 
-/// L'adresse analysée, HTTP ou HTTPS seulement.
+/// L'adresse analysée, HTTP ou HTTPS seulement, sans mot de passe ([`PASSWORD_IN_URL`]).
 pub fn parse_url(url: &str) -> Result<Url, NetError> {
     let url = Url::parse(url).map_err(|e| NetError::InvalidUrl(e.to_string()))?;
     match url.scheme() {
-        "http" | "https" => Ok(url),
+        "http" | "https" => without_password_only(url),
         other => Err(NetError::UnsupportedScheme(other.to_owned())),
     }
 }

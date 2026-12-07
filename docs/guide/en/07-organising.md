@@ -86,7 +86,8 @@ address, the page where the link was found, its location and its SHA-256 checksu
   - **Copy the address**;
   - **Download again**: adds it to the list again, in its folder (a video, through its page);
   - **Locate it…** (missing file): choose it at its new location; AuroDownloader only keeps
-    it if it is the same file (same checksum);
+    it if it is the same file (same checksum; for a download made before version 0.2.0, same
+    size, and its checksum is then recorded);
   - **Move to the recycle bin…** (desktop application): after confirmation, the file goes to
     the system recycle bin, from where it can be restored; the entry stays, "(missing)".
 - **Other copies (same checksum)**: the other locations of the same file, below the details.

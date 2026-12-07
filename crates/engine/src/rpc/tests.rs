@@ -2043,6 +2043,35 @@ async fn the_library_filters_and_finds_a_moved_file() {
     assert_eq!(found["finalPath"], json!(dir_text(&moved)));
     assert_eq!(found["present"], true);
 
+    // Entrée d'avant la 0.2.0, sans empreinte (audit B4) : acceptée par la taille, son
+    // empreinte entre dans l'entrée ; un autre contenu de même taille est refusé ensuite.
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    conn.execute(
+        "UPDATE history SET sha256 = NULL WHERE id = ?1",
+        [&history_id],
+    )
+    .unwrap();
+    drop(conn);
+    let same_size = moved_dir.join("meme-taille.pdf");
+    std::fs::write(&same_size, vec![0_u8; 4096]).unwrap();
+    let wrong = json!({"historyId": history_id, "path": dir_text(&same_size)});
+    let accepted = c.result("history.locate", wrong.clone()).await;
+    let zeros = crate::io::checksum::hash_all(&same_size, None, None, |_| true)
+        .unwrap()
+        .unwrap()
+        .sha256;
+    assert_eq!(accepted["sha256"], json!(zeros), "empreinte enregistrée");
+    let back = json!({"historyId": history_id, "path": dir_text(&moved)});
+    assert_eq!(
+        c.error_code("history.locate", back).await,
+        "INVALID_PARAMS",
+        "un autre contenu, refusé par l'empreinte"
+    );
+    assert_eq!(
+        c.result("history.locate", wrong).await["finalPath"],
+        json!(dir_text(&same_size))
+    );
+
     // Connexion à jeton : le chemin est celui de cette machine, refusé.
     let token = c
         .result("token.create", json!({"name": "tél", "scope": "control"}))

@@ -101,6 +101,11 @@ Passwords are kept in the system vault (Windows Credential Manager, Linux keyrin
 AuroDownloader's database. For a site where you sign in through a page, use the
 [extension](09-extension.md), which passes the cookies on.
 
+An address like `https://name:password@site/file` works too for a download: the password is
+stored in the system vault and removed from the address. With `http://`, it is refused: the
+password would travel in clear over the network. For a mirror, a video, a site copy or a
+project, use the site logins.
+
 ## Metalink
 
 A `.meta4` or `.metalink` file, or its address, gives each file's addresses and checksum. If it

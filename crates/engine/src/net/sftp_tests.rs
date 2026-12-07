@@ -152,10 +152,17 @@ async fn credentials_and_refusals() {
         .await
         .unwrap_err();
     assert!(matches!(e, NetError::AuthRefused), "{e}");
-    // Identifiants de l'adresse.
+    // Identifiants de l'adresse : l'ajout les range au coffre, en-tête `Authorization` de
+    // la tâche ; une adresse qui garde son mot de passe est refusée (audit B2 de la 0.2.0).
     let named = format!("sftp://moi:secret@{}/f.bin", site.addr);
+    let e = client.probe(&named, &[]).await.unwrap_err();
+    assert!(matches!(e, NetError::InvalidUrl(_)), "{e}");
+    let header = vec![(
+        "Authorization".to_owned(),
+        crate::net::basic_header("moi", "secret"),
+    )];
     assert_eq!(
-        client.probe(&named, &[]).await.unwrap().total_bytes,
+        client.probe(&at, &header).await.unwrap().total_bytes,
         Some(1000)
     );
     // Clé privée chiffrée, phrase de passe au coffre.
@@ -236,7 +243,7 @@ async fn a_changed_or_missing_file_is_reported() {
 async fn public_only_refuses_the_local_network() {
     let site = SftpSite::start(SftpOptions::default()).await;
     let restricted = client().restricted().unwrap();
-    let at = format!("sftp://moi:x@{}/f.bin", site.addr);
+    let at = format!("sftp://moi@{}/f.bin", site.addr);
     let e = restricted.probe(&at, &[]).await.unwrap_err();
     assert!(matches!(e, NetError::AddressForbidden), "{e}");
     assert_eq!(site.accepted(), 0);

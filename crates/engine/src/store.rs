@@ -33,6 +33,7 @@ pub mod site;
 pub mod sources;
 pub mod tasks;
 pub mod torrents;
+pub mod url_passwords;
 
 /// Reconstruction d'une table par une migration ([`Migration::rebuild`]).
 pub type Rebuild = fn(&rusqlite::Transaction<'_>) -> Result<(), StoreError>;

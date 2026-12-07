@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/history.locate.json",
   "title": "history.locate",
-  "description": "Fichier d'une entrée déplacé hors de l'application, retrouvé (F-45, SPEC 7.23, depuis le 2026-12-03) : accepté seulement si c'est le même fichier (SHA-256 de l'entrée, sinon sa taille) ; canal local seulement. Rend l'entrée.",
+  "description": "Fichier d'une entrée déplacé hors de l'application, retrouvé (F-45, SPEC 7.23, depuis le 2026-12-03) : accepté seulement si c'est le même fichier (SHA-256 de l'entrée, sinon sa taille ; dans ce cas, la SHA-256 du fichier accepté entre dans l'entrée depuis la 0.2.1, audit B4) ; canal local seulement. Rend l'entrée.",
   "$defs": {
     "params": {
       "type": "object",

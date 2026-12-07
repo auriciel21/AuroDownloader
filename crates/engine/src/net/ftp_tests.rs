@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::net::auth::{Login, Site};
-use crate::net::{Client, NetError, RangeRequest, proxy};
+use crate::net::{Client, NetError, RangeRequest, basic_header, proxy, split_credentials};
 use crate::testing::content;
 use crate::testing::ftp::{FtpOptions, FtpSite};
 use crate::testing::proxies::socks5_proxy;

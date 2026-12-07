@@ -87,6 +87,10 @@ téléchargement.
   étape 8.1, 2026-12-03) : migration 22 (`history.url`, `page_url`, `note`, table
   `history_tags`), `history::origin` à chaque fin, `history.update`, réglages
   `history.enabled` (mode sans historique) et `history.keepDays` (`Scheduler::purge_history`).
+  Mots de passe écrits dans une adresse (audit B2, 0.2.1) : `net::split_credentials` et
+  `basic_header` (au coffre à l'ajout d'un téléchargement direct HTTPS, FTP, SFTP ;
+  `take_url_credentials` du planificateur), refus partout ailleurs par `net::parse_url`
+  (`PASSWORD_IN_URL`), nettoyage des bases existantes au démarrage (`store::url_passwords`).
   Empreinte de chaque fichier (étape 8.2, 2026-12-03) : `io::checksum::hash_all` (SHA-256
   par aws-lc, toujours, plus l'empreinte attendue et les morceaux, une lecture),
   `tasks.sha256` (migration 23, `store::tasks::save_file_sha256`) avant le nom final ;

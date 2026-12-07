@@ -3454,3 +3454,120 @@ async fn already_downloaded_files_are_signalled_only_when_asked() {
     assert_eq!(task(dir.path(), &other).state, TaskState::Completed);
     engine.shutdown().await;
 }
+
+/// Audit B2 de la 0.2.0 : un mot de passe écrit dans une adresse ne reste jamais en base.
+/// L'adresse d'un téléchargement HTTPS le range au coffre ; `http://`, un miroir et une
+/// adresse actualisée le refusent ; une base d'avant la 0.2.1 le perd au démarrage, au
+/// coffre pour une tâche non finie.
+#[tokio::test]
+async fn a_password_written_in_an_address_never_stays_in_the_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = {
+        let mut conn = store::open(&dir.path().join("auro.db")).unwrap();
+        let queue = tasks::ensure_queue(&conn, DEFAULT_QUEUE).unwrap();
+        let new = NewTask {
+            queue_id: &queue,
+            url: "https://moi:ancien@exemple.invalid/a.bin",
+            display_name: "a.bin",
+            dest_dir: dir.path().to_str().unwrap(),
+            max_connections: None,
+            speed_limit_bps: None,
+            idempotency_key: None,
+            requested_name: None,
+            checksum: None,
+            headers: &[],
+            parent_id: None,
+            public_only: false,
+        };
+        let start = tasks::Start {
+            paused: true,
+            ..tasks::Start::default()
+        };
+        let (id, _) = tasks::create_task_with_pieces(&mut conn, &new, &[], None, start).unwrap();
+        conn.execute(
+            "INSERT INTO history (id, task_id, display_name, final_state, finished_at, url)
+             VALUES ('h1', NULL, 'a.bin', 'completed', 1,
+                     'https://moi:ancien@exemple.invalid/a.bin')",
+            [],
+        )
+        .unwrap();
+        id
+    };
+    let engine = Engine::start(config(dir.path())).unwrap();
+    let conn = store::open(&dir.path().join("auro.db")).unwrap();
+    let source = |id: &str| -> String {
+        conn.query_row(
+            "SELECT url FROM sources WHERE task_id = ?1 ORDER BY rank LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let in_vault = |id: &str| {
+        store::headers::load(&conn, id)
+            .unwrap()
+            .iter()
+            .any(|(n, s)| {
+                n.eq_ignore_ascii_case("authorization")
+                    && matches!(s, store::headers::Stored::Secret(_))
+            })
+    };
+    // Base d'avant la 0.2.1, nettoyée au démarrage.
+    assert_eq!(source(&old), "https://exemple.invalid/a.bin");
+    assert!(in_vault(&old));
+    let kept: String = conn
+        .query_row("SELECT url FROM history WHERE id = 'h1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept, "https://exemple.invalid/a.bin");
+
+    // HTTPS : au coffre.
+    let new = engine
+        .add(AddTask {
+            start_paused: true,
+            ..add("https://moi:s%40cret@exemple.invalid/b.bin", dir.path())
+        })
+        .await
+        .unwrap();
+    assert_eq!(source(&new), "https://exemple.invalid/b.bin");
+    assert!(in_vault(&new));
+
+    // Refusés, sans jamais citer le mot de passe.
+    let refused = |r: Result<(), EngineError>| {
+        let text = r.unwrap_err().to_string();
+        assert!(!text.contains("secret"), "{text}");
+        text
+    };
+    let http = engine
+        .add(add("http://moi:secret@exemple.invalid/c.bin", dir.path()))
+        .await
+        .map(|_| ());
+    assert!(refused(http).contains("en clair"));
+    let mirror = AddTask {
+        mirrors: vec!["https://moi:secret@miroir.invalid/d.bin".into()],
+        start_paused: true,
+        ..add("https://exemple.invalid/d.bin", dir.path())
+    };
+    assert!(refused(engine.add(mirror).await.map(|_| ())).contains("mot de passe"));
+    let refreshed = engine
+        .set_url(&new, "https://moi:secret@exemple.invalid/b.bin")
+        .await
+        .map(|_| ());
+    assert!(refused(refreshed).contains("mot de passe"));
+    let added = engine
+        .add_source(&new, "https://moi:secret@miroir.invalid/b.bin")
+        .await
+        .map(|_| ());
+    assert!(refused(added).contains("mot de passe"));
+
+    let leaked: i64 = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM sources WHERE instr(url, '@') > 0)
+                  + (SELECT COUNT(*) FROM history WHERE instr(url, '@') > 0)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(leaked, 0);
+    drop(conn);
+    crate::testing::stop(&engine).await;
+}

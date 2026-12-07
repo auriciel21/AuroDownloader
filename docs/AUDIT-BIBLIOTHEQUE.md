@@ -224,3 +224,12 @@ Suivi :
   `history.list`.
 - **0.2.0 publiée le 2026-12-07** sur le commit 2f5ff59, B1 et B3 compris
   (`docs/PUBLICATION.md`, section 6 ter).
+- **B2 et B4, faits le 2026-12-07 pour la 0.2.1** (décisions de l'utilisateur du même jour) :
+  - B2 : seule l'adresse d'un téléchargement direct HTTPS, FTP(S) ou SFTP accepte un mot de
+    passe, rangé au coffre ; `http://` refusé ; refusé partout ailleurs par le contrôle
+    commun (`net::parse_url`) ; bases existantes nettoyées au démarrage
+    (`store::url_passwords`), le mot de passe d'une tâche non finie gardé au coffre ;
+    bibliothèque nettoyée aussi par `history::origin` ; un plugin ne reçoit plus une
+    adresse au mot de passe. SPEC 5.1, guide.
+  - B4 : « Le retrouver… » enregistre la SHA-256 du fichier accepté par la taille.
+    SPEC 7.23, schéma de `history.locate`, guide.

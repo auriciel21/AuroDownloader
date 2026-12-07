@@ -112,6 +112,11 @@ dans le coffre du système (Gestionnaire d'identification de Windows, trousseau 
 jamais dans la base d'AuroDownloader. Pour un site où l'on se connecte par une page, passez par
 l'[extension](09-extension.md), qui transmet les cookies.
 
+Une adresse comme `https://nom:motdepasse@site/fichier` marche aussi pour un téléchargement :
+le mot de passe est rangé dans le coffre du système et retiré de l'adresse. En `http://`, elle
+est refusée : le mot de passe partirait en clair sur le réseau. Pour un miroir, une vidéo, une
+copie de site ou un projet, passez par les identifiants de sites.
+
 ## Metalink
 
 Un fichier `.meta4` ou `.metalink`, ou son adresse, donne pour chaque fichier ses adresses et

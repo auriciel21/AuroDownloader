@@ -173,7 +173,15 @@ pub fn origin(
         )
         .optional()?
         .flatten();
-    Ok((url, page))
+    // Jamais un mot de passe dans la bibliothèque, rendue à toute portée (audit B2 de la
+    // 0.2.0) : une adresse n'en porte plus depuis la 0.2.1, un `Referer` pourrait.
+    let clean = |u: Option<String>| {
+        u.map(|u| match crate::net::split_credentials(&u) {
+            Ok((clean, Some(_))) => clean,
+            _ => u,
+        })
+    };
+    Ok((clean(url), clean(page)))
 }
 
 /// Dernière entrée terminée téléchargée depuis cette adresse, comparée telle quelle
@@ -389,11 +397,18 @@ pub fn update(
 }
 
 /// Nouvel emplacement du fichier d'une entrée (« Le retrouver… », SPEC §7.23), déjà
-/// vérifié par l'appelant ; rend l'entrée, ou `None` si elle n'existe pas.
-pub fn relocate(conn: &Connection, id: &str, path: &str) -> Result<Option<HistoryRow>, StoreError> {
+/// vérifié par l'appelant ; rend l'entrée, ou `None` si elle n'existe pas. `sha256` :
+/// l'empreinte du fichier accepté pour une entrée qui n'en avait pas (faite avant la 0.2.0,
+/// audit B4) ; les doublons et la corbeille portent ensuite sur ce contenu-là.
+pub fn relocate(
+    conn: &Connection,
+    id: &str,
+    path: &str,
+    sha256: Option<&str>,
+) -> Result<Option<HistoryRow>, StoreError> {
     conn.execute(
-        "UPDATE history SET final_path = ?2 WHERE id = ?1",
-        params![id, path],
+        "UPDATE history SET final_path = ?2, sha256 = COALESCE(sha256, ?3) WHERE id = ?1",
+        params![id, path, sha256],
     )?;
     get(conn, id)
 }
@@ -821,9 +836,25 @@ mod tests {
     fn a_found_file_moves_its_entry() {
         let conn = open_in_memory().unwrap();
         insert(&conn, "a", "f.iso", "h", "completed", 1);
-        let row = relocate(&conn, "a", "/ailleurs/f.iso").unwrap().unwrap();
+        let row = relocate(&conn, "a", "/ailleurs/f.iso", None)
+            .unwrap()
+            .unwrap();
         assert_eq!(row.final_path.as_deref(), Some("/ailleurs/f.iso"));
-        assert_eq!(relocate(&conn, "inconnue", "/x").unwrap(), None);
+        assert_eq!(row.sha256, None);
+        assert_eq!(relocate(&conn, "inconnue", "/x", None).unwrap(), None);
+        // Entrée sans empreinte (audit B4) : celle du fichier accepté y entre, et n'en
+        // remplace jamais une déjà connue.
+        let row = relocate(&conn, "a", "/rangé/f.iso", Some("aa"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.sha256.as_deref(), Some("aa"));
+        let row = relocate(&conn, "a", "/encore/f.iso", Some("bb"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (row.final_path.as_deref(), row.sha256.as_deref()),
+            (Some("/encore/f.iso"), Some("aa"))
+        );
     }
 
     /// Doublons (F-46) : le même contenu à deux chemins. Un fichier retéléchargé au même

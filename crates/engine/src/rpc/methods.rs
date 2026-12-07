@@ -364,28 +364,33 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 Ok(m) if m.is_file() => m.len(),
                 _ => return Err(RpcError::invalid_params("path : aucun fichier à ce chemin")),
             };
-            match (&entry.sha256, entry.total_bytes) {
-                (Some(expected), _) => {
-                    let hashed = tokio::task::spawn_blocking(move || {
-                        crate::io::checksum::hash_all(&file, None, None, |_| true)
-                    })
-                    .await
-                    .map_err(|e| RpcError::internal(e.to_string()))?
-                    .map_err(|e| RpcError::invalid_params(format!("path : {e}")))?;
-                    if hashed.map(|h| h.sha256).as_deref() != Some(expected.as_str()) {
-                        return Err(RpcError::invalid_params(
-                            "ce fichier n'est pas celui de l'entrée (empreinte différente)",
-                        ));
-                    }
-                }
-                (None, Some(total)) if total == len => {}
-                (None, _) => {
+            // Une entrée sans empreinte (faite avant la 0.2.0) ne se compare que par la
+            // taille : vérifiée d'abord, avant de lire le fichier.
+            if entry.sha256.is_none() && entry.total_bytes != Some(len) {
+                return Err(RpcError::invalid_params(
+                    "ce fichier n'est pas celui de l'entrée (taille différente ou inconnue)",
+                ));
+            }
+            let hashed = tokio::task::spawn_blocking(move || {
+                crate::io::checksum::hash_all(&file, None, None, |_| true)
+            })
+            .await
+            .map_err(|e| RpcError::internal(e.to_string()))?
+            .map_err(|e| RpcError::invalid_params(format!("path : {e}")))?
+            .map(|h| h.sha256);
+            let recorded = match &entry.sha256 {
+                Some(expected) if hashed.as_deref() != Some(expected.as_str()) => {
                     return Err(RpcError::invalid_params(
-                        "ce fichier n'est pas celui de l'entrée (taille différente ou inconnue)",
+                        "ce fichier n'est pas celui de l'entrée (empreinte différente)",
                     ));
                 }
-            }
-            match ctx.engine.relocate_history(&id, &path).await? {
+                Some(_) => None,
+                // Accepté par la taille : son empreinte entre dans l'entrée, et les
+                // opérations suivantes (doublons, corbeille) portent sur ce contenu-là
+                // (audit B4 de la 0.2.0).
+                None => hashed,
+            };
+            match ctx.engine.relocate_history(&id, &path, recorded).await? {
                 Some(row) => Ok(history_json(&row)),
                 None => Err(RpcError::invalid_params(format!(
                     "entrée de l'historique inconnue : {id}"

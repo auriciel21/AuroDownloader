@@ -94,7 +94,8 @@ SHA-256.
   - **Retélécharger** : l'ajoute de nouveau à la liste, dans son dossier (une vidéo, par sa
     page) ;
   - **Le retrouver…** (fichier introuvable) : choisissez-le à son nouvel emplacement ;
-    AuroDownloader ne le retient que si c'est bien le même fichier (même empreinte) ;
+    AuroDownloader ne le retient que si c'est bien le même fichier (même empreinte ; pour un
+    téléchargement d'avant la version 0.2.0, même taille, et son empreinte est alors notée) ;
   - **Mettre à la corbeille…** (application de bureau) : après confirmation, le fichier va
     dans la corbeille du système, d'où il peut ressortir ; l'entrée reste, « (introuvable) ».
 - **Autres copies (même empreinte)** : les autres emplacements du même fichier, sous les

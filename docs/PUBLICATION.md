@@ -253,6 +253,10 @@ ne pourra plus y être joint : celui de la 0.2.0 ira dans la 0.2.1. L'extension 
 déjà installée reste utilisable avec le moteur 0.2.0 (protocole inchangé) ; seul lui manque
 l'avertissement « déjà téléchargé ». Les installateurs de cette version n'ont pas le `.xpi`
 dans leur dossier `extensions` ; l'archive `_extension.zip` est jointe comme d'habitude.
+Mozilla l'a approuvée le jour même, quelques heures après la publication : le `.xpi` signé,
+téléchargé du Developer Hub et vérifié (fichiers de signature, identifiant, version, contenu
+égal à `extension/`), a servi à l'installer dans le Firefox du mainteneur ; la 0.2.1 aura le
+sien.
 
 Vérifié après la publication : les 11 empreintes de `SHA256SUMS` égales à celles que GitHub
 a calculées pour les fichiers publiés ; `latest.json` de la dernière version annonce 0.2.0,

@@ -1402,7 +1402,7 @@ impl std::error::Error for Interrupted {}
 /// Une adresse telle qu'affichée : sans nom ni mot de passe (`ftp://moi:secret@…`, audit
 /// C11) ; une adresse illisible reste telle quelle, le moteur la refusera.
 pub fn shown(url: &str) -> String {
-    match auro_engine::net::ftp::split_credentials(url) {
+    match auro_engine::net::split_credentials(url) {
         Ok((clean, Some(_))) => clean,
         _ => url.to_owned(),
     }

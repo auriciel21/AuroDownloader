@@ -107,30 +107,6 @@ pub fn file_path(url: &Url) -> Result<String, NetError> {
     Ok(path)
 }
 
-/// Retire les identifiants d'une adresse FTP (`ftp://nom:mot@hôte/…`) : l'adresse
-/// nettoyée, et le nom et le mot de passe décodés s'il y en avait un. L'ajout d'une tâche
-/// range le mot de passe au coffre (en-tête `Authorization`), jamais en base.
-pub fn split_credentials(url: &str) -> Result<(String, Option<(String, String)>), NetError> {
-    let mut parsed = Url::parse(url).map_err(|e| NetError::InvalidUrl(e.to_string()))?;
-    // Le nom seul (`sftp://moi@hôte/f`) n'est pas un secret : il reste dans l'adresse, et
-    // le mot de passe ou la clé de l'identifiant du site pour ce nom servira. En faire un
-    // en-tête au mot de passe vide masquait celui du site (audit F1).
-    if parsed.password().is_none() {
-        return Ok((url.to_owned(), None));
-    }
-    let user = decode_userinfo(parsed.username());
-    let pass = parsed.password().map(decode_userinfo).unwrap_or_default();
-    let _ = parsed.set_username("");
-    let _ = parsed.set_password(None);
-    Ok((parsed.to_string(), Some((user, pass))))
-}
-
-/// Valeur de l'en-tête `Authorization` qui porte des identifiants FTP.
-pub fn basic_header(user: &str, pass: &str) -> String {
-    let token = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{pass}"));
-    format!("Basic {token}")
-}
-
 /// Identifiants d'une connexion.
 #[derive(Clone, PartialEq, Eq)]
 struct Creds {

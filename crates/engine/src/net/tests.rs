@@ -1021,3 +1021,32 @@ async fn socks5_proxies_resolve_where_asked_and_public_connections_stay_checked(
     ));
     assert_eq!(socks.seen().len(), before, "rien n'a joint le proxy");
 }
+
+/// Audit B2 de la 0.2.0 : un mot de passe écrit dans une adresse est refusé par le contrôle
+/// commun (miroirs, pages, vidéos, sites, projets, flux) ; l'ajout d'un téléchargement direct
+/// le sort de l'adresse avant ([`split_credentials`]). Le nom seul n'est pas un secret.
+#[test]
+fn a_password_in_an_address_is_refused_unless_taken_out() {
+    for url in [
+        "https://moi:secret@exemple.org/f.iso",
+        "http://moi:secret@exemple.org/f.iso",
+        "ftp://moi:secret@exemple.org/f.iso",
+        "sftp://moi:secret@exemple.org/f.iso",
+    ] {
+        let refused = parse_task_url(url).unwrap_err().to_string();
+        assert!(refused.contains("mot de passe"), "{url} : {refused}");
+        assert!(!refused.contains("secret"), "{refused}");
+        assert!(has_password(url));
+    }
+    assert!(parse_url("https://moi:secret@exemple.org/").is_err());
+    assert!(parse_url("https://moi@exemple.org/").is_ok());
+    assert!(parse_task_url("sftp://moi@exemple.org/f.iso").is_ok());
+    assert!(!has_password("https://moi@exemple.org/"));
+
+    let (clean, found) =
+        split_credentials("https://moi:s%40cret@exemple.org:8443/f.iso?a=1").unwrap();
+    assert_eq!(clean, "https://exemple.org:8443/f.iso?a=1");
+    assert_eq!(found, Some(("moi".into(), "s@cret".into())));
+    assert!(parse_url(&clean).is_ok());
+    assert_eq!(basic_header("moi", "s@cret"), "Basic bW9pOnNAY3JldA==");
+}

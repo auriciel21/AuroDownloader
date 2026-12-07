@@ -1044,7 +1044,7 @@ enum Command {
     ClearHistory(Option<i64>, Reply<u64>),
     UpdateHistory(String, HistoryChange, Reply<Option<HistoryRow>>),
     HistoryEntry(String, Reply<Option<HistoryRow>>),
-    RelocateHistory(String, String, Reply<Option<HistoryRow>>),
+    RelocateHistory(String, String, Option<String>, Reply<Option<HistoryRow>>),
     HistoryKeepDays(Reply<Option<u64>>),
     SetHistoryKeepDays(Option<u64>, Reply<()>),
     Snapshot(Reply<Snapshot>),
@@ -1209,6 +1209,9 @@ impl Engine {
             .scoped(&settings::vault_namespace(&conn)?);
         config.transfer.vault = vault.clone();
         let vault_for_handle = vault.clone();
+        // Mots de passe écrits dans des adresses d'avant la 0.2.1 (audit B2 de la 0.2.0) :
+        // au coffre pour une tâche non finie, retirés partout ailleurs, avant toute reprise.
+        clean_url_passwords(&mut conn, &vault)?;
         // Proxy (F-07) : appliqué avant tout téléchargement, le mot de passe lu au coffre.
         // Des réglages refusés, ou un coffre fermé, laissent le proxy du système.
         let (proxy_settings, proxy_secret) = settings::proxy(&conn)?;
@@ -1393,14 +1396,15 @@ impl Engine {
     }
 
     /// Nouvel emplacement du fichier d'une entrée, déjà vérifié (« Le retrouver… », SPEC
-    /// §7.23).
+    /// §7.23), et son empreinte si l'entrée n'en avait pas (audit B4 de la 0.2.0).
     pub async fn relocate_history(
         &self,
         history_id: &str,
         path: &str,
+        sha256: Option<String>,
     ) -> Result<Option<HistoryRow>, EngineError> {
         let (id, path) = (history_id.to_owned(), path.to_owned());
-        self.ask(|reply| Command::RelocateHistory(id, path, reply))
+        self.ask(|reply| Command::RelocateHistory(id, path, sha256, reply))
             .await
     }
 
@@ -2615,6 +2619,9 @@ impl Engine {
             || task.torrent.is_some()
             || task.media.is_some()
             || task.site.is_some()
+            // Un plugin ne voit jamais un secret (SPEC §7.20) : une adresse au mot de passe
+            // écrit reste un téléchargement direct, son mot de passe rangé au coffre.
+            || net::has_password(&task.url)
         {
             return Ok(None);
         }
@@ -3717,8 +3724,9 @@ impl Scheduler {
             Command::HistoryEntry(id, reply) => {
                 let _ = reply.send(history::get(&self.conn, &id).map_err(Into::into));
             }
-            Command::RelocateHistory(id, path, reply) => {
-                let _ = reply.send(history::relocate(&self.conn, &id, &path).map_err(Into::into));
+            Command::RelocateHistory(id, path, sha256, reply) => {
+                let relocated = history::relocate(&self.conn, &id, &path, sha256.as_deref());
+                let _ = reply.send(relocated.map_err(Into::into));
             }
             Command::HistoryKeepDays(reply) => {
                 let _ = reply.send(settings::history_keep_days(&self.conn).map_err(Into::into));
@@ -4224,13 +4232,16 @@ impl Scheduler {
             .ok_or_else(|| EngineError::QueueNotFound(queue_id.to_owned()))
     }
 
-    fn add(&mut self, task: AddTask) -> Result<String, EngineError> {
+    fn add(&mut self, mut task: AddTask) -> Result<String, EngineError> {
         // Déjà ajoutée avec cette clé : la même tâche, rien de nouveau à annoncer.
         if let Some(key) = &task.idempotency_key
             && let Some(existing) = tasks::task_by_idempotency_key(&self.conn, key)?
         {
             return Ok(existing);
         }
+        // Avant tout usage de l'adresse : comparée à la bibliothèque, puis enregistrée sans
+        // ses identifiants.
+        take_url_credentials(&mut task)?;
         // Déjà dans la bibliothèque (F-46, SPEC §7.23), si le client le demande : l'adresse
         // de la tâche, ou la page d'une vidéo. Ni un `.torrent` donné en contenu, ni une
         // copie de site.
@@ -4309,20 +4320,7 @@ impl Scheduler {
                     "une tâche FTP ou SFTP n'a qu'une source : ni miroir ni morceaux".into(),
                 ));
             }
-            // Identifiants écrits dans l'adresse : le mot de passe va au coffre par
-            // l'en-tête `Authorization` de la tâche, jamais en base (SPEC §5.1). Un
-            // en-tête déjà donné passe avant.
-            let (clean, found) = net::ftp::split_credentials(&task.url)?;
-            task.url = clean;
-            if let Some((user, pass)) = found
-                && !task
-                    .headers
-                    .iter()
-                    .any(|(n, _)| n.eq_ignore_ascii_case("authorization"))
-            {
-                let value = net::ftp::basic_header(&user, &pass);
-                task.headers.push(("Authorization".into(), value));
-            }
+            // Identifiants écrits dans l'adresse : déjà au coffre (`take_url_credentials`).
         }
         // Miroirs (SPEC §7.7) : des adresses HTTP(S), toutes différentes.
         for mirror in &task.mirrors {
@@ -6157,6 +6155,69 @@ fn ratio_json(ratio: Option<f64>) -> serde_json::Value {
 fn is_magnet(url: &str) -> bool {
     url.get(..7)
         .is_some_and(|s| s.eq_ignore_ascii_case("magnet:"))
+}
+
+/// Identifiants écrits dans l'adresse d'un téléchargement direct (`https://nom:mot@…`,
+/// `ftp://…`, SFTP ; SPEC §5.1, F-08, audit B2 de la 0.2.0) : le mot de passe va au coffre par
+/// l'en-tête `Authorization` de la tâche, jamais en base ; un en-tête déjà donné passe avant.
+/// En `http://`, il partirait en clair : refusé. Torrents, vidéos et copies de sites n'en
+/// acceptent aucun (`net::parse_url`, [`net::PASSWORD_IN_URL`]).
+fn take_url_credentials(task: &mut AddTask) -> Result<(), EngineError> {
+    if task.torrent.is_some() || task.site.is_some() || task.media.is_some() || is_magnet(&task.url)
+    {
+        return Ok(());
+    }
+    // Une adresse illisible est refusée plus loin, par `check_task_url`.
+    let Ok((clean, Some((user, pass)))) = net::split_credentials(&task.url) else {
+        return Ok(());
+    };
+    if clean.starts_with("http:") {
+        return Err(EngineError::BadRequest(
+            "mot de passe écrit dans une adresse http:// : il partirait en clair sur le \
+             réseau ; refusé (une adresse https://, ou les identifiants de sites)"
+                .into(),
+        ));
+    }
+    task.url = clean;
+    if !task
+        .headers
+        .iter()
+        .any(|(n, _)| n.eq_ignore_ascii_case("authorization"))
+    {
+        task.headers
+            .push(("Authorization".into(), net::basic_header(&user, &pass)));
+    }
+    Ok(())
+}
+
+/// Mots de passe écrits dans des adresses enregistrées avant la 0.2.1 (audit B2 de la 0.2.0,
+/// SPEC §5.1) : celui de l'adresse de référence d'une tâche non finie passe au coffre, comme
+/// à l'ajout ([`take_url_credentials`]) ; tous les autres sont retirés. Un coffre fermé
+/// laisse la tâche sans eux : le serveur demandera une connexion.
+fn clean_url_passwords(conn: &mut Connection, vault: &Vault) -> Result<(), EngineError> {
+    for held in store::url_passwords::held(conn)? {
+        match vault.put(&net::basic_header(&held.user, &held.pass)) {
+            Ok(id) => {
+                if let Err(e) = store::url_passwords::keep(conn, &held, &id) {
+                    vault.forget(vec![id]);
+                    return Err(e.into());
+                }
+            }
+            Err(e) => tracing::warn!(
+                tache = %held.task_id,
+                erreur = %e,
+                "mot de passe d'une adresse non gardé : coffre fermé"
+            ),
+        }
+    }
+    let count = store::url_passwords::strip(conn)?;
+    if count > 0 {
+        tracing::info!(
+            adresses = count,
+            "mots de passe retirés des adresses enregistrées"
+        );
+    }
+    Ok(())
 }
 
 /// Un dossier de destination : chemin absolu d'un dossier existant.
