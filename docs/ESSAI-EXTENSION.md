@@ -200,3 +200,22 @@ une fois arrivée.
 Pour ces essais, renvoyer les messages exacts de la fenêtre quand ils diffèrent, et le code
 d'erreur affiché dans AuroDownloader en cas d'échec (jamais d'adresse ni de capture du site de
 cours).
+
+### Résultat (2026-12-08)
+
+Essais 28 à 33 faits par l'utilisateur sous Edge, avec une variante d'essai à part (moteur,
+relais, base et application d'essai ; Edge lancé avec `AURO_ENDPOINT`, clé du relais rétablie
+ensuite). 28 à 32 conformes du premier coup. L'essai 33 (vidéo HLS d'un site de cours, sans
+chiffrement) a révélé, corrigé ensuite (commit 6f979b5) :
+
+- fichier nommé d'après la liste `.m3u8` : le titre envoyé à l'ajout nomme désormais le fichier ;
+- débit de 10 Mo/s, un morceau à la fois, face aux 34 à 61 Mo/s d'IDM : morceaux simultanés,
+  16 au plus (décision de l'utilisateur après mesures, SPEC 7.17) ;
+- téléchargement qui ne démarrait pas (33 bis, puis 33 ter) avec un titre accentué : sortie de
+  yt-dlp lue en UTF-8, arrêtée à la page de code de Windows ; yt-dlp bloqué tube plein. Lue en
+  octets ; garde contre un yt-dlp figé ajoutée (60 s, 3 relances, puis `NET_TIMEOUT`) ;
+- « Taille » et « Temps restant » vides pendant un flux HLS : l'estimation de yt-dlp les remplit.
+
+33 ter (8 morceaux) : 5,36 Go en 234 s ; 33 quater (16 morceaux) : 210 s, 25,5 Mo/s en moyenne
+et des pointes à 57 Mio/s, taille et temps restant affichés ; fichier contrôlé par ffprobe
+(H.264 1080p, AAC, 3 h, décodé sans erreur au début et à la fin), puis effacé.
