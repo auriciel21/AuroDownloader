@@ -91,6 +91,9 @@ pub struct Options {
     pub auto_max: u32,
     /// Fenêtre de mesure du débit (SPEC §7.10 : 2 s).
     pub measure_every: Duration,
+    /// Après un refus du serveur, essai d'une connexion de plus à cet intervalle
+    /// (SPEC §7.3 : 30 s).
+    pub probe_every: Duration,
     pub min_segment: u64,
     pub buffer: usize,
     /// Intervalle des points de contrôle (SPEC §7.10 : 2 s) ; l'espace libre se contrôle
@@ -163,6 +166,7 @@ impl Default for Options {
             auto_start: AUTO_START_CONNECTIONS,
             auto_max: AUTO_MAX_CONNECTIONS,
             measure_every: Duration::from_secs(2),
+            probe_every: PROBE_EVERY,
             min_segment: DEFAULT_MIN_SEGMENT_SIZE,
             buffer: DEFAULT_WRITE_BUFFER,
             checkpoint_every: Duration::from_secs(2),
@@ -1524,6 +1528,12 @@ pub const REFUSAL_PAUSE_MAX: Duration = Duration::from_secs(30);
 /// accepté ensemble.
 pub const REFUSALS_TO_LOWER: u32 = 3;
 
+/// Après un refus, intervalle de l'essai d'une connexion de plus (SPEC §7.3, décision de
+/// l'utilisateur du 2026-12-08, comme IDM) : un serveur qui a refusé un moment, parce
+/// qu'un autre programme tenait les connexions d'un compte de débridage, ne laisse plus la
+/// tâche sur une seule connexion jusqu'au bout.
+pub const PROBE_EVERY: Duration = Duration::from_secs(30);
+
 /// Nombre de connexions automatique (SPEC §7.3), comme le démarrage de TCP : montée
 /// rapide tant qu'elle paie, réduction rapide quand le serveur résiste.
 ///
@@ -1535,7 +1545,12 @@ pub const REFUSALS_TO_LOWER: u32 = 3;
 pub struct AutoConnections {
     width: u32,
     cap: u32,
+    /// Plafond des réglages : celui que les essais d'une connexion de plus visent.
+    ceiling: u32,
     frozen: bool,
+    /// Le serveur a refusé (ou l'hôte avait un plafond appris) : une connexion de plus
+    /// s'essaie de temps en temps (`on_probe`).
+    refused: bool,
     /// Débit de la fenêtre qui a précédé la dernière augmentation, en octets par seconde.
     baseline: Option<f64>,
 }
@@ -1546,9 +1561,39 @@ impl AutoConnections {
         AutoConnections {
             width: start.clamp(1, cap),
             cap,
+            ceiling: cap,
             frozen: false,
+            refused: false,
             baseline: None,
         }
+    }
+
+    /// Part sous le plafond `learned` qu'un hôte a imposé récemment : la montée s'arrête
+    /// là, mais les essais d'une connexion de plus peuvent la dépasser.
+    pub fn limited_to(mut self, learned: u32) -> Self {
+        let learned = learned.max(1);
+        if learned < self.cap {
+            self.cap = learned;
+            self.width = self.width.min(learned);
+            self.frozen = true;
+            self.refused = true;
+        }
+        self
+    }
+
+    /// Une connexion de plus peut s'essayer : après un refus, sous le plafond des réglages.
+    pub fn can_probe(&self) -> bool {
+        self.refused && self.width < self.ceiling
+    }
+
+    /// Essai d'une connexion de plus ; renvoie les connexions visées. Un nouveau refus la
+    /// reprend (`on_overload`).
+    pub fn on_probe(&mut self) -> u32 {
+        if self.can_probe() {
+            self.width += 1;
+            self.cap = self.cap.max(self.width);
+        }
+        self.width
     }
 
     /// Connexions visées.
@@ -1588,6 +1633,7 @@ impl AutoConnections {
         self.width = alive.clamp(1, self.width);
         self.cap = self.cap.min(self.width);
         self.frozen = true;
+        self.refused = true;
         self.cap
     }
 }
@@ -1599,19 +1645,24 @@ enum Plan {
     Auto(AutoConnections),
 }
 
-/// Plafond automatique : celui des réglages, abaissé par ce que l'hôte a appris à la
-/// session (SPEC §7.3).
-fn auto_cap(client: &Client, url: &str, opts: &Options) -> u32 {
-    let cap = crate::net::host_of(url)
-        .and_then(|h| client.host_cap(&h))
-        .map_or(opts.auto_max, |c| c.min(opts.auto_max));
+/// Plafond automatique des réglages (SPEC §7.3).
+fn auto_ceiling(url: &str, opts: &Options) -> u32 {
     // FTP et SFTP (F-08, SPEC §7.22) : 4 au plus, beaucoup de serveurs limitant les
     // connexions par adresse.
     if crate::net::is_file_transfer(url) {
-        cap.min(crate::net::ftp::MAX_AUTO_CONNECTIONS)
+        opts.auto_max.min(crate::net::ftp::MAX_AUTO_CONNECTIONS)
     } else {
-        cap
+        opts.auto_max
     }
+}
+
+/// Plafond automatique : celui des réglages, abaissé par ce que l'hôte a appris depuis
+/// moins de `net::HOST_CAP_TTL` (SPEC §7.3).
+fn auto_cap(client: &Client, url: &str, opts: &Options) -> u32 {
+    let ceiling = auto_ceiling(url, opts);
+    crate::net::host_of(url)
+        .and_then(|h| client.host_cap(&h))
+        .map_or(ceiling, |c| c.min(ceiling))
 }
 
 /// Connexions de l'exécution : imposées pour celle-ci, sinon celles de la tâche, sinon
@@ -1619,10 +1670,10 @@ fn auto_cap(client: &Client, url: &str, opts: &Options) -> u32 {
 fn plan_for(client: &Client, url: &str, task: &TaskRow, opts: &Options) -> Plan {
     match opts.connections.or(task.max_connections) {
         Some(n) => Plan::Fixed(n.clamp(1, MAX_CONNECTIONS)),
-        None => Plan::Auto(AutoConnections::new(
-            opts.auto_start,
-            auto_cap(client, url, opts),
-        )),
+        None => Plan::Auto(
+            AutoConnections::new(opts.auto_start, auto_ceiling(url, opts))
+                .limited_to(auto_cap(client, url, opts)),
+        ),
     }
 }
 
@@ -2165,6 +2216,8 @@ async fn pool(
     };
     let mut measure = interval_at(start + ctx.opts.measure_every, ctx.opts.measure_every);
     measure.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut probe = interval_at(start + ctx.opts.probe_every, ctx.opts.probe_every);
+    probe.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut measured = (
         start,
         progress(&saved, &handles, &owners, total, 0).received,
@@ -2468,6 +2521,19 @@ async fn pool(
                     width = a.on_rate(rate) as usize;
                 }
                 measured = (now, received);
+            }
+            // Après un refus, une connexion de plus de temps en temps, jusqu'au plafond des
+            // réglages ; un nouveau refus la reprend (SPEC §7.3). Pas pendant la pause qui
+            // suit un refus, ni tant que le dernier essai n'est pas ouvert.
+            _ = probe.tick(),
+                if auto.as_ref().is_some_and(AutoConnections::can_probe)
+                    && failure.is_none()
+                    && !user_stop =>
+            {
+                let calm = hold.is_none_or(|t| Instant::now() >= t);
+                if let (Some(a), true) = (auto.as_mut(), calm && slots[0].connections >= width) {
+                    width = a.on_probe() as usize;
+                }
             }
             _ = display.tick() => {
                 on_progress(progress(&saved, &handles, &owners, total, running.len()));

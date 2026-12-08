@@ -27,7 +27,7 @@ pub mod sums;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use reqwest::header::{
     ACCEPT_ENCODING, ACCEPT_RANGES, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_ENCODING,
@@ -481,6 +481,11 @@ pub(crate) fn plugin_http(
     builder.build().map_err(NetError::from_reqwest)
 }
 
+/// Durée de vie d'un plafond de connexions appris d'un hôte (SPEC §7.3, décision de
+/// l'utilisateur du 2026-12-08) : une limite d'un moment, comme les connexions d'un compte
+/// de débridage prises par un autre programme, ne bride pas toute la session.
+pub const HOST_CAP_TTL: Duration = Duration::from_secs(10 * 60);
+
 /// Client HTTP(S) du moteur, partagé par ses tâches pendant toute la session.
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -492,8 +497,9 @@ pub struct Client {
     /// Délai de lecture, appliqué ici et non par reqwest : le sien court aussi entre deux
     /// lectures, pendant l'attente d'un seau de débit.
     read: Duration,
-    /// Plafond de connexions par hôte, appris d'un serveur qui a résisté (SPEC §7.3).
-    host_caps: Arc<Mutex<HashMap<String, u32>>>,
+    /// Plafond de connexions par hôte, appris d'un serveur qui a résisté, et son heure
+    /// (SPEC §7.3 : oublié après `HOST_CAP_TTL`).
+    host_caps: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
     /// Réseau public seulement (tâche venue d'une connexion à jeton, SPEC §7.19).
     public_only: bool,
     /// De quoi fabriquer le client restreint au premier besoin, partagé par les copies.
@@ -1131,25 +1137,49 @@ impl Client {
         self.fetch_small(&parse_url(url)?, limit).await
     }
 
-    /// Plafond de connexions retenu pour `host` pendant la session, s'il y en a un.
+    /// Plafond de connexions retenu pour `host`, s'il y en a un de moins de
+    /// `HOST_CAP_TTL`.
     pub fn host_cap(&self, host: &str) -> Option<u32> {
-        let caps = self
+        let mut caps = self
             .host_caps
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        caps.get(host).copied()
+        match caps.get(host) {
+            Some(&(cap, at)) if at.elapsed() < HOST_CAP_TTL => Some(cap),
+            Some(_) => {
+                caps.remove(host);
+                None
+            }
+            None => None,
+        }
     }
 
-    /// Retient au plus `cap` connexions vers `host` pour le reste de la session ; un
-    /// plafond déjà plus bas est gardé.
+    /// Retient au plus `cap` connexions vers `host` pendant `HOST_CAP_TTL` ; un plafond
+    /// encore valable et déjà plus bas est gardé, avec son heure.
     pub fn limit_host(&self, host: &str, cap: u32) {
         let mut caps = self
             .host_caps
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let cap = cap.max(1);
-        let entry = caps.entry(host.to_owned()).or_insert(cap);
-        *entry = (*entry).min(cap);
+        let keep = caps
+            .get(host)
+            .is_some_and(|&(old, at)| old <= cap && at.elapsed() < HOST_CAP_TTL);
+        if !keep {
+            caps.insert(host.to_owned(), (cap, Instant::now()));
+        }
+    }
+
+    /// Tests : vieillit de `by` les plafonds appris.
+    #[cfg(test)]
+    pub(crate) fn age_host_caps(&self, by: Duration) {
+        let mut caps = self
+            .host_caps
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for (_, at) in caps.values_mut() {
+            *at = at.checked_sub(by).unwrap_or(*at);
+        }
     }
 
     /// Envoie une requête ; à une demande d'identification (`401` avec

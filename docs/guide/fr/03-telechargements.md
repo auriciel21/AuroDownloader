@@ -62,7 +62,8 @@ téléchargement.
   l'extension ou un plugin), Statut, Taille, Téléchargé, Débit, Temps restant, Ajouté le, Fini
   le, puis une barre d'avancement et une **carte** de ce qui est reçu, morceau par morceau.
 - **Connexions** : le nombre de connexions de ce téléchargement (automatique par défaut :
-  AuroDownloader en ajoute tant que le débit y gagne, et en retire si le serveur sature).
+  AuroDownloader en ajoute tant que le débit y gagne, en retire si le serveur sature, puis
+  en réessaie une de plus toutes les 30 secondes).
 - **Reprise possible** : si le serveur permet de reprendre là où le téléchargement s'est
   arrêté ; sinon, une reprise recommence au début.
 - **Empreinte** : celle attendue, ou celle trouvée à côté du fichier, et si elle est vérifiée.

@@ -1438,7 +1438,7 @@ Quand l'utilisateur ne fixe pas `maxConnections`, le moteur ajuste le nombre de 
 - Départ à 4 connexions.
 - Toutes les 2 secondes, si le débit total a progressé d'au moins 10 % depuis la dernière augmentation, il double le nombre de connexions, jusqu'à 16 (plafond automatique ; 32 au maximum en réglage manuel). Depuis 4, le plafond est atteint en deux fenêtres.
 - Si le gain est inférieur, il cesse d'augmenter.
-- Sur une réponse 429 ou 503, ou une connexion refusée, il revient aux connexions que le serveur accepte, cesse d'augmenter, et mémorise ce nombre comme plafond pour cet hôte, pendant la session (règle du 2026-11-07, détaillée plus bas ; auparavant, il divisait par deux à chaque refus).
+- Sur une réponse 429 ou 503, ou une connexion refusée, il revient aux connexions que le serveur accepte, cesse d'augmenter, et mémorise ce nombre comme plafond pour cet hôte, pendant 10 minutes, puis essaie une connexion de plus toutes les 30 s (règles du 2026-11-07 et du 2026-12-08, détaillée plus bas ; auparavant, il divisait par deux à chaque refus).
 
 Cette boucle est volontairement proche du démarrage de TCP (le nombre double à chaque fenêtre tant que le débit suit) : prudente quand le serveur résiste, rapide quand il répond. Une première version ajoutait une seule connexion par fenêtre ; elle laissait le mode automatique loin derrière sur les téléchargements courts face à un serveur qui bride chaque connexion (`docs/MESURES.md`).
 
@@ -1453,7 +1453,8 @@ Précisions de mise en œuvre :
   - Si trois épisodes de refus se suivent sans qu'aucune connexion ne finisse son segment entre eux, le serveur a baissé sa limite : le moteur descend aux connexions encore actives.
   - Un refus quand aucune autre connexion ne tourne est traité de même (pause, puis nouvel essai), jusqu'au troisième épisode.
 - Au-delà, sur la dernière connexion de la tâche, l'échec suit la section 7.8 (nouvelle tentative, `Retry-After`).
-- Le plafond par hôte vit en mémoire, pour la durée du processus du moteur.
+- Le plafond par hôte vit en mémoire, et s'oublie au bout de 10 minutes (`net::HOST_CAP_TTL`, décision de l'utilisateur du 2026-12-08) ; avant, il durait autant que le processus du moteur. Un plafond encore valable n'est remplacé que par un plus bas.
+- Après un refus, ou pour une tâche partie sous le plafond appris de son hôte, le moteur essaie une connexion de plus toutes les 30 s (`transfer::PROBE_EVERY`), jusqu'au plafond automatique (16), comme IDM ; un nouveau refus la reprend, par les règles ci-dessus. Pas d'essai pendant la pause qui suit un refus, ni tant que le précédent n'est pas ouvert (même décision). Constat du 2026-12-08 : un compte de débridage dont un autre programme tenait les connexions n'en avait laissé qu'une ; le moteur restait dessus jusqu'au bout, et toutes les tâches suivantes vers ce serveur aussi, à 11 à 18 Mo/s au lieu d'une centaine.
 - Un nombre de connexions fixé par l'utilisateur (`maxConnections`) n'est jamais ajusté.
 
 ### 7.4 Reprise après arrêt

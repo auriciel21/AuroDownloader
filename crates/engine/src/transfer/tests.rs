@@ -780,6 +780,109 @@ mod auto {
         assert_eq!(auto_cap(&client, "http://autre.example/f", &opts), 16);
     }
 
+    /// SPEC §7.3 (décision de l'utilisateur du 2026-12-08) : le plafond appris d'un hôte
+    /// s'oublie au bout de dix minutes ; un plafond plus bas, encore valable, reste.
+    #[test]
+    fn a_learned_host_cap_is_forgotten_after_ten_minutes() {
+        let client = client();
+        let opts = Options::default();
+        client.limit_host("debrideur.example", 1);
+        assert_eq!(client.host_cap("debrideur.example"), Some(1));
+        client.limit_host("debrideur.example", 8);
+        assert_eq!(
+            client.host_cap("debrideur.example"),
+            Some(1),
+            "le plus bas reste"
+        );
+        client.age_host_caps(crate::net::HOST_CAP_TTL - Duration::from_secs(5));
+        assert_eq!(client.host_cap("debrideur.example"), Some(1));
+        client.age_host_caps(Duration::from_secs(10));
+        assert_eq!(client.host_cap("debrideur.example"), None, "oublié");
+        assert_eq!(auto_cap(&client, "http://debrideur.example/f", &opts), 16);
+        // Après l'oubli, un nouveau refus apprend de nouveau.
+        client.limit_host("debrideur.example", 8);
+        assert_eq!(client.host_cap("debrideur.example"), Some(8));
+    }
+
+    /// SPEC §7.3 : après un refus, une connexion de plus s'essaie, jusqu'au plafond des
+    /// réglages ; un nouveau refus la reprend. Une tâche qui part sous le plafond appris
+    /// d'un hôte peut aussi le dépasser par ces essais.
+    #[test]
+    fn after_a_refusal_one_more_connection_is_tried() {
+        let mut a = AutoConnections::new(4, 16);
+        assert!(!a.can_probe(), "pas d'essai sans refus");
+        assert_eq!(a.on_probe(), 4);
+        assert_eq!(a.on_overload(1), 1);
+        assert!(a.can_probe());
+        assert_eq!(a.on_probe(), 2);
+        assert_eq!(a.on_probe(), 3);
+        // Refusée : retour aux connexions acceptées.
+        assert_eq!(a.on_overload(2), 2);
+        assert_eq!(a.width(), 2);
+        for _ in 0..20 {
+            a.on_probe();
+        }
+        assert_eq!(a.width(), 16, "jamais au-delà du plafond des réglages");
+        assert!(!a.can_probe());
+
+        let mut b = AutoConnections::new(4, 16).limited_to(1);
+        assert_eq!(b.width(), 1, "le plafond appris de l'hôte");
+        assert!(b.is_frozen());
+        assert!(b.can_probe());
+        assert_eq!(b.on_probe(), 2);
+        let c = AutoConnections::new(4, 16).limited_to(16);
+        assert!(!c.can_probe(), "aucun plafond appris : la montée ordinaire");
+        assert_eq!(c.width(), 4);
+    }
+
+    /// Essai réel du 2026-12-08 : un compte de débridage dont un autre programme tenait les
+    /// connexions n'en a laissé qu'une ; le moteur restait sur elle jusqu'au bout. Le
+    /// serveur accepte d'abord une connexion, puis les libère : la tâche remonte.
+    #[tokio::test]
+    async fn the_connections_come_back_when_the_server_frees_them() {
+        let len = 8 * 1024 * 1024;
+        let (site, server) = paced_site(len);
+        site.lock().unwrap().max_concurrent = Some(1);
+        let mut case = new_case(&server.url("/libere.bin"));
+        let client = client();
+        let opts = Options {
+            probe_every: Duration::from_millis(200),
+            ..auto_opts()
+        };
+        let freed_at = std::time::Instant::now() + Duration::from_millis(1500);
+        let freeing = {
+            let site = Arc::clone(&site);
+            tokio::spawn(async move {
+                tokio::time::sleep_until(freed_at.into()).await;
+                site.lock().unwrap().max_concurrent = None;
+            })
+        };
+        let (_, stop) = watch::channel(false);
+        let mut seen: Vec<(std::time::Instant, usize)> = Vec::new();
+        let outcome = run(
+            &mut case.conn,
+            &client,
+            &case.task_id,
+            &opts,
+            stop,
+            &mut |p| seen.push((std::time::Instant::now(), p.connections)),
+        )
+        .await
+        .unwrap();
+        freeing.await.unwrap();
+        assert_completed(&case, &outcome, "libere.bin", &content(len as usize));
+        let after = seen
+            .iter()
+            .filter(|(at, _)| *at > freed_at)
+            .map(|(_, n)| *n)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            after >= 4,
+            "au plus {after} connexions après la libération : {seen:?}"
+        );
+    }
+
     /// Serveur bridé par connexion : plus de connexions, plus de débit.
     fn paced_site(len: u64) -> (Arc<Mutex<FileSite>>, Server) {
         let site = Arc::new(Mutex::new(FileSite::new(len)));

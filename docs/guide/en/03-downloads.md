@@ -57,8 +57,8 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   extension or a plugin), Status, Size, Downloaded, Speed, Time left, Added, Finished, then a
   progress bar and a **map** of what has been received, part by part.
 - **Connections**: the number of connections of this download (automatic by default:
-  AuroDownloader adds some as long as the speed gains from it, and removes some if the server
-  is overloaded).
+  AuroDownloader adds some as long as the speed gains from it, removes some if the server is
+  overloaded, then tries one more every 30 seconds).
 - **Can resume**: whether the server allows resuming where the download stopped; otherwise,
   resuming starts over.
 - **Checksum**: the expected one, or the one found next to the file, and whether it was
