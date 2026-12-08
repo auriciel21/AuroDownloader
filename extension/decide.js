@@ -14,6 +14,8 @@
     sendCookies: true,
     // Clic sur un lien magnet confié à AuroDownloader (étape 5d, décision du 2026-11-10).
     captureMagnet: true,
+    // Vidéos repérées dans les requêtes des onglets (`sniff.js`, décisions du 2026-12-08).
+    sniffVideos: true,
     // Filtre par type (décision de l'utilisateur du 2026-12-02) : `all` (tous les types),
     // `only` (seulement les catégories et extensions choisies), `except` (tous sauf elles).
     typeMode: "all",
@@ -131,6 +133,7 @@
       captureIncognito: s.captureIncognito === true,
       sendCookies: s.sendCookies !== false,
       captureMagnet: s.captureMagnet !== false,
+      sniffVideos: s.sniffVideos !== false,
       typeMode: TYPE_MODES.includes(s.typeMode) ? s.typeMode : "all",
       typeCategories: (Array.isArray(s.typeCategories) ? s.typeCategories : []).filter((c) => CHOOSABLE.includes(c)),
       typeExtensions: normalizeExtensions(s.typeExtensions),

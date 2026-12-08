@@ -975,14 +975,33 @@ impl Client {
         self.fetch_limited(&parse_url(url)?, limit).await
     }
 
+    /// Petit fichier lu avec les en-têtes d'une tâche (liste HLS d'une vidéo, lue pour son
+    /// chiffrement, SPEC §7.17) ; comme [`fetch_page`](Self::fetch_page).
+    pub async fn fetch_small_with(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        limit: usize,
+    ) -> Result<Option<(Url, Vec<u8>)>, NetError> {
+        self.fetch_limited_with(&parse_url(url)?, &header_map(headers)?, limit)
+            .await
+    }
+
     async fn fetch_limited(
         &self,
         url: &Url,
         limit: usize,
     ) -> Result<Option<(Url, Vec<u8>)>, NetError> {
-        let response = self
-            .send(Method::GET, url, &HeaderMap::new(), None, None)
-            .await?;
+        self.fetch_limited_with(url, &HeaderMap::new(), limit).await
+    }
+
+    async fn fetch_limited_with(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        limit: usize,
+    ) -> Result<Option<(Url, Vec<u8>)>, NetError> {
+        let response = self.send(Method::GET, url, headers, None, None).await?;
         if response.status() != StatusCode::OK {
             return Ok(None);
         }

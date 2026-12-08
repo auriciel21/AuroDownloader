@@ -2,13 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/media.probe.json",
   "title": "media.probe",
-  "description": "Décrit la vidéo d'une page par yt-dlp (SPEC 7.17).",
+  "description": "Décrit la vidéo d'une page, ou d'un flux repéré par l'extension, par yt-dlp (SPEC 7.17). Un format HLS dont la liste est chiffrée est marqué drm (depuis la 0.2.2).",
   "$defs": {
     "params": {
       "type": "object",
       "properties": {
         "pageUrl": {
           "type": "string"
+        },
+        "headers": {
+          "description": "Referer, User-Agent et Cookie de la page (depuis la 0.2.2, SPEC 7.17), gardés en mémoire le temps de la description ; un autre en-tête est refusé.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [

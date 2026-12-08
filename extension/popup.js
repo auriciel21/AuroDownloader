@@ -1,9 +1,11 @@
 // Fenêtre de l'extension (étape 5d, SPEC 4.5) : la vidéo de la page ouverte. À
-// l'ouverture, la page est décrite par le moteur (`probe`, par le relais) ; l'utilisateur
-// choisit la qualité et les sous-titres, puis l'ajout passe par l'arrière-plan, qui le
-// montre sur l'icône et le note pour les options.
+// l'ouverture, la page est décrite par le moteur (`probe`, par l'arrière-plan et le relais,
+// avec les en-têtes de la page) ; l'utilisateur choisit la qualité et les sous-titres, puis
+// l'ajout passe par l'arrière-plan, qui le montre sur l'icône et le note pour les options.
+// Détection des vidéos (2026-12-08) : si l'onglet a des flux repérés, ils sont proposés
+// d'abord, chacun décrit à la demande ; « Analyser la page » garde l'ancien chemin.
 const { qualityChoices, formatSize, formatDuration, languageName } = globalThis.AuroVideo;
-const HOST = "org.aurodownloader.relay";
+const { streamName } = globalThis.AuroSniff;
 const t = (key, ...subs) => chrome.i18n.getMessage(key, subs) || key;
 const $ = (id) => document.getElementById(id);
 const lang = chrome.i18n.getUILanguage();
@@ -11,9 +13,12 @@ const lang = chrome.i18n.getUILanguage();
 for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
 document.documentElement.lang = lang;
 
-/// Page décrite, et adresse de la page.
+/// Vidéo décrite, et ce qu'elle est : `{pageUrl, tabId, stream, title}` (une page, ou un
+/// flux repéré dans l'onglet `tabId`).
 let probe = null;
-let pageUrl = "";
+let target = null;
+/// Onglet ouvert.
+let tab = null;
 
 /// Texte d'un refus du relais ou du moteur.
 function refusalText(reply) {
@@ -54,7 +59,7 @@ function sizeLabel(size) {
 }
 
 function show() {
-  $("title").textContent = probe.title || pageUrl;
+  $("title").textContent = target.title || probe.title || target.pageUrl;
   $("duration").textContent = formatDuration(probe.durationS);
   const qualities = $("qualities");
   qualities.replaceChildren();
@@ -93,21 +98,78 @@ function show() {
   qualities.querySelector("input")?.focus();
 }
 
+/// Sorte d'un flux repéré, montrée à côté de son nom.
+function kindLabel(stream) {
+  if (stream.kind === "hls") return "HLS";
+  if (stream.kind === "dash") return "DASH";
+  return stream.size ? formatSize(stream.size, lang) : "";
+}
+
+/// Les flux repérés de l'onglet, chacun avec son bouton.
+function showStreams(streams) {
+  $("streams").replaceChildren(
+    ...streams.map((stream) => {
+      const name = streamName(stream.url);
+      const item = document.createElement("li");
+      const label = document.createElement("span");
+      label.className = "name";
+      label.textContent = name;
+      label.title = stream.url;
+      const kind = document.createElement("span");
+      kind.className = "kind";
+      kind.textContent = kindLabel(stream);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = t("popupStreamChoose");
+      button.setAttribute("aria-label", t("popupStreamChooseLabel", name));
+      button.addEventListener("click", () =>
+        describe({ pageUrl: stream.url, tabId: tab.id, stream: true, title: tab.title || null }),
+      );
+      item.append(label, kind, button);
+      return item;
+    }),
+  );
+  $("streams-box").hidden = streams.length === 0;
+}
+
+/// Ouverture : les flux repérés de l'onglet s'il en a, sinon la page.
 async function read() {
   $("retry").hidden = true;
   $("choice").hidden = true;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
-  pageUrl = tab?.url ?? "";
+  [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  const pageUrl = tab?.url ?? "";
   if (!/^https?:/i.test(pageUrl)) {
     status(t("popupNoPage"));
     return;
   }
+  const answer = await chrome.runtime.sendMessage({ type: "streams", tabId: tab.id }).catch(() => null);
+  const streams = answer?.streams ?? [];
+  if (streams.length) {
+    showStreams(streams);
+    status("");
+    $("streams").querySelector("button")?.focus();
+    return;
+  }
+  await describe({ pageUrl, tabId: tab.id, stream: false, title: null });
+}
+
+/// Décrit une page ou un flux repéré (`probe`, par l'arrière-plan qui y joint les en-têtes),
+/// puis montre ses qualités.
+async function describe(chosen) {
+  target = chosen;
+  $("retry").hidden = true;
+  $("choice").hidden = true;
   status(t("popupReading"));
   let reply;
   try {
-    reply = await chrome.runtime.sendNativeMessage(HOST, { type: "probe", pageUrl });
+    reply = await chrome.runtime.sendMessage({
+      type: "probe",
+      pageUrl: chosen.pageUrl,
+      tabId: chosen.tabId,
+      stream: chosen.stream,
+    });
   } catch (e) {
-    reply = { ok: false, code: "RELAY_MISSING", message: String(e?.message ?? e) };
+    reply = { ok: false, code: "EXTENSION", message: String(e?.message ?? e) };
   }
   if (!reply?.ok) {
     failed(refusalText(reply));
@@ -134,7 +196,15 @@ $("choice").addEventListener("submit", async (event) => {
   status(t("popupAdding"));
   let reply;
   try {
-    reply = await chrome.runtime.sendMessage({ type: "video", pageUrl, format, subtitles, title: probe.title || null });
+    reply = await chrome.runtime.sendMessage({
+      type: "video",
+      pageUrl: target.pageUrl,
+      tabId: target.tabId,
+      stream: target.stream,
+      format,
+      subtitles,
+      title: target.title || probe.title || null,
+    });
   } catch (e) {
     reply = { ok: false, code: "EXTENSION", message: String(e?.message ?? e) };
   }
@@ -202,7 +272,10 @@ async function readAlready() {
   $("already-box").hidden = items.length === 0;
 }
 
-$("retry").addEventListener("click", read);
+$("retry").addEventListener("click", () => (target ? describe(target) : read()));
+$("read-page").addEventListener("click", () => {
+  if (tab?.url) describe({ pageUrl: tab.url, tabId: tab.id, stream: false, title: null });
+});
 $("options").addEventListener("click", (event) => {
   event.preventDefault();
   chrome.runtime.openOptionsPage();

@@ -11,6 +11,12 @@ button[type="submit"] { background: var(--accent); color: var(--bg); border-colo
 button:disabled { opacity: 0.6; cursor: default; }
 .footer { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin: 10px 0 0; }
 .footer a { color: var(--accent); }
+/* Vidéos repérées dans l'onglet (détection des vidéos, 2026-12-08). */
+#streams-box h2 { font-size: 0.95rem; margin: 4px 0; }
+#streams { list-style: none; margin: 4px 0; padding: 0; }
+#streams li { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+#streams .name { flex: 1 1 auto; overflow-wrap: anywhere; }
+#streams .kind { color: var(--muted); }
 /* Déjà dans la bibliothèque (étape 8.4c). */
 #already-box { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
 #already-box h2 { font-size: 0.95rem; margin: 4px 0; }

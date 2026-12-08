@@ -50,6 +50,15 @@ sinon il prend les téléchargements avant AuroDownloader.
   ou un son ; « Télécharger la vidéo de cette page avec AuroDownloader » (meilleure qualité).
 - **Fenêtre de l'icône** : la vidéo de la page, avec le choix de la qualité, du son seul et des
   sous-titres, puis « Télécharger ».
+- **Vidéos repérées** : quand un onglet lit une vidéo (liste HLS ou DASH, fichier vidéo ou son
+  d'au moins 1 Mio), l'icône montre leur nombre, et sa fenêtre les liste sous « Vidéos
+  repérées dans cet onglet ». **Choisir** décrit la vidéo et propose ses qualités, la meilleure
+  cochée ; **Analyser la page** décrit plutôt la page entière, comme avant. La vidéo part avec
+  les cookies et la page d'origine si ce réglage est coché : une vidéo d'un site où l'on est
+  connecté (un site de cours, par exemple) se télécharge comme le navigateur la lit. Rien
+  n'est ajouté dans les pages.
+- **Vidéos protégées** : une vidéo protégée (DRM ou flux chiffré) n'est jamais téléchargée ;
+  la fenêtre de l'icône le dit.
 - **Déjà téléchargé** : un fichier déjà dans la
   [bibliothèque](07-organisation.md#bibliothèque) n'est téléchargé ni par AuroDownloader ni par
   le navigateur ; l'icône montre « = », et la fenêtre de l'icône le liste sous « Déjà
@@ -72,4 +81,6 @@ Fenêtre de l'icône, « Réglages » :
 - **Transmettre les cookies et la page d'origine** : pour les téléchargements qui demandent
   d'être connecté ; AuroDownloader range les cookies dans le coffre du système ;
 - Confier les liens magnet à AuroDownloader ;
+- **Repérer les vidéos lues dans les onglets** (actif par défaut) : le nombre de vidéos
+  repérées sur l'icône, et leur liste dans sa fenêtre ;
 - **Liaison avec AuroDownloader**, « Vérifier » : « Relais présent » si tout va bien.

@@ -240,7 +240,7 @@ async fn real_local_videos_are_downloaded_and_merged() {
         ("/master.m3u8", "HLS, flux séparés"),
         ("/manifest.mpd", "DASH, fichiers directs"),
     ] {
-        let probe = engine.probe_media(&server.url(page)).await.unwrap();
+        let probe = engine.probe_media(&server.url(page), &[]).await.unwrap();
         let protocols: Vec<String> = probe
             .formats
             .iter()
@@ -324,6 +324,9 @@ fn site(pace: Option<crate::testing::Pace>) -> crate::testing::Server {
             "/v.mp4" => reply("200 OK", &[("Content-Type", "video/mp4")], &video_bytes()),
             "/a.m4a" => reply("200 OK", &[("Content-Type", "audio/mp4")], &audio_bytes()),
             "/fr.vtt" => reply("200 OK", &[("Content-Type", "text/vtt")], FR_VTT.as_bytes()),
+            // Listes HLS, lues par le moteur pour leur chiffrement (2026-12-08).
+            "/v.m3u8" => reply("200 OK", &[], CLEAR_M3U8.as_bytes()),
+            "/chiffre.m3u8" => reply("200 OK", &[], LOCKED_M3U8.as_bytes()),
             p if p.starts_with("/old/") => reply("403 Forbidden", &[], b""),
             _ => reply("404 Not Found", &[], b""),
         },
@@ -332,6 +335,9 @@ fn site(pace: Option<crate::testing::Pace>) -> crate::testing::Server {
 }
 
 const FR_VTT: &str = "WEBVTT\n\n00:00.000 --> 00:01.000\nBonjour\n";
+const CLEAR_M3U8: &str = "#EXTM3U\n#EXTINF:6,\nseg.ts\n#EXT-X-ENDLIST\n";
+const LOCKED_M3U8: &str =
+    "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"cle.bin\"\n#EXTINF:6,\nseg.ts\n#EXT-X-ENDLIST\n";
 const DE_SRT: &str = "1\n00:00:00,000 --> 00:00:01,000\nHallo\n";
 
 /// Réponse de `yt-dlp -J -f …` : image et son directs, sous `prefix`.
@@ -756,6 +762,146 @@ async fn tools_are_needed_and_drm_is_refused() {
     let task = s.engine.get(&id).await.unwrap();
     assert_eq!(task.error_code.as_deref(), Some("EXTRACTOR_FAILED"));
     assert!(server.requests().is_empty());
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Détection des vidéos (2026-12-08) : une vidéo ajoutée avec les en-têtes de sa page les
+/// garde ; yt-dlp reçoit le `Referer` et les cookies par un fichier effacé ensuite, jamais
+/// dans sa ligne de commande ; les requêtes du moteur vers l'hôte de la vidéo (liste HLS,
+/// flux direct) portent le cookie. Un autre en-tête est refusé à l'ajout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_page_headers_follow_a_video() {
+    let server = site(None);
+    let fragment = crate::testing::content_range(3_000_000, 50 * 1024);
+    let answer = serde_json::json!({
+        "title": "Leçon", "duration": 6.0,
+        "requested_formats": [
+            {"format_id": "hls-1", "ext": "mp4", "vcodec": "avc1", "acodec": "none",
+             "protocol": "m3u8_native", "url": server.url("/v.m3u8")},
+            {"format_id": "a1", "ext": "m4a", "vcodec": "none", "acodec": "mp4a",
+             "protocol": "http", "url": server.url("/a.m4a")}
+        ]
+    })
+    .to_string();
+    let s = setup_with(|fake| crate::media::tools::Sources {
+        local_ytdlp: Some(crate::testing::tools::fake_ytdlp_media(
+            fake, &answer, &fragment, 0,
+        )),
+        local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(fake, "6.0")),
+        system_ffmpeg: false,
+        ..Default::default()
+    });
+    let page = server.url("/maitre.m3u8");
+    let headers = |extra: &[(&str, &str)]| -> Vec<(String, String)> {
+        [
+            ("Cookie", "session=abc"),
+            ("Referer", "https://exemple.org/lecon"),
+            ("User-Agent", "UA/1"),
+        ]
+        .iter()
+        .chain(extra)
+        .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+        .collect()
+    };
+    let refused = s
+        .engine
+        .add(AddTask {
+            headers: headers(&[("Authorization", "Basic eDp5")]),
+            ..add_video(&s, &page)
+        })
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("Authorization"), "{refused}");
+
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(AddTask {
+            headers: headers(&[]),
+            ..add_video(&s, &page)
+        })
+        .await
+        .unwrap();
+    let end = wait_end(&mut events, &id).await;
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+
+    let requests = server.requests();
+    for path in ["/v.m3u8", "/a.m4a"] {
+        let r = requests
+            .iter()
+            .find(|r| r.path == path)
+            .unwrap_or_else(|| panic!("{path} jamais demandé : {requests:?}"));
+        assert_eq!(r.header("cookie"), Some("session=abc"), "{path}");
+        assert_eq!(
+            r.header("referer"),
+            Some("https://exemple.org/lecon"),
+            "{path}"
+        );
+    }
+    let fake = s._dir.path().join("faux");
+    for file in ["args.txt", "downloads.txt"] {
+        let args = String::from_utf8_lossy(&std::fs::read(fake.join(file)).unwrap()).into_owned();
+        assert!(
+            args.contains("Referer:https://exemple.org/lecon"),
+            "{file} : {args}"
+        );
+        assert!(args.contains("User-Agent:UA/1"), "{file} : {args}");
+        assert!(args.contains("--cookies"), "{file} : {args}");
+        assert!(
+            !args.contains("session=abc"),
+            "le cookie en ligne de commande : {args}"
+        );
+    }
+    // Les fichiers de cookies sont effacés.
+    let cookies = s._dir.path().join("tools").join("cookies");
+    assert_eq!(std::fs::read_dir(&cookies).unwrap().count(), 0);
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Un flux HLS chiffré (AES-128) est refusé comme un DRM (décision de l'utilisateur du
+/// 2026-12-08) : yt-dlp ne le télécharge jamais.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_encrypted_hls_stream_is_refused() {
+    let server = site(None);
+    let answer = serde_json::json!({
+        "title": "Chiffrée", "duration": 6.0,
+        "requested_formats": [
+            {"format_id": "a1", "ext": "m4a", "vcodec": "none", "acodec": "mp4a",
+             "protocol": "http", "url": server.url("/a.m4a")},
+            {"format_id": "hls-1", "ext": "mp4", "vcodec": "avc1", "acodec": "none",
+             "protocol": "m3u8_native", "url": server.url("/chiffre.m3u8")}
+        ]
+    })
+    .to_string();
+    let s = setup_with(|fake| crate::media::tools::Sources {
+        local_ytdlp: Some(crate::testing::tools::fake_ytdlp_media(
+            fake, &answer, b"x", 0,
+        )),
+        local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(fake, "6.0")),
+        system_ffmpeg: false,
+        ..Default::default()
+    });
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(add_video(&s, "https://exemple.org/page"))
+        .await
+        .unwrap();
+    assert_eq!(wait_end(&mut events, &id).await, TaskState::Failed);
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(task.error_code.as_deref(), Some("EXTRACTOR_FAILED"));
+    assert_eq!(
+        task.error_detail.as_deref(),
+        Some(crate::media::hls::ENCRYPTED)
+    );
+    // Rien de téléchargé : ni flux direct, ni yt-dlp pour le flux chiffré.
+    assert!(
+        server.requests().iter().all(|r| r.path != "/a.m4a"),
+        "{:?}",
+        server.requests()
+    );
+    assert!(!s._dir.path().join("faux").join("downloads.txt").exists());
     crate::testing::stop(&s.engine).await;
 }
 

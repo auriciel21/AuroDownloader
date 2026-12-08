@@ -9,6 +9,8 @@
     {"method": "task.add", "params": {"sources": [{"url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=essai"}], "startPaused": true}},
     {"method": "media.probe", "params": {"pageUrl": "${url:/video.html}"}, "expect": ["TOOLS_MISSING", "EXTRACTOR_FAILED"]},
     {"method": "task.add", "params": {"media": {"pageUrl": "${url:/video.html}", "format": "bv*+ba/b"}, "idempotencyKey": "extension-3"}, "expect": ["ok", "TOOLS_MISSING"]},
+    {"method": "media.probe", "params": {"pageUrl": "${url:/flux/index.m3u8}", "headers": {"Referer": "https://exemple.org/lecon", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}, "expect": ["TOOLS_MISSING", "EXTRACTOR_FAILED"]},
+    {"method": "task.add", "params": {"media": {"pageUrl": "${url:/flux/index.m3u8}", "format": "bv*+ba/b", "title": "Leçon"}, "headers": {"Referer": "https://exemple.org/lecon", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}, "idempotencyKey": "extension-4"}, "expect": ["ok", "TOOLS_MISSING"]},
     {"method": "task.list", "params": {}, "expect": ["UNAUTHORIZED"]}
   ]
 }

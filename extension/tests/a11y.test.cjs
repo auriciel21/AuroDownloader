@@ -25,8 +25,10 @@ function messages(lang) {
   return JSON.parse(read(path.join("_locales", lang, "messages.json")));
 }
 
-/** Un `chrome.*` d'essai : messages de la langue, réglages vides, relais qui répond `reply`. */
-function fakeChrome(lang, nativeReply, local = {}) {
+/** Un `chrome.*` d'essai : messages de la langue, réglages vides, relais qui répond `reply`
+ * (la fenêtre de l'icône le reçoit par l'arrière-plan, message `probe`), flux repérés de
+ * l'onglet `streams`. */
+function fakeChrome(lang, nativeReply, local = {}, streams = []) {
   const catalog = messages(lang);
   return {
     i18n: {
@@ -39,21 +41,25 @@ function fakeChrome(lang, nativeReply, local = {}) {
     },
     runtime: {
       sendNativeMessage: async () => nativeReply,
-      sendMessage: async () => ({ ok: true }),
+      sendMessage: async (message) => {
+        if (message?.type === "probe") return nativeReply;
+        if (message?.type === "streams") return { ok: true, streams };
+        return { ok: true };
+      },
       openOptionsPage: () => {},
     },
-    tabs: { query: async () => [{ url: "https://video.exemple.org/v/1" }] },
+    tabs: { query: async () => [{ id: 3, title: "Leçon", url: "https://video.exemple.org/v/1" }] },
     permissions: { contains: async () => false, request: async () => false },
   };
 }
 
-async function open(page, scripts, lang, nativeReply, local) {
+async function open(page, scripts, lang, nativeReply, local, streams) {
   const dom = new JSDOM(read(page), { runScripts: "outside-only", pretendToBeVisual: true, url: "https://extension.invalid/" });
   const { window } = dom;
   window.document.elementFromPoint = () => null;
   window.document.elementsFromPoint = () => [];
   window.HTMLElement.prototype.scrollIntoView ??= () => {};
-  window.chrome = fakeChrome(lang, nativeReply, local);
+  window.chrome = fakeChrome(lang, nativeReply, local, streams);
   for (const script of scripts) window.eval(read(script));
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   window.eval(axe.source);
@@ -81,7 +87,7 @@ const VIDEO = {
 
 for (const lang of ["fr", "en"]) {
   test(`fenêtre de l'icône, vidéo décrite (${lang})`, async () => {
-    const window = await open("popup.html", ["video.js", "popup.js"], lang, VIDEO);
+    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO);
     assert.equal(window.document.getElementById("choice").hidden, false, "choix montré");
     assert.equal(window.document.documentElement.lang, lang);
     assert.deepEqual(await audit(window), []);
@@ -93,7 +99,7 @@ for (const lang of ["fr", "en"]) {
       { id: "dl-1", url: "https://exemple.org/pub/notice%20v2.pdf", page: null, storeId: null, at: 0 },
       { id: "dl-2", url: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=debian.iso", page: null, storeId: null, at: 0 },
     ];
-    const window = await open("popup.html", ["video.js", "popup.js"], lang, VIDEO, { already });
+    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO, { already });
     const doc = window.document;
     assert.equal(doc.getElementById("already-box").hidden, false);
     const names = [...doc.querySelectorAll("#already .name")].map((n) => n.textContent);
@@ -106,8 +112,33 @@ for (const lang of ["fr", "en"]) {
   });
 
   test(`fenêtre de l'icône, relais absent (${lang})`, async () => {
-    const window = await open("popup.html", ["video.js", "popup.js"], lang, { ok: false, code: "RELAY_MISSING" });
+    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, { ok: false, code: "RELAY_MISSING" });
     assert.equal(window.document.getElementById("retry").hidden, false, "« Réessayer » montré");
+    assert.deepEqual(await audit(window), []);
+  });
+
+  // Détection des vidéos (2026-12-08) : les flux repérés de l'onglet, chacun avec son
+  // bouton nommé, le premier au focus ; un clic décrit le flux et montre ses qualités.
+  test(`fenêtre de l'icône, flux repérés (${lang})`, async () => {
+    const streams = [
+      { url: "https://cdn.exemple.org/v/master.m3u8?t=1", kind: "hls", size: null, frameId: 0 },
+      { url: "https://media.exemple.org/film.mp4", kind: "file", size: 52_428_800, frameId: 0 },
+    ];
+    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO, {}, streams);
+    const doc = window.document;
+    const m = messages(lang);
+    assert.equal(doc.getElementById("streams-box").hidden, false);
+    assert.equal(doc.getElementById("choice").hidden, true, "rien de décrit avant le choix");
+    const names = [...doc.querySelectorAll("#streams .name")].map((n) => n.textContent);
+    assert.deepEqual(names, ["master.m3u8", "film.mp4"]);
+    const buttons = [...doc.querySelectorAll("#streams button")];
+    assert.equal(buttons[0].getAttribute("aria-label"), m.popupStreamChooseLabel.message.replace("$1", "master.m3u8"));
+    assert.equal(doc.activeElement, buttons[0]);
+    assert.deepEqual(await audit(window), []);
+    buttons[0].click();
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(doc.getElementById("choice").hidden, false, "qualités du flux montrées");
+    assert.equal(doc.getElementById("title").textContent, "Leçon");
     assert.deepEqual(await audit(window), []);
   });
 

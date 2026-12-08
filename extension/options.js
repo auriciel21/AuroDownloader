@@ -22,6 +22,7 @@ async function load() {
   $("captureIncognito").checked = s.captureIncognito;
   $("sendCookies").checked = s.sendCookies;
   $("captureMagnet").checked = s.captureMagnet;
+  $("sniffVideos").checked = s.sniffVideos;
 }
 
 const categoryBoxes = () => document.querySelectorAll('input[name="typeCategory"]');
@@ -51,6 +52,7 @@ async function save() {
     captureIncognito: $("captureIncognito").checked,
     sendCookies: $("sendCookies").checked,
     captureMagnet: $("captureMagnet").checked,
+    sniffVideos: $("sniffVideos").checked,
   });
   $("saved").textContent = t("saved");
   clearTimeout(savedTimer);

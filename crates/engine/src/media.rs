@@ -8,8 +8,12 @@
 //! seulement en v1.
 //!
 //! Sous-étape 4a : les outils ([`tools`]) et la vérification des signatures ([`openpgp`]).
+//! Détection des vidéos (2026-12-08) : `Referer`, `User-Agent` et cookies de la page pour
+//! yt-dlp ([`auth`]), flux HLS chiffrés refusés ([`hls`]).
 
+pub mod auth;
 pub mod extract;
+pub mod hls;
 pub mod openpgp;
 pub(crate) mod process;
 pub mod run;

@@ -5,8 +5,11 @@
 // accepté : si le relais manque ou refuse, le navigateur continue seul ; sauf un fichier
 // déjà dans la bibliothèque (F-46, étape 8.4c), annulé et noté pour la fenêtre de l'icône.
 // Étape 5d : liens magnet (`content.js`), fichiers `.torrent` lus par l'extension, vidéo
-// d'une page (fenêtre `popup.html`, menu contextuel).
+// d'une page (fenêtre `popup.html`, menu contextuel). Détection des vidéos (décisions du
+// 2026-12-08) : flux vus dans les requêtes des onglets (`sniff.js`), comptés sur l'icône et
+// proposés par sa fenêtre ; toute vidéo part avec les en-têtes de sa page.
 if (typeof importScripts === "function" && !globalThis.AuroDecide) importScripts("decide.js");
+if (typeof importScripts === "function" && !globalThis.AuroSniff) importScripts("sniff.js");
 
 const {
   decide,
@@ -20,6 +23,7 @@ const {
   toBase64,
   MAX_TORRENT_BYTES,
 } = globalThis.AuroDecide;
+const { streamKind, addStream, shown, pageChanged, streamHeaders } = globalThis.AuroSniff;
 const HOST = "org.aurodownloader.relay";
 const t = (key, ...subs) => chrome.i18n.getMessage(key, subs) || key;
 const freshKey = (kind) => `${kind}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -181,14 +185,142 @@ async function handTorrent(url, key) {
   return (await submit({ type: "add", torrent: toBase64(bytes), requestId: key }, url))?.ok === true;
 }
 
-/// Ajoute la vidéo d'une page ; rend la réponse du relais.
-function handVideo({ pageUrl, format, subtitles, title }) {
+/// En-têtes d'une vidéo (`Referer`, `User-Agent`, `Cookie`), relus à chaque envoi, jamais
+/// gardés : pour un flux repéré (`stream`), le `Referer` que le navigateur lui a envoyé et
+/// les cookies de son adresse ; pour une page, ses cookies, sans `Referer`.
+async function videoHeaders(tabId, url, stream) {
+  const stored = await chrome.storage.sync.get(null).catch(() => ({}));
+  const tab = tabId == null ? null : await chrome.tabs.get(tabId).catch(() => null);
+  const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
+  const found = stream ? (await tabStreams(tabId)).find((s) => s.url === url) : null;
+  return streamHeaders(stored, {
+    url,
+    referer: found?.referer ?? null,
+    page: stream ? (found?.page ?? tab?.url) : undefined,
+    userAgent: navigator.userAgent,
+    cookies: await cookiesFor(url, storeId),
+  });
+}
+
+/// Décrit la vidéo d'une page ou d'un flux repéré, avec ses en-têtes ; rend la réponse du
+/// relais.
+async function probeVideo({ pageUrl, tabId, stream }) {
+  const headers = await videoHeaders(tabId, pageUrl, stream === true);
+  return relay({ type: "probe", pageUrl, headers });
+}
+
+/// Ajoute la vidéo d'une page, ou un flux repéré, avec ses en-têtes ; rend la réponse du
+/// relais.
+async function handVideo({ pageUrl, format, subtitles, title, tabId, stream }) {
   const message = { type: "video", pageUrl, requestId: freshKey("video") };
   if (format) message.format = format;
   if (subtitles?.length) message.subtitles = subtitles;
   if (title) message.title = title;
+  const headers = await videoHeaders(tabId, pageUrl, stream === true);
+  if (Object.keys(headers).length) message.headers = headers;
   return submit(message, pageUrl);
 }
+
+/// Flux repérés d'un onglet : `chrome.storage.session` (mémoire du navigateur, jamais sur
+/// disque), que l'arrière-plan retrouve après une mise en veille (Chrome, Edge) ; sinon la
+/// mémoire de l'arrière-plan.
+const memoryStreams = new Map();
+const session = chrome.storage.session;
+const streamKey = (tabId) => `streams-${tabId}`;
+
+async function tabStreams(tabId) {
+  if (tabId == null) return [];
+  if (!session) return memoryStreams.get(tabId) ?? [];
+  const key = streamKey(tabId);
+  const value = await session.get(key).catch(() => ({}));
+  return Array.isArray(value?.[key]) ? value[key] : [];
+}
+
+async function saveStreams(tabId, streams) {
+  if (!session) {
+    if (streams.length) memoryStreams.set(tabId, streams);
+    else memoryStreams.delete(tabId);
+  } else if (streams.length) {
+    await session.set({ [streamKey(tabId)]: streams }).catch(() => {});
+  } else {
+    await session.remove(streamKey(tabId)).catch(() => {});
+  }
+  const count = shown(streams).length;
+  chrome.action.setBadgeBackgroundColor({ tabId, color: "#2b6cb0" }).catch(() => {});
+  chrome.action.setBadgeText({ tabId, text: count ? String(count) : "" }).catch(() => {});
+}
+
+/// `Referer` envoyé avec chaque requête d'un onglet, gardé jusqu'à sa réponse (Chrome et
+/// Edge ne le montrent qu'avec `extraHeaders`).
+const referers = new Map();
+const MAX_REFERERS = 500;
+
+/// Les flux d'un onglet se notent un à un : deux réponses proches ne s'écrasent pas.
+let streamChain = Promise.resolve();
+
+async function noteStream(details, referer) {
+  const found = streamKind(details);
+  if (!found) return;
+  const stored = await chrome.storage.sync.get(null).catch(() => ({}));
+  const s = settings(stored);
+  if (!s.sniffVideos) return;
+  const tab = await chrome.tabs.get(details.tabId).catch(() => null);
+  if (!tab || !/^https?:/i.test(tab.url ?? "")) return;
+  // Fenêtre privée : seulement avec « captureIncognito », comme un téléchargement (audit W9).
+  if (tab.incognito && !s.captureIncognito) return;
+  const kept = (await tabStreams(details.tabId)).filter((x) => !pageChanged(x.page, tab.url));
+  const next = addStream(kept, {
+    url: details.url,
+    kind: found.kind,
+    size: found.size,
+    frameId: details.frameId ?? 0,
+    referer: referer ?? null,
+    page: tab.url,
+    at: Date.now(),
+  });
+  if (next) await saveStreams(details.tabId, next);
+}
+
+if (chrome.webRequest) {
+  const filter = { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"] };
+  const extra = chrome.webRequest.OnSendHeadersOptions?.EXTRA_HEADERS;
+  chrome.webRequest.onSendHeaders.addListener(
+    (details) => {
+      if (details.tabId < 0) return;
+      const referer = details.requestHeaders?.find((h) => h.name?.toLowerCase() === "referer")?.value;
+      if (!referer) return;
+      if (referers.size >= MAX_REFERERS) referers.delete(referers.keys().next().value);
+      referers.set(details.requestId, referer);
+    },
+    filter,
+    extra ? ["requestHeaders", extra] : ["requestHeaders"],
+  );
+  chrome.webRequest.onHeadersReceived.addListener(
+    (details) => {
+      const referer = referers.get(details.requestId);
+      referers.delete(details.requestId);
+      if (details.tabId < 0) return;
+      streamChain = streamChain.then(() => noteStream(details, referer)).catch(() => {});
+    },
+    filter,
+    ["responseHeaders"],
+  );
+}
+
+// Nouvelle page dans l'onglet : ses flux d'avant partent ; un onglet fermé, tous.
+chrome.tabs?.onUpdated?.addListener((tabId, change) => {
+  if (!change.url) return;
+  streamChain = streamChain
+    .then(async () => {
+      const streams = await tabStreams(tabId);
+      const kept = streams.filter((s) => !pageChanged(s.page, change.url));
+      if (kept.length !== streams.length) await saveStreams(tabId, kept);
+    })
+    .catch(() => {});
+});
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  streamChain = streamChain.then(() => saveStreams(tabId, [])).catch(() => {});
+});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
@@ -214,10 +346,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       })().then(sendResponse);
       return true;
     }
-    // Fenêtre de l'extension (`popup.js`).
+    // Fenêtre de l'extension (`popup.js`) : description et ajout d'une vidéo, flux
+    // repérés de l'onglet.
     case "video": {
       if (sender.tab) return false;
       handVideo(message).then(sendResponse);
+      return true;
+    }
+    case "probe": {
+      if (sender.tab) return false;
+      probeVideo(message).then(sendResponse);
+      return true;
+    }
+    case "streams": {
+      if (sender.tab) return false;
+      tabStreams(message.tabId).then((streams) => sendResponse({ ok: true, streams: shown(streams) }));
       return true;
     }
     // Fenêtre de l'icône : « Télécharger quand même » une adresse déjà dans la bibliothèque,
@@ -308,7 +451,7 @@ createMenus();
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "auro-video") {
     const pageUrl = info.pageUrl || tab?.url;
-    if (pageUrl && /^https?:/i.test(pageUrl)) handVideo({ pageUrl });
+    if (pageUrl && /^https?:/i.test(pageUrl)) handVideo({ pageUrl, tabId: tab?.id });
     return;
   }
   if (info.menuItemId !== "auro-download") return;

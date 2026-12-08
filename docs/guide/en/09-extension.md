@@ -48,6 +48,15 @@ downloads before AuroDownloader.
   "Download this page's video with AuroDownloader" (best quality).
 - **Icon window**: the page's video, with the choice of quality, audio only and subtitles,
   then "Download".
+- **Spotted videos**: when a tab plays a video (HLS or DASH list, video or audio file of at
+  least 1 MiB), the icon shows how many, and its window lists them under "Videos spotted in
+  this tab". **Choose** describes the video and offers its qualities, the best one ticked;
+  **Analyse the page** describes the whole page instead, as before. The video goes with the
+  page's cookies and address if that setting is ticked: a video from a site where you are
+  signed in (a course site, for instance) downloads the way the browser plays it. Nothing is
+  added to the pages.
+- **Protected videos**: a protected video (DRM or encrypted stream) is never downloaded; the
+  icon window says so.
 - **Already downloaded**: a file already in the [library](07-organising.md#library) is
   downloaded neither by AuroDownloader nor by the browser; the icon shows "=", and the icon
   window lists it under "Already downloaded" with **Download anyway** and **Forget**.
@@ -68,4 +77,6 @@ Icon window, "Settings":
 - **Send the page's cookies and address**: for downloads that require signing in;
   AuroDownloader keeps the cookies in the system vault;
 - Hand magnet links to AuroDownloader;
+- **Spot the videos played in tabs** (on by default): the number of videos spotted on the
+  icon, and their list in its window;
 - **Link with AuroDownloader**, "Check": "Relay found" if all is well.

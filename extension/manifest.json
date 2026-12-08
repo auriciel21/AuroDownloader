@@ -17,10 +17,10 @@
   },
   "background": {
     "service_worker": "background.js",
-    "scripts": ["decide.js", "background.js"]
+    "scripts": ["decide.js", "sniff.js", "background.js"]
   },
   "options_ui": { "page": "options.html", "open_in_tab": false },
-  "permissions": ["downloads", "nativeMessaging", "contextMenus", "storage", "cookies", "activeTab"],
+  "permissions": ["downloads", "nativeMessaging", "contextMenus", "storage", "cookies", "activeTab", "webRequest"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {

@@ -12,7 +12,7 @@
 | « disque plein » | Faites de la place : le téléchargement repart seul. |
 | « fichier distant modifié » | Le fichier a changé sur le serveur pendant le téléchargement : « Retélécharger… ». |
 | L'extension ne prend rien | Fenêtre de l'icône, Réglages, « Vérifier » ; désactivez l'extension d'IDM ; sous Linux, préférez le paquet `.deb`. |
-| Une vidéo refusée | Elle est protégée (DRM), ou yt-dlp ne connaît pas encore le site : attendez sa mise à jour de lui-même. |
+| Une vidéo refusée | Elle est protégée (DRM ou flux chiffré), ou yt-dlp ne connaît pas encore le site : attendez sa mise à jour de lui-même. |
 | Les torrents ne démarrent pas | Si une interface réseau (VPN) est choisie (Options, BitTorrent), elle doit être là. |
 
 ## Diagnostic

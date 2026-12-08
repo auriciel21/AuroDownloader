@@ -254,7 +254,14 @@ impl Tools {
                 live.recorded.ffmpeg_files = None;
             }
         }
+        // Fichiers de cookies laissés par un arrêt brutal (`auth`).
+        super::auth::clear_dir(&tools.cookie_dir());
         tools
+    }
+
+    /// Dossier des fichiers de cookies remis à yt-dlp (`auth::PageAuth::apply`).
+    pub fn cookie_dir(&self) -> PathBuf {
+        self.dir.join(super::auth::COOKIE_DIR)
     }
 
     fn ytdlp_path(&self) -> PathBuf {

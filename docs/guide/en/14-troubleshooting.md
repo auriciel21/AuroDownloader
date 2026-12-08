@@ -12,7 +12,7 @@
 | "disk full" | Make room: the download starts again by itself. |
 | "remote file changed" | The file changed on the server during the download: "Download again…". |
 | The extension takes nothing | Icon window, Settings, "Check"; disable IDM's extension; on Linux, prefer the `.deb` package. |
-| A video is refused | It is protected (DRM), or yt-dlp does not know the site yet: wait for it to update itself. |
+| A video is refused | It is protected (DRM or encrypted stream), or yt-dlp does not know the site yet: wait for it to update itself. |
 | Torrents do not start | If a network interface (VPN) is chosen (Options, BitTorrent), it must be there. |
 
 ## Diagnostic

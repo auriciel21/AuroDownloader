@@ -176,3 +176,27 @@ téléchargé une première fois par l'extension (il va dans la bibliothèque).
 Un fichier de même nom et de même taille venu d'une autre adresse est accepté par
 l'extension, puis s'arrête dans AuroDownloader avant de télécharger (« En pause (déjà dans la
 bibliothèque) ») : l'extension ne suit pas les tâches, c'est l'application qui le montre.
+
+## 8. Détection des vidéos (0.2.2, 2026-12-08)
+
+Décisions de l'utilisateur du 2026-12-08 : nombre sur l'icône et liste dans sa fenêtre, rien
+dans les pages ; listes HLS et DASH, fichiers vidéo ou son d'au moins 1 Mio ; cookies de la
+page passés à yt-dlp par un fichier temporaire ; choix de la qualité ; toute vidéo protégée
+(DRM ou flux chiffré) refusée. Il faut l'application et le relais de la version qui contient
+la détection (0.2.2), et l'extension rechargée : elle demande la permission nouvelle
+`webRequest` (Chrome et Edge peuvent la désactiver jusqu'à son acceptation). Vidéos libres
+seulement, outils vidéo installés ; chaque vidéo de l'essai peut être retirée d'AuroDownloader
+une fois arrivée.
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 28 | Flux repéré | Ouvrir la page Framatube de l'essai 14 et lancer la lecture quelques secondes | L'icône montre un nombre (1 attendu : la liste HLS principale, pas ses variantes ni ses morceaux) |
+| 29 | Choisir | Cliquer sur l'icône | « Vidéos repérées dans cet onglet », un nom en `.m3u8` avec « HLS » et « Choisir », le focus sur ce bouton. « Choisir » : « Lecture de la page… », puis le titre de l'onglet, les qualités, la meilleure cochée. « Télécharger » : « Ajoutée à AuroDownloader. » ; la vidéo se termine dans AuroDownloader |
+| 30 | Analyser la page | Rouvrir la fenêtre, « Analyser la page » | Comme l'essai 14 : la page entière décrite, sous-titre compris |
+| 31 | Nouvelle page | Dans le même onglet, ouvrir la page Blender de l'essai 15, sans lancer la lecture | Le nombre de l'icône disparaît ; la fenêtre décrit la page comme avant (aucune vidéo repérée). Après la lecture, un nombre revient |
+| 32 | Option coupée | Options : décocher « Repérer les vidéos lues dans les onglets » ; recharger la page de l'essai 28 et lancer la lecture ; puis recocher | Aucun nombre sur l'icône ; la fenêtre décrit la page comme avant |
+| 33 | Site où l'on est connecté | Sur le site de cours de l'utilisateur, connecté, lancer la lecture d'une vidéo, puis « Choisir » et « Télécharger » | La vidéo se télécharge et se lit. Si elle est protégée (DRM ou flux chiffré) : « Cette vidéo est protégée (DRM ou flux chiffré) : AuroDownloader ne la télécharge pas. », et rien n'est téléchargé |
+
+Pour ces essais, renvoyer les messages exacts de la fenêtre quand ils diffèrent, et le code
+d'erreur affiché dans AuroDownloader en cas d'échec (jamais d'adresse ni de capture du site de
+cours).

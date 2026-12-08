@@ -16,11 +16,14 @@
 //!   (F-46, étape 8.4c) fait vérifier la bibliothèque : refus `ALREADY_DOWNLOADED` si
 //!   l'adresse y est déjà (sans l'entrée : le relais n'a que la portée `add`). Réponse
 //!   `{"ok": true, "taskId": …}`.
-//! - `{"type": "probe", "pageUrl": …}` : décrit la vidéo d'une page (`media.probe`) :
-//!   `{"ok": true, "title", "durationS", "formats": […], "subtitles": […]}`, chaque format
-//!   réduit à ce qu'il faut pour choisir une qualité.
-//! - `{"type": "video", "pageUrl": …, "format", "subtitles", "title", "requestId"}` :
-//!   ajoute la vidéo de la page (`task.add` avec `media`). Réponse `{"ok": true, "taskId"}`.
+//! - `{"type": "probe", "pageUrl": …, "headers": {…}}` : décrit la vidéo d'une page
+//!   (`media.probe`) : `{"ok": true, "title", "durationS", "formats": […], "subtitles": […]}`,
+//!   chaque format réduit à ce qu'il faut pour choisir une qualité. `pageUrl` peut être un
+//!   flux repéré dans l'onglet ; `headers` facultatif (`Referer`, `User-Agent`, `Cookie`,
+//!   depuis la 0.2.2), transmis à yt-dlp.
+//! - `{"type": "video", "pageUrl": …, "format", "subtitles", "title", "requestId",
+//!   "headers"}` : ajoute la vidéo de la page (`task.add` avec `media`), avec ses en-têtes.
+//!   Réponse `{"ok": true, "taskId"}`.
 //!
 //! Un refus répond `{"ok": false, "code": …, "message": …}` : `code` est celui du moteur
 //! (SPEC §6.7), ou `ENGINE_UNAVAILABLE`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `REPLY_TOO_LARGE`
@@ -207,7 +210,11 @@ impl Relay {
         let Some(page) = message.get("pageUrl").and_then(Value::as_str) else {
             return refusal("BAD_MESSAGE", "pageUrl manquante");
         };
-        let probe = match self.call("media.probe", json!({"pageUrl": page})).await {
+        let mut params = json!({"pageUrl": page});
+        if let Err(refused) = page_headers(message, &mut params) {
+            return refused;
+        }
+        let probe = match self.call("media.probe", params).await {
             Ok(probe) => probe,
             Err(e) => return engine_refusal(e),
         };
@@ -265,7 +272,23 @@ impl Relay {
         if let Some(key) = message.get("requestId").and_then(Value::as_str) {
             params["idempotencyKey"] = json!(key);
         }
+        if let Err(refused) = page_headers(message, &mut params) {
+            return refused;
+        }
         self.added(params).await
+    }
+}
+
+/// En-têtes de la page d'une vidéo (`Referer`, `User-Agent`, `Cookie`), recopiés dans
+/// `params` : le moteur les vérifie et range le cookie au coffre.
+fn page_headers(message: &Value, params: &mut Value) -> Result<(), Value> {
+    match message.get("headers") {
+        None | Some(Value::Null) => Ok(()),
+        Some(headers @ Value::Object(_)) => {
+            params["headers"] = headers.clone();
+            Ok(())
+        }
+        Some(_) => Err(refusal("BAD_MESSAGE", "headers : un objet est attendu")),
     }
 }
 

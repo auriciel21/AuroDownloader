@@ -291,6 +291,20 @@ async fn the_relay_adds_torrents_and_page_videos() {
             json!({"type": "video", "pageUrl": "https://exemple.org/v", "subtitles": "fr"}),
             "BAD_MESSAGE",
         ),
+        (
+            json!({"type": "probe", "pageUrl": "https://exemple.org/v", "headers": "x"}),
+            "BAD_MESSAGE",
+        ),
+        (
+            json!({"type": "video", "pageUrl": "https://exemple.org/v", "headers": ["x"]}),
+            "BAD_MESSAGE",
+        ),
+        // Une vidéo n'accepte que Referer, User-Agent et Cookie.
+        (
+            json!({"type": "probe", "pageUrl": "https://exemple.org/v",
+                   "headers": {"Authorization": "Basic eDp5"}}),
+            "INVALID_PARAMS",
+        ),
     ] {
         let reply = ask(message.clone()).await;
         assert_eq!(reply["ok"], false, "{message}");
@@ -318,6 +332,25 @@ async fn the_relay_adds_torrents_and_page_videos() {
     let task = engine.get(added["taskId"].as_str().unwrap()).await.unwrap();
     assert_eq!(task.kind.as_sql(), "media");
     assert_eq!(task.dest_dir, downloads.path().to_str().unwrap());
+
+    // Un flux repéré dans l'onglet (détection des vidéos, 0.2.2) : décrit et ajouté avec
+    // les en-têtes de la page.
+    let page = json!({"Referer": "https://exemple.org/lecon", "Cookie": "session=1",
+                      "User-Agent": "UA/1"});
+    let probe = ask(
+        json!({"type": "probe", "pageUrl": "https://exemple.org/flux.m3u8",
+                           "headers": page}),
+    )
+    .await;
+    assert_eq!(probe["ok"], true, "{probe}");
+    let added = ask(
+        json!({"type": "video", "pageUrl": "https://exemple.org/flux.m3u8",
+                           "requestId": "v-2", "headers": page}),
+    )
+    .await;
+    assert_eq!(added["ok"], true, "{added}");
+    let task = engine.get(added["taskId"].as_str().unwrap()).await.unwrap();
+    assert_eq!(task.kind.as_sql(), "media");
 
     drop(browser);
     serving.await.unwrap().unwrap();

@@ -560,7 +560,8 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         // Vidéo d'une page (SPEC §7.17).
         "media.probe" => {
             let page = p.required_str("pageUrl")?;
-            Ok(probe_json(&ctx.engine.probe_media(&page).await?))
+            let headers = p.string_map("headers")?;
+            Ok(probe_json(&ctx.engine.probe_media(&page, &headers).await?))
         }
         // Outils de la vidéo (SPEC §7.17).
         // Interfaces réseau où lier les torrents (SPEC §7.16, étape 5b).

@@ -159,6 +159,12 @@ téléchargement.
   `language`, migration 7) ; un flux direct est une tâche HTTP interne
   (`tasks.parent_id`, migration 6) téléchargée par `transfer::run` ; faux serveur de
   publications des tests : `testing::tools`.
+  Détection des vidéos (SPEC 7.17, 0.2.2, 2026-12-08) : `media::auth` (`Referer`,
+  `User-Agent`, `Cookie` de la page : `headers` de `media.probe` et de `task.add` avec `media`,
+  `check_media_headers` ; cookies vers yt-dlp par un fichier Netscape de `tools/cookies/`,
+  `0600`, effacé après chaque lancement, jamais en argument ; `complete` pour les requêtes du
+  moteur), `media::hls` (liste HLS lue par le moteur : flux chiffré refusé partout,
+  `hls::ENCRYPTED`, `drm` de `media.probe`) ; `extract::Page`, `run::refuse_encrypted`.
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un
   miroir, état, refus, échecs) ; `task.addSource`. Répartition dans `transfer::pool` :
@@ -379,6 +385,10 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `node --test extension/tests/*.test.cjs`), `background.js`, `content.js` (clic avec Alt, clic sur un
   lien magnet), `popup.*` et `video.js` (fenêtre de l'icône : vidéo de la page ; qualités
   recopiées de `ui/src/model.js`, comparées par les tests), `options.*`, `_locales` (en, fr).
+  Détection des vidéos (0.2.2) : `sniff.js` (fonctions pures : flux repéré dans une réponse,
+  liste d'un onglet, en-têtes ; `tests/sniff.test.cjs`), `webRequest` sans blocage et
+  `storage.session` dans `background.js` (messages `streams` et `probe` de la fenêtre de
+  l'icône), option `sniffVideos`.
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel

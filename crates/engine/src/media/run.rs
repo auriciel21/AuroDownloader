@@ -18,7 +18,9 @@ use rusqlite::Connection;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
 use tokio::sync::watch;
 
-use super::extract::{self, ExtractError, Resolution, Resolved, Subtitle, SubtitleSource};
+use super::auth::PageAuth;
+use super::extract::{self, ExtractError, Page, Resolution, Resolved, Subtitle, SubtitleSource};
+use super::hls;
 use super::tools::{Status, Tools};
 use crate::claims;
 use crate::io::{part_path, sync_parent_dir};
@@ -184,15 +186,79 @@ fn record(
 async fn resolve(
     status: &Status,
     client: &Client,
-    page_url: &str,
+    page: Page<'_>,
     format: &str,
     stop: &mut watch::Receiver<bool>,
 ) -> Result<Option<Resolution>, ExtractError> {
     let ytdlp = &status.ytdlp.as_ref().expect("outils prêts").path;
     tokio::select! {
-        r = extract::resolve(ytdlp, client, page_url, format, extract::PROBE_TIMEOUT) => r.map(Some),
+        r = extract::resolve(ytdlp, client, page, format, extract::PROBE_TIMEOUT) => r.map(Some),
         _ = wait_stop(stop) => Ok(None),
     }
+}
+
+/// `Referer`, `User-Agent` et cookies de la page (détection des vidéos, 2026-12-08) : les
+/// en-têtes de la tâche, les secrets lus dans le coffre. Un coffre qui ne répond pas fait
+/// réessayer plus tard (`Err`).
+async fn page_auth(
+    stored: Vec<crate::store::headers::StoredHeader>,
+    task_id: &str,
+    page_url: &str,
+    vault: &crate::secrets::Vault,
+) -> Result<Result<PageAuth, End>, TransferError> {
+    if stored.is_empty() {
+        return Ok(Ok(PageAuth::default()));
+    }
+    match transfer::reveal_headers(stored, task_id, vault).await {
+        Ok(list) => Ok(Ok(PageAuth::new(page_url, &list))),
+        Err(transfer::RevealError::Vault(e)) => Ok(Err(End::RetryLater {
+            code: "SECRET_UNAVAILABLE",
+            detail: e.to_string(),
+        })),
+        Err(transfer::RevealError::Join(e)) => Err(e.into()),
+    }
+}
+
+/// Flux HLS chiffrés refusés (décision de l'utilisateur du 2026-12-08, [`hls`]) : la liste
+/// de chaque flux HLS est lue, avec les en-têtes que yt-dlp emploierait, avant tout
+/// téléchargement. `None` : aucune n'est chiffrée.
+async fn refuse_encrypted(
+    client: &Client,
+    resolution: &Resolution,
+    auth: &PageAuth,
+    stop: &mut watch::Receiver<bool>,
+) -> Option<End> {
+    for stream in resolution
+        .streams
+        .iter()
+        .filter(|s| hls::is_hls(&s.protocol))
+    {
+        let headers = auth.complete(&stream.url, &stream.headers);
+        let verdict = tokio::select! {
+            v = hls::check(client, &stream.url, &headers) => v,
+            _ = wait_stop(stop) => return Some(End::Stopped),
+        };
+        match verdict {
+            Ok(hls::Verdict::Clear) => {}
+            Ok(hls::Verdict::Encrypted) => return Some(failed("EXTRACTOR_FAILED", hls::ENCRYPTED)),
+            Ok(hls::Verdict::Unreadable) => {
+                return Some(failed(
+                    "HTTP_STATUS",
+                    "liste d'un flux de la vidéo refusée par le serveur",
+                ));
+            }
+            Err(e) => {
+                let code = e.error_code().unwrap_or("NETWORK");
+                let detail = format!("liste d'un flux de la vidéo : {e}");
+                return Some(if e.retryable() {
+                    End::RetryLater { code, detail }
+                } else {
+                    failed(code, detail)
+                });
+            }
+        }
+    }
+    None
 }
 
 /// Conteneur de la vidéo finale : celui demandé ; sinon `mp4` si tous les flux sont
@@ -289,6 +355,17 @@ async fn download(
 ) -> Result<End, TransferError> {
     let mut task = load_task(conn, task_id)?;
     let job = media::load_job(conn, task_id)?;
+    let stored = crate::store::headers::load(conn, task_id)?;
+    let auth = match page_auth(stored, task_id, &job.page_url, &ctx.opts.vault).await? {
+        Ok(auth) => auth,
+        Err(end) => return Ok(end),
+    };
+    let cookie_dir = ctx.tools.map(|t| t.cookie_dir()).unwrap_or_default();
+    let page = Page {
+        url: &job.page_url,
+        auth: &auth,
+        cookie_dir: &cookie_dir,
+    };
     let mut streams = media::load_streams(conn, task_id)?;
     // Retéléchargement : la préparation est oubliée (nom), les flux aussi.
     if task.file_name.is_none() && !streams.is_empty() {
@@ -315,7 +392,7 @@ async fn download(
             ));
         }
     }
-    let mut resolution = match resolve(status, ctx.client, &job.page_url, &selector, stop).await {
+    let mut resolution = match resolve(status, ctx.client, page, &selector, stop).await {
         Ok(Some(r)) => r,
         Ok(None) => return Ok(End::Stopped),
         // Tous les flux sont faits (arrêt avant la fusion) : la page n'est plus utile, la
@@ -333,6 +410,9 @@ async fn download(
             "EXTRACTOR_FAILED",
             "format protégé par DRM : refusé",
         ));
+    }
+    if let Some(end) = refuse_encrypted(ctx.client, &resolution, &auth, stop).await {
+        return Ok(end);
     }
     if streams.is_empty() {
         let container = container_for(job.container.as_deref(), &resolution.streams);
@@ -439,13 +519,14 @@ async fn download(
                 .filter(|s| !s.is_subtitle())
                 .map(|s| s.size)
                 .sum();
+            let headers = auth.complete(&resolved.url, &resolved.headers);
             let step = if resolved.direct {
                 direct(
                     conn,
                     ctx,
                     &task,
                     stream,
-                    (resolved.url.as_str(), resolved.headers.as_slice()),
+                    (resolved.url.as_str(), headers.as_slice()),
                     stop,
                     done_bytes,
                     total,
@@ -459,7 +540,7 @@ async fn download(
                     ctx.client,
                     &task,
                     stream,
-                    &job.page_url,
+                    page,
                     stop,
                     done_bytes,
                     total,
@@ -475,25 +556,26 @@ async fn download(
                 }
                 Step::Refresh if refreshes < MAX_REFRESH => {
                     refreshes += 1;
-                    resolution = match resolve(
-                        status,
-                        ctx.client,
-                        &job.page_url,
-                        &selector_of(&streams),
-                        stop,
-                    )
-                    .await
-                    {
-                        Ok(Some(r)) if same_streams(&streams, &r) => r,
-                        Ok(Some(_)) => {
-                            return Ok(failed(
-                                "EXTRACTOR_FAILED",
-                                "la page ne propose plus les mêmes flux",
-                            ));
-                        }
-                        Ok(None) => return Ok(End::Stopped),
-                        Err(e) => return Ok(failed("EXTRACTOR_FAILED", e.to_string())),
-                    };
+                    resolution =
+                        match resolve(status, ctx.client, page, &selector_of(&streams), stop).await
+                        {
+                            Ok(Some(r)) if same_streams(&streams, &r) => {
+                                if let Some(end) =
+                                    refuse_encrypted(ctx.client, &r, &auth, stop).await
+                                {
+                                    return Ok(end);
+                                }
+                                r
+                            }
+                            Ok(Some(_)) => {
+                                return Ok(failed(
+                                    "EXTRACTOR_FAILED",
+                                    "la page ne propose plus les mêmes flux",
+                                ));
+                            }
+                            Ok(None) => return Ok(End::Stopped),
+                            Err(e) => return Ok(failed("EXTRACTOR_FAILED", e.to_string())),
+                        };
                 }
                 Step::Refresh => {
                     return Ok(failed(
@@ -515,7 +597,7 @@ async fn download(
         ctx,
         status,
         &task,
-        &job.page_url,
+        page,
         &mut resolution,
         &mut refreshes,
         stop,
@@ -585,7 +667,7 @@ async fn subtitles(
     ctx: &Context<'_>,
     status: &Status,
     task: &TaskRow,
-    page_url: &str,
+    page: Page<'_>,
     resolution: &mut Resolution,
     refreshes: &mut u32,
     stop: &mut watch::Receiver<bool>,
@@ -610,6 +692,7 @@ async fn subtitles(
             let step = match &sub.source {
                 SubtitleSource::Data(text) => write_subtitle(conn, task, row, &sub, text)?,
                 SubtitleSource::Url { url, headers } => {
+                    let headers = page.auth.complete(url, headers);
                     direct(
                         conn,
                         ctx,
@@ -628,7 +711,7 @@ async fn subtitles(
                 Step::Done(_) => break,
                 Step::Refresh if *refreshes < MAX_REFRESH => {
                     *refreshes += 1;
-                    match resolve(status, ctx.client, page_url, &selector, stop).await {
+                    match resolve(status, ctx.client, page, &selector, stop).await {
                         Ok(Some(r)) => *resolution = r,
                         Ok(None) => return Ok(Some(End::Stopped)),
                         // La page ne se lit plus : la vidéo est complète, elle se termine.
@@ -888,7 +971,7 @@ async fn fragmented(
     client: &Client,
     task: &TaskRow,
     stream: &StreamRow,
-    page_url: &str,
+    page: Page<'_>,
     stop: &mut watch::Receiver<bool>,
     base: u64,
     total: Option<u64>,
@@ -898,7 +981,11 @@ async fn fragmented(
     if !path.exists() {
         let ytdlp = &status.ytdlp.as_ref().expect("outils prêts").path;
         let ffmpeg = &status.ffmpeg.as_ref().expect("outils prêts").path;
-        let mut command = extract::ytdlp_command(ytdlp, client);
+        // Les cookies de la page, par un fichier effacé quand yt-dlp a fini (`_cookies`).
+        let (mut command, _cookies) = match extract::ytdlp_for(ytdlp, client, page) {
+            Ok(made) => made,
+            Err(e) => return Ok(Step::End(failed("DISK_IO", e.to_string()))),
+        };
         // `-o` est un modèle de yt-dlp : `%` s'y double.
         let template = path.to_string_lossy().replace('%', "%%");
         command.args([
@@ -921,7 +1008,7 @@ async fn fragmented(
         ]);
         command.arg("--ffmpeg-location").arg(ffmpeg);
         command.arg("-o").arg(&template);
-        command.args(["--", page_url]);
+        command.args(["--", page.url]);
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let (mut child, tree) = match super::process::spawn(&mut command) {
             Ok(spawned) => spawned,

@@ -221,7 +221,11 @@ async fn ytdlp_is_run_with_the_address_after_the_options() {
     let probe = probe(
         &ytdlp,
         &crate::net::Client::new().unwrap(),
-        "https://exemple.org/video/1",
+        Page {
+            url: "https://exemple.org/video/1",
+            auth: &PageAuth::default(),
+            cookie_dir: dir.path(),
+        },
         PROBE_TIMEOUT,
     )
     .await
@@ -258,7 +262,11 @@ async fn a_failing_ytdlp_gives_its_message_without_the_address() {
     let err = probe(
         &ytdlp,
         &crate::net::Client::new().unwrap(),
-        "https://exemple.org/rien",
+        Page {
+            url: "https://exemple.org/rien",
+            auth: &PageAuth::default(),
+            cookie_dir: dir.path(),
+        },
         PROBE_TIMEOUT,
     )
     .await
@@ -277,7 +285,11 @@ async fn a_slow_ytdlp_is_stopped_at_its_deadline() {
     let err = probe(
         &ytdlp,
         &crate::net::Client::new().unwrap(),
-        "https://exemple.org/lent",
+        Page {
+            url: "https://exemple.org/lent",
+            auth: &PageAuth::default(),
+            cookie_dir: dir.path(),
+        },
         Duration::from_millis(500),
     )
     .await
@@ -294,7 +306,11 @@ async fn garbage_output_and_a_missing_program_are_errors() {
         probe(
             &ytdlp,
             &crate::net::Client::new().unwrap(),
-            "https://exemple.org/x",
+            Page {
+                url: "https://exemple.org/x",
+                auth: &PageAuth::default(),
+                cookie_dir: dir.path()
+            },
             PROBE_TIMEOUT
         )
         .await,
@@ -304,12 +320,99 @@ async fn garbage_output_and_a_missing_program_are_errors() {
         probe(
             &dir.path().join("absent"),
             &crate::net::Client::new().unwrap(),
-            "https://exemple.org/x",
+            Page {
+                url: "https://exemple.org/x",
+                auth: &PageAuth::default(),
+                cookie_dir: dir.path()
+            },
             PROBE_TIMEOUT
         )
         .await,
         Err(ExtractError::Launch(_))
     ));
+}
+
+/// Détection des vidéos (2026-12-08) : le `Referer` en option, les cookies par un fichier
+/// effacé à la fin, jamais dans la ligne de commande ; une liste HLS chiffrée, lue avec le
+/// cookie de la page, marque son format protégé.
+#[tokio::test]
+async fn page_headers_reach_ytdlp_and_an_encrypted_list_is_marked() {
+    use crate::testing::{reply, serve};
+    let server = serve(|r| {
+        let allowed = r.header("cookie") == Some("session=abc")
+            && r.header("referer") == Some("https://cours.example/lecon");
+        match r.path.as_str() {
+            _ if !allowed => reply("403 Forbidden", &[], b""),
+            "/v/clair.m3u8" => reply(
+                "200 OK",
+                &[],
+                b"#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n",
+            ),
+            "/v/maitre.m3u8" => reply(
+                "200 OK",
+                &[],
+                b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nchiffre.m3u8\n",
+            ),
+            "/v/chiffre.m3u8" => reply(
+                "200 OK",
+                &[],
+                b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"cle\"\n#EXTINF:4,\na.ts\n",
+            ),
+            _ => reply("404 Not Found", &[], b""),
+        }
+    });
+    let format = |id: &str, path: &str| {
+        json!({"format_id": id, "ext": "mp4", "protocol": "m3u8_native",
+               "vcodec": "avc1", "acodec": "mp4a", "url": server.url(path)})
+    };
+    let answer = json!({"title": "Leçon", "formats": [
+        format("clair", "/v/clair.m3u8"),
+        format("chiffre", "/v/maitre.m3u8"),
+    ]});
+    let dir = tempfile::tempdir().unwrap();
+    let ytdlp = fake_ytdlp(dir.path(), &answer.to_string(), "", 0, 0);
+    let cookies = dir.path().join("cookies");
+    let page_url = server.url("/v/index.m3u8");
+    let auth = PageAuth::new(
+        &page_url,
+        &[
+            ("Cookie".to_owned(), "session=abc".to_owned()),
+            (
+                "Referer".to_owned(),
+                "https://cours.example/lecon".to_owned(),
+            ),
+        ],
+    );
+    let probe = probe(
+        &ytdlp,
+        &crate::net::Client::new().unwrap(),
+        Page {
+            url: &page_url,
+            auth: &auth,
+            cookie_dir: &cookies,
+        },
+        PROBE_TIMEOUT,
+    )
+    .await
+    .unwrap();
+    let drm: Vec<(&str, bool)> = probe
+        .formats
+        .iter()
+        .map(|f| (f.format_id.as_str(), f.drm))
+        .collect();
+    assert_eq!(drm, [("clair", false), ("chiffre", true)]);
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert!(
+        args.contains("Referer:https://cours.example/lecon"),
+        "{args}"
+    );
+    assert!(args.contains("--cookies"), "{args}");
+    assert!(
+        !args.contains("session=abc"),
+        "le cookie dans la commande : {args}"
+    );
+    // Le fichier des cookies est effacé une fois yt-dlp fini.
+    assert_eq!(std::fs::read_dir(&cookies).unwrap().count(), 0);
 }
 
 /// Pages de vidéos sous licence libre pour les essais réels (décision de l'utilisateur du
@@ -352,7 +455,11 @@ async fn real_probe_of_free_videos() {
         let probe = probe(
             &ytdlp,
             &crate::net::Client::new().unwrap(),
-            page,
+            Page {
+                url: page,
+                auth: &PageAuth::default(),
+                cookie_dir: temp.path(),
+            },
             PROBE_TIMEOUT,
         )
         .await

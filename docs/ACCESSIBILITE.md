@@ -30,7 +30,7 @@ Hors périmètre :
 | `ui/tests/axe.test.js` | axe-core 4.10 (règles WCAG 2.0 à 2.2, A et AA, et bonnes pratiques) sur le balisage de la fenêtre et de chacune des 23 boîtes. Le contenu caché est montré : messages d'erreur, sections selon l'état | Sans mise en page : ni contraste, ni taille, ni focus |
 | `ui/tests/live.test.js` | La vraie page (`main.js`), branchée à un faux moteur qui tient des tâches dans tous les états. axe-core passe sur ce que le script dessine : lignes, arborescence, Propriétés de chaque état, clé SSH, menu, chaque rubrique des Options, boîtes de la barre d'outils. Le parcours au clavier est vérifié : flèches, Entrée, Maj+F10, Échap, focus qui entre dans une boîte puis revient. Les messages pendant qu'une boîte est ouverte sont vérifiés aussi (A14 à A17) : zones de messages de chaque boîte présentes dès le chargement, erreur dans la boîte et liée au champ avant qu'il prenne le focus, boîte « Ajouter » ouverte jusqu'au succès | jsdom ne montre rien : le focus de `showModal` et de `close` est imité, selon la norme HTML ; ce que lit vraiment un lecteur d'écran (ordre, coupures) ne se voit qu'aux essais réels |
 | `ui/tests/contrast.test.js` | Les contrastes des couleurs de `style.css`, thèmes clair et sombre, couleur par couleur selon leur usage réel : 4,5:1 pour le texte (1.4.3) ; 3:1 pour le focus, les icônes et les bords des champs (1.4.11) | Couleurs pleines seulement ; les dégradés des barres de progression sont vus à la main |
-| `extension/tests/a11y.test.cjs` | axe-core sur la fenêtre de l'icône (vidéo décrite, relais absent) et sur les options, avec leurs scripts, en français et en anglais ; contrastes d'`options.css` | Comme la page |
+| `extension/tests/a11y.test.cjs` | axe-core sur la fenêtre de l'icône (vidéo décrite, déjà téléchargés, flux repérés, relais absent) et sur les options, avec leurs scripts, en français et en anglais ; contrastes d'`options.css` | Comme la page |
 | `apps/android/app/src/androidTest/…/AccessibilityTest.kt` | L'application réelle, avec les contrôles de l'Accessibility Test Framework de Google à chaque action : liste vide et avec une tâche, boîte d'ajout, réglages vue par vue jusqu'en bas, détails. Ces contrôles couvrent la taille des cibles, les noms lus, les doublons et les contrastes que l'outil sait mesurer. En plus, l'arbre d'accessibilité réel d'Android, celui que lit TalkBack : tout élément cliquable porte son nom ou le tient de textes à l'intérieur, jamais d'une icône seule (A12, A13) | La section de la clé SSH demande un vrai serveur SFTP : elle est vue à l'essai réel (capture du 2026-11-17, essai TalkBack du 2026-11-18). Un élément coupé par le bord d'une zone qui défile n'est jugé que dans une vue où il est entier |
 
 **Garde-fous des tests.**
@@ -226,6 +226,14 @@ Colonnes :
   notice v2.pdf », « Oublier notice v2.pdf »). Contrôlée par axe en français et en
   anglais ; les essais navigateur 23 à 27 (`docs/ESSAI-EXTENSION.md`) viennent avec la
   version 0.2.0.
+- **Extension, vidéos repérées (0.2.2, 2026-12-08).** Section « Vidéos repérées dans cet
+  onglet » de la fenêtre de l'icône titrée (`h2`, `aria-labelledby`), liste de noms ; chaque
+  bouton « Choisir » porte le nom du flux dans son nom accessible (« Choisir la qualité de
+  master.m3u8 ») ; le premier reçoit le focus à l'ouverture ; après « Choisir », la lecture
+  est annoncée (zone `status`), puis les qualités s'affichent sous la liste, le focus sur la
+  première, comme pour une page décrite. Le nombre sur l'icône n'est qu'un repère
+  visuel : la fenêtre donne la même liste. Contrôlée par axe en français et en anglais, avant
+  et après le choix ; pas encore essayée avec un lecteur d'écran réel.
 - **Essais réels de la phase 8.** Bibliothèque, doublons, recherche de la liste, Projets et
   Flux n'ont pas encore été essayés avec un lecteur d'écran réel. Revue de la porte de la
   phase 8 (2026-12-05) : aucun défaut trouvé dans le balisage ni dans les tests ; essai NVDA

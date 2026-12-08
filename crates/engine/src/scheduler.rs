@@ -1612,9 +1612,18 @@ impl Engine {
     /// Décrit la vidéo d'une page (`media.probe`, SPEC §7.17) par yt-dlp. Adresses `http`
     /// et `https` seulement. À cette occasion, yt-dlp se met à jour en arrière-plan si
     /// c'est le moment (`media.autoUpdate`).
-    pub async fn probe_media(&self, page_url: &str) -> Result<media::extract::Probe, EngineError> {
+    pub async fn probe_media(
+        &self,
+        page_url: &str,
+        headers: &[(String, String)],
+    ) -> Result<media::extract::Probe, EngineError> {
         let tools = Arc::clone(self.media_tools_handle()?);
         crate::net::check_url(page_url)?;
+        // En-têtes de la page (détection des vidéos, 2026-12-08), gardés en mémoire le temps
+        // de la description.
+        media::auth::check_media_headers(headers).map_err(EngineError::BadRequest)?;
+        net::check_task_headers(headers).map_err(|e| EngineError::BadRequest(e.to_string()))?;
+        let auth = media::auth::PageAuth::new(page_url, headers);
         if self.public_only {
             let url = net::parse_url(page_url)?;
             net::reach::check_public(&url)
@@ -1631,7 +1640,11 @@ impl Engine {
         media::extract::probe(
             &ytdlp,
             &self.client,
-            page_url,
+            media::extract::Page {
+                url: page_url,
+                auth: &auth,
+                cookie_dir: &tools.cookie_dir(),
+            },
             media::extract::PROBE_TIMEOUT,
         )
         .await
@@ -4467,6 +4480,11 @@ impl Scheduler {
             ));
         }
         net::check_url(&request.page_url)?;
+        // En-têtes de la page (détection des vidéos, 2026-12-08) : `Referer`, `User-Agent`
+        // et `Cookie` seulement ; yt-dlp les reçoit (`media::auth`).
+        media::auth::check_media_headers(&task.headers).map_err(EngineError::BadRequest)?;
+        net::check_task_headers(&task.headers)
+            .map_err(|e| EngineError::BadRequest(e.to_string()))?;
         Self::check_speed_limit(task.speed_limit_bps)?;
         let format = request.format.as_deref().unwrap_or(DEFAULT_FORMAT);
         if format.trim().is_empty() || format.len() > 200 || format.chars().any(char::is_control) {
@@ -4502,7 +4520,9 @@ impl Scheduler {
             .filter(|t| !t.is_empty())
             .map(|t| t.chars().take(200).collect::<String>())
             .unwrap_or_else(|| transfer::display_name_for(&request.page_url));
-        let task_id = store::media::create_media_task(
+        // Les secrets d'abord, leurs références ensuite (SPEC §5.1).
+        let headers = self.store_secrets(task.headers.clone())?;
+        let created = store::media::create_media_task(
             &mut self.conn,
             &store::media::NewMedia {
                 queue_id: &queue_id,
@@ -4515,9 +4535,17 @@ impl Scheduler {
                 container: request.container.as_deref(),
                 subtitles: &request.subtitles,
                 public_only: task.public_only,
+                headers: &headers,
             },
             start,
-        )?;
+        );
+        let task_id = match created {
+            Ok(id) => id,
+            Err(e) => {
+                self.vault().forget(secret_ids(headers));
+                return Err(e.into());
+            }
+        };
         Ok(self.added(task_id, start))
     }
 

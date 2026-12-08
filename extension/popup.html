@@ -10,6 +10,12 @@
   <main>
     <h1 data-i18n="popupTitle"></h1>
     <p class="status" id="status" role="status" aria-live="polite"></p>
+    <!-- Vidéos repérées dans les requêtes de l'onglet (détection des vidéos, 2026-12-08). -->
+    <section id="streams-box" hidden aria-labelledby="streams-title">
+      <h2 id="streams-title" data-i18n="popupStreamsTitle"></h2>
+      <ul id="streams"></ul>
+      <p><button type="button" id="read-page" data-i18n="popupReadPage"></button></p>
+    </section>
     <form id="choice" hidden>
       <p class="video-title"><strong id="title"></strong> <span class="hint" id="duration"></span></p>
       <fieldset>
@@ -32,6 +38,7 @@
       <a href="#" id="options" data-i18n="popupOptions"></a></p>
   </main>
   <script src="video.js"></script>
+  <script src="sniff.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

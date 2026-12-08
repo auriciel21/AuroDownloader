@@ -13,6 +13,8 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
+use super::auth::{CookieFile, PageAuth};
+
 /// Délai d'une extraction.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -115,19 +117,100 @@ pub(crate) fn ytdlp_command(ytdlp: &Path, client: &crate::net::Client) -> tokio:
 /// sont demandés ; sans lui, ils n'en rendent aucun (essai réel du 2026-11-09).
 const READ_PAGE: [&str; 4] = ["-J", "--no-playlist", "--no-warnings", "--write-subs"];
 
-/// Décrit la vidéo de `page_url` (`yt-dlp -J --no-playlist`).
+/// L'adresse d'une vidéo et ce que yt-dlp reçoit de sa page ([`PageAuth`]), avec le
+/// dossier où écrire le fichier de cookies.
+#[derive(Debug, Clone, Copy)]
+pub struct Page<'a> {
+    pub url: &'a str,
+    pub auth: &'a PageAuth,
+    pub cookie_dir: &'a Path,
+}
+
+/// Commande yt-dlp pour `page` : options communes, en-têtes et cookies de la page. Le
+/// fichier de cookies rendu doit vivre jusqu'à la fin de yt-dlp.
+pub(crate) fn ytdlp_for(
+    ytdlp: &Path,
+    client: &crate::net::Client,
+    page: Page<'_>,
+) -> Result<(tokio::process::Command, Option<CookieFile>), ExtractError> {
+    let mut command = ytdlp_command(ytdlp, client);
+    let cookies = page
+        .auth
+        .apply(&mut command, page.cookie_dir)
+        .map_err(|e| ExtractError::Launch(format!("fichier des cookies : {e}")))?;
+    Ok((command, cookies))
+}
+
+/// Décrit la vidéo de `page` (`yt-dlp -J --no-playlist`). Un format HLS chiffré y est
+/// marqué protégé, comme un DRM ([`super::hls`]).
 pub async fn probe(
     ytdlp: &Path,
     client: &crate::net::Client,
-    page_url: &str,
+    page: Page<'_>,
     timeout: Duration,
 ) -> Result<Probe, ExtractError> {
-    let mut command = ytdlp_command(ytdlp, client);
-    command.args(READ_PAGE).args(["--", page_url]);
+    let (mut command, _cookies) = ytdlp_for(ytdlp, client, page)?;
+    command.args(READ_PAGE).args(["--", page.url]);
     let output = run(command, timeout).await?;
     let json: Value = serde_json::from_slice(&output)
         .map_err(|_| ExtractError::Failed("réponse de yt-dlp illisible".into()))?;
-    parse_probe(&json)
+    let mut probe = parse_probe(&json)?;
+    mark_encrypted(&mut probe, &json, client, page.auth).await;
+    Ok(probe)
+}
+
+/// Listes HLS lues au plus par une description.
+const MAX_HLS_CHECKED: usize = 12;
+
+/// Un format HLS de la réponse de yt-dlp : identifiant, adresse de la liste, en-têtes.
+type HlsFormat = (String, String, Vec<(String, String)>);
+
+/// Les formats HLS de la réponse de yt-dlp.
+fn hls_formats(json: &Value) -> Vec<HlsFormat> {
+    let list: Vec<&Value> = match json["formats"].as_array() {
+        Some(list) => list.iter().collect(),
+        None => vec![json],
+    };
+    list.into_iter()
+        .filter(|f| text(&f["protocol"]).is_some_and(|p| super::hls::is_hls(&p)))
+        .filter_map(|f| Some((text(&f["format_id"])?, text(&f["url"])?, headers_of(f))))
+        .collect()
+}
+
+/// Marque protégés (`drm`) les formats HLS dont la liste est chiffrée. Une liste qui ne
+/// se lit pas est laissée : l'exécution la relira avant de télécharger.
+async fn mark_encrypted(
+    probe: &mut Probe,
+    json: &Value,
+    client: &crate::net::Client,
+    auth: &PageAuth,
+) {
+    let mut urls: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let formats = hls_formats(json);
+    for (_, url, headers) in &formats {
+        if urls.len() < MAX_HLS_CHECKED && !urls.iter().any(|(u, _)| u == url) {
+            urls.push((url.clone(), auth.complete(url, headers)));
+        }
+    }
+    let verdicts = futures_util::future::join_all(
+        urls.iter()
+            .map(|(url, headers)| super::hls::check(client, url, headers)),
+    )
+    .await;
+    let encrypted: Vec<&str> = urls
+        .iter()
+        .zip(verdicts)
+        .filter(|(_, v)| matches!(v, Ok(super::hls::Verdict::Encrypted)))
+        .map(|((url, _), _)| url.as_str())
+        .collect();
+    for format in &mut probe.formats {
+        if formats
+            .iter()
+            .any(|(id, url, _)| id == &format.format_id && encrypted.contains(&url.as_str()))
+        {
+            format.drm = true;
+        }
+    }
 }
 
 /// Lance la commande et rend sa sortie ; un code de retour non nul rend le dernier message
@@ -473,16 +556,16 @@ pub struct Resolved {
     pub direct: bool,
 }
 
-/// Résout `format` pour `page_url`.
+/// Résout `format` pour `page`.
 pub async fn resolve(
     ytdlp: &Path,
     client: &crate::net::Client,
-    page_url: &str,
+    page: Page<'_>,
     format: &str,
     timeout: Duration,
 ) -> Result<Resolution, ExtractError> {
-    let mut command = ytdlp_command(ytdlp, client);
-    command.args(READ_PAGE).args(["-f", format, "--", page_url]);
+    let (mut command, _cookies) = ytdlp_for(ytdlp, client, page)?;
+    command.args(READ_PAGE).args(["-f", format, "--", page.url]);
     let output = run(command, timeout).await?;
     let json: Value = serde_json::from_slice(&output)
         .map_err(|_| ExtractError::Failed("réponse de yt-dlp illisible".into()))?;

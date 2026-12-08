@@ -24,6 +24,9 @@ pub struct NewMedia<'a> {
     /// Ajoutée par une connexion à jeton : réseau public seulement (SPEC §7.19), flux
     /// internes compris.
     pub public_only: bool,
+    /// `Referer`, `User-Agent` et `Cookie` de la page (détection des vidéos, 2026-12-08),
+    /// les secrets déjà au coffre (SPEC §5.1).
+    pub headers: &'a [super::headers::StoredHeader],
 }
 
 /// Crée une tâche vidéo `queued`, sa source (l'adresse de la page) et sa ligne
@@ -67,6 +70,7 @@ pub fn create_media_task(
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![task_id, new.page_url, new.format, new.container, subtitles],
     )?;
+    super::headers::insert(&tx, &task_id, new.headers)?;
     super::tasks::apply_start(&tx, &task_id, start)?;
     tx.commit()?;
     Ok(task_id)

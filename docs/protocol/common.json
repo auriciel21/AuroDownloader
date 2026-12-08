@@ -1171,6 +1171,7 @@
           "minLength": 1
         },
         "headers": {
+          "description": "En-têtes de la tâche ; Cookie, Authorization et Proxy-Authorization vont au coffre du système (SPEC 5.1). Pour une vidéo (media), Referer, User-Agent et Cookie seulement, transmis à yt-dlp, les cookies par un fichier (depuis la 0.2.2, SPEC 7.17).",
           "type": "object",
           "additionalProperties": {
             "type": "string"

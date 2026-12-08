@@ -2,7 +2,7 @@
 
 On Windows and Linux, AuroDownloader downloads the video of a web page, through two free
 programs: **yt-dlp** (which reads the page) and **ffmpeg** (which joins picture and sound). It
-does not download protected videos (DRM).
+does not download protected videos (DRM or encrypted stream).
 
 ## Installing the tools
 
@@ -30,4 +30,6 @@ sites change often.
 The video goes through the same queues, speed limits and time slots as other downloads, and
 resumes the same way after an interruption.
 
-From the browser, the [extension](09-extension.md) does the same in one click.
+From the browser, the [extension](09-extension.md) does the same in one click. It also
+spots the videos a tab plays, and hands them over with the page's cookies: a video from a site
+where you are signed in then downloads the way the browser plays it.
