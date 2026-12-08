@@ -336,7 +336,8 @@ pub fn fake_ytdlp_media(
                  echo %* | findstr /C:\" -J \" >nul && (type \"%~dp0out.txt\" & exit /b 0)\r\n\
                  echo %*>>\"%~dp0downloads.txt\"\r\n\
                  :loop\r\nif \"%~1\"==\"\" exit /b 2\r\nif \"%~1\"==\"-o\" goto found\r\n\
-                 shift\r\ngoto loop\r\n:found\r\n{wait}\
+                 shift\r\ngoto loop\r\n:found\r\n\
+                 if exist \"%~dp0noise.bin\" type \"%~dp0noise.bin\"\r\n{wait}\
                  copy /b /y \"%~dp0stream.bin\" \"%~2.part\" 1>&2 || exit /b 1\r\n\
                  move /y \"%~2.part\" \"%~2\" 1>&2 || exit /b 1\r\n\
                  echo AURO 100 100 NA\r\nexit /b 0\r\n"
@@ -356,6 +357,7 @@ pub fn fake_ytdlp_media(
                  case \" $* \" in *\" -J \"*) cat \"$d/out.txt\"; exit 0;; esac\n\
                  echo \"$*\" >> \"$d/downloads.txt\"\n\
                  while [ $# -gt 0 ]; do\n  if [ \"$1\" = -o ]; then out=\"$2\"; fi\n  shift\ndone\n\
+                 [ -f \"$d/noise.bin\" ] && cat \"$d/noise.bin\"\n\
                  echo 'AURO 100 100 NA'\nsleep {delay_s}\n\
                  cp \"$d/stream.bin\" \"$out.part\" && exec mv \"$out.part\" \"$out\"\n"
             ),
@@ -364,6 +366,18 @@ pub fn fake_ytdlp_media(
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         script
     }
+}
+
+/// Comme [`fake_ytdlp_media`], mais yt-dlp écrit `noise` sur sa sortie avant le flux.
+pub fn fake_ytdlp_noisy(
+    dir: &std::path::Path,
+    answer: &str,
+    stream: &[u8],
+    noise: &[u8],
+) -> std::path::PathBuf {
+    let script = fake_ytdlp_media(dir, answer, stream, 0);
+    std::fs::write(dir.join("noise.bin"), noise).unwrap();
+    script
 }
 
 /// Comme [`fake_ffmpeg`], mais ffmpeg attend `delay_s` secondes avant d'écrire : un arrêt

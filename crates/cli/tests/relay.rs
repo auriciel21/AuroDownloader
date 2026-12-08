@@ -219,7 +219,11 @@ async fn the_relay_adds_torrents_and_page_videos() {
         db_path: dir.path().join("auro.db"),
         client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
         transfer: Options {
-            media: auro_engine::media::Options { sources, dir: None },
+            media: auro_engine::media::Options {
+                sources,
+                dir: None,
+                fragment_stall: None,
+            },
             ..Options::default()
         },
         disk_recheck: DISK_RECHECK,

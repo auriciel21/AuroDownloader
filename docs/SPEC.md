@@ -948,6 +948,11 @@ CREATE TABLE feed_items (
   PRIMARY KEY (project_id, item_key)
 ) WITHOUT ROWID;
 
+-- Migration 0028 (2026-12-08, section 7.17, détection des vidéos, 0.2.2) : titre donné à
+-- l'ajout d'une vidéo, qui nomme le fichier à la place de celui de yt-dlp (un flux repéré
+-- n'a pour yt-dlp que le nom de sa liste). NULL : le titre de yt-dlp.
+ALTER TABLE media_jobs ADD COLUMN title TEXT;
+
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
 CREATE INDEX idx_sources_task      ON sources (task_id, rank);
@@ -1931,8 +1936,9 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
 - `media` porte `pageUrl` et éventuellement :
   - `format` (sélecteur de yt-dlp ; par défaut `bv*+ba/b`, la meilleure vidéo et le meilleur audio) ;
   - `container` (`mp4`, `mkv`, `webm` ; par défaut, automatique) ;
-  - `subtitles` (langues).
-- La tâche est de genre `media`, avec sa ligne `media_jobs` (migration 1). Elle prend le titre de la vidéo pour nom d'affichage dès la résolution.
+  - `subtitles` (langues) ;
+  - `title` (200 caractères au plus) : nom d'affichage dès l'ajout, et, depuis la 0.2.2 (`media_jobs.title`, migration 28, décision de l'utilisateur du 2026-12-08), nom du fichier à la place du titre de yt-dlp ; l'extension y met le titre de l'onglet pour un flux repéré, dont yt-dlp ne connaît que la liste (`manifest`, `…-master`).
+- La tâche est de genre `media`, avec sa ligne `media_jobs` (migration 1). Sans `title`, elle prend le titre de la vidéo pour nom d'affichage et de fichier dès la résolution. `maxConnections` est gardé (depuis la 0.2.2) : il fixe les morceaux d'un flux fragmenté téléchargés à la fois.
 - Un format protégé par DRM est refusé (section 8.3) : le moteur ne le télécharge pas, même si yt-dlp le proposait. Depuis la 0.2.2, un flux HLS chiffré l'est aussi (paragraphe suivant).
 
 **Exécution** (`media::run`). États : `queued` → `active` (résolution et flux) → `post_processing` (fusion) → `completed`.
@@ -1942,6 +1948,11 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
   - Les en-têtes de yt-dlp s'appliquent (`User-Agent`, `Referer`…).
   - Une adresse expirée (`403`, `410`) fait refaire la résolution, au plus trois fois, puis le téléchargement reprend sur la nouvelle adresse.
 - **Flux fragmenté** (`m3u8`, `m3u8_native`, `http_dash_segments`…) : confié à `yt-dlp -f <id> --newline --progress-template … -o <fichier du flux>`. Le moteur lit l'avancement sur la sortie de yt-dlp et le publie comme celui d'un flux.
+  - Morceaux téléchargés à la fois (`--concurrent-fragments`, depuis la 0.2.2, décisions de l'utilisateur du 2026-12-08 après l'essai d'un site de cours) : les connexions fixées pour la tâche, 16 au plus et en automatique, comme IDM. Mesures sur ce site, chaque outil seul : un morceau à la fois 10 Mo/s, 4 morceaux 14 Mo/s, 8 morceaux 17,5 Mo/s ; à 16, yt-dlp se figeait le matin (trois fois sur trois, sans message) ; IDM, 16 connexions, 61 Mo/s. L'après-midi, sortie de yt-dlp écrite dans un fichier, sur une vidéo de 2,55 Go : 16 morceaux 20,3 puis 25,4 Mo/s, 8 morceaux 22,1 Mo/s, sans blocage ; par le moteur, 8 morceaux, 5,36 Go à 23 Mo/s. Faute de gain net, le plafond de 16 est le choix de l'utilisateur ; le HLS par le moteur viendra après la 0.2.2. La limite de débit (étape 4d, `--limit-rate`, que yt-dlp applique à chaque morceau) est partagée entre eux.
+  - Garde contre un yt-dlp figé (même décision) : sans octet reçu de plus pendant 60 s, son arbre de processus est tué et il est relancé (`--continue` : il reprend ses morceaux) ; après 3 relances, la tâche réessaie plus tard (`retry_wait`, `NET_TIMEOUT`, section 7.8).
+  - La sortie de yt-dlp se lit en octets, décodée sans échec : sous Windows, il écrit dans un tube avec la page de code du système (nom de fichier accentué). Une lecture en UTF-8 s'arrêtait à cette ligne, et yt-dlp, tube plein, se bloquait hors de la garde (essai réel du 2026-12-08).
+  - Taille annoncée d'un flux fragmenté sans taille connue d'avance (HLS) : l'estimation de yt-dlp, plus la taille des autres flux de la vidéo ; sans elle, ni taille ni temps restant (même essai).
+  - Pour approcher IDM, le moteur téléchargera lui-même les morceaux HLS non chiffrés (étape après la 0.2.2, décision du même jour).
   - Pause : yt-dlp est arrêté ; à la reprise, il est relancé et reprend ses fichiers partiels.
   - À la fin, le moteur vide le fichier sur disque avant d'enregistrer le flux comme terminé.
   - Ici la règle 1 ne vaut qu'à la fin du flux. Une coupure de la machine pendant ce flux peut laisser des fragments perdus que yt-dlp ne revérifie pas. Limite acceptée avec l'architecture mixte ; ffprobe contrôle le fichier fusionné.
@@ -1966,7 +1977,7 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
   - Repérés : une liste HLS (`.m3u8`, `application/vnd.apple.mpegurl`, `application/x-mpegURL`) ou DASH (`.mpd`, `application/dash+xml`), quel que soit le type de requête ; un fichier `video/*` ou `audio/*` lu par un lecteur (requête `media`) d'au moins 1 Mio (`Content-Length`, total de `Content-Range`), ou de taille inconnue. Écartés : les morceaux (`.ts`, `.m4s`, `.m4f`, `.cmfv`, `.cmfa`, `.aac`, types des morceaux), les morceaux chargés par script, les adresses `blob:`.
   - Une adresse n'est notée qu'une fois, 20 au plus par onglet ; seule la première liste d'un cadre est montrée (les suivantes sont ses variantes) ; le `Referer` envoyé avec la requête est noté avec elle (Chrome et Edge ne le montrent qu'avec `extraHeaders`).
   - Gardés dans `chrome.storage.session` (mémoire du navigateur, jamais sur disque ; sinon la mémoire de l'arrière-plan), effacés quand l'onglet change de page (l'ancre seule ne compte pas) ou se ferme. Leur nombre s'affiche sur l'icône de l'onglet ; rien n'est injecté dans les pages.
-  - Les requêtes d'un site ne se voient qu'avec l'accès aux sites ; Firefox peut le laisser à accorder depuis les options, comme pour les cookies : d'ici là, rien n'est repéré.
+  - Les requêtes d'un site ne se voient qu'avec l'accès aux sites : Firefox peut le laisser à accorder depuis les options, comme pour les cookies, et Chrome ou Edge le restreindre (« Au moment du clic », vu à l'essai du 2026-12-08) ; d'ici là, rien n'est repéré.
   - Option « Repérer les vidéos lues dans les onglets » (`sniffVideos`), active par défaut ; une fenêtre privée seulement avec « Aussi en navigation privée » (`captureIncognito`), comme un téléchargement.
   - Fenêtre de l'icône : les flux repérés de l'onglet d'abord, chacun avec « Choisir » ; un flux choisi est décrit par le moteur (`probe`), puis ses qualités sont proposées, la meilleure cochée ; « Analyser la page » garde le chemin d'avant (la page entière confiée à yt-dlp). Sans flux repéré, la page est décrite comme avant.
   - En-têtes envoyés (par l'arrière-plan, relus à chaque envoi, jamais gardés), avec l'option « Transmettre les cookies et la page d'origine » (`sendCookies`) : pour un flux, le `Referer` noté (sinon celui que le navigateur enverrait depuis la page), le `User-Agent` du navigateur et les cookies de l'adresse du flux ; pour une page (fenêtre de l'icône, menu contextuel), le `User-Agent` et ses cookies, sans `Referer`. Sans l'option, aucun.

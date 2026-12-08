@@ -2951,6 +2951,7 @@ async fn media_tools_are_installed_only_on_request() {
             media: crate::media::Options {
                 sources: release.sources(),
                 dir: None,
+                fragment_stall: None,
             },
             ..Options::default()
         },
@@ -3030,7 +3031,11 @@ fn media_engine(dir: &Path, sources: crate::media::tools::Sources) -> Engine {
         db_path: dir.join("auro.db"),
         client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
         transfer: Options {
-            media: crate::media::Options { sources, dir: None },
+            media: crate::media::Options {
+                sources,
+                dir: None,
+                fragment_stall: None,
+            },
             ..Options::default()
         },
         disk_recheck: DISK_RECHECK,

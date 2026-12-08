@@ -416,7 +416,12 @@ async fn download(
     }
     if streams.is_empty() {
         let container = container_for(job.container.as_deref(), &resolution.streams);
-        let stem = sanitize(&resolution.title, NameRules::native());
+        // Le titre donné à l'ajout passe avant celui de yt-dlp (migration 28).
+        let title = job
+            .title
+            .clone()
+            .unwrap_or_else(|| resolution.title.clone());
+        let stem = sanitize(&title, NameRules::native());
         let titled = format!("{stem}.{container}");
         // Règles de rangement (SPEC §7.21) : comparées à la page et au nom tiré du titre.
         let host = crate::net::parse_url(&job.page_url)
@@ -484,7 +489,7 @@ async fn download(
         media::save_resolution(
             conn,
             task_id,
-            &resolution.title,
+            &title,
             &final_name,
             &container,
             &rows,
@@ -543,7 +548,14 @@ async fn download(
                     page,
                     stop,
                     done_bytes,
-                    total,
+                    // Les autres flux : celui-ci n'a souvent pas de taille connue d'avance.
+                    streams
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, s)| *i != index && !s.is_subtitle())
+                        .map(|(_, s)| s.size)
+                        .sum(),
+                    ctx.opts.media.fragment_stall.unwrap_or(FRAGMENT_STALL),
                     on_progress,
                 )
                 .await?
@@ -974,97 +986,143 @@ async fn fragmented(
     page: Page<'_>,
     stop: &mut watch::Receiver<bool>,
     base: u64,
-    total: Option<u64>,
+    others: Option<u64>,
+    stall: Duration,
     on_progress: &mut (dyn FnMut(Progress) + Send),
 ) -> Result<Step, TransferError> {
     let path = Path::new(&task.dest_dir).join(&stream.file_name);
     if !path.exists() {
         let ytdlp = &status.ytdlp.as_ref().expect("outils prêts").path;
         let ffmpeg = &status.ffmpeg.as_ref().expect("outils prêts").path;
-        // Les cookies de la page, par un fichier effacé quand yt-dlp a fini (`_cookies`).
-        let (mut command, _cookies) = match extract::ytdlp_for(ytdlp, client, page) {
-            Ok(made) => made,
-            Err(e) => return Ok(Step::End(failed("DISK_IO", e.to_string()))),
-        };
-        // `-o` est un modèle de yt-dlp : `%` s'y double.
-        let template = path.to_string_lossy().replace('%', "%%");
-        command.args([
-            "-f",
-            &stream.format_id,
-            "--no-playlist",
-            "--newline",
-            "--no-mtime",
-        ]);
-        command.args(["--no-warnings", "--continue"]);
-        // Limite de débit (SPEC §7.6) : yt-dlp ne passe pas par les seaux du moteur ; il
-        // reçoit la plus petite de la tâche, de sa file et globale (étape 4d).
-        if let Some(bps) = rate_limit(conn, task)? {
-            command.args(["--limit-rate", &bps.to_string()]);
-        }
-        command.args([
-            "--progress-template",
-            "download:AURO %(progress.downloaded_bytes)s %(progress.total_bytes)s \
-             %(progress.total_bytes_estimate)s",
-        ]);
-        command.arg("--ffmpeg-location").arg(ffmpeg);
-        command.arg("-o").arg(&template);
-        command.args(["--", page.url]);
-        command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let (mut child, tree) = match super::process::spawn(&mut command) {
-            Ok(spawned) => spawned,
-            Err(e) => return Ok(Step::End(failed("TOOLS_MISSING", e.to_string()))),
-        };
-        let mut stdout = tokio::io::BufReader::new(child.stdout.take().expect("sortie")).lines();
-        let mut stderr = child.stderr.take().expect("sortie d'erreur");
-        let errors = tokio::spawn(async move {
-            let mut text = Vec::new();
-            let _ = (&mut stderr).take(1 << 20).read_to_end(&mut text).await;
-            text
-        });
-        loop {
-            tokio::select! {
-                line = stdout.next_line() => match line {
-                    Ok(Some(line)) => {
-                        if let Some(p) = parse_progress(&line) {
-                            let current = p.1.or(stream.size);
-                            let others: Option<u64> =
-                                total.map(|t| t.saturating_sub(stream.size.unwrap_or(0)));
-                            on_progress(Progress {
-                                received: base + p.0,
-                                total: match (others, current) {
-                                    (Some(o), Some(c)) => Some(o + c),
-                                    _ => None,
-                                },
-                                connections: 1,
-                                segments: Arc::from([]),
-                                verified: None,
-                                uploaded: None,
-                                upload_bps: None,
-                                seeding: false,
-                                merging: false,
-                                site: None,
-                            });
+        // Garde (décision de l'utilisateur du 2026-12-08) : un yt-dlp qui ne reçoit plus
+        // rien pendant `stall` est arrêté puis relancé ; il reprend où il en était
+        // (`--continue`). Après `MAX_RELAUNCH` relances, la tâche réessaiera plus tard.
+        let mut relaunches = 0;
+        'launch: loop {
+            // Les cookies de la page, par un fichier effacé quand yt-dlp a fini (`_cookies`).
+            let (mut command, _cookies) = match extract::ytdlp_for(ytdlp, client, page) {
+                Ok(made) => made,
+                Err(e) => return Ok(Step::End(failed("DISK_IO", e.to_string()))),
+            };
+            // `-o` est un modèle de yt-dlp : `%` s'y double.
+            let template = path.to_string_lossy().replace('%', "%%");
+            command.args([
+                "-f",
+                &stream.format_id,
+                "--no-playlist",
+                "--newline",
+                "--no-mtime",
+            ]);
+            command.args(["--no-warnings", "--continue"]);
+            // Morceaux téléchargés à la fois (décisions de l'utilisateur du 2026-12-08) :
+            // les connexions de la tâche, 16 au plus et en automatique.
+            let fragments = fragment_count(task);
+            command.args(["--concurrent-fragments", &fragments.to_string()]);
+            // Limite de débit (SPEC §7.6) : yt-dlp ne passe pas par les seaux du moteur ;
+            // il reçoit la plus petite de la tâche, de sa file et globale (étape 4d),
+            // partagée entre ses morceaux simultanés, qu'il limite chacun à part.
+            if let Some(bps) = rate_limit(conn, task)? {
+                let each = (bps / u64::from(fragments)).max(1);
+                command.args(["--limit-rate", &each.to_string()]);
+            }
+            command.args([
+                "--progress-template",
+                "download:AURO %(progress.downloaded_bytes)s %(progress.total_bytes)s \
+                 %(progress.total_bytes_estimate)s",
+            ]);
+            command.arg("--ffmpeg-location").arg(ffmpeg);
+            command.arg("-o").arg(&template);
+            command.args(["--", page.url]);
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            let (mut child, tree) = match super::process::spawn(&mut command) {
+                Ok(spawned) => spawned,
+                Err(e) => return Ok(Step::End(failed("TOOLS_MISSING", e.to_string()))),
+            };
+            // Lignes d'octets, pas de texte : sous Windows, yt-dlp écrit dans un tube avec
+            // la page de code du système (nom d'un fichier accentué). Une lecture en UTF-8
+            // s'arrêtait à cette ligne ; yt-dlp, que plus rien ne lisait, se bloquait tube
+            // plein, sans la garde (essai réel du 2026-12-08).
+            let mut stdout =
+                tokio::io::BufReader::new(child.stdout.take().expect("sortie")).split(b'\n');
+            let mut stderr = child.stderr.take().expect("sortie d'erreur");
+            let errors = tokio::spawn(async move {
+                let mut text = Vec::new();
+                let _ = (&mut stderr).take(1 << 20).read_to_end(&mut text).await;
+                text
+            });
+            // Octets reçus le plus loin : avec plusieurs morceaux à la fois, yt-dlp en
+            // annonce parfois un peu moins d'une ligne à l'autre.
+            let mut furthest: Option<u64> = None;
+            let mut deadline = tokio::time::Instant::now() + stall;
+            loop {
+                tokio::select! {
+                    line = stdout.next_segment() => match line {
+                        Ok(Some(line)) => {
+                            let line = String::from_utf8_lossy(&line);
+                            if let Some(p) = parse_progress(line.trim_end_matches('\r')) {
+                                if furthest.is_none_or(|f| p.0 > f) {
+                                    furthest = Some(p.0);
+                                    deadline = tokio::time::Instant::now() + stall;
+                                }
+                                // L'estimation de yt-dlp quand la page ne donne pas la
+                                // taille du flux (HLS) : sinon ni taille ni temps restant.
+                                let current = p.1.or(stream.size);
+                                on_progress(Progress {
+                                    received: base + p.0,
+                                    total: match (others, current) {
+                                        (Some(o), Some(c)) => Some(o + c),
+                                        _ => None,
+                                    },
+                                    connections: fragments as usize,
+                                    segments: Arc::from([]),
+                                    verified: None,
+                                    uploaded: None,
+                                    upload_bps: None,
+                                    seeding: false,
+                                    merging: false,
+                                    site: None,
+                                });
+                            }
                         }
+                        _ => break,
+                    },
+                    _ = tokio::time::sleep_until(deadline) => {
+                        // Figé : l'arbre de yt-dlp est tué (fermeture de `tree`), puis
+                        // relancé, ou la tâche réessaiera plus tard.
+                        drop(tree);
+                        errors.abort();
+                        let _ = child.wait().await;
+                        if relaunches >= MAX_RELAUNCH {
+                            return Ok(Step::End(End::RetryLater {
+                                code: "NET_TIMEOUT",
+                                detail: format!(
+                                    "yt-dlp ne reçoit plus rien depuis {} s, malgré {MAX_RELAUNCH} relances",
+                                    stall.as_secs()
+                                ),
+                            }));
+                        }
+                        relaunches += 1;
+                        tracing::warn!(task = %task.id, relaunches, "yt-dlp figé : relancé");
+                        continue 'launch;
                     }
-                    _ => break,
-                },
+                    _ = wait_stop(stop) => return Ok(Step::End(End::Stopped)),
+                }
+            }
+            let exit = tokio::select! {
+                exit = super::process::wait(&mut child, tree) => exit,
                 _ = wait_stop(stop) => return Ok(Step::End(End::Stopped)),
+            };
+            let stderr = errors.await.unwrap_or_default();
+            match exit {
+                Ok(code) if code.success() => break 'launch,
+                Ok(_) => {
+                    return Ok(Step::End(failed(
+                        "EXTRACTOR_FAILED",
+                        extract::error_message(&stderr),
+                    )));
+                }
+                Err(e) => return Ok(Step::End(failed("EXTRACTOR_FAILED", e.to_string()))),
             }
-        }
-        let exit = tokio::select! {
-            exit = super::process::wait(&mut child, tree) => exit,
-            _ = wait_stop(stop) => return Ok(Step::End(End::Stopped)),
-        };
-        let stderr = errors.await.unwrap_or_default();
-        match exit {
-            Ok(code) if code.success() => {}
-            Ok(_) => {
-                return Ok(Step::End(failed(
-                    "EXTRACTOR_FAILED",
-                    extract::error_message(&stderr),
-                )));
-            }
-            Err(e) => return Ok(Step::End(failed("EXTRACTOR_FAILED", e.to_string()))),
         }
         if !path.exists() {
             return Ok(Step::End(failed(
@@ -1091,6 +1149,27 @@ async fn fragmented(
     let _ = std::fs::remove_file(part_path(&path));
     media::stream_done(conn, &task.id, stream.position, &stream.file_name, size)?;
     Ok(Step::Done(size))
+}
+
+/// Morceaux d'un flux fragmenté téléchargés à la fois, au plus et en automatique, comme les
+/// connexions d'IDM (décisions de l'utilisateur du 2026-12-08). Sur un site de cours, yt-dlp
+/// à 16 s'était figé le matin, puis est allé au bout deux fois l'après-midi, sans gain net
+/// sur 8 (SPEC §7.17) : la garde relance un yt-dlp figé.
+const MAX_FRAGMENTS: u32 = 16;
+
+/// Délai sans octet reçu au bout duquel un yt-dlp figé est relancé
+/// (`media::Options::fragment_stall` le change pour les tests).
+const FRAGMENT_STALL: Duration = Duration::from_secs(60);
+
+/// Relances d'un yt-dlp figé avant de réessayer plus tard (`NET_TIMEOUT`).
+const MAX_RELAUNCH: u32 = 3;
+
+/// Morceaux d'un flux fragmenté que yt-dlp télécharge à la fois : les connexions fixées
+/// pour la tâche, `MAX_FRAGMENTS` au plus et en automatique.
+fn fragment_count(task: &TaskRow) -> u32 {
+    task.max_connections
+        .unwrap_or(MAX_FRAGMENTS)
+        .clamp(1, MAX_FRAGMENTS)
 }
 
 /// Plus petite limite de débit de la tâche, de sa file et globale, s'il y en a une.

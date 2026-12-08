@@ -26,6 +26,9 @@ pub struct Options {
     pub sources: tools::Sources,
     /// Dossier des outils ; `None` : `tools/` à côté de la base.
     pub dir: Option<std::path::PathBuf>,
+    /// Délai sans octet reçu au bout duquel un yt-dlp figé sur un flux fragmenté est
+    /// arrêté puis relancé ; `None` : 60 s (tests : plus court).
+    pub fragment_stall: Option<std::time::Duration>,
 }
 
 /// La vidéo est prise en charge sur cette plateforme (Windows et Linux en v1).

@@ -191,7 +191,11 @@ async fn a_video_is_described_then_followed_through_its_merge() {
         ..Default::default()
     };
     let transfer = Options {
-        media: auro_engine::media::Options { sources, dir: None },
+        media: auro_engine::media::Options {
+            sources,
+            dir: None,
+            fragment_stall: None,
+        },
         ..Options::default()
     };
     let (engine, ep) = serve(dir.path(), "video", transfer).await;

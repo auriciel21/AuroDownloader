@@ -226,6 +226,7 @@ async fn real_local_videos_are_downloaded_and_merged() {
             media: crate::media::Options {
                 sources,
                 dir: Some(tools_dir),
+                fragment_stall: None,
             },
             ..crate::transfer::Options::default()
         },
@@ -382,6 +383,14 @@ fn setup(answers: &[&str], tools: bool) -> Setup {
 
 /// Un moteur dont les outils sont ceux que `tools` prépare dans un dossier de faux outils.
 fn setup_with(tools: impl FnOnce(&Path) -> crate::media::tools::Sources) -> Setup {
+    setup_stall(tools, None)
+}
+
+/// Comme [`setup_with`], avec le délai de la garde contre un yt-dlp figé.
+fn setup_stall(
+    tools: impl FnOnce(&Path) -> crate::media::tools::Sources,
+    fragment_stall: Option<Duration>,
+) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("faux");
     let sources = tools(&fake);
@@ -389,7 +398,11 @@ fn setup_with(tools: impl FnOnce(&Path) -> crate::media::tools::Sources) -> Setu
         db_path: dir.path().join("auro.db"),
         client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
         transfer: crate::transfer::Options {
-            media: crate::media::Options { sources, dir: None },
+            media: crate::media::Options {
+                sources,
+                dir: None,
+                fragment_stall,
+            },
             connections: Some(2),
             min_segment: 16 * 1024,
             ..crate::transfer::Options::default()
@@ -813,18 +826,21 @@ async fn the_page_headers_follow_a_video() {
         .unwrap_err();
     assert!(refused.to_string().contains("Authorization"), "{refused}");
 
+    // Un flux repéré, avec le titre de son onglet : il nomme le fichier, à la place du
+    // titre de yt-dlp (migration 28).
     let mut events = s.engine.subscribe();
-    let id = s
-        .engine
-        .add(AddTask {
-            headers: headers(&[]),
-            ..add_video(&s, &page)
-        })
-        .await
-        .unwrap();
+    let mut add = AddTask {
+        headers: headers(&[]),
+        ..add_video(&s, &page)
+    };
+    add.media.as_mut().unwrap().title = Some("Leçon 3 - les bases".into());
+    let id = s.engine.add(add).await.unwrap();
     let end = wait_end(&mut events, &id).await;
     let task = s.engine.get(&id).await.unwrap();
     assert_eq!(end, TaskState::Completed, "{task:?}");
+    assert_eq!(task.file_name.as_deref(), Some("Leçon 3 - les bases.mp4"));
+    assert_eq!(task.display_name, "Leçon 3 - les bases");
+    assert!(s.dest.join("Leçon 3 - les bases.mp4").exists());
 
     let requests = server.requests();
     for path in ["/v.m3u8", "/a.m4a"] {
@@ -938,7 +954,11 @@ fn engine_on(dir: &Path, sources: crate::media::tools::Sources) -> Engine {
         db_path: dir.join("auro.db"),
         client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
         transfer: crate::transfer::Options {
-            media: crate::media::Options { sources, dir: None },
+            media: crate::media::Options {
+                sources,
+                dir: None,
+                fragment_stall: None,
+            },
             connections: Some(2),
             min_segment: 16 * 1024,
             ..crate::transfer::Options::default()
@@ -1123,6 +1143,8 @@ async fn a_fragmented_stream_goes_through_ytdlp_within_the_limit() {
     let mut events = s.engine.subscribe();
     let mut add = add_video(&s, "https://exemple.org/page");
     add.speed_limit_bps = Some(1_500_000);
+    // Trois connexions : trois morceaux à la fois, la limite partagée entre eux.
+    add.max_connections = Some(3);
     let id = s.engine.add(add).await.unwrap();
     let end = wait_end(&mut events, &id).await;
     let task = s.engine.get(&id).await.unwrap();
@@ -1135,13 +1157,164 @@ async fn a_fragmented_stream_goes_through_ytdlp_within_the_limit() {
     );
     let downloads =
         std::fs::read_to_string(s._dir.path().join("faux").join("downloads.txt")).unwrap();
-    assert!(downloads.contains("--limit-rate"), "{downloads}");
     assert!(
-        downloads.contains("1500000"),
-        "la plus petite limite : {downloads}"
+        downloads.contains("--concurrent-fragments 3"),
+        "{downloads}"
+    );
+    assert!(
+        downloads.contains("--limit-rate 500000"),
+        "la plus petite limite, partagée : {downloads}"
     );
     assert!(downloads.contains("hls-1"), "{downloads}");
     assert_eq!(files_in(&s.dest).len(), 1, "{:?}", files_in(&s.dest));
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Garde (décision de l'utilisateur du 2026-12-08) : un yt-dlp qui ne reçoit plus rien est
+/// tué puis relancé, trois fois ; ensuite la tâche réessaiera plus tard (`NET_TIMEOUT`).
+/// En automatique, 16 morceaux à la fois.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_frozen_ytdlp_is_relaunched_then_retried_later() {
+    let server = site(None);
+    let fragment = crate::testing::content_range(3_000_000, 10 * 1024);
+    let answer = serde_json::json!({
+        "title": "Figée", "duration": 6.0,
+        "requested_formats": [
+            {"format_id": "hls-1", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a",
+             "protocol": "m3u8_native", "url": server.url("/v.m3u8")}
+        ]
+    })
+    .to_string();
+    // Le faux yt-dlp annonce un premier avancement, puis se tait 20 s.
+    let s = setup_stall(
+        |fake| crate::media::tools::Sources {
+            local_ytdlp: Some(crate::testing::tools::fake_ytdlp_media(
+                fake, &answer, &fragment, 20,
+            )),
+            local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(fake, "6.0")),
+            system_ffmpeg: false,
+            ..Default::default()
+        },
+        Some(Duration::from_secs(1)),
+    );
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(add_video(&s, "https://exemple.org/page"))
+        .await
+        .unwrap();
+    // Trois relances d'une seconde chacune, puis l'attente d'un nouvel essai.
+    timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Ok(Event::StateChanged { task_id, to, .. }) if task_id == id => {
+                    assert!(
+                        matches!(to, TaskState::Active | TaskState::RetryWait),
+                        "{to:?}"
+                    );
+                    if to == TaskState::RetryWait {
+                        return;
+                    }
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("moteur arrêté"),
+            }
+        }
+    })
+    .await
+    .expect("la garde n'a pas joué");
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(task.error_code.as_deref(), Some("NET_TIMEOUT"), "{task:?}");
+    // Le faux yt-dlp de Windows écrit dans la page de code de la console (« Figée »).
+    let downloads = String::from_utf8_lossy(
+        &std::fs::read(s._dir.path().join("faux").join("downloads.txt")).unwrap(),
+    )
+    .into_owned();
+    let launches: Vec<&str> = downloads.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(
+        launches.len(),
+        4,
+        "un lancement et trois relances : {downloads}"
+    );
+    assert!(
+        launches
+            .iter()
+            .all(|l| l.contains("--concurrent-fragments 16")),
+        "{downloads}"
+    );
+    // Aucun yt-dlp ne reste, et les cookies sont effacés.
+    let cookies = s._dir.path().join("tools").join("cookies");
+    assert_eq!(
+        std::fs::read_dir(&cookies).map(|d| d.count()).unwrap_or(0),
+        0
+    );
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Essai réel du 2026-12-08 : sous Windows, yt-dlp annonce le nom du fichier dans la page de
+/// code du système, pas en UTF-8. Sa sortie se lit quand même jusqu'au bout : sinon, tube
+/// plein, il se bloquait pour toujours, sans la garde.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_ytdlp_output_that_is_not_utf8_is_still_read() {
+    let server = site(None);
+    let fragment = crate::testing::content_range(3_000_000, 10 * 1024);
+    let answer = serde_json::json!({
+        "title": "Leçon", "duration": 6.0,
+        "requested_formats": [
+            {"format_id": "hls-1", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a",
+             "protocol": "m3u8_native", "url": server.url("/v.m3u8")}
+        ]
+    })
+    .to_string();
+    // « Leçon » en Windows-1252, puis bien plus que ce que tient un tube. Le flux HLS n'a
+    // pas de taille d'avance : seulement l'estimation de yt-dlp.
+    let mut noise = b"[download] Destination: Le\xe7on.mp4\nAURO 10 NA 10240\n".to_vec();
+    for _ in 0..20_000 {
+        noise.extend_from_slice(b"[hlsnative] morceau suivant\r\n");
+    }
+    let s = setup_with(|fake| crate::media::tools::Sources {
+        local_ytdlp: Some(crate::testing::tools::fake_ytdlp_noisy(
+            fake, &answer, &fragment, &noise,
+        )),
+        local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(fake, "6.0")),
+        system_ffmpeg: false,
+        ..Default::default()
+    });
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(add_video(&s, "https://exemple.org/page"))
+        .await
+        .unwrap();
+    // Taille et temps restant : le total annoncé reprend l'estimation.
+    let mut estimated = false;
+    let end = timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Ok(Event::Progress {
+                    task_id, progress, ..
+                }) if task_id == id => {
+                    estimated |= progress.received == 10 && progress.total == Some(10240);
+                }
+                Ok(Event::StateChanged { task_id, to, .. })
+                    if task_id == id && matches!(to, TaskState::Completed | TaskState::Failed) =>
+                {
+                    return to;
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("moteur arrêté"),
+            }
+        }
+    })
+    .await
+    .expect("la vidéo ne finit pas");
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+    assert!(estimated, "aucun total estimé");
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        fragment
+    );
     crate::testing::stop(&s.engine).await;
 }
 
@@ -1365,6 +1538,7 @@ async fn real_free_videos_are_downloaded_to_the_end() {
             media: crate::media::Options {
                 sources,
                 dir: Some(tools_dir),
+                fragment_stall: None,
             },
             ..crate::transfer::Options::default()
         },

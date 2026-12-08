@@ -1133,7 +1133,8 @@
               }
             },
             "title": {
-              "type": "string"
+              "type": "string",
+              "description": "Nom d'affichage dès l'ajout ; depuis la 0.2.2, aussi nom du fichier, à la place du titre de yt-dlp (titre de l'onglet pour un flux repéré)."
             }
           },
           "required": [

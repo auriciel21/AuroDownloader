@@ -165,6 +165,11 @@ téléchargement.
   `0600`, effacé après chaque lancement, jamais en argument ; `complete` pour les requêtes du
   moteur), `media::hls` (liste HLS lue par le moteur : flux chiffré refusé partout,
   `hls::ENCRYPTED`, `drm` de `media.probe`) ; `extract::Page`, `run::refuse_encrypted`.
+  Après l'essai réel du 2026-12-08 : titre donné à l'ajout qui nomme le fichier
+  (`media_jobs.title`, migration 28), morceaux HLS simultanés (`run::fragment_count`,
+  `--concurrent-fragments`, 16 au plus, limite de débit partagée), garde contre un yt-dlp
+  figé (60 s sans octet, 3 relances, puis `NET_TIMEOUT` ; `media::Options::fragment_stall`) ;
+  sortie de yt-dlp lue en octets (page de code de Windows, `testing::tools::fake_ytdlp_noisy`).
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un
   miroir, état, refus, échecs) ; `task.addSource`. Répartition dans `transfer::pool` :

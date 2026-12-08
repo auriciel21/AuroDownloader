@@ -162,6 +162,7 @@ fn main() -> Result<()> {
                 ..media::tools::Sources::default()
             },
             dir: None,
+            fragment_stall: None,
         },
         _ => media::Options::default(),
     };

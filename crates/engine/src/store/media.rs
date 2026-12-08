@@ -14,6 +14,9 @@ pub struct NewMedia<'a> {
     pub display_name: &'a str,
     pub dest_dir: &'a str,
     pub speed_limit_bps: Option<u64>,
+    /// Connexions demandées : morceaux d'un flux fragmenté téléchargés à la fois (`None` :
+    /// automatique).
+    pub max_connections: Option<u32>,
     pub idempotency_key: Option<&'a str>,
     /// Sélecteur de formats de yt-dlp (`bv*+ba/b` par défaut).
     pub format: &'a str,
@@ -21,6 +24,9 @@ pub struct NewMedia<'a> {
     pub container: Option<&'a str>,
     /// Langues des sous-titres demandés.
     pub subtitles: &'a [String],
+    /// Titre donné à l'ajout, qui nommera le fichier (migration 28) ; `None` : celui de
+    /// yt-dlp.
+    pub title: Option<&'a str>,
     /// Ajoutée par une connexion à jeton : réseau public seulement (SPEC §7.19), flux
     /// internes compris.
     pub public_only: bool,
@@ -44,10 +50,11 @@ pub fn create_media_task(
         .transpose()?;
     tx.execute(
         "INSERT INTO tasks (id, queue_id, kind, state, position, display_name, dest_dir,
-                            speed_limit_bps, idempotency_key, created_at, updated_at, public_only)
+                            speed_limit_bps, idempotency_key, created_at, updated_at, public_only,
+                            max_connections)
          VALUES (?1, ?2, 'media', 'queued',
                  (SELECT COALESCE(MAX(position), -1) + 1 FROM tasks WHERE queue_id = ?2),
-                 ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
+                 ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
         params![
             task_id,
             new.queue_id,
@@ -56,7 +63,8 @@ pub fn create_media_task(
             limit,
             new.idempotency_key,
             now,
-            new.public_only
+            new.public_only,
+            new.max_connections
         ],
     )?;
     tx.execute(
@@ -66,9 +74,16 @@ pub fn create_media_task(
     let subtitles = serde_json::Value::from(new.subtitles.to_vec()).to_string();
     tx.execute(
         "INSERT INTO media_jobs (task_id, page_url, format_selector, merge_container,
-                                 subtitles_json)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![task_id, new.page_url, new.format, new.container, subtitles],
+                                 subtitles_json, title)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            task_id,
+            new.page_url,
+            new.format,
+            new.container,
+            subtitles,
+            new.title
+        ],
     )?;
     super::headers::insert(&tx, &task_id, new.headers)?;
     super::tasks::apply_start(&tx, &task_id, start)?;
@@ -84,12 +99,14 @@ pub struct MediaJob {
     /// Conteneur demandé, ou retenu à la résolution.
     pub container: Option<String>,
     pub subtitles: Vec<String>,
+    /// Titre donné à l'ajout (migration 28), qui nomme le fichier.
+    pub title: Option<String>,
 }
 
 pub fn load_job(conn: &Connection, task_id: &str) -> Result<MediaJob, StoreError> {
     let row = conn
         .query_row(
-            "SELECT page_url, format_selector, merge_container, subtitles_json
+            "SELECT page_url, format_selector, merge_container, subtitles_json, title
              FROM media_jobs WHERE task_id = ?1",
             [task_id],
             |r| {
@@ -98,6 +115,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<MediaJob, StoreError
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<String>>(2)?,
                     r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             },
         )
@@ -112,6 +130,7 @@ pub fn load_job(conn: &Connection, task_id: &str) -> Result<MediaJob, StoreError
         format: row.1,
         container: row.2,
         subtitles,
+        title: row.4,
     })
 }
 

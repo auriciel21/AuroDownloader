@@ -4513,12 +4513,16 @@ impl Scheduler {
             ));
         }
         let (dest_dir, queue_id) = self.destination(task.dest_dir, task.queue_id, task.remote)?;
-        let display_name = request
+        // Le titre donné nomme aussi le fichier (migration 28) : celui de l'onglet pour un
+        // flux repéré par l'extension, que yt-dlp ne connaît que par sa liste.
+        let title = request
             .title
             .as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
-            .map(|t| t.chars().take(200).collect::<String>())
+            .map(|t| t.chars().take(200).collect::<String>());
+        let display_name = title
+            .clone()
             .unwrap_or_else(|| transfer::display_name_for(&request.page_url));
         // Les secrets d'abord, leurs références ensuite (SPEC §5.1).
         let headers = self.store_secrets(task.headers.clone())?;
@@ -4530,10 +4534,12 @@ impl Scheduler {
                 display_name: &display_name,
                 dest_dir: &dest_dir,
                 speed_limit_bps: task.speed_limit_bps,
+                max_connections: task.max_connections,
                 idempotency_key: task.idempotency_key.as_deref(),
                 format,
                 container: request.container.as_deref(),
                 subtitles: &request.subtitles,
+                title: title.as_deref(),
                 public_only: task.public_only,
                 headers: &headers,
             },

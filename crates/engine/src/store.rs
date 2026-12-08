@@ -221,6 +221,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0027_feeds.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 28,
+        name: "media_title",
+        sql: include_str!("../migrations/0028_media_title.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
