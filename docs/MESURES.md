@@ -904,3 +904,28 @@ Correctif : file d'écriture (SPEC §7.5, 64 Mio au plus par fichier), mesure al
 - Deux passages sur quatorze se sont arrêtés à la fin sur une connexion muette 30 s
   (`NET_TIMEOUT`), quelle que soit la variante : toute l'exécution s'arrête alors (règle
   d'une source unique, SPEC §7.7). Traité à part.
+
+Banc face à aria2 après la file d'écriture et la réouverture des connexions (b0b9357,
+Windows 11, 512 Mio, médiane de 5, même poste que le 2026-12-05) :
+
+| Scénario | Outil | Débit (Mio/s) | Débit auro / aria2 | Processus et vidage, auro / aria2 (porte) | Cœur à 1 Gbit/s | Débit le 2026-12-05 | Cœur le 2026-12-05 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| local, sans bridage | auro -c 4 | 184,8 | 3,22 | 0,62 | 45,1 % | 136,5 | 35,3 % |
+| local, sans bridage | aria2c -x 4 | 57,5 | | | 72,5 % | 87,3 | 70,1 % |
+| local HTTPS, sans bridage | auro -c 4 | 185,5 | 2,54 | 0,75 | 64,6 % | 112,0 | 55,7 % |
+| local HTTPS, sans bridage | aria2c -x 4 | 73,0 | | | 86,2 % | 78,9 | 83,9 % |
+| local, 8 Mio/s par connexion | auro -c 16 | 105,4 | 1,34 | 0,64 | 32,9 % | 96,1 | 29,4 % |
+| local, 8 Mio/s par connexion | auro (automatique) | 69,8 | 0,89 | 0,78 | 39,8 % | 69,1 | 29,7 % |
+| local, 8 Mio/s par connexion | aria2c -x 16 | 78,5 | | | 51,3 % | 77,3 | 52,7 % |
+| local HTTPS, 8 Mio/s par connexion | auro -c 16 | 99,7 | 1,29 | 0,81 | 56,4 % | 90,7 | 53,0 % |
+| local HTTPS, 8 Mio/s par connexion | auro (automatique) | 67,0 | 0,87 | 0,91 | 63,0 % | 66,1 | 55,8 % |
+| local HTTPS, 8 Mio/s par connexion | aria2c -x 16 | 77,0 | | | 69,4 % | 78,9 | 69,5 % |
+
+**Lecture :**
+- Porte de N-01 tenue partout (0,62 à 0,91). Débit en local : +35 % en HTTP, +66 % en
+  HTTPS sans bridage, +10 % bridé ; l'écriture ne retient plus la lecture.
+- Processeur par octet un peu plus haut qu'au 2026-12-05 (35 à 45 % d'un cœur à 1 Gbit/s
+  en HTTP sans bridage, 29 à 33 % bridé) : passage d'un fil à l'autre et un tampon neuf par
+  écriture. Le bruit d'un poste ouvert est du même ordre ; à revoir si une campagne le
+  confirme (réemploi des tampons).
+- Mode automatique : 0,87 et 0,89 face à `aria2c -x 16`, comme avant (hors de la porte).
