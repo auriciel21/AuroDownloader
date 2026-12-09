@@ -122,6 +122,9 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_Security_Credentials",
     # Espace libre d'un volume (`io::free_space`).
     "Win32_Storage_FileSystem",
+    # `.part` déclarés creux (`io::sparse`) : FSCTL_SET_SPARSE par DeviceIoControl.
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
     # Arbre des processus de la vidéo, tué avec son Job Object (`media::process`) ; lancé
     # suspendu, puis son fil relancé une fois adopté.
     "Win32_System_JobObjects",

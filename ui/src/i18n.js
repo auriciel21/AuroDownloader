@@ -105,8 +105,8 @@ export const EN = {
   "Déplacement du fichier…": "Moving the file…",
   // Réservation de la place (F-10).
   "Réserver la place de chaque fichier dès le départ": "Reserve each file's space from the start",
-  "Un disque trop petit se voit avant le téléchargement, et le fichier se fragmente moins. Sans effet sur les clés et disques en FAT ou exFAT.":
-    "A disk that is too small shows before the download, and the file is less fragmented. No effect on FAT or exFAT drives.",
+  "Linux seulement : un disque trop petit se voit avant le téléchargement, et le fichier se fragmente moins. Sous Windows, la place se prend au fil du téléchargement, qui commence ainsi tout de suite.":
+    "Linux only: a disk that is too small shows before the download, and the file is less fragmented. On Windows, the space is taken as the download goes, so it starts at once.",
   "Place réservée dès le départ": "Space reserved from the start",
   "Place prise au fil du téléchargement": "Space taken as the download goes",
   // Historique (F-35).

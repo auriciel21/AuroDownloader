@@ -38,7 +38,7 @@ mod bounded;
 pub mod checksum;
 mod space;
 pub use bounded::{BoundedReadError, read_bounded};
-pub use space::{free_space, preallocate, space_needed};
+pub use space::{free_space, preallocate, space_needed, sparse};
 
 /// Taille par défaut du tampon d'un écrivain : 256 Kio (SPEC §7.10).
 pub const DEFAULT_WRITE_BUFFER: usize = 256 * 1024;
@@ -326,6 +326,9 @@ impl PartFile {
             .create_new(true)
             .open(&part)
             .map_err(file_error(&part))?;
+        // Segments écrits dans le désordre : sans cela, NTFS remplirait de zéros tout ce
+        // qui précède le plus lointain avant de l'écrire (SPEC §7.6 bis).
+        sparse(&file);
         // L'entrée du dossier doit survivre à un arrêt brutal, sinon les compteurs
         // enregistrés ensuite décriraient un fichier disparu.
         sync_parent_dir(&part)?;
@@ -340,6 +343,8 @@ impl PartFile {
             .write(true)
             .open(&part)
             .map_err(file_error(&part))?;
+        // Aussi un `.part` d'une version précédente, réservé sans être creux.
+        sparse(&file);
         Ok(Self::from_parts(file, part, dest))
     }
 
@@ -1028,6 +1033,31 @@ mod tests {
         assert_eq!(w.finish().unwrap().written(), 100);
         part.finish().unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), pattern(0, 100));
+    }
+
+    /// SPEC §7.6 bis : sous Windows, un `.part` créé, et un `.part` d'avant rouvert, sont
+    /// creux ; le fichier fini garde ses octets.
+    #[cfg(windows)]
+    #[test]
+    fn part_files_are_sparse_on_windows() {
+        use std::os::windows::fs::MetadataExt;
+        const SPARSE: u32 = 0x200; // FILE_ATTRIBUTE_SPARSE_FILE
+        let is_sparse = |p: &Path| std::fs::metadata(p).unwrap().file_attributes() & SPARSE != 0;
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dest_in(&dir);
+        let part = PartFile::create(&dest).unwrap();
+        assert!(is_sparse(part.path()), "`.part` créé creux");
+        drop(part);
+        let old = dir.path().join("ancien.bin");
+        std::fs::write(part_path(&old), pattern(0, 100)).unwrap();
+        assert!(!is_sparse(&part_path(&old)));
+        let part = PartFile::open(&old).unwrap();
+        assert!(
+            is_sparse(part.path()),
+            "`.part` d'avant rendu creux à la reprise"
+        );
+        part.finish().unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), pattern(0, 100));
     }
 
     #[test]

@@ -28,8 +28,9 @@ to the next.
 
 - **Folder for new downloads**, when none is chosen (extension, copied links, remote
   interface).
-- **Reserve each file's space from the start**: a full disk shows at once, and the file is less
-  fragmented.
+- **Reserve each file's space from the start** (Linux only): a full disk shows at once, and the
+  file is less fragmented. On Windows, the space is taken as the download goes, so it starts
+  at once, even for a very large file.
 - **Look for the checksum next to the file (SHA256SUMS, .sha256…)**: when you give none,
   AuroDownloader looks for the checksum published next to the file, and checks it.
 

@@ -170,7 +170,13 @@ fn open(path: &Path, create: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true);
     match options.open(&part) {
-        Ok(f) => return Ok(f),
+        Ok(f) => {
+            // Morceaux écrits dans le désordre : creux sous Windows, sinon NTFS remplirait de
+            // zéros tout ce qui précède le plus lointain (SPEC §7.6 bis). Aussi un `.part`
+            // d'une version précédente.
+            crate::io::sparse(&f);
+            return Ok(f);
+        }
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         Err(_) => {}
     }
@@ -182,7 +188,9 @@ fn open(path: &Path, create: bool) -> io::Result<File> {
     if let Some(dir) = part.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    options.create(true).truncate(false).open(&part)
+    let file = options.create(true).truncate(false).open(&part)?;
+    crate::io::sparse(&file);
+    Ok(file)
 }
 
 impl TorrentStorage for Storage {
@@ -223,7 +231,7 @@ impl TorrentStorage for Storage {
     }
 
     /// Appelé au démarrage pour chaque fichier choisi : le `.part` prend sa taille finale,
-    /// comme la réservation de la place (F-10).
+    /// comme la réservation de la place (F-10) ; creux sous Windows, il n'y réserve rien.
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()> {
         let file = match self.file(file_id, true) {
             Ok(Some(file)) => file,

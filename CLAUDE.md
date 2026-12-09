@@ -135,8 +135,11 @@ téléchargement.
   `model.js` ; `fillRunSchedule`, `readRunSchedule` de `main.js`, préfixes `l-p` et `fd`),
   `feedParams`, `feedFields`, `feedPass`, case `l-p-new-only`, bouton `l-watch`
   (« Surveiller cette page… »).
-  Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, NTFS et
-  ReFS), réglage `downloads.preallocate`, vrai par défaut.
+  Réservation de la place (F-10, 2026-11-08) : `io::preallocate` (`fallocate`, Linux et
+  Android seulement), réglage `downloads.preallocate`, vrai par défaut. Sous Windows, `.part`
+  creux à chaque ouverture (`io::sparse`, aussi `torrent::storage`, 2026-12-09) : sinon NTFS
+  écrit des zéros jusqu'à toute écriture lointaine ; place occupée par `io::space::allocated`
+  (`GetCompressedFileSizeW`).
   Torrent (SPEC 7.16, phase 5, 2026-11-09) : `torrent` (librqbit derrière ce seul module :
   session partagée créée au premier torrent, `torrent::storage` écrit dans les `.part`,
   revérification des morceaux à chaque démarrage, vidage puis renommage à la fin ; tests

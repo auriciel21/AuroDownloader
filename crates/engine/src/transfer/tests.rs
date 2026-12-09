@@ -1267,7 +1267,12 @@ mod limits_and_space {
             assert_eq!(case.run_opts(&opts, stop).await, Outcome::Paused);
             drop(stop_tx);
             let len = std::fs::metadata(case.part("reserve.bin")).unwrap().len();
-            let expected = if preallocate { SIZE as u64 } else { 0 };
+            // Rien de réservé sous Windows, où les `.part` sont creux (SPEC §7.6 bis).
+            let expected = if preallocate && !cfg!(windows) {
+                SIZE as u64
+            } else {
+                0
+            };
             assert_eq!(len, expected, "réservation {preallocate}");
             requeue(&mut case.conn, &case.task_id).unwrap();
             let outcome = case.run_opts(&opts, no_stop()).await;

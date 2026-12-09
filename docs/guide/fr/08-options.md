@@ -30,8 +30,9 @@ rubrique à l'autre.
 
 - **Dossier des nouveaux téléchargements**, quand aucun n'est choisi (extension, liens
   copiés, interface distante).
-- **Réserver la place de chaque fichier dès le départ** : le disque plein se voit tout de
-  suite, et le fichier est moins morcelé.
+- **Réserver la place de chaque fichier dès le départ** (Linux seulement) : le disque plein
+  se voit tout de suite, et le fichier est moins morcelé. Sous Windows, la place se prend au
+  fil du téléchargement, qui commence ainsi tout de suite, même pour un très gros fichier.
 - **Chercher l'empreinte à côté du fichier (SHA256SUMS, .sha256…)** : quand vous n'en donnez
   pas, AuroDownloader cherche l'empreinte publiée à côté du fichier, et la vérifie.
 

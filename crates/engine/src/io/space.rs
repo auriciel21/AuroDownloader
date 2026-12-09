@@ -54,20 +54,90 @@ pub fn free_space(_dir: &Path) -> io::Result<u64> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
-/// Octets qu'un fichier occupe vraiment : sous Unix ses blocs, car un fichier creux occupe
-/// moins que sa longueur ; ailleurs sa longueur (NTFS alloue toute la longueur d'un
-/// fichier qui n'est pas déclaré creux).
+/// Octets qu'un fichier occupe vraiment, car un fichier creux occupe moins que sa
+/// longueur : sous Unix ses blocs ; sous Windows ce que rend `GetCompressedFileSizeW`, les
+/// clusters attribués d'un fichier creux (les `.part` le sont, [`sparse`]) et la longueur
+/// des autres ; ailleurs sa longueur.
+#[cfg(unix)]
 pub fn allocated(path: &Path) -> io::Result<u64> {
-    let meta = std::fs::metadata(path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        Ok(meta.blocks().saturating_mul(512))
+    use std::os::unix::fs::MetadataExt;
+    Ok(std::fs::metadata(path)?.blocks().saturating_mul(512))
+}
+
+/// Octets qu'un fichier occupe vraiment, car un fichier creux occupe moins que sa
+/// longueur : sous Unix ses blocs ; sous Windows ce que rend `GetCompressedFileSizeW`, les
+/// clusters attribués d'un fichier creux (les `.part` le sont, [`sparse`]) et la longueur
+/// des autres ; ailleurs sa longueur.
+#[cfg(windows)]
+pub fn allocated(path: &Path) -> io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{GetLastError, NO_ERROR, SetLastError};
+    use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, INVALID_FILE_SIZE};
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut high = 0u32;
+    // SAFETY : chemin terminé par un zéro et sortie valides pendant l'appel. L'erreur est
+    // remise à zéro avant : une partie basse égale à INVALID_FILE_SIZE peut être une
+    // taille, que seul GetLastError distingue d'un échec.
+    let low = unsafe {
+        SetLastError(NO_ERROR);
+        GetCompressedFileSizeW(wide.as_ptr(), &mut high)
+    };
+    // SAFETY : aucun argument.
+    if low == INVALID_FILE_SIZE && unsafe { GetLastError() } != NO_ERROR {
+        return Err(io::Error::last_os_error());
     }
-    #[cfg(not(unix))]
-    {
-        Ok(meta.len())
+    Ok((u64::from(high) << 32) | u64::from(low))
+}
+
+/// Octets qu'un fichier occupe vraiment : ici, sa longueur.
+#[cfg(not(any(unix, windows)))]
+pub fn allocated(path: &Path) -> io::Result<u64> {
+    Ok(std::fs::metadata(path)?.len())
+}
+
+/// Déclare `file` creux (Windows, volumes NTFS et ReFS) : une écriture loin dans le fichier
+/// n'oblige plus NTFS à remplir d'abord de zéros, d'une seule traite, tout ce qui la
+/// précède encore vide. Sans cela, le segment le plus loin d'un fichier de 30 Gio attendait
+/// plus de 2 minutes, et tous les autres avec lui, pendant que 30 Gio de zéros s'écrivaient
+/// sur le disque (mesure du 2026-12-09 : 35 s pour 8 Gio sur un SSD SATA). Les octets déjà
+/// écrits ne changent pas ; des clusters attribués mais jamais écrits sont rendus.
+///
+/// À faire à l'ouverture d'un `.part` écrit dans le désordre (segments, torrents). Renvoie
+/// `false` sans effet ailleurs, sur un autre système de fichiers, ou si le système refuse :
+/// rien n'en dépend, seulement le temps des écritures lointaines.
+#[cfg(windows)]
+pub fn sparse(file: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+
+    if !matches!(file_system(file).as_deref(), Ok("NTFS" | "ReFS")) {
+        return false;
     }
+    let mut returned = 0u32;
+    // SAFETY : poignée ouverte en écriture pendant l'appel ; sans tampon d'entrée, le
+    // fichier est déclaré creux ; ni tampon de sortie ni opération asynchrone.
+    let ok = unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    ok != 0
+}
+
+/// Déclare `file` creux : sans objet hors de Windows (`fallocate` n'écrit pas de zéros, et
+/// une écriture lointaine n'en fait pas écrire), `false`.
+#[cfg(not(windows))]
+pub fn sparse(_file: &std::fs::File) -> bool {
+    false
 }
 
 /// Réserve sur le disque la place d'un fichier de `len` octets (F-10, SPEC §7.6 bis) : sa
@@ -76,18 +146,20 @@ pub fn allocated(path: &Path) -> io::Result<u64> {
 /// de fichiers ne sait pas réserver vite : la place se prendra à l'écriture, comme avant.
 ///
 /// Linux : `fallocate`, sans repli (`posix_fallocate` écrirait des zéros, très lent sur un
-/// gros fichier). Windows : seulement NTFS et ReFS, où l'allongement réserve les
-/// clusters ; FAT et exFAT pourraient remplir de zéros. Ailleurs : rien.
+/// gros fichier). Windows : rien depuis le 2026-12-09. NTFS réserve bien les clusters d'un
+/// fichier allongé, mais une écriture loin dans le fichier y fait ensuite écrire des zéros
+/// jusqu'à elle, pendant des minutes sur un gros fichier ; les `.part` y sont creux à la
+/// place ([`sparse`]). Ailleurs : rien.
 pub fn preallocate(file: &std::fs::File, len: u64) -> io::Result<bool> {
-    if file.metadata()?.len() >= len && allocated_of(file)? >= len {
-        return Ok(true);
-    }
     reserve(file, len)
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn reserve(file: &std::fs::File, len: u64) -> io::Result<bool> {
     use std::os::fd::AsRawFd;
+    if file.metadata()?.len() >= len && allocated_of(file)? >= len {
+        return Ok(true);
+    }
     let len =
         libc::off_t::try_from(len).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     loop {
@@ -104,16 +176,7 @@ fn reserve(file: &std::fs::File, len: u64) -> io::Result<bool> {
     }
 }
 
-#[cfg(windows)]
-fn reserve(file: &std::fs::File, len: u64) -> io::Result<bool> {
-    if !matches!(file_system(file)?.as_str(), "NTFS" | "ReFS") {
-        return Ok(false);
-    }
-    file.set_len(len)?;
-    Ok(true)
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn reserve(_file: &std::fs::File, _len: u64) -> io::Result<bool> {
     Ok(false)
 }
@@ -146,17 +209,10 @@ fn file_system(file: &std::fs::File) -> io::Result<String> {
 }
 
 /// [`allocated`] d'un fichier ouvert.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn allocated_of(file: &std::fs::File) -> io::Result<u64> {
-    let meta = file.metadata()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        Ok(meta.blocks().saturating_mul(512))
-    }
-    #[cfg(not(unix))]
-    {
-        Ok(meta.len())
-    }
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.blocks().saturating_mul(512))
 }
 
 /// Place qu'il reste à prendre sur le disque pour finir un fichier de `total` octets,
@@ -199,9 +255,14 @@ mod tests {
             .unwrap();
         let len = 4 << 20;
         let reserved = preallocate(&file, len).unwrap();
-        // Les dossiers temporaires des postes d'essai sont en NTFS et ext4 : réservé.
-        if cfg!(any(target_os = "linux", windows)) {
+        // Les dossiers temporaires des postes d'essai sont en ext4 : réservé. Sous Windows,
+        // jamais (les `.part` y sont creux).
+        if cfg!(target_os = "linux") {
             assert!(reserved, "réservation attendue sur ce système");
+        }
+        if cfg!(windows) {
+            assert!(!reserved, "rien à réserver sous Windows");
+            assert_eq!(std::fs::metadata(&part).unwrap().len(), 5);
         }
         if reserved {
             assert_eq!(std::fs::metadata(&part).unwrap().len(), len);
@@ -214,5 +275,43 @@ mod tests {
         let bytes = std::fs::read(&part).unwrap();
         assert_eq!(&bytes[..5], b"debut");
         assert!(bytes[5..].iter().all(|&b| b == 0));
+    }
+
+    /// Un `.part` creux (Windows, NTFS) : une écriture lointaine ne prend que sa place, sans
+    /// zéros écrits devant elle, et la place qu'il reste à prendre se compte juste.
+    #[cfg(windows)]
+    #[test]
+    fn a_sparse_part_takes_only_the_space_written() {
+        use std::os::windows::fs::FileExt;
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("h.part");
+        std::fs::write(&part, b"debut").unwrap();
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&part)
+            .unwrap();
+        // Les dossiers temporaires des postes d'essai et de la CI sont en NTFS.
+        assert!(sparse(&file), "fichier creux attendu sur ce système");
+        assert!(sparse(&file), "deux fois sans dommage");
+        let far = 64u64 << 20;
+        file.seek_write(b"fin", far).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        let used = allocated(&part).unwrap();
+        assert!(used < 4 << 20, "{used} octets occupés : zéros écrits ?");
+        let total = far + 3;
+        assert_eq!(space_needed(&part, total), total - used);
+        let bytes = std::fs::read(&part).unwrap();
+        assert_eq!(bytes.len() as u64, total);
+        assert_eq!(&bytes[..5], b"debut");
+        assert_eq!(&bytes[far as usize..], b"fin");
+        assert!(bytes[5..far as usize].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn a_missing_file_occupies_nothing_known() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(allocated(&dir.path().join("absent")).is_err());
     }
 }
