@@ -929,3 +929,37 @@ Windows 11, 512 Mio, médiane de 5, même poste que le 2026-12-05) :
   écriture. Le bruit d'un poste ouvert est du même ordre ; à revoir si une campagne le
   confirme (réemploi des tampons).
 - Mode automatique : 0,87 et 0,89 face à `aria2c -x 16`, comme avant (hors de la porte).
+
+## 2026-12-09 (suite) : l'écart restant face à IDM venait de la route IPv6
+
+Même poste, même serveur et même fichier (5 355 Mio) que la section « débit réel face à
+IDM » du même jour. Chaque passage est relevé seconde par seconde en lecture seule :
+octets reçus par la carte réseau, connexions TCP établies du processus et leur famille
+d'adresse, segments TCP reçus par le système (IPv4 et IPv6). Rien d'autre n'utilisait le
+réseau.
+
+**Mise au point.** Les 105 Mio/s d'IDM notés plus haut sont sa vitesse instantanée : ses
+« Mo » sont bien des Mio (la somme de ses 16 connexions fait le fichier), mais sa moyenne
+affichée à la fin est de 89 Mio/s. L'écart de 18 % noté plus haut est donc faux :
+l'écart réel était de 4 à 6 %.
+
+| Passage | Durée (s) | Débit (Mio/s) | Reçu par la carte (Mio) | Surplus | Octets par segment TCP |
+| --- | --- | --- | --- | --- | --- |
+| Auro (file d'écriture), IPv6 | 62,9 à 65,8 | 81,3 à 85,1 | 5 912 à 5 934 | 10,4 à 10,8 % | environ 1 160 |
+| Auro forcé en IPv4 (essai jetable) | 60,0 | 89,3 | 5 523 | 3,1 % | 1 502 |
+| IDM, 16 connexions (IPv4) | 59,4 à 59,6 (du premier octet) | 89 (affiché à la fin) | 5 531 à 5 539 | 3,3 à 3,4 % | |
+
+Durée et débit d'Auro de bout en bout, lancement compris ; IDM, du premier octet à la fin
+de la réception. Débit de la carte en plein téléchargement : 94 à 98 Mio/s pour chacun.
+
+**Lecture :**
+- Auro ne lit presque rien pour rien : une version jetable qui compte a lu 5 614 872 481
+  octets pour 5 614 669 824 gardés (36 requêtes : 16 au départ, 20 coupes en fin de
+  téléchargement, 16 réponses abandonnées que la bibliothèque HTTP ferme sans les lire).
+  En local (banc bridé à 8 Mio/s par connexion, 16 connexions), rien de lu pour rien.
+- Le surplus venait des paquets : Auro passait par IPv6, comme les navigateurs, et la route
+  IPv6 de ce poste vers ce serveur porte de plus petits segments, d'où plus d'en-têtes pour
+  le même fichier. Forcé en IPv4, Auro fait jeu égal avec IDM.
+- Correctif (décision de l'utilisateur, SPEC §7.1) : IPv4 d'abord, IPv6 en secours, pour
+  HTTP, FTP et SFTP. Un seul serveur mesuré : on ne sait pas si toute la route IPv6 du
+  fournisseur est en cause.

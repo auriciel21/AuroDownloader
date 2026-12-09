@@ -1050,3 +1050,71 @@ fn a_password_in_an_address_is_refused_unless_taken_out() {
     assert!(parse_url(&clean).is_ok());
     assert_eq!(basic_header("moi", "s@cret"), "Basic bW9pOnNAY3JldA==");
 }
+
+/// Répond à toute requête par une préparation réussie, et signale chaque requête reçue.
+fn prepared_answers(listener: TcpListener) -> std::sync::mpsc::Receiver<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let _ = tx.send(());
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                b"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: 10\r\n\
+                  ETag: \"v\"\r\nConnection: close\r\n\r\n",
+            );
+        }
+    });
+    rx
+}
+
+/// `localhost` donne-t-il une adresse de chaque famille ? Sinon, l'ordre est sans objet.
+async fn localhost_has_both_families() -> bool {
+    let found: Vec<std::net::SocketAddr> = tokio::net::lookup_host(("localhost", 0))
+        .await
+        .map(Iterator::collect)
+        .unwrap_or_default();
+    found.iter().any(std::net::SocketAddr::is_ipv4)
+        && found.iter().any(std::net::SocketAddr::is_ipv6)
+}
+
+/// SPEC §7.1 (décision du 2026-12-09) : IPv4 d'abord, même quand le système donne l'IPv6
+/// en premier.
+#[tokio::test]
+async fn ipv4_is_tried_before_ipv6() {
+    if !localhost_has_both_families().await {
+        eprintln!("localhost sans IPv4 ou sans IPv6 : test sauté");
+        return;
+    }
+    let v4 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = v4.local_addr().unwrap().port();
+    let Ok(v6) = TcpListener::bind(("::1", port)) else {
+        eprintln!("port pris en IPv6 : test sauté");
+        return;
+    };
+    let (got4, got6) = (prepared_answers(v4), prepared_answers(v6));
+    let url = format!("http://localhost:{port}/f.bin");
+    client().probe(&url, &[]).await.unwrap();
+    assert!(got4.try_recv().is_ok(), "rien reçu en IPv4");
+    assert!(got6.try_recv().is_err(), "requête partie en IPv6");
+}
+
+/// Un serveur joignable seulement en IPv6 l'est encore : l'IPv4 refusée, l'IPv6 suit.
+#[tokio::test]
+async fn an_ipv6_only_server_is_reached_over_http() {
+    if !localhost_has_both_families().await {
+        eprintln!("localhost sans IPv4 ou sans IPv6 : test sauté");
+        return;
+    }
+    let Ok(v6) = TcpListener::bind("[::1]:0") else {
+        eprintln!("pas d'IPv6 sur la boucle locale : test sauté");
+        return;
+    };
+    let port = v6.local_addr().unwrap().port();
+    let got6 = prepared_answers(v6);
+    let url = format!("http://localhost:{port}/f.bin");
+    client().probe(&url, &[]).await.unwrap();
+    assert!(got6.try_recv().is_ok(), "rien reçu en IPv6");
+}

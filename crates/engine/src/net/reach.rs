@@ -217,14 +217,32 @@ impl Resolve for PublicResolver {
         Box::pin(async move {
             let found: Vec<SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let public: Vec<SocketAddr> = found
+            let mut public: Vec<SocketAddr> = found
                 .into_iter()
                 .filter(|addr| is_public(addr.ip()))
                 .collect();
             if public.is_empty() {
                 return Err(Box::new(Forbidden) as Box<dyn Error + Send + Sync>);
             }
+            super::dial::ipv4_first(&mut public);
             Ok(Box::new(public.into_iter()) as Addrs)
+        })
+    }
+}
+
+/// Résolveur des clients ordinaires : celui du système, adresses IPv4 d'abord
+/// ([`super::dial::ipv4_first`], SPEC §7.1).
+#[derive(Debug, Default)]
+pub(crate) struct SystemResolver;
+
+impl Resolve for SystemResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let mut found: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            super::dial::ipv4_first(&mut found);
+            Ok(Box::new(found.into_iter()) as Addrs)
         })
     }
 }

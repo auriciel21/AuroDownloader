@@ -682,12 +682,15 @@ impl Client {
             // tâche (page d'origine) reste, comme dans un navigateur.
             .referer(false)
             .tls_certs_merge(roots.to_vec());
-        if public_only {
+        builder = if public_only {
             // Résolution filtrée (SPEC §7.19) ; un proxy HTTP, qui résoudrait les noms à sa
             // place, n'est pas suivi : seul un SOCKS5 l'est, avec l'adresse résolue ici
             // (`proxy::route`).
-            builder = builder.dns_resolver(Arc::new(reach::PublicResolver));
-        }
+            builder.dns_resolver(Arc::new(reach::PublicResolver))
+        } else {
+            // IPv4 d'abord, IPv6 en secours (SPEC §7.1).
+            builder.dns_resolver(Arc::new(reach::SystemResolver))
+        };
         let builder = proxy::apply(builder, proxy, public_only).map_err(NetError::Proxy)?;
         builder.build().map_err(NetError::from_reqwest)
     }

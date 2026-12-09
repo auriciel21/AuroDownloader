@@ -33,6 +33,17 @@ pub(crate) async fn within<T>(
         .map_err(|_| NetError::ReadTimeout(limit))?
 }
 
+/// IPv4 d'abord, IPv6 ensuite, chaque famille dans l'ordre du résolveur (SPEC §7.1,
+/// décision de l'utilisateur du 2026-12-09) : la route IPv6 d'un fournisseur peut porter de
+/// plus petits paquets que l'IPv4, d'où 7 % d'octets en plus pour le même fichier (relevé
+/// de `docs/MESURES.md` du même jour). Une adresse IPv6 seule reste joignable : FTP et SFTP
+/// essaient chaque adresse à son tour ([`connect_any`]), reqwest passe à l'autre famille
+/// après 300 ms (« Happy Eyeballs » de hyper-util, famille de la première adresse d'abord).
+pub(crate) fn ipv4_first(addrs: &mut [SocketAddr]) {
+    // Tri stable : l'ordre du résolveur est gardé dans chaque famille.
+    addrs.sort_by_key(SocketAddr::is_ipv6);
+}
+
 /// Un hôte sans les crochets d'une adresse IPv6 (audit F15).
 pub(crate) fn bare(host: &str) -> &str {
     host.trim_start_matches('[').trim_end_matches(']')
@@ -204,13 +215,14 @@ pub(crate) async fn resolve(
     port: u16,
     public_only: bool,
 ) -> Result<Vec<SocketAddr>, NetError> {
-    let found: Vec<SocketAddr> = match host.parse::<IpAddr>() {
+    let mut found: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
         Err(_) => tokio::net::lookup_host((host, port))
             .await
             .map_err(|e| net_error(e, true))?
             .collect(),
     };
+    ipv4_first(&mut found);
     if public_only {
         let name = host.trim_end_matches('.').to_ascii_lowercase();
         if name == "localhost" || name.ends_with(".localhost") {
@@ -376,6 +388,52 @@ mod tests {
         assert!(!e.retryable(), "identifiant refusé : définitif ({e:?})");
     }
 
+    /// Aucune adresse IPv4 après une IPv6.
+    fn ipv4_first_order(addrs: &[SocketAddr]) -> bool {
+        addrs
+            .windows(2)
+            .all(|w| !(w[0].is_ipv6() && w[1].is_ipv4()))
+    }
+
+    #[test]
+    fn ipv4_comes_first_and_each_family_keeps_its_order() {
+        let at = |s: &str| s.parse::<SocketAddr>().unwrap();
+        let mut addrs = vec![
+            at("[2001:db8::1]:80"),
+            at("192.0.2.1:80"),
+            at("[2001:db8::2]:80"),
+            at("192.0.2.2:80"),
+        ];
+        ipv4_first(&mut addrs);
+        assert_eq!(
+            addrs,
+            [
+                at("192.0.2.1:80"),
+                at("192.0.2.2:80"),
+                at("[2001:db8::1]:80"),
+                at("[2001:db8::2]:80"),
+            ]
+        );
+    }
+
+    /// FTP et SFTP : un serveur joignable seulement en IPv6 l'est encore, l'adresse IPv4
+    /// refusée d'abord.
+    #[tokio::test]
+    async fn an_ipv6_only_server_is_still_reached() {
+        let Ok(listener) = tokio::net::TcpListener::bind("[::1]:0").await else {
+            eprintln!("pas d'IPv6 sur la boucle locale : test sauté");
+            return;
+        };
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { while listener.accept().await.is_ok() {} });
+        let addrs = [
+            SocketAddr::from(([127, 0, 0, 1], port)),
+            SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)),
+        ];
+        let stream = connect_any(&addrs).await.unwrap();
+        assert!(stream.peer_addr().unwrap().is_ipv6());
+    }
+
     /// Audit F7 : en résolution locale, chaque adresse à son tour. `localhost` donne
     /// souvent `::1` d'abord, où rien n'écoute ici.
     #[tokio::test]
@@ -385,6 +443,7 @@ mod tests {
         tokio::spawn(async move { while listener.accept().await.is_ok() {} });
         let proxy = socks5_proxy(None);
         let found = resolve("localhost", port, false).await.unwrap();
+        assert!(ipv4_first_order(&found), "{found:?}");
         let stream = dial(
             &socks(proxy.addr.to_string(), None),
             "localhost",
