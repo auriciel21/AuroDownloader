@@ -853,3 +853,54 @@ Windows 11 :
   égal), même lecture : montée progressive des connexions sur 7 s de mesure. Le banc le
   marque d'un avertissement, sans échec.
 - Processeur de la machine : indicatif (±30 % sous WSL, poste ouvert sous Windows).
+
+## 2026-12-09 : débit réel face à IDM, vidages et file d'écriture (Windows 11)
+
+Constat de l'utilisateur : IDM télécharge nettement plus vite qu'Auro le même fichier. Mesures
+sur son poste (Windows 11, SSD SATA, fibre), même fichier de 5,23 Gio d'un serveur HTTP
+public (adresse et nom non notés), passages alternés, chaque passage jusqu'au fichier
+complet ; `auro direct --no-file-sha256` en release, dossier neuf à chaque passage.
+Durée mesurée de bout en bout (préparation et fin comprises), débit = taille / durée.
+
+Le serveur limite le débit de chaque connexion : IDM y ouvre 16 connexions, toutes en
+réception. Auro, lui, plafonne quel que soit le nombre de connexions : 58 Mio/s à 8
+connexions, 54 à 16 (premier passage de la journée, service variable). Relevé pendant un
+passage à 16 connexions : processus à 28 % d'un cœur (37 au plus), disque occupé 9 %,
+réception de 52 à 89 Mio/s par à-coups. Ni le processeur ni le disque ne sont en cause :
+la lecture s'arrête par moments.
+
+Versions d'essai jetables (jamais commitées), alternées :
+
+| Variante | Passages (Mio/s) | Moyenne |
+| --- | --- | --- |
+| normale (vidage toutes les 2 s et tous les 32 Mio) | 64,9 ; 65,7 | 65,3 |
+| vidage toutes les 30 s, sans seuil de volume | 76,8 ; 74,9 | 75,9 |
+
+| Variante (seconde campagne) | Passages (Mio/s) | Moyenne |
+| --- | --- | --- |
+| normale | 68,1 ; 69,1 | 68,6 |
+| sans seuil de 32 Mio (2 s gardées) | 63,9 ; 67,5 | 65,7 |
+| plusieurs fils (`direct` sur un runtime multi-thread) | 69,2 ; 64,8 | 67,0 |
+| les deux | 67,5 ; 65,1 | 66,3 |
+| IDM, 16 connexions (ses « Mo » sont des Mio) | 105,6 | |
+
+Banc local (fichier creux, un fil écrit des blocs de 256 Kio à 16 positions à 70 Mio/s,
+un autre vide le fichier) : sans vidage, écritures bloquées 0 à 1 % du temps ; avec un
+vidage toutes les 0,5 s ou 2 s, 26 à 35 % du temps, jusqu'à 1,8 s d'affilée. Sous Windows,
+`FlushFileBuffers` bloque les écritures du même fichier ; le temps bloqué suit le volume
+vidé, pas le nombre de vidages (d'où l'absence de gain sans le seuil de 32 Mio). Les
+connexions écrivaient depuis le fil qui lit le réseau : elles cessaient de lire.
+
+Correctif : file d'écriture (SPEC §7.5, 64 Mio au plus par fichier), mesure alternée :
+
+| Version | Passages (Mio/s) | Moyenne |
+| --- | --- | --- |
+| sans la file (main, 7e7c479) | 62,1 ; 61,8 | 62,0 |
+| avec la file | 85,9 ; 86,7 | 86,3 |
+
+**Lecture :**
+- +39 % sur ce serveur ; l'écart avec IDM passe d'environ 41 % à 18 %. Le reste n'est pas
+  expliqué (IDM écrit chaque connexion dans son propre fichier et ne vide rien).
+- Deux passages sur quatorze se sont arrêtés à la fin sur une connexion muette 30 s
+  (`NET_TIMEOUT`), quelle que soit la variante : toute l'exécution s'arrête alors (règle
+  d'une source unique, SPEC §7.7). Traité à part.

@@ -2,9 +2,11 @@
 //! Voir SPEC §7.5, §5.6 (règle 1) et F-10.
 //!
 //! Toutes les connexions d'une tâche écrivent dans le même [`PartFile`], chacune à la
-//! position de son segment, par un [`SegmentWriter`] qui tamponne les octets reçus. Aucun
-//! verrou n'est partagé entre segments : chaque écrivain publie, par un compteur atomique,
-//! le nombre d'octets qu'il a remis au système.
+//! position de son segment, par un [`SegmentWriter`] qui tamponne les octets reçus. Les
+//! tampons pleins passent par la file d'écriture du fichier (module `queue`, SPEC §7.5) :
+//! un fil les écrit, et la connexion retourne aussitôt au réseau, même pendant un vidage.
+//! Chaque segment publie, par un compteur atomique, le nombre de ses octets remis au
+//! système.
 //!
 //! Règle 1 : un compteur `written_bytes` ne s'enregistre qu'à partir d'un
 //! [`SyncedProgress`], que seul ce module fabrique, après `sync_data` (`fdatasync` sous
@@ -36,8 +38,11 @@ use crate::segmenter::Segment;
 
 mod bounded;
 pub mod checksum;
+mod queue;
 mod space;
 pub use bounded::{BoundedReadError, read_bounded};
+pub use queue::WRITE_QUEUE_BYTES;
+use queue::{Job, SegQueue, WriteQueue};
 pub use space::{free_space, preallocate, space_needed, sparse};
 
 /// Taille par défaut du tampon d'un écrivain : 256 Kio (SPEC §7.10).
@@ -311,6 +316,7 @@ pub struct PartFile {
     file: Arc<File>,
     gate: Arc<SyncGate>,
     volume: Arc<Volume>,
+    queue: Arc<WriteQueue>,
     part: PathBuf,
     dest: PathBuf,
 }
@@ -353,6 +359,7 @@ impl PartFile {
             file: Arc::new(file),
             gate: Arc::default(),
             volume: Arc::default(),
+            queue: Arc::default(),
             part,
             dest: dest.to_owned(),
         }
@@ -396,10 +403,13 @@ impl PartFile {
 
     /// Écrivain pour `segment`, qui reprend après ses `written` octets déjà enregistrés.
     pub fn writer(&self, segment: &Segment, buffer: usize) -> SegmentWriter {
+        let issued = Arc::new(AtomicU64::new(segment.written));
         SegmentWriter {
             file: Arc::clone(&self.file),
             gate: Arc::clone(&self.gate),
             volume: Arc::clone(&self.volume),
+            queue: Arc::clone(&self.queue),
+            seg: Arc::new(SegQueue::new(segment.idx, Arc::clone(&issued))),
             part: self.part.clone(),
             idx: segment.idx,
             start: segment.start,
@@ -407,18 +417,27 @@ impl PartFile {
                 end: segment.end,
                 accepted: segment.written,
             })),
-            issued: Arc::new(AtomicU64::new(segment.written)),
+            issued,
+            queued: segment.written,
             buf: Vec::with_capacity(buffer),
             capacity: buffer.max(1),
             held_since: None,
         }
     }
 
-    /// Point de contrôle (SPEC §7.5) : relève ce que chaque écrivain a remis au système,
-    /// vide le fichier une fois (vidage groupé), puis renvoie ces relevés. Les écrivains
-    /// continuent pendant ce temps ; ce qu'ils écrivent après le relevé attend le point
-    /// suivant, et compte pour son seuil de volume.
+    /// Essais : file d'écriture du fichier.
+    #[cfg(test)]
+    fn queue(&self) -> &WriteQueue {
+        &self.queue
+    }
+
+    /// Point de contrôle (SPEC §7.5) : attend que les tampons remis à la file avant l'appel
+    /// soient écrits, relève ce que chaque écrivain a remis au système, vide le fichier une
+    /// fois (vidage groupé), puis renvoie ces relevés. Les écrivains continuent pendant ce
+    /// temps ; ce qu'ils écrivent après le relevé attend le point suivant, et compte pour
+    /// son seuil de volume.
     pub fn checkpoint(&self, progress: &[ProgressHandle]) -> Result<Vec<SyncedProgress>, IoError> {
+        self.queue.settle_all();
         // Remis à zéro avant le relevé : un octet compté ici pour le point suivant est
         // peut-être déjà couvert par celui-ci, jamais l'inverse.
         self.volume.since.store(0, Ordering::Relaxed);
@@ -451,6 +470,8 @@ impl PartFile {
     ///
     /// Refuse si un écrivain est encore ouvert.
     pub fn seal(self) -> Result<SealedPart, IoError> {
+        // Les tampons d'un écrivain lâché sans `finish` tiennent encore le fichier.
+        self.queue.settle_all();
         // Un vidage déjà raté : celui-ci pourrait réussir sans que tout soit sur le disque.
         if let Some(e) = self.gate.failure() {
             return Err(file_error(&self.part)(e));
@@ -667,20 +688,26 @@ impl ProgressHandle {
 
 /// Écrivain d'un segment, propre à une connexion.
 ///
-/// Les octets reçus passent par un tampon, écrit à sa position dès qu'il est plein, ou
-/// quand il garde des octets depuis plus de [`MAX_HOLD`]. Un écrivain abandonné sans
-/// [`finish`](Self::finish) perd son tampon, jamais compté.
+/// Les octets reçus passent par un tampon, remis à la file d'écriture dès qu'il est plein,
+/// ou quand il garde des octets depuis plus de [`MAX_HOLD`]. Un écrivain abandonné sans
+/// [`finish`](Self::finish) perd son tampon, jamais compté ; ce qu'il a déjà remis à la
+/// file s'écrit quand même.
 #[derive(Debug)]
 pub struct SegmentWriter {
     file: Arc<File>,
     gate: Arc<SyncGate>,
     volume: Arc<Volume>,
+    queue: Arc<WriteQueue>,
+    seg: Arc<SegQueue>,
     part: PathBuf,
     idx: u32,
     start: u64,
     bounds: Arc<Mutex<Bounds>>,
-    /// Octets remis au système depuis `start`, enregistrés compris.
+    /// Octets remis au système depuis `start`, enregistrés compris ; avancé par le fil
+    /// d'écriture.
     issued: Arc<AtomicU64>,
+    /// Octets remis à la file depuis `start`, enregistrés compris.
+    queued: u64,
     buf: Vec<u8>,
     capacity: usize,
     /// Arrivée des plus anciens octets du tampon ; `None` s'il est vide.
@@ -717,9 +744,11 @@ impl SegmentWriter {
 
     /// Accepte au plus [`remaining`](Self::remaining) octets de `data` et renvoie leur
     /// nombre : au-delà de la fin du segment, les octets du serveur sont ignorés. Le
-    /// tampon est écrit quand il est plein, qu'il garde des octets depuis plus de
-    /// [`MAX_HOLD`], ou que le segment est complet.
+    /// tampon part à la file d'écriture quand il est plein, qu'il garde des octets depuis
+    /// plus de [`MAX_HOLD`], ou que le segment est complet. Une écriture ratée de ce
+    /// segment (disque plein…) est rendue ici, à l'appel suivant.
     pub fn write(&mut self, data: &[u8]) -> Result<usize, IoError> {
+        self.check()?;
         let (n, complete) = {
             let mut b = lock(&self.bounds);
             let remaining = (b.end - self.start + 1) - b.accepted;
@@ -735,21 +764,41 @@ impl SegmentWriter {
         Ok(n)
     }
 
-    /// Écrit le tampon à sa position. En cas d'échec (disque plein…), le tampon est gardé
-    /// pour un nouvel essai, qui réécrit les mêmes octets au même endroit.
+    /// Remet le tampon à la file d'écriture, qui l'écrira à sa position ; attend d'abord, si
+    /// la file est pleine, qu'il y ait de la place.
     pub fn flush(&mut self) -> Result<(), IoError> {
         if self.buf.is_empty() {
             return Ok(());
         }
-        let issued = self.issued.load(Ordering::Relaxed);
-        write_all_at(&self.file, &self.buf, self.start + issued).map_err(file_error(&self.part))?;
-        // Publié après l'écriture : un relevé ne compte que des octets déjà remis.
-        self.issued
-            .store(issued + self.buf.len() as u64, Ordering::Release);
-        self.volume.add(self.buf.len() as u64);
-        self.buf.clear();
+        self.check()?;
+        let data = std::mem::replace(&mut self.buf, Vec::with_capacity(self.capacity));
+        let offset = self.start + self.queued;
+        self.queued += data.len() as u64;
         self.held_since = None;
-        Ok(())
+        self.queue
+            .push(Job {
+                file: Arc::clone(&self.file),
+                volume: Arc::clone(&self.volume),
+                seg: Arc::clone(&self.seg),
+                offset,
+                issued_after: self.queued,
+                data,
+            })
+            .map_err(file_error(&self.part))
+    }
+
+    /// Erreur d'une écriture déjà ratée de ce segment.
+    fn check(&self) -> Result<(), IoError> {
+        match self.seg.error() {
+            Some(e) => Err(file_error(&self.part)(e)),
+            None => Ok(()),
+        }
+    }
+
+    /// Essais : attend que la file ait écrit tout ce que cet écrivain lui a remis.
+    #[cfg(test)]
+    fn settle(&self) {
+        self.queue.settle(&self.seg);
     }
 
     /// Nouvelle fin du segment après un redécoupage (SPEC §7.2) : la connexion s'arrêtera
@@ -759,10 +808,13 @@ impl SegmentWriter {
         shrink(&self.bounds, self.idx, self.start, end)
     }
 
-    /// Fin de la connexion (segment terminé, pause ou erreur réseau) : écrit le tampon,
-    /// vide le fichier (vidage groupé) et renvoie le compteur à enregistrer (SPEC §7.5).
+    /// Fin de la connexion (segment terminé, pause ou erreur réseau) : remet le tampon à la
+    /// file, attend qu'elle ait tout écrit, vide le fichier (vidage groupé) et renvoie le
+    /// compteur à enregistrer (SPEC §7.5).
     pub fn finish(mut self) -> Result<SyncedProgress, IoError> {
         self.flush()?;
+        self.queue.settle(&self.seg);
+        self.check()?;
         let written = self.issued.load(Ordering::Acquire);
         self.gate
             .sync(|| self.file.sync_data())
@@ -816,11 +868,14 @@ mod tests {
         let mut writer = part.writer(&segment(0, 0, 1 << 20, 0), 256 * 1024);
         let progress = writer.progress();
         writer.write(&pattern(0, 1000)).unwrap();
+        writer.settle();
         assert_eq!(progress.handed_over(), 0, "en tampon");
         std::thread::sleep(MAX_HOLD + Duration::from_millis(50));
         writer.write(&pattern(1000, 1000)).unwrap();
+        writer.settle();
         assert_eq!(progress.handed_over(), 2000, "écrit, tampon pas plein");
         writer.write(&pattern(2000, 1000)).unwrap();
+        writer.settle();
         assert_eq!(progress.handed_over(), 2000, "le délai repart de zéro");
         let synced = writer.finish().unwrap();
         assert_eq!(synced.written(), 3000);
@@ -842,12 +897,15 @@ mod tests {
         let progress = writer.progress();
 
         writer.write(&pattern(0, 8192)).unwrap();
+        writer.settle();
         assert_eq!(part.unsynced(), 8192);
         assert!(!reached(&part).await, "seuil pas encore atteint");
         writer.write(&pattern(8192, 4096)).unwrap();
+        writer.settle();
         assert!(reached(&part).await, "seuil franchi");
         assert!(!reached(&part).await, "un seul signal par franchissement");
         writer.write(&pattern(12_288, 8192)).unwrap();
+        writer.settle();
         assert!(
             !reached(&part).await,
             "rien de plus avant le point de contrôle"
@@ -861,6 +919,7 @@ mod tests {
             "le point de contrôle remet le compte à zéro"
         );
         writer.write(&pattern(20_480, 12_288)).unwrap();
+        writer.settle();
         assert!(
             reached(&part).await,
             "nouveau franchissement après le point"
@@ -874,12 +933,116 @@ mod tests {
         let part = PartFile::create(&dest_in(&dir)).unwrap();
         let mut writer = part.writer(&segment(0, 0, 99_999, 0), 4096);
         writer.write(&pattern(0, 100_000)).unwrap();
+        writer.settle();
         assert_eq!(part.unsynced(), 100_000);
         assert!(!reached(&part).await);
     }
 
     fn dest_in(dir: &tempfile::TempDir) -> PathBuf {
         dir.path().join("fichier.iso")
+    }
+
+    /// SPEC §7.5 (2026-12-09) : pendant que le fil d'écriture est bloqué (sous Windows, par
+    /// un vidage), un écrivain remet encore ses tampons sans attendre, jusqu'à la limite de
+    /// la file ; rien n'est compté tant que ce n'est pas écrit.
+    #[test]
+    fn writers_keep_handing_buffers_over_while_the_disk_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = PartFile::create(&dest_in(&dir)).unwrap();
+        part.queue().hold(true);
+        let mut writer = part.writer(&segment(0, 0, 99_999, 0), 1000);
+        let progress = writer.progress();
+        for i in 0..20u64 {
+            writer.write(&pattern(i * 1000, 1000)).unwrap();
+        }
+        assert_eq!(writer.accepted(), 20_000);
+        assert_eq!(progress.handed_over(), 0, "rien d'écrit : fil bloqué");
+        part.queue().hold(false);
+        writer.settle();
+        assert_eq!(progress.handed_over(), 20_000);
+        let synced = writer.finish().unwrap();
+        assert_eq!(synced.written(), 20_000);
+        let file = std::fs::read(part.path()).unwrap();
+        assert_eq!(&file[..20_000], &pattern(0, 20_000)[..]);
+    }
+
+    /// File pleine : l'écrivain attend qu'il y ait de la place, comme quand il écrivait
+    /// lui-même ; il repart dès que le fil a écrit.
+    #[test]
+    fn a_full_queue_makes_the_writer_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = Arc::new(PartFile::create(&dest_in(&dir)).unwrap());
+        part.queue().set_limit(2000);
+        part.queue().hold(true);
+        let mut writer = part.writer(&segment(0, 0, 9999, 0), 1000);
+        writer.write(&pattern(0, 2000)).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let blocked = std::thread::spawn(move || {
+            writer.write(&pattern(2000, 1000)).unwrap();
+            tx.send(()).unwrap();
+            writer.finish().unwrap()
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "file pleine : l'écrivain attend"
+        );
+        part.queue().hold(false);
+        rx.recv_timeout(Duration::from_secs(10))
+            .expect("place revenue");
+        assert_eq!(blocked.join().unwrap().written(), 3000);
+    }
+
+    /// La fin d'une connexion attend que la file ait écrit ses tampons, et compte tout.
+    #[test]
+    fn finish_waits_for_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = PartFile::create(&dest_in(&dir)).unwrap();
+        part.queue().hold(true);
+        let mut writer = part.writer(&segment(0, 0, 9999, 0), 500);
+        writer.write(&pattern(0, 1700)).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let finishing = std::thread::spawn(move || tx.send(writer.finish().unwrap()).unwrap());
+        assert!(
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "rien d'écrit encore : la fin attend"
+        );
+        part.queue().hold(false);
+        let synced = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        finishing.join().unwrap();
+        assert_eq!(synced.written(), 1700);
+        assert_eq!(
+            &std::fs::read(part.path()).unwrap()[..1700],
+            &pattern(0, 1700)[..]
+        );
+    }
+
+    /// Une écriture ratée (disque plein) revient à son segment seulement : ses tampons
+    /// suivants ne s'écrivent pas, son compteur ne saute pas par-dessus ; l'autre segment
+    /// finit normalement.
+    #[test]
+    fn a_failed_write_goes_back_to_its_own_segment() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = PartFile::create(&dest_in(&dir)).unwrap();
+        let mut ok = part.writer(&segment(0, 0, 4999, 0), 1000);
+        let mut bad = part.writer(&segment(1, 5000, 9999, 0), 1000);
+        bad.write(&pattern(5000, 1000)).unwrap();
+        bad.settle();
+        part.queue().fail_segment(1);
+        bad.write(&pattern(6000, 1000)).unwrap();
+        bad.settle();
+        let err = bad.write(&pattern(7000, 1000)).unwrap_err();
+        assert_eq!(err.io_kind(), Some(io::ErrorKind::StorageFull));
+        let handle = bad.progress();
+        assert_eq!(
+            handle.handed_over(),
+            1000,
+            "seul le premier tampon est écrit"
+        );
+        assert!(bad.finish().is_err(), "la fin rend l'erreur");
+        ok.write(&pattern(0, 5000)).unwrap();
+        assert_eq!(ok.finish().unwrap().written(), 5000);
+        let synced = part.checkpoint(&[handle]).unwrap();
+        assert_eq!(synced[0].written(), 1000);
     }
 
     #[test]

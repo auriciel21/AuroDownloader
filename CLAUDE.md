@@ -47,7 +47,8 @@ téléchargement.
 - `crates/engine` (`auro-engine`) : le moteur. Phase 1 : `store` (SQLite et migrations,
   fait), `segmenter` (couverture et redécoupage faits ; sources et nombre de connexions à
   écrire), `io` (`.part`, écriture positionnée, points de contrôle, renommage final,
-  espace libre et place occupée, réservation de la place : F-10), `net` (préparation, requêtes de segments avec
+  espace libre et place occupée, réservation de la place : F-10 ; file d'écriture
+  `io::queue`, un fil par `.part`, 64 Mio au plus, 2026-12-09), `net` (préparation, requêtes de segments avec
   `If-Range`, noms de fichier, classement des erreurs, autorités de certification
   ajoutées par `--ca-cert` ; FTP et FTPS : `net::ftp`, voir F-08 plus bas),
   `store::tasks` (tâches, sources, états de la SPEC 5.5, fin de vie), `transfer`
@@ -719,6 +720,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
 - Vidages du `.part` : toujours par le `SyncGate` du fichier (`PartFile::checkpoint`,
   `SegmentWriter::finish`), jamais par un `sync_data` direct pendant que des écrivains
   tournent : des vidages simultanés du même fichier coûtent très cher sous Linux.
+- Écritures du `.part` : seulement par sa file (`SegmentWriter::flush` vers `io::queue`),
+  jamais depuis le fil d'une connexion : sous Windows, un vidage bloque les écritures du
+  fichier, et la connexion cesserait de lire (SPEC §7.5, `docs/MESURES.md` du 2026-12-09).
+  Le compteur `issued` d'un segment n'avance qu'après l'écriture de ses octets.
 - Redécoupage (SPEC 7.2) : la borne d'un segment en cours ne recule que par
   `ProgressHandle::shrink_end`, avant l'enregistrement de la coupe (`save_split`). Jamais
   l'inverse : la base ne doit pas promettre à un nouveau segment des octets que l'ancien
