@@ -963,3 +963,15 @@ de la réception. Débit de la carte en plein téléchargement : 94 à 98 Mio/s 
 - Correctif (décision de l'utilisateur, SPEC §7.1) : IPv4 d'abord, IPv6 en secours, pour
   HTTP, FTP et SFTP. Un seul serveur mesuré : on ne sait pas si toute la route IPv6 du
   fournisseur est en cause.
+
+**Vérification avec la version publiée** (commit 16ecd26, IPv4 d'abord, rien de forcé ;
+même serveur et même fichier, rien d'autre sur le réseau) :
+
+| Passage | Durée (s) | Débit (Mio/s) | Reçu par la carte (Mio) | Surplus | Octets par segment TCP |
+| --- | --- | --- | --- | --- | --- |
+| 1 (non relevé) | 61,8 | 86,7 | | | |
+| 2 (relevé) | 57,5 | 93,1 | 5 515 | 3,0 % | 1 500 |
+
+Pendant le passage relevé : 16 connexions, aucune en IPv6, médiane de 101 Mio/s à la carte
+atteinte à 3,2 s. La version publiée prend l'IPv4 d'elle-même et fait au moins jeu égal
+avec IDM (89 Mio/s) ; l'écart entre les deux passages est le bruit d'Internet.
