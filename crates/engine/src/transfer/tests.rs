@@ -913,12 +913,31 @@ mod auto {
         let len = 4 * 1024 * 1024;
         let (_, server) = paced_site(len);
         let mut case = new_case(&server.url("/gros.bin"));
-        let outcome = run_auto(&mut case, &client()).await;
+        let client = client();
+        let (_, stop) = watch::channel(false);
+        let started = Instant::now();
+        let mut most = 0;
+        let outcome = run(
+            &mut case.conn,
+            &client,
+            &case.task_id,
+            &auto_opts(),
+            stop,
+            &mut |p| most = most.max(p.connections),
+        )
+        .await
+        .unwrap();
         assert_completed(&case, &outcome, "gros.bin", &content(len as usize));
+        // Échec rare sous charge (lot du 2026-12-08, CI Windows du 2026-12-09), jamais
+        // reproduit : le message dit si un refus a eu lieu (plafond retenu pour l'hôte).
         assert!(
             server.peak_connections() > 4,
-            "au plus {} connexions simultanées",
-            server.peak_connections()
+            "au plus {} connexions simultanées ; moteur : {most} au plus ; {} requêtes ; \
+             plafond retenu : {:?} ; {:?}",
+            server.peak_connections(),
+            server.requests().len(),
+            client.host_cap("127.0.0.1"),
+            started.elapsed()
         );
     }
 
