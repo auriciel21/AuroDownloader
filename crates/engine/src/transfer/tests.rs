@@ -260,8 +260,8 @@ async fn existing_file_is_never_overwritten() {
     );
 }
 
-/// Coupe les quatre premières connexions après 20 000 octets : la tâche attend une
-/// nouvelle tentative, avec ses compteurs enregistrés.
+/// Coupe les quatre premières connexions après 20 000 octets, sans les rouvrir : la tâche
+/// attend une nouvelle tentative, avec ses compteurs enregistrés.
 async fn interrupted(data: &[u8]) -> (Arc<Mutex<FileSite>>, Server, Case) {
     let (site, server) = site(data.to_vec());
     {
@@ -270,7 +270,12 @@ async fn interrupted(data: &[u8]) -> (Arc<Mutex<FileSite>>, Server, Case) {
         s.cut_after = 20_000;
     }
     let mut case = new_case(&server.url("/gros.bin"));
-    let outcome = case.run().await;
+    let (_, stop) = watch::channel(false);
+    let no_reopen = Options {
+        reopens: 0,
+        ..opts()
+    };
+    let outcome = case.run_opts(&no_reopen, stop).await;
     assert!(
         matches!(
             outcome,
@@ -324,6 +329,56 @@ async fn cut_connections_resume_where_they_stopped() {
             "{expected} absent de {resumed:?}"
         );
     }
+}
+
+/// SPEC §7.7 (décision de l'utilisateur du 2026-12-09) : des connexions coupées en cours de
+/// route se rouvrent aussitôt pour le reste de leur segment ; le fichier finit dans la même
+/// exécution, sans nouvel essai de la tâche, et chaque reprise part de ses octets reçus.
+#[tokio::test]
+async fn cut_connections_are_reopened_and_the_download_finishes() {
+    let data = content(SIZE);
+    let (site, server) = site(data.clone());
+    {
+        let mut s = site.lock().unwrap();
+        s.cut_responses = 6;
+        s.cut_after = 20_000;
+    }
+    let mut case = new_case(&server.url("/gros.bin"));
+    let outcome = case.run().await;
+    assert_completed(&case, &outcome, "gros.bin", &data);
+    assert_eq!(case.task().retry_count, 0, "aucun nouvel essai de la tâche");
+    let ranged = server
+        .requests()
+        .iter()
+        .filter(|r| r.header("range").is_some())
+        .count();
+    assert!(ranged >= 4 + 6, "connexions rouvertes : {ranged} requêtes");
+}
+
+/// SPEC §7.7 : trois échecs d'affilée de connexions qui n'ont rien reçu font appliquer la
+/// règle d'une source unique : la tâche attend une nouvelle tentative, comme avant.
+#[tokio::test]
+async fn connections_failing_without_a_byte_end_in_a_retry() {
+    let data = content(SIZE);
+    let (site, server) = site(data);
+    {
+        let mut s = site.lock().unwrap();
+        s.cut_responses = usize::MAX;
+        s.cut_after = 0;
+    }
+    let mut case = new_case(&server.url("/gros.bin"));
+    let outcome = case.run().await;
+    assert!(matches!(outcome, Outcome::RetryLater { .. }), "{outcome:?}");
+    assert_eq!(case.task().state, TaskState::RetryWait);
+    let ranged = server
+        .requests()
+        .iter()
+        .filter(|r| r.header("range").is_some())
+        .count();
+    assert!(
+        ranged <= 4 + REOPENS as usize,
+        "pas d'acharnement : {ranged} requêtes"
+    );
 }
 
 /// Audit C3 : sous Windows, un fichier reçu porte la marque du Web (`Zone.Identifier`,

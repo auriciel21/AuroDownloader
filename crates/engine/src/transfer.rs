@@ -94,6 +94,10 @@ pub struct Options {
     /// Après un refus du serveur, essai d'une connexion de plus à cet intervalle
     /// (SPEC §7.3 : 30 s).
     pub probe_every: Duration,
+    /// Source unique : échecs passagers d'affilée de connexions sans octet reçu, chacune
+    /// rouverte aussitôt, avant la règle d'une source unique ([`REOPENS`], SPEC §7.7) ;
+    /// 0 : jamais rouverte.
+    pub reopens: u32,
     pub min_segment: u64,
     pub buffer: usize,
     /// Intervalle des points de contrôle (SPEC §7.10 : 2 s) ; l'espace libre se contrôle
@@ -167,6 +171,7 @@ impl Default for Options {
             auto_max: AUTO_MAX_CONNECTIONS,
             measure_every: Duration::from_secs(2),
             probe_every: PROBE_EVERY,
+            reopens: REOPENS,
             min_segment: DEFAULT_MIN_SEGMENT_SIZE,
             buffer: DEFAULT_WRITE_BUFFER,
             checkpoint_every: Duration::from_secs(2),
@@ -1534,6 +1539,15 @@ pub const REFUSALS_TO_LOWER: u32 = 3;
 /// tâche sur une seule connexion jusqu'au bout.
 pub const PROBE_EVERY: Duration = Duration::from_secs(30);
 
+/// Source unique : une connexion en échec passager (silence de [`net::READ_TIMEOUT`],
+/// coupure) est rouverte aussitôt pour le reste de son segment, pendant que les autres
+/// continuent ; au troisième échec d'affilée d'une connexion qui n'a rien reçu, la règle
+/// d'une source unique s'applique (SPEC §7.7, décision de l'utilisateur du 2026-12-09 :
+/// un serveur qui fige de temps en temps une connexion arrêtait toute l'exécution).
+///
+/// [`net::READ_TIMEOUT`]: crate::net::READ_TIMEOUT
+pub const REOPENS: u32 = 3;
+
 /// Nombre de connexions automatique (SPEC §7.3), comme le démarrage de TCP : montée
 /// rapide tant qu'elle paie, réduction rapide quand le serveur résiste.
 ///
@@ -2225,6 +2239,10 @@ async fn pool(
     // Refus du serveur (SPEC §7.3) : épisodes d'affilée sans connexion finie entre eux,
     // connexion finie depuis le dernier, et pause avant de rouvrir une connexion.
     let (mut strikes, mut ended_ok, mut hold): (u32, bool, Option<Instant>) = (0, false, None);
+    // Connexions rouvertes (SPEC §7.7) : octets enregistrés de chaque segment à l'ouverture
+    // de sa connexion, et échecs passagers d'affilée de connexions qui n'ont rien reçu.
+    let mut opened: HashMap<u32, u64> = HashMap::new();
+    let mut silent: u32 = 0;
 
     loop {
         // Les sources au repos dont le délai est passé reçoivent de nouveau des segments.
@@ -2272,6 +2290,7 @@ async fn pool(
                 )?;
             }
             let writer = ctx.part.writer(&segment, ctx.opts.buffer);
+            opened.insert(segment.idx, segment.written);
             handles.insert(segment.idx, writer.progress());
             owners.insert(segment.idx, Arc::clone(&slots[pick].target.source_id));
             slots[pick].connections += 1;
@@ -2366,6 +2385,18 @@ async fn pool(
                 let others = slots.iter().enumerate().any(|(i, s)| {
                     i != end.slot && matches!(s.state, SlotState::Usable | SlotState::Slow)
                 });
+                // Échecs passagers d'affilée de connexions qui n'ont rien reçu (SPEC §7.7) ;
+                // une connexion qui a reçu des octets avant d'échouer remet le compte à zéro.
+                let received = written
+                    .zip(opened.remove(&end.idx))
+                    .is_some_and(|(now, then)| now > then);
+                match &end.result {
+                    Ok(()) => silent = 0,
+                    Err(f) if f.caused_by_source() && f.retryable() => {
+                        silent = if received { 0 } else { silent + 1 };
+                    }
+                    Err(_) => {}
+                }
                 match end.result {
                     Ok(()) => {
                         ended_ok = true;
@@ -2430,6 +2461,26 @@ async fn pool(
                         if let Some(_changed) = slot.on_failure(f.source_gone(), Instant::now()) {
                             save_slot(conn, slot, Some(&f.detail()))?;
                         }
+                        requeue(handle, written, end.idx, &mut todo);
+                    }
+                    // Source unique : la connexion se rouvre aussitôt pour le reste de son
+                    // segment, les autres continuent (SPEC §7.7, décision de l'utilisateur
+                    // du 2026-12-09) ; au bout de `reopens` échecs d'affilée sans octet reçu,
+                    // la règle d'une source unique (nouvel essai de la tâche).
+                    Err(f)
+                        if failure.is_none()
+                            && !user_stop
+                            && f.caused_by_source()
+                            && f.retryable()
+                            && written.is_some()
+                            && silent < ctx.opts.reopens =>
+                    {
+                        tracing::info!(
+                            tache = %task_id,
+                            segment = end.idx,
+                            erreur = f.code(),
+                            "connexion rouverte"
+                        );
                         requeue(handle, written, end.idx, &mut todo);
                     }
                     Err(f) => first_failure(f, &mut failure),

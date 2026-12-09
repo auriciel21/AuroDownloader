@@ -61,13 +61,17 @@ impl Case {
     }
 
     async fn run(&mut self) -> Outcome {
+        self.run_opts(&opts()).await
+    }
+
+    async fn run_opts(&mut self, opts: &Options) -> Outcome {
         // Émetteur abandonné : aucun arrêt ne sera demandé.
         let (_, stop) = watch::channel(false);
         run(
             &mut self.conn,
             &client(),
             &self.task_id,
-            &opts(),
+            opts,
             stop,
             &mut |_| {},
         )
@@ -169,7 +173,13 @@ async fn a_resumed_task_asks_the_site_once_then_follows_the_mirror_it_reached() 
             mirror.cut_after = 20_000;
         }
         let mut case = Case::new(&site.site.url("/ccdn.php"), &[]);
-        let outcome = case.run().await;
+        // Connexions coupées sans être rouvertes (SPEC §7.7) : la tâche attend un nouvel
+        // essai, qui repart du site.
+        let no_reopen = Options {
+            reopens: 0,
+            ..opts()
+        };
+        let outcome = case.run_opts(&no_reopen).await;
         assert!(matches!(outcome, Outcome::RetryLater { .. }), "{outcome:?}");
         for (_, server) in &site.mirrors {
             server.settle().await;
