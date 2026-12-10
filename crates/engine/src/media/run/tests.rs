@@ -1195,7 +1195,9 @@ async fn a_frozen_ytdlp_is_relaunched_then_retried_later() {
             system_ffmpeg: false,
             ..Default::default()
         },
-        Some(Duration::from_secs(1)),
+        // 3 s : le faux yt-dlp de Windows (cmd.exe, puis findstr) a mis plus d'une seconde
+        // à noter son lancement sur les machines ARM de la CI, tué avant (2026-12-10).
+        Some(Duration::from_secs(3)),
     );
     let mut events = s.engine.subscribe();
     let id = s
@@ -1203,7 +1205,7 @@ async fn a_frozen_ytdlp_is_relaunched_then_retried_later() {
         .add(add_video(&s, "https://exemple.org/page"))
         .await
         .unwrap();
-    // Trois relances d'une seconde chacune, puis l'attente d'un nouvel essai.
+    // Trois relances de 3 s chacune, puis l'attente d'un nouvel essai.
     timeout(WAIT, async {
         loop {
             match events.recv().await {

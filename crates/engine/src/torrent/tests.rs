@@ -133,21 +133,41 @@ fn add(dest: &Path, metainfo: &[u8]) -> AddTask {
     }
 }
 
-/// Attend que `task_id` passe à l'état `to`.
+/// Attend que `task_id` passe à l'état `to`. Sinon, l'échec donne les états traversés et
+/// leur code d'erreur (échec rare sur les machines ARM de la CI, 2026-12-10).
 async fn wait_state(events: &mut broadcast::Receiver<Event>, task_id: &str, to: TaskState) {
+    let mut seen: Vec<String> = Vec::new();
     let found = timeout(WAIT, async {
         loop {
             match events.recv().await {
                 Ok(Event::StateChanged {
-                    task_id: t, to: s, ..
-                }) if t == task_id && s == to => return,
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    task_id: t,
+                    to: s,
+                    error_code,
+                    ..
+                }) if t == task_id => {
+                    if s == to {
+                        return;
+                    }
+                    seen.push(match error_code {
+                        Some(code) => format!("{s:?} ({code})"),
+                        None => format!("{s:?}"),
+                    });
+                }
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Lagged(n)) => {
+                    seen.push(format!("{n} événements perdus"));
+                }
                 Err(broadcast::error::RecvError::Closed) => panic!("moteur arrêté"),
             }
         }
     })
     .await;
-    assert!(found.is_ok(), "{task_id} n'est jamais passée à {to:?}");
+    assert!(
+        found.is_ok(),
+        "{task_id} n'est jamais passée à {to:?} ; états vus : {}",
+        seen.join(" → ")
+    );
 }
 
 /// Attend qu'un avancement de `task_id` dépasse `bytes`.
