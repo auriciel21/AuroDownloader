@@ -290,6 +290,27 @@ journal du moteur son démarrage en 0.2.1, sans avertissement. Pas de migration,
 copie `auro.db.bak-v…` ; aucune adresse enregistrée ne portait de mot de passe (le
 nettoyage du démarrage n'a rien écrit au journal).
 
+## 6 quinquies. Version 0.2.2 (2026-12-10)
+
+Détection des vidéos par l'extension, titres et flux HLS des vidéos, file d'écriture et
+`.part` creux sous Windows, IPv4 d'abord (commits 48fd062 à 3ab4ad8), version portée par le
+commit 1a935ee (CI verte, ARM64 et émulateur compris). Avant l'étiquette, campagne longue
+sur ce commit, sous Windows et sous Linux (WSL) : licences, fuzzing de l'interface distante
+(5 000 cas), bancs d'`aurod`, des copies de sites, des vidéos et des torrents (150 cycles
+chacun), banc de reprise de 1 000 cycles sur 1 Gio ; tout vert, aucun fichier faux.
+Étiquette `v0.2.2` avec les notes en français et en anglais ; workflow réussi en 36 minutes,
+`.xpi` signé par Mozilla : 17 fichiers. Publiée avec « Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.2.2, ses quatre paquets
+pointent vers `v0.2.2` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.2.2, signé, contenu égal à `extension/` (`manifest.json` remis en forme seulement).
+
+Mise à jour depuis l'installation 0.2.1 du mainteneur (Windows x64), par « Rechercher
+maintenant » : Options › À propos montre « AuroDownloader 0.2.2, moteur 0.2.2 » ; base
+migrée de 27 à 28, copie `auro.db.bak-v27` écrite avant ; journal du moteur : démarrage en
+0.2.2, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
