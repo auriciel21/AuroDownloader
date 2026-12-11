@@ -975,3 +975,47 @@ même serveur et même fichier, rien d'autre sur le réseau) :
 Pendant le passage relevé : 16 connexions, aucune en IPv6, médiane de 101 Mio/s à la carte
 atteinte à 3,2 s. La version publiée prend l'IPv4 d'elle-même et fait au moins jeu égal
 avec IDM (89 Mio/s) ; l'écart entre les deux passages est le bruit d'Internet.
+
+## 2026-12-11 : HLS par le moteur face à IDM, morceau de tête figé (Windows 11)
+
+Essai réel fait par l'utilisateur sous Edge, avec une variante d'essai à part (moteur,
+relais, base et application d'essai). Même vidéo HLS d'un site de cours, non chiffrée :
+3 204 morceaux MPEG-TS, 2 647 276 128 octets ; fichier final de 2 550 355 614 octets
+(1080p H.264 et AAC, 1 h 47, recopié en MP4 par ffmpeg, début et fin décodés sans erreur).
+16 morceaux à la fois. Durées lues dans la base et le journal d'essai : la phase de
+téléchargement va du passage en cours (lecture de la page par yt-dlp comprise, environ
+5 s) au passage en `post_processing`.
+
+| Passage | Téléchargement (s) | Débit (Mo/s) | Recopie MP4 (s) | De bout en bout (s) |
+| --- | --- | --- | --- | --- |
+| Moteur, HTTP/2 (97d6c12) | 210,2 | 12,6 | 35,4 | 245,6 |
+| Moteur, HTTP/1.1 forcé (essai jetable) | 233,0 | 11,4 | 31,1 | 264,1 |
+| Moteur, HTTP/1.1, mesure par morceau (essai jetable) | 169,5 | 15,6 | 26,0 | 195,6 |
+| Moteur, morceau de tête redemandé | 87,9 | 30,1 | 24,2 | 112,1 |
+| IDM, 16 connexions | 97 | 25,6 (affiché) | | |
+
+**Lecture :**
+- Le serveur des morceaux parle HTTP/2 : le moteur faisait passer ses 16 morceaux dans une
+  seule connexion TCP. Forcé en HTTP/1.1 (16 connexions), rien ne change ici : ce n'était
+  pas la cause pour ce serveur.
+- La mesure par morceau (version jetable qui note chaque morceau dans le journal) : délai
+  de réponse médian de 48 ms (99 % sous 0,3 s), durée médiane de 114 ms, aucune erreur ni
+  relance ; mais 16 morceaux sur 3 204 restent 2,5 à 19 s sans réponse. L'écriture dans
+  l'ordre attendait alors le morceau de tête, 15 morceaux prêts derrière : 118 s perdues
+  sur 170 (les passages à 0 o/s vus dans l'application). Les vidages sur disque : 85, 11 s
+  en tout, 0,3 s au plus.
+- Correctif (décision de l'utilisateur, SPEC §7.17) : le morceau de tête sans réponse après
+  dix fois le délai habituel (entre 1 et 5 s) est redemandé sur une autre connexion, deux
+  fois au plus ; la première réponse gagne. Débit vu par l'utilisateur : 30 à 40 Mio/s,
+  plus stable. La phase de téléchargement passe sous celle d'IDM ; de bout en bout, la
+  recopie du MPEG-TS en MP4 (24 s) reste en plus, qu'IDM ne fait sans doute pas (fichier
+  nommé `.mp4` ; non vérifié).
+- L'écart entre les passages faits avant le correctif (210 et 170 s) vient de la place des
+  morceaux figés, que le serveur décide.
+
+**HTTP/2 des téléchargements ordinaires (relevé préliminaire).** Un miroir Debian public en
+HTTP/2, image de 794 820 608 octets, `auro direct get -c 16` en `--release`, trois tours
+alternés, de bout en bout (empreinte comprise) : HTTP/2 (une connexion TCP partagée par les
+16 segments) 35,3, 23,1 et 24,7 Mo/s ; HTTP/1.1 forcé (essai jetable, 16 connexions TCP)
+55,8, 54,7 et 54,5 Mo/s. Décision de l'utilisateur : mesurer davantage (plusieurs serveurs,
+Windows et Linux) avant de changer quoi que ce soit.

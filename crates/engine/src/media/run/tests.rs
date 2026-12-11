@@ -425,12 +425,21 @@ fn setup_stall(
     tools: impl FnOnce(&Path) -> crate::media::tools::Sources,
     fragment_stall: Option<Duration>,
 ) -> Setup {
+    setup_reading(tools, fragment_stall, Duration::from_secs(5))
+}
+
+/// Comme [`setup_stall`], avec le délai de lecture du client.
+fn setup_reading(
+    tools: impl FnOnce(&Path) -> crate::media::tools::Sources,
+    fragment_stall: Option<Duration>,
+    read: Duration,
+) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("faux");
     let sources = tools(&fake);
     let engine = Engine::start(Config {
         db_path: dir.path().join("auro.db"),
-        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        client: Client::with_timeouts(Duration::from_secs(5), read).unwrap(),
         transfer: crate::transfer::Options {
             media: crate::media::Options {
                 sources,
@@ -1763,12 +1772,16 @@ fn fmp4_list() -> String {
     text
 }
 
+/// Première requête du morceau 1 de `/fige/ts.m3u8` laissée sans réponse ce temps-là.
+const FROZEN: Duration = Duration::from_secs(30);
+
 /// Un site HLS : `/ts.m3u8` (morceaux sous `/p/`), `/old/ts.m3u8` (morceaux expirés, `403`),
-/// `/live.m3u8` (sans fin), `/fmp4.m3u8` (plages de `/all.mp4`) et `/a.m4a` ; bridé si
-/// `pace`.
+/// `/fige/ts.m3u8` (première requête du morceau 1 figée [`FROZEN`]), `/live.m3u8` (sans fin),
+/// `/fmp4.m3u8` (plages de `/all.mp4`) et `/a.m4a` ; bridé si `pace`.
 fn hls_site(pace: Option<crate::testing::Pace>) -> crate::testing::Server {
+    let frozen = std::sync::atomic::AtomicBool::new(false);
     crate::testing::serve_paced(
-        |request| {
+        move |request| {
             let path = request.path.split('?').next().unwrap_or_default();
             let list = |text: String| {
                 reply(
@@ -1780,6 +1793,7 @@ fn hls_site(pace: Option<crate::testing::Pace>) -> crate::testing::Server {
             match path {
                 "/ts.m3u8" => list(ts_list("p/", false)),
                 "/old/ts.m3u8" => list(ts_list("/old/p/", false)),
+                "/fige/ts.m3u8" => list(ts_list("/fige/p/", false)),
                 "/live.m3u8" => list(ts_list("p/", true)),
                 "/fmp4.m3u8" => list(fmp4_list()),
                 "/a.m4a" => reply("200 OK", &[("Content-Type", "audio/mp4")], &audio_bytes()),
@@ -1807,6 +1821,14 @@ fn hls_site(pace: Option<crate::testing::Pace>) -> crate::testing::Server {
                 p if p.starts_with("/old/") => reply("403 Forbidden", &[], b""),
                 p => match p
                     .strip_prefix("/p/")
+                    .or_else(|| {
+                        let n = p.strip_prefix("/fige/p/")?;
+                        if n == "1.ts" && !frozen.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                            // Fil de cette connexion seulement : les autres répondent.
+                            std::thread::sleep(FROZEN);
+                        }
+                        Some(n)
+                    })
                     .and_then(|n| n.strip_suffix(".ts"))
                     .and_then(|n| n.parse::<usize>().ok())
                 {
@@ -1840,7 +1862,12 @@ fn hls_answer(server: &crate::testing::Server, list: &str, audio: bool) -> Strin
 
 /// Un moteur dont le faux yt-dlp rend `answer` et écrit `par yt-dlp` s'il télécharge.
 fn hls_setup(answer: &str) -> Setup {
-    setup_with(|fake| crate::media::tools::Sources {
+    hls_setup_reading(answer, Duration::from_secs(5))
+}
+
+/// Comme [`hls_setup`], avec le délai de lecture du client.
+fn hls_setup_reading(answer: &str, read: Duration) -> Setup {
+    let tools = |fake: &Path| crate::media::tools::Sources {
         local_ytdlp: Some(crate::testing::tools::fake_ytdlp_media(
             fake,
             answer,
@@ -1850,7 +1877,8 @@ fn hls_setup(answer: &str) -> Setup {
         local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(fake, "6.0")),
         system_ffmpeg: false,
         ..Default::default()
-    })
+    };
+    setup_reading(tools, None, read)
 }
 
 /// Requêtes du serveur vers `path` (sans la requête).
@@ -2001,6 +2029,38 @@ async fn a_paused_hls_stream_resumes_after_its_written_pieces() {
     );
     for i in 0..done as usize {
         assert_eq!(asked(&server, &format!("/p/{i}.ts")), 1, "morceau {i}");
+    }
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Morceau de tête figé par le serveur (essai réel du 2026-12-11) : redemandé sur une autre
+/// connexion après le délai, la vidéo finit sans attendre la première requête, juste. Le
+/// délai de lecture dépasse le gel : sans la requête doublée, rien ne couperait la première.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_frozen_head_piece_is_asked_again_on_another_connection() {
+    let server = hls_site(None);
+    let s = hls_setup_reading(&hls_answer(&server, "/fige/ts.m3u8", false), FROZEN * 2);
+    let mut events = s.engine.subscribe();
+    let mut add = add_video(&s, "https://exemple.org/page");
+    add.max_connections = Some(3);
+    let started = std::time::Instant::now();
+    let id = s.engine.add(add).await.unwrap();
+    let end = wait_end(&mut events, &id).await;
+    let took = started.elapsed();
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+    assert!(took < FROZEN / 2, "durée : {took:?}");
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        ts_bytes()
+    );
+    for i in 0..PIECES {
+        let expected = if i == 1 { 2 } else { 1 };
+        assert_eq!(
+            asked(&server, &format!("/fige/p/{i}.ts")),
+            expected,
+            "morceau {i}"
+        );
     }
     crate::testing::stop(&s.engine).await;
 }

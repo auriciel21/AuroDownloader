@@ -178,7 +178,8 @@ téléchargement.
   (liste de morceaux d'une vidéo à la demande, sinon repli sur yt-dlp), `media::run::pieces`
   (morceaux à plusieurs à la fois en mémoire, écrits dans l'ordre à la suite du `.part`,
   avancement noté après vidage : `media_streams.pieces_*`, migration 29 ;
-  `net::Client::get_piece`), réglage caché `media.engineHls` (`Flag::MediaEngineHls`),
+  `net::Client::get_piece` ; morceau de tête figé redemandé sur une autre connexion,
+  `pieces::hedge_delay`, essai réel du 2026-12-11), réglage caché `media.engineHls` (`Flag::MediaEngineHls`),
   MPEG-TS seul recopié par ffmpeg (`run::looks_like_mpeg_ts`).
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un

@@ -9,6 +9,11 @@
 //! ce module, écrit et vide le fichier : les connexions, tâches à part, continuent de lire
 //! pendant ce temps.
 //!
+//! Morceau de tête figé (essai réel du 2026-12-11 : un serveur laisse parfois une requête
+//! sans réponse pendant 2 à 19 s, et l'écriture dans l'ordre attendait avec 15 morceaux prêts
+//! derrière) : sans réponse après [`hedge_delay`], il est redemandé sur une autre connexion,
+//! [`HEDGES`] fois au plus ; la première réponse complète gagne, les autres sont abandonnées.
+//!
 //! Toute forme que le moteur ne sait pas lire repart vers yt-dlp ([`Outcome::Ytdlp`]).
 
 use std::collections::VecDeque;
@@ -16,12 +21,12 @@ use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 use super::{End, Step, failed, fragment_count};
 use crate::io::{part_path, sync_parent_dir, write_all_at};
@@ -40,6 +45,28 @@ const PIECE_TRIES: u32 = 4;
 
 /// Avancement annoncé au moins à cet intervalle, entre deux morceaux.
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
+
+/// Requêtes ajoutées au plus pour un morceau de tête figé (décision de l'utilisateur du
+/// 2026-12-11).
+const HEDGES: u32 = 2;
+
+/// Délai sans réponse avant de doubler le morceau de tête : dix fois le délai de réponse
+/// habituel (médiane des derniers morceaux), entre ces deux bornes.
+const HEDGE_MIN: Duration = Duration::from_secs(1);
+const HEDGE_MAX: Duration = Duration::from_secs(5);
+const HEDGE_FACTOR: u32 = 10;
+
+/// Délais de réponse retenus pour la médiane.
+const ANSWER_SAMPLES: usize = 32;
+
+/// Délai sans réponse au bout duquel le morceau de tête est redemandé, d'après les délais de
+/// réponse des derniers morceaux reçus.
+fn hedge_delay(recent: &VecDeque<Duration>) -> Duration {
+    let mut sorted: Vec<Duration> = recent.iter().copied().collect();
+    sorted.sort_unstable();
+    let median = sorted.get(sorted.len() / 2).copied().unwrap_or_default();
+    (median * HEDGE_FACTOR).clamp(HEDGE_MIN, HEDGE_MAX)
+}
 
 /// Ce que le moteur fait d'un flux HLS, une fois sa liste lue.
 pub(super) enum Plan {
@@ -144,14 +171,42 @@ fn open_part(part: &Path, bytes: u64) -> std::io::Result<Option<File>> {
     Ok(Some(file))
 }
 
-/// Morceaux en cours, interrompus quand la liste est lâchée (arrêt, erreur).
-struct Flying(VecDeque<JoinHandle<Result<Vec<u8>, PieceError>>>);
+/// Un morceau reçu et le délai de la réponse qui l'a apporté.
+type Got = Result<(Vec<u8>, Duration), PieceError>;
 
-impl Drop for Flying {
+/// Un morceau en cours : sa requête, et celles qui la doublent s'il est figé en tête. Toutes
+/// sont interrompues quand il est lâché (reçu, arrêt, erreur).
+struct Slot {
+    requests: JoinSet<Got>,
+    /// Une de ses requêtes a eu sa réponse : il n'est plus doublé.
+    answered: Arc<AtomicBool>,
+    /// Requêtes lancées, et quand la dernière l'a été.
+    sent: u32,
+    last_sent: Instant,
+}
+
+/// Octets reçus par une requête, comptés dans l'avancement tant que le morceau n'est pas
+/// écrit ; retirés si elle échoue ou si elle est abandonnée (morceau reçu par une autre).
+struct Counted {
+    received: Arc<AtomicU64>,
+    got: u64,
+}
+
+impl Counted {
+    fn add(&mut self, n: u64) {
+        self.received.fetch_add(n, Ordering::Relaxed);
+        self.got += n;
+    }
+
+    fn forget(&mut self) {
+        self.received.fetch_sub(self.got, Ordering::Relaxed);
+        self.got = 0;
+    }
+}
+
+impl Drop for Counted {
     fn drop(&mut self) {
-        for handle in &self.0 {
-            handle.abort();
-        }
+        self.forget();
     }
 }
 
@@ -177,22 +232,37 @@ impl From<NetError> for PieceError {
     }
 }
 
-/// Un morceau, en mémoire ; une erreur passagère le fait redemander ([`PIECE_TRIES`]
-/// essais). `received` compte ses octets reçus tant qu'il n'est pas écrit.
+/// Un morceau, en mémoire, et le délai de sa réponse ; une erreur passagère le fait
+/// redemander ([`PIECE_TRIES`] essais). `received` compte ses octets reçus tant qu'il n'est
+/// pas écrit ; `answered` passe à vrai à la première réponse.
 async fn fetch(
     client: Client,
     piece: Piece,
     headers: Arc<[(String, String)]>,
     throttle: Throttle,
     received: Arc<AtomicU64>,
-) -> Result<Vec<u8>, PieceError> {
+    answered: Arc<AtomicBool>,
+) -> Got {
+    let mut counted = Counted { received, got: 0 };
     let mut tries = 0;
     loop {
-        let mut got = 0;
-        match fetch_once(&client, &piece, &headers, &throttle, &received, &mut got).await {
-            Ok(data) => return Ok(data),
+        match fetch_once(
+            &client,
+            &piece,
+            &headers,
+            &throttle,
+            &mut counted,
+            &answered,
+        )
+        .await
+        {
+            Ok(got) => {
+                // Ses octets restent comptés jusqu'à leur écriture, retirés par la boucle.
+                counted.got = 0;
+                return Ok(got);
+            }
             Err(e) => {
-                received.fetch_sub(got, Ordering::Relaxed);
+                counted.forget();
                 match e {
                     PieceError::Net(e) if e.retryable() && tries + 1 < PIECE_TRIES => {
                         tokio::time::sleep(retry_delay(tries, e.retry_after(), jitter())).await;
@@ -212,11 +282,14 @@ async fn fetch_once(
     piece: &Piece,
     headers: &[(String, String)],
     throttle: &Throttle,
-    received: &AtomicU64,
-    got: &mut u64,
-) -> Result<Vec<u8>, PieceError> {
+    counted: &mut Counted,
+    answered: &AtomicBool,
+) -> Got {
+    let asked = Instant::now();
     let range = piece.range.map(|r| (r.start, r.start + r.len - 1));
     let mut body = client.get_piece(&piece.url, headers, range).await?;
+    let answer = asked.elapsed();
+    answered.store(true, Ordering::Relaxed);
     let mut data = Vec::with_capacity(piece.range.map_or(0, |r| r.len as usize).min(MAX_PIECE));
     loop {
         throttle.ready().await;
@@ -224,8 +297,7 @@ async fn fetch_once(
             break;
         };
         throttle.pay(chunk.len());
-        received.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-        *got += chunk.len() as u64;
+        counted.add(chunk.len() as u64);
         if data.len() + chunk.len() > MAX_PIECE {
             return Err(PieceError::Ytdlp("morceau trop gros"));
         }
@@ -234,7 +306,7 @@ async fn fetch_once(
     if piece.range.is_some_and(|r| data.len() as u64 != r.len) {
         return Err(NetError::BadResponse("morceau de longueur inattendue").into());
     }
-    Ok(data)
+    Ok((data, answer))
 }
 
 /// Où en est l'écriture du flux.
@@ -399,7 +471,8 @@ pub(super) async fn download(
     };
     let headers: Arc<[(String, String)]> = headers.into();
     let parallel = fragment_count(task) as usize;
-    let mut flying = Flying(VecDeque::new());
+    let mut flying: VecDeque<Slot> = VecDeque::new();
+    let mut answers: VecDeque<Duration> = VecDeque::new();
     let mut next = written.done as usize;
     let mut synced_bytes = written.bytes;
     let mut synced_at = Instant::now();
@@ -407,41 +480,85 @@ pub(super) async fn download(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     on_progress(gauge.progress(&written, 0));
 
+    let launch = |slot: &mut Slot, piece: &Piece| {
+        slot.requests.spawn(fetch(
+            client.clone(),
+            piece.clone(),
+            headers.clone(),
+            opts.throttle.clone(),
+            received.clone(),
+            slot.answered.clone(),
+        ));
+        slot.sent += 1;
+        slot.last_sent = Instant::now();
+    };
+
     let end: Option<Outcome> = loop {
-        while flying.0.len() < parallel && next < units.len() {
-            flying.0.push_back(tokio::spawn(fetch(
-                client.clone(),
-                units[next].clone(),
-                headers.clone(),
-                opts.throttle.clone(),
-                received.clone(),
-            )));
+        while flying.len() < parallel && next < units.len() {
+            let mut slot = Slot {
+                requests: JoinSet::new(),
+                answered: Arc::new(AtomicBool::new(false)),
+                sent: 0,
+                last_sent: Instant::now(),
+            };
+            launch(&mut slot, &units[next]);
+            flying.push_back(slot);
             next += 1;
         }
-        let Some(front) = flying.0.front_mut() else {
+        let head = written.done as usize;
+        let Some(front) = flying.front_mut() else {
             break None;
+        };
+        // Morceau de tête sans réponse : doublé à cette heure-là.
+        let hedge_at = (front.sent <= HEDGES && !front.answered.load(Ordering::Relaxed))
+            .then(|| front.last_sent + hedge_delay(&answers));
+        let hedge = async {
+            match hedge_at {
+                Some(at) => tokio::time::sleep_until(at.into()).await,
+                None => std::future::pending().await,
+            }
         };
         let got = tokio::select! {
             biased;
             _ = wait_stop(stop) => break Some(Outcome::Step(Step::End(End::Stopped))),
-            got = front => got,
+            got = front.requests.join_next() => got,
+            () = hedge => {
+                tracing::debug!(task = %task.id, piece = head, "morceau de tête redemandé");
+                launch(front, &units[head]);
+                continue;
+            }
             _ = tick.tick() => {
-                on_progress(gauge.progress(&written, flying.0.len()));
+                on_progress(gauge.progress(&written, flying.len()));
                 continue;
             }
         };
-        flying.0.pop_front();
+        let got = match got {
+            Some(Ok(Ok(got))) => Ok(got),
+            // Une requête doublée a échoué : les autres continuent.
+            Some(Ok(Err(_))) if !front.requests.is_empty() => continue,
+            Some(Ok(Err(e))) => Err(e),
+            Some(Err(e)) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+            // Jamais interrompue ici ; un morceau sans requête ne reste pas en tête.
+            Some(Err(_)) | None => unreachable!("morceau de tête sans requête"),
+        };
+        // Les autres requêtes du morceau sont abandonnées.
+        flying.pop_front();
         let data = match got {
-            Ok(Ok(data)) => data,
-            Ok(Err(PieceError::Refresh)) => break Some(Outcome::Step(Step::Refresh)),
-            Ok(Err(PieceError::Ytdlp(reason))) => break Some(Outcome::Ytdlp(reason)),
-            Ok(Err(PieceError::Net(e))) => {
+            Ok((data, answer)) => {
+                if answers.len() == ANSWER_SAMPLES {
+                    answers.pop_front();
+                }
+                answers.push_back(answer);
+                data
+            }
+            Err(PieceError::Refresh) => break Some(Outcome::Step(Step::Refresh)),
+            Err(PieceError::Ytdlp(reason)) => break Some(Outcome::Ytdlp(reason)),
+            Err(PieceError::Net(e)) => {
                 break Some(Outcome::Step(Step::End(net_end(
                     &e,
                     "morceau d'un flux de la vidéo",
                 ))));
             }
-            Err(e) => std::panic::resume_unwind(e.into_panic()),
         };
         let len = data.len() as u64;
         // Écriture hors des connexions : elles continuent de lire pendant ce temps.
@@ -465,7 +582,7 @@ pub(super) async fn download(
             synced_bytes = written.bytes;
             synced_at = Instant::now();
         }
-        on_progress(gauge.progress(&written, flying.0.len()));
+        on_progress(gauge.progress(&written, flying.len()));
     };
     drop(flying);
     // Ce qui est écrit est vidé puis noté, quelle que soit la fin (règle 1).
@@ -526,6 +643,21 @@ mod tests {
 
     fn list(text: &str, base: &str) -> Playlist {
         hls::parse_media(text, &reqwest::Url::parse(base).unwrap()).unwrap()
+    }
+
+    /// Dix fois la médiane des derniers délais de réponse, entre 1 et 5 s ; 1 s sans mesure.
+    #[test]
+    fn a_head_piece_is_doubled_after_ten_times_the_usual_answer() {
+        let ms = |v: &[u64]| -> VecDeque<Duration> {
+            v.iter().map(|&m| Duration::from_millis(m)).collect()
+        };
+        assert_eq!(hedge_delay(&ms(&[])), HEDGE_MIN);
+        assert_eq!(hedge_delay(&ms(&[48, 40, 60])), HEDGE_MIN);
+        assert_eq!(
+            hedge_delay(&ms(&[200, 250, 19_000, 300, 220])),
+            Duration::from_millis(2500)
+        );
+        assert_eq!(hedge_delay(&ms(&[900, 1200, 800])), HEDGE_MAX);
     }
 
     #[test]
