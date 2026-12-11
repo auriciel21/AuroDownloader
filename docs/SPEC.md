@@ -1965,7 +1965,13 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
   - Garde contre un yt-dlp figé (même décision) : sans octet reçu de plus pendant 60 s, son arbre de processus est tué et il est relancé (`--continue` : il reprend ses morceaux) ; après 3 relances, la tâche réessaie plus tard (`retry_wait`, `NET_TIMEOUT`, section 7.8).
   - La sortie de yt-dlp se lit en octets, décodée sans échec : sous Windows, il écrit dans un tube avec la page de code du système (nom de fichier accentué). Une lecture en UTF-8 s'arrêtait à cette ligne, et yt-dlp, tube plein, se bloquait hors de la garde (essai réel du 2026-12-08).
   - Taille annoncée d'un flux fragmenté sans taille connue d'avance (HLS) : l'estimation de yt-dlp, plus la taille des autres flux de la vidéo ; sans elle, ni taille ni temps restant (même essai).
-  - Pour approcher IDM, le moteur téléchargera lui-même les morceaux HLS non chiffrés (étape après la 0.2.2, décision du même jour).
+  - Pour approcher IDM, le moteur télécharge lui-même les morceaux HLS non chiffrés (étape après la 0.2.2, décision du même jour ; décisions de l'utilisateur du 2026-12-11, paragraphe suivant).
+- **HLS par le moteur** (décisions de l'utilisateur du 2026-12-11) :
+  - Périmètre : une liste HLS de morceaux d'une vidéo à la demande (`#EXT-X-ENDLIST`), non chiffrée, morceaux MPEG-TS ou fMP4 (en-tête `#EXT-X-MAP`), plages d'octets comprises (`#EXT-X-BYTERANGE`). DASH reste confié à yt-dlp.
+  - Lecture (`media::hls::parse_media`, RFC 8216) : adresses des morceaux résolues sur celle de la liste, HTTP(S) seulement ; 50 000 morceaux au plus.
+  - Repli sur yt-dlp, comme avant, pour toute autre forme : liste principale, liste sans fin (direct, mise à jour partielle), morceau manquant (`#EXT-X-GAP`), images clés seules, en-tête qui change en cours de liste, plage ou adresse illisible, nombre de morceaux hors limites. Une liste chiffrée reste refusée partout.
+  - Écriture : un seul `.part` par flux, écrit dans l'ordre. Les morceaux se téléchargent à plusieurs à la fois, en mémoire (les connexions de la tâche, 16 au plus et en automatique, comme avec yt-dlp), puis s'écrivent bout à bout à la suite de l'en-tête. La base note le dernier morceau écrit et la longueur du `.part` après son vidage sur disque (règle 1). À la reprise, le `.part` est ramené à cette longueur et le téléchargement repart au morceau suivant.
+  - Réglage caché `media.engineHls`, vrai par défaut, changé seulement par `auro config` : faux, yt-dlp télécharge tous les flux fragmentés, comme avant.
   - Pause : yt-dlp est arrêté ; à la reprise, il est relancé et reprend ses fichiers partiels.
   - À la fin, le moteur vide le fichier sur disque avant d'enregistrer le flux comme terminé.
   - Ici la règle 1 ne vaut qu'à la fin du flux. Une coupure de la machine pendant ce flux peut laisser des fragments perdus que yt-dlp ne revérifie pas. Limite acceptée avec l'architecture mixte ; ffprobe contrôle le fichier fusionné.
