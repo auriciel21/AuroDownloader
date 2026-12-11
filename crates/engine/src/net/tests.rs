@@ -493,6 +493,76 @@ async fn untrusted_certificate_is_refused_without_retry() {
     assert!(!err.retryable());
 }
 
+/// HTTP/1.1 seulement (SPEC §7.1, décision du 2026-12-11) : face à un serveur qui préfère
+/// HTTP/2, le client n'en propose pas ; sinon ses segments partageraient une connexion.
+#[tokio::test]
+#[cfg_attr(
+    target_os = "android",
+    ignore = "HTTPS indisponible sous Android (tls_available)"
+)]
+async fn the_client_never_offers_http2() {
+    use rustls::pki_types::pem::PemObject as _;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use std::io::Write as _;
+
+    let tls = crate::testing::TestTls::new();
+    let cert = CertificateDer::from_pem_slice(tls.cert_pem.as_bytes()).unwrap();
+    let key = PrivateKeyDer::from_pem_slice(tls.key_pem.as_bytes()).unwrap();
+    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .unwrap();
+    // L'ordre du serveur l'emporte : HTTP/2 choisi dès que le client le propose.
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    let config = Arc::new(config);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let chosen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&chosen);
+    thread::spawn(move || {
+        for tcp in listener.incoming().flatten() {
+            let conn = rustls::ServerConnection::new(Arc::clone(&config)).unwrap();
+            let mut stream = rustls::StreamOwned::new(conn, tcp);
+            let mut request = Vec::new();
+            let mut byte = [0; 1];
+            while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                request.push(byte[0]);
+            }
+            seen.lock()
+                .unwrap()
+                .push(stream.conn.alpn_protocol().map(<[u8]>::to_vec));
+            let body: &[u8] = if request.starts_with(b"HEAD") {
+                b""
+            } else {
+                b"hello"
+            };
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body);
+            let _ = stream.flush();
+            stream.conn.send_close_notify();
+            let _ = stream.flush();
+        }
+    });
+
+    let client = Client::with_extra_roots(tls.ca_pem.as_bytes()).unwrap();
+    let probe = client
+        .probe(&format!("https://localhost:{port}/f"), &[])
+        .await
+        .unwrap();
+    assert_eq!(probe.total_bytes, Some(5));
+    let chosen = chosen.lock().unwrap();
+    assert!(!chosen.is_empty());
+    for alpn in chosen.iter() {
+        assert_eq!(alpn.as_deref(), Some(&b"http/1.1"[..]), "{chosen:?}");
+    }
+}
+
 #[tokio::test]
 async fn invalid_requests_are_refused_before_any_connection() {
     let c = client();

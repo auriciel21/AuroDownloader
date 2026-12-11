@@ -1019,3 +1019,32 @@ alternés, de bout en bout (empreinte comprise) : HTTP/2 (une connexion TCP part
 16 segments) 35,3, 23,1 et 24,7 Mo/s ; HTTP/1.1 forcé (essai jetable, 16 connexions TCP)
 55,8, 54,7 et 54,5 Mo/s. Décision de l'utilisateur : mesurer davantage (plusieurs serveurs,
 Windows et Linux) avant de changer quoi que ce soit.
+
+## 2026-12-11 (suite) : HTTP/2 face à HTTP/1.1, téléchargements ordinaires (Windows 11 et Linux)
+
+Suite du relevé préliminaire ci-dessus, avant la décision. Quatre miroirs Debian publics qui
+proposent HTTP/2 et les plages (A à D), même image de 794 820 608 octets, `auro direct get
+-c 16` en `--release` (commit 5ddc78d plus un réglage jetable, jamais commité, qui force
+HTTP/1.1), de bout en bout (empreinte SHA-256 comprise). Cinq tours ; dans chaque tour, les
+quatre serveurs l'un après l'autre, les deux protocoles alternés et leur ordre inversé d'un
+tour à l'autre. Windows 11 (fichier sur NTFS), puis Linux (WSL Ubuntu, fichier sur ext4),
+l'un après l'autre sur la même ligne ; 80 téléchargements, tous complets et à la bonne
+taille. Médiane de 5, en Mo/s (minimum et maximum entre parenthèses) :
+
+| Serveur | Windows, HTTP/2 | Windows, HTTP/1.1 | Rapport | Linux, HTTP/2 | Linux, HTTP/1.1 | Rapport |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 27,8 (25,6 à 32,3) | 62,1 (50,8 à 65,4) | 2,23 | 26,0 (23,9 à 33,4) | 61,4 (42,5 à 68,7) | 2,36 |
+| B | 34,4 (28,5 à 48,0) | 71,2 (68,7 à 71,6) | 2,07 | 34,1 (26,3 à 46,0) | 70,8 (44,9 à 76,8) | 2,08 |
+| C | 27,2 (26,3 à 29,3) | 63,7 (50,2 à 64,1) | 2,34 | 22,6 (22,4 à 25,7) | 67,7 (59,8 à 70,6) | 3,00 |
+| D | 31,0 (27,0 à 31,6) | 62,9 (56,2 à 69,4) | 2,03 | 39,7 (30,1 à 46,2) | 69,8 (42,0 à 73,2) | 1,76 |
+| Tous (20 mesures) | 28,9 | 63,8 | 2,21 | 28,5 | 67,8 | 2,38 |
+
+**Lecture :**
+- En HTTP/2, reqwest fait passer les 16 segments d'une tâche par une seule connexion TCP : un
+  seul contrôle de congestion, une seule fenêtre, et toute perte freine tous les segments.
+  Les connexions multiples (F-01) n'en sont plus.
+- HTTP/1.1 l'emporte sur chaque serveur et sous les deux systèmes, de 1,8 à 3 fois. Le
+  plafond d'environ 70 Mo/s en HTTP/1.1 est sans doute celui de la ligne (non vérifié) :
+  l'écart réel pourrait être plus grand.
+- Décision de l'utilisateur (SPEC §7.1, F-05 écartée) : HTTP/1.1 seulement dans tout le
+  moteur (segments, morceaux HLS, préparation, pages, plugins).

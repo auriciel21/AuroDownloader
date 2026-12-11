@@ -472,6 +472,8 @@ pub(crate) fn plugin_http(
         .read_timeout(READ_TIMEOUT)
         .redirect(redirect::Policy::none())
         .referer(false)
+        // HTTP/1.1 seulement, comme `Client` (SPEC §7.1).
+        .http1_only()
         .dns_resolver(Arc::new(reach::PublicResolver));
     // Réseau public seulement : un SOCKS5 avec l'adresse résolue ici, sinon en direct.
     let mut builder = proxy::apply(builder, proxy, true).map_err(NetError::Proxy)?;
@@ -681,7 +683,11 @@ impl Client {
             // qui redirige, signature comprise, à l'intention d'un autre hôte. Celui de la
             // tâche (page d'origine) reste, comme dans un navigateur.
             .referer(false)
-            .tls_certs_merge(roots.to_vec());
+            .tls_certs_merge(roots.to_vec())
+            // HTTP/1.1 seulement (SPEC §7.1, décision de l'utilisateur du 2026-12-11) : en
+            // HTTP/2, tous les segments d'un hôte passeraient par une seule connexion TCP,
+            // deux fois plus lente que 16 (`docs/MESURES.md`).
+            .http1_only();
         builder = if public_only {
             // Résolution filtrée (SPEC §7.19) ; un proxy HTTP, qui résoudrait les noms à sa
             // place, n'est pas suivi : seul un SOCKS5 l'est, avec l'adresse résolue ici

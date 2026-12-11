@@ -43,7 +43,9 @@ quick-xml = "0.41.0"
 rcgen = { version = "0.14.7", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 # Expressions des règles de rangement (SPEC §7.21) : temps linéaire, automate borné.
 regex = "1.13.1"
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "socks", "system-proxy"] }
+# HTTP/1.1 seulement (SPEC §7.1, décision de l'utilisateur du 2026-12-11) : en HTTP/2, reqwest
+# ferait passer tous les segments d'un hôte par une seule connexion TCP (`docs/MESURES.md`).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "system-proxy"] }
 # FTP et FTPS (F-08, SPEC §7.22, module `net::ftp`) : TLS par rustls et aws-lc, comme le
 # reste du moteur ; `deprecated` : TLS implicite (`ftps://`).
 suppaftp = { version = "13.0.0", default-features = false, features = ["tokio-rustls-aws-lc-rs", "deprecated"] }

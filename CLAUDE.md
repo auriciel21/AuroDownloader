@@ -49,7 +49,8 @@ téléchargement.
   écrire), `io` (`.part`, écriture positionnée, points de contrôle, renommage final,
   espace libre et place occupée, réservation de la place : F-10 ; file d'écriture
   `io::queue`, un fil par `.part`, 64 Mio au plus, 2026-12-09), `net` (préparation, requêtes de segments avec
-  `If-Range`, IPv4 d'abord puis IPv6 en secours : `dial::ipv4_first`, SPEC 7.1, 2026-12-09 ; noms de fichier, classement des erreurs, autorités de certification
+  `If-Range`, IPv4 d'abord puis IPv6 en secours : `dial::ipv4_first`, SPEC 7.1, 2026-12-09 ; HTTP/1.1 seulement, jamais HTTP/2 :
+  une seule connexion TCP par hôte, deux fois plus lente, SPEC 7.1 et F-05, 2026-12-11 ; noms de fichier, classement des erreurs, autorités de certification
   ajoutées par `--ca-cert` ; FTP et FTPS : `net::ftp`, voir F-08 plus bas),
   `store::tasks` (tâches, sources, états de la SPEC 5.5, fin de vie), `transfer`
   (exécution d'une tâche : relie `net`, `io` et `store`, redécoupage dynamique ;

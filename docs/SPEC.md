@@ -58,7 +58,7 @@ Le produit compte 41 exigences fonctionnelles, regroupées en neuf domaines. Pri
 | F-02 | Segmentation dynamique : quand une connexion se libère, le plus gros segment restant est coupé en deux pour la réutiliser | M |
 | F-03 | Reprise après coupure, redémarrage ou changement de réseau, via `Range` et validation par `ETag` ou `Last-Modified` | M |
 | F-04 | Serveur sans `Range` : téléchargement en un seul flux, avec un avertissement clair que la reprise est impossible | M |
-| F-05 | HTTP/2 et HTTP/3 lorsque le serveur les propose | S |
+| F-05 | HTTP/2 et HTTP/3 lorsque le serveur les propose. Écartée le 2026-12-11 (décision de l'utilisateur après mesures) : le moteur parle HTTP/1.1 seulement, à plusieurs connexions (section 7.1) | S |
 | F-06 | Redirections, cookies, en-têtes personnalisés, `User-Agent`, `Referer`, authentification Basic, Digest et Bearer | M |
 | F-07 | Proxy HTTP et SOCKS5, avec détection des réglages du système | S. Fait le 2026-11-12 (phase 7, étape 3, décisions de l'utilisateur) : modes système (par défaut ; réglages Internet sous Windows, variables d'environnement ailleurs), aucun ou manuel (`http`, `https`, `socks5`, `socks5h`, exceptions, identifiant, mot de passe au coffre) ; méthodes `proxy.get` et `proxy.set` ; tout le HTTP le suit (yt-dlp par son environnement), jamais les torrents ; les connexions limitées au réseau public ne suivent qu'un SOCKS5, interrogé avec une adresse résolue et vérifiée par le moteur, et sortent sinon en direct |
 | F-08 | FTP, FTPS et SFTP | S |
@@ -183,7 +183,7 @@ Les clients envoient des commandes à l'API et affichent les notifications ; le 
 | `rpc` | Serveur JSON-RPC, transports, authentification, abonnements aux événements |
 | `scheduler` | Files, priorités, limites de débit, planificateur horaire, nouvelles tentatives |
 | `segmenter` | Découpage et redécoupage des segments, répartition sur les sources, nombre de connexions |
-| `net` | Clients HTTP(S) et FTP, TLS, proxies, HTTP/2 et HTTP/3 |
+| `net` | Clients HTTP(S) (HTTP/1.1, F-05) et FTP, TLS, proxies |
 | `io` | Écriture positionnée, préallocation, empreintes ; abstraction du stockage (fichier local ou sélecteur Android) |
 | `store` | Base SQLite, migrations, points de contrôle |
 | `transfer` | Exécution d'une tâche : préparation, connexions, points de contrôle, reprise et fin ; relie `net`, `io` et `store` |
@@ -1419,6 +1419,8 @@ Nom du fichier (depuis le 2026-11-06) : le moteur prend un nom libre dans le dos
 
 Famille d'adresse (décision de l'utilisateur du 2026-12-09) : quand un nom d'hôte a des adresses IPv4 et IPv6, le moteur essaie l'IPv4 d'abord, pour HTTP, FTP et SFTP (`net::dial::ipv4_first`, appliqué par les résolveurs `reach::SystemResolver` et `reach::PublicResolver` et par `dial::resolve` ; l'ordre du système est gardé dans chaque famille). L'IPv6 reste le secours : en HTTP, la connexion IPv6 part si l'IPv4 n'a pas abouti au bout de 300 ms (« Happy Eyeballs » de hyper-util) ; en FTP et SFTP, chaque adresse est essayée à son tour. Un hôte qui n'a qu'une famille d'adresses n'est pas touché. Les torrents ne sont pas concernés (librqbit). Raison : sur une connexion réelle, la route IPv6 vers un serveur portait des paquets d'environ 1 160 octets au lieu de 1 500, soit 7 % d'octets en plus et environ 6 % de débit en moins pour le même fichier (relevé de `docs/MESURES.md` du même jour).
 
+Version de HTTP (décision de l'utilisateur du 2026-12-11, F-05 écartée) : le moteur ne parle que HTTP/1.1, même quand le serveur propose HTTP/2 (`http1_only` des clients de `net::Client` et de `plugin_http` ; fonction `http2` de reqwest retirée ; test `the_client_never_offers_http2`). Raison : en HTTP/2, reqwest fait passer toutes les requêtes vers un même hôte par une seule connexion TCP, et les connexions multiples d'une tâche (F-01) n'en sont plus. Sur quatre serveurs publics, sous Windows et sous Linux, 16 connexions HTTP/1.1 ont été de 1,8 à 3 fois plus rapides que 16 flux HTTP/2 (médianes de 64 à 68 Mo/s contre 29 ; relevé de `docs/MESURES.md` du même jour). Les morceaux HLS (section 7.17) suivent la même règle.
+
 ### 7.2 Segmentation dynamique
 
 Les segments initiaux sont au nombre de `N = min(connexions cibles, taille / taille minimale d'un segment)`. Ensuite, chaque connexion qui se libère reçoit du travail selon cette règle :
@@ -1438,7 +1440,7 @@ quand une connexion est libre :
   démarrer la lecture de s avec  Range: bytes=(s.start + s.written)-(s.end)
 ```
 
-La taille minimale d'un segment est de 1 Mio au départ : en dessous, le coût d'une connexion supplémentaire dépasse le gain. Le nouveau segment réutilise une connexion déjà ouverte (HTTP keep-alive ou flux HTTP/2) pour éviter une négociation TLS de plus.
+La taille minimale d'un segment est de 1 Mio au départ : en dessous, le coût d'une connexion supplémentaire dépasse le gain. Le nouveau segment réutilise une connexion déjà ouverte (HTTP keep-alive ; HTTP/1.1 seulement, section 7.1) pour éviter une négociation TLS de plus.
 
 Le milieu se calcule sur les octets déjà reçus par la connexion, y compris ceux qui ne sont pas encore enregistrés. La connexion du segment coupé recule d'abord sa borne : elle n'accepte plus rien au-delà. Ensuite seulement, la coupe est enregistrée, dans une transaction qui vérifie la couverture. Un arrêt entre les deux laisse en base l'ancien découpage, qui reste juste. Si la connexion a dépassé le milieu entre la lecture et la coupe, le calcul est refait.
 
