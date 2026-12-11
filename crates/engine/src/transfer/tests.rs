@@ -949,13 +949,18 @@ mod auto {
         (site, server)
     }
 
-    async fn run_auto(case: &mut Case, client: &Client) -> Outcome {
+    /// Exécution en automatique, partie de `start` connexions.
+    async fn run_auto(case: &mut Case, client: &Client, start: u32) -> Outcome {
         let (_, stop) = watch::channel(false);
+        let opts = Options {
+            auto_start: start,
+            ..auto_opts()
+        };
         run(
             &mut case.conn,
             client,
             &case.task_id,
-            &auto_opts(),
+            &opts,
             stop,
             &mut |_| {},
         )
@@ -1037,6 +1042,11 @@ mod auto {
     /// (4, 8, 16) se heurte à une salve de refus. Le moteur garde les connexions que le
     /// serveur accepte, au lieu de diviser par deux à chaque refus de la salve (16, 8, 4,
     /// 2, 1 : la fin du téléchargement sur une seule connexion, constaté le 2026-11-07).
+    ///
+    /// L'exécution démarre à 8 connexions, au-dessus des 6 du serveur : la salve de refus
+    /// est certaine. Partie de 4, la montée dépendait du débit mesuré et ne dépassait
+    /// parfois pas 4 sur une machine chargée, sans aucun refus (CI n° 80 sous Windows,
+    /// 2026-12-11).
     #[tokio::test]
     async fn a_burst_of_refusals_keeps_the_connections_the_server_accepts() {
         let len = 8 * 1024 * 1024;
@@ -1044,7 +1054,7 @@ mod auto {
         site.lock().unwrap().max_concurrent = Some(6);
         let mut case = new_case(&server.url("/plafond.bin"));
         let client = client();
-        let outcome = run_auto(&mut case, &client).await;
+        let outcome = run_auto(&mut case, &client, 8).await;
         assert_completed(&case, &outcome, "plafond.bin", &content(len as usize));
         let cap = client.host_cap("127.0.0.1").expect("refus constatés");
         assert!(
