@@ -44,6 +44,9 @@ sinon il prend les téléchargements avant AuroDownloader.
   AuroDownloader. Le navigateur garde le sien tant qu'AuroDownloader ne l'a pas accepté ;
   l'icône montre « ✓ » ou « ! ».
 - **Clic avec Alt** : laisse ce téléchargement, ou ce lien magnet, au navigateur.
+- **Sites des navigateurs** : les téléchargements des sites de Mozilla (modules, comptes,
+  assistance) et des boutiques de Chrome et d'Edge restent toujours au navigateur, qui seul
+  y a votre session.
 - **Liens magnet** : un clic les confie à AuroDownloader (option active par défaut). Les
   fichiers `.torrent` téléchargés deviennent des torrents.
 - **Menu contextuel** : « Télécharger avec AuroDownloader » sur un lien, une image, une vidéo

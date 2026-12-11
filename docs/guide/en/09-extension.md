@@ -42,6 +42,8 @@ downloads before AuroDownloader.
   AuroDownloader. The browser keeps its own until AuroDownloader has accepted it; the icon
   shows "✓" or "!".
 - **Click with Alt**: leaves that download, or that magnet link, to the browser.
+- **Browser sites**: downloads from Mozilla's sites (add-ons, accounts, support) and from the
+  Chrome and Edge stores always stay with the browser, which alone holds your session there.
 - **Magnet links**: a click hands them to AuroDownloader (option on by default). Downloaded
   `.torrent` files become torrents.
 - **Context menu**: "Download with AuroDownloader" on a link, an image, a video or a sound;

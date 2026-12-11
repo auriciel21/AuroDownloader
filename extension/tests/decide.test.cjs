@@ -52,6 +52,41 @@ test("ce qui reste au navigateur", () => {
   assert.equal(decide(item({ finalUrl: "https://dl.exemple.org/x" }), { excludedSites: ["dl.exemple.org"] }).capture, false);
 });
 
+test("sites protégés du navigateur : laissés au navigateur, quels que soient les réglages", () => {
+  const protectedCases = [
+    // Fichier signé pris dans le Developer Hub de Mozilla (essai du 2026-12-07).
+    item({ url: "https://addons.mozilla.org/firefox/downloads/file/1/auro.xpi" }),
+    // Sous-domaine, et redirection vers le CDN de la boutique.
+    item({ url: "https://discovery.addons.mozilla.org/x.xpi" }),
+    item({ finalUrl: "https://addons.cdn.mozilla.net/user-media/addons/a.xpi" }),
+    // Lancé depuis une page protégée vers un autre hôte.
+    item({ referrer: "https://addons.mozilla.org/fr/developers/addon/auro/versions" }),
+    item({ url: "https://chromewebstore.google.com/detail/x/crx" }),
+    item({ url: "https://microsoftedge.microsoft.com/addons/detail/x" }),
+    item({ url: "https://support.mozilla.org/media/a.pdf" }),
+  ];
+  for (const it of protectedCases) {
+    const verdict = decide(it, { minSizeMiB: 0 });
+    assert.equal(verdict.capture, false, it.url);
+    assert.equal(verdict.reason, "site protégé du navigateur");
+  }
+  // Un .torrent d'un site protégé n'y fait pas exception.
+  assert.equal(decide(item({ url: "https://addons.mozilla.org/a.torrent" }), {}).capture, false);
+  // Voisins non protégés : capturés (mozilla.org lui-même, google.com, un nom qui finit pareil).
+  for (const url of [
+    "https://ftp.mozilla.org/pub/firefox/a.exe",
+    "https://www.mozilla.org/a.zip",
+    "https://dl.google.com/a.exe",
+    "https://notaddons.mozilla.org.exemple.com/a.iso",
+    "https://faux-addons.mozilla.org/a.iso",
+  ]) {
+    assert.equal(decide(item({ url, referrer: "https://exemple.org/" }), {}).capture, true, url);
+  }
+  // Page d'origine absente ou illisible : sans effet.
+  assert.equal(decide(item({ referrer: "" }), {}).capture, true);
+  assert.equal(decide(item({ referrer: "pas une adresse" }), {}).capture, true);
+});
+
 test("réglages abîmés : valeurs par défaut", () => {
   const s = settings({ minSizeMiB: "beaucoup", excludedSites: "exemple.org", capture: "oui" });
   assert.equal(s.minSizeMiB, 1);

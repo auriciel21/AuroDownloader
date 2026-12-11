@@ -155,6 +155,34 @@
     return hostname === bare || hostname.endsWith(`.${bare}`);
   }
 
+  /// Sites protégés par les navigateurs (décision du 2026-12-11) : leurs téléchargements
+  /// demandent la session du navigateur, qu'une extension ne voit pas ou ne doit pas
+  /// transmettre ; ils restent au navigateur. Domaines restreints par défaut de Firefox
+  /// (`extensions.webextensions.restrictedDomains`), boutiques de Chrome et d'Edge ; leurs
+  /// sous-domaines aussi.
+  const PROTECTED_SITES = Object.freeze([
+    "addons.mozilla.org",
+    "addons.cdn.mozilla.net",
+    "accounts.firefox.com",
+    "accounts-static.cdn.mozilla.net",
+    "content.cdn.mozilla.net",
+    "install.mozilla.org",
+    "support.mozilla.org",
+    "sync.services.mozilla.com",
+    "chromewebstore.google.com",
+    "chrome.google.com",
+    "microsoftedge.microsoft.com",
+  ]);
+
+  /// Le téléchargement vient-il d'un site protégé : son adresse, avant ou après
+  /// redirection, ou la page qui l'a lancé ?
+  function fromProtectedSite(item) {
+    return [item.url, item.finalUrl, item.referrer].some((address) => {
+      const hostname = address ? host(address) : null;
+      return hostname !== null && PROTECTED_SITES.some((site) => covers(site, hostname));
+    });
+  }
+
   /// Faut-il prendre ce téléchargement au navigateur ? Renvoie `{capture, reason}`.
   /// `item` : ce que l'API `downloads` décrit (`url`, `finalUrl`, `totalBytes`,
   /// `fileSize`, `incognito`, `byExtensionId`, `state`) ; `altClickAt` : instant du
@@ -169,6 +197,7 @@
     if (selfId && item.byExtensionId === selfId) return { capture: false, reason: "rendu au navigateur" };
     if (item.state && item.state !== "in_progress") return { capture: false, reason: "déjà fini" };
     if (!/^https?:/i.test(url)) return { capture: false, reason: "adresse non HTTP" };
+    if (fromProtectedSite(item)) return { capture: false, reason: "site protégé du navigateur" };
     if (item.incognito && !s.captureIncognito) return { capture: false, reason: "navigation privée" };
     if (now - altClickAt >= 0 && now - altClickAt < ALT_WINDOW_MS) {
       return { capture: false, reason: "clic avec Alt" };
@@ -303,6 +332,7 @@
     CHOOSABLE,
     ALT_WINDOW_MS,
     MAX_TORRENT_BYTES,
+    PROTECTED_SITES,
     settings,
     decide,
     category,
