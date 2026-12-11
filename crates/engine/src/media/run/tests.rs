@@ -178,6 +178,27 @@ async fn real_local_videos_are_downloaded_and_merged() {
         "hls_%v.m3u8",
     ]);
     ffmpeg(&real_ffmpeg, s, &hls);
+    // HLS à flux unique, image et son ensemble en MPEG-TS (HLS par le moteur, 2026-12-11) :
+    // les morceaux bout à bout sont recopiés en mp4 par ffmpeg.
+    let mut muxed = src.to_vec();
+    muxed.extend([
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-f",
+        "hls",
+        "-hls_time",
+        "2",
+        "-hls_playlist_type",
+        "vod",
+        "-hls_segment_filename",
+        "seul_%03d.ts",
+        "seul.m3u8",
+    ]);
+    ffmpeg(&real_ffmpeg, s, &muxed);
     // DASH à fichiers directs (un par flux, `BaseURL` seule), comme sur bien des sites :
     // image seule et son seul, téléchargés par le moteur, puis fusionnés.
     let mut video = src.to_vec();
@@ -239,6 +260,7 @@ async fn real_local_videos_are_downloaded_and_merged() {
     for (page, title) in [
         ("/film.mp4", "fichier seul"),
         ("/master.m3u8", "HLS, flux séparés"),
+        ("/seul.m3u8", "HLS, flux unique"),
         ("/manifest.mpd", "DASH, fichiers directs"),
     ] {
         let probe = engine.probe_media(&server.url(page), &[]).await.unwrap();
@@ -300,9 +322,21 @@ async fn real_local_videos_are_downloaded_and_merged() {
         .collect();
     left.sort();
     eprintln!("dossier : {left:?}");
-    assert_eq!(left.len(), 3, "{left:?}");
+    assert_eq!(left.len(), 4, "{left:?}");
     // Les tâches internes ne se voient pas ; l'historique n'a que les vidéos.
-    assert_eq!(engine.list(Default::default()).await.unwrap().0.len(), 3);
+    assert_eq!(engine.list(Default::default()).await.unwrap().0.len(), 4);
+    // Les trois flux HLS (image et son séparés, flux unique) : par le moteur, morceau par
+    // morceau (avancement noté), pas par yt-dlp.
+    let by_engine: i64 = rusqlite::Connection::open(dir.path().join("auro.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM media_streams WHERE protocol LIKE 'm3u8%' \
+             AND pieces_done IS NOT NULL AND done = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(by_engine, 3, "flux HLS téléchargés par le moteur");
     crate::testing::stop(&engine).await;
 }
 
@@ -418,6 +452,16 @@ fn setup_stall(
         dest,
         _dir: dir,
     }
+}
+
+/// HLS confié à yt-dlp (`media.engineHls` à faux) : les tests du faux yt-dlp, qui écrit
+/// lui-même le flux.
+async fn hls_by_ytdlp(setup: &Setup) {
+    setup
+        .engine
+        .set_flag(crate::store::settings::Flag::MediaEngineHls, false)
+        .await
+        .unwrap();
 }
 
 fn add_video(setup: &Setup, page: &str) -> AddTask {
@@ -828,6 +872,7 @@ async fn the_page_headers_follow_a_video() {
 
     // Un flux repéré, avec le titre de son onglet : il nomme le fichier, à la place du
     // titre de yt-dlp (migration 28).
+    hls_by_ytdlp(&s).await;
     let mut events = s.engine.subscribe();
     let mut add = AddTask {
         headers: headers(&[]),
@@ -1074,6 +1119,7 @@ async fn cancelling_a_video_deletes_the_fragments_of_ytdlp() {
         system_ffmpeg: false,
         ..Default::default()
     });
+    hls_by_ytdlp(&s).await;
     let mut events = s.engine.subscribe();
     let id = s
         .engine
@@ -1139,6 +1185,7 @@ async fn a_fragmented_stream_goes_through_ytdlp_within_the_limit() {
         system_ffmpeg: false,
         ..Default::default()
     });
+    hls_by_ytdlp(&s).await;
     s.engine.set_download_limit(Some(2_000_000)).await.unwrap();
     let mut events = s.engine.subscribe();
     let mut add = add_video(&s, "https://exemple.org/page");
@@ -1199,6 +1246,7 @@ async fn a_frozen_ytdlp_is_relaunched_then_retried_later() {
         // à noter son lancement sur les machines ARM de la CI, tué avant (2026-12-10).
         Some(Duration::from_secs(3)),
     );
+    hls_by_ytdlp(&s).await;
     let mut events = s.engine.subscribe();
     let id = s
         .engine
@@ -1282,6 +1330,7 @@ async fn a_ytdlp_output_that_is_not_utf8_is_still_read() {
         system_ffmpeg: false,
         ..Default::default()
     });
+    hls_by_ytdlp(&s).await;
     let mut events = s.engine.subscribe();
     let id = s
         .engine
@@ -1347,6 +1396,7 @@ async fn a_file_already_named_like_a_stream_is_left_alone() {
     });
     let other = s.dest.join("Fragments.fhls-1.mp4");
     std::fs::write(&other, b"un autre fichier").unwrap();
+    hls_by_ytdlp(&s).await;
     let mut events = s.engine.subscribe();
     let id = s
         .engine
@@ -1635,4 +1685,356 @@ async fn real_free_videos_are_downloaded_to_the_end() {
     eprintln!("dossier : {left:?}");
     assert_eq!(left.len(), expected_files, "{left:?}");
     crate::testing::stop(&engine).await;
+}
+
+// HLS par le moteur (décisions de l'utilisateur du 2026-12-11) : les morceaux d'une liste
+// non chiffrée se téléchargent par le moteur, à plusieurs à la fois, et s'écrivent dans
+// l'ordre ; toute autre forme repart vers yt-dlp.
+
+/// Morceaux des listes du site d'essai : `PIECES` morceaux de `PIECE` octets.
+const PIECES: usize = 8;
+const PIECE: usize = 48 * 1024;
+/// En-tête d'initialisation de la liste fMP4.
+const INIT: usize = 1000;
+
+/// Morceau `i` de la liste MPEG-TS ; le premier commence par deux paquets (`0x47`).
+fn ts_piece(i: usize) -> Vec<u8> {
+    let mut bytes = crate::testing::content_range(20_000_000 + (i * PIECE) as u64, PIECE);
+    if i == 0 {
+        bytes[0] = 0x47;
+        bytes[188] = 0x47;
+    }
+    bytes
+}
+
+fn ts_bytes() -> Vec<u8> {
+    (0..PIECES).flat_map(ts_piece).collect()
+}
+
+/// Le fichier unique de la liste fMP4 : l'en-tête, puis les morceaux.
+fn fmp4_bytes() -> Vec<u8> {
+    crate::testing::content_range(30_000_000, INIT + PIECES * PIECE)
+}
+
+/// Liste MPEG-TS dont les morceaux sont sous `dir` ; sans `#EXT-X-ENDLIST` si `live`.
+fn ts_list(dir: &str, live: bool) -> String {
+    let mut text = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n".to_owned();
+    for i in 0..PIECES {
+        text.push_str(&format!("#EXTINF:0.75,\n{dir}{i}.ts?tok=1\n"));
+    }
+    if !live {
+        text.push_str("#EXT-X-ENDLIST\n");
+    }
+    text
+}
+
+/// Liste fMP4 : en-tête et morceaux en plages d'un seul fichier, le premier avec son
+/// origine, les suivants à la suite.
+fn fmp4_list() -> String {
+    let mut text =
+        format!("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"{INIT}@0\"\n");
+    for i in 0..PIECES {
+        let range = if i == 0 {
+            format!("{PIECE}@{INIT}")
+        } else {
+            PIECE.to_string()
+        };
+        text.push_str(&format!(
+            "#EXTINF:0.75,\n#EXT-X-BYTERANGE:{range}\nall.mp4\n"
+        ));
+    }
+    text.push_str("#EXT-X-ENDLIST\n");
+    text
+}
+
+/// Un site HLS : `/ts.m3u8` (morceaux sous `/p/`), `/old/ts.m3u8` (morceaux expirés, `403`),
+/// `/live.m3u8` (sans fin), `/fmp4.m3u8` (plages de `/all.mp4`) et `/a.m4a` ; bridé si
+/// `pace`.
+fn hls_site(pace: Option<crate::testing::Pace>) -> crate::testing::Server {
+    crate::testing::serve_paced(
+        |request| {
+            let path = request.path.split('?').next().unwrap_or_default();
+            let list = |text: String| {
+                reply(
+                    "200 OK",
+                    &[("Content-Type", "application/vnd.apple.mpegurl")],
+                    text.as_bytes(),
+                )
+            };
+            match path {
+                "/ts.m3u8" => list(ts_list("p/", false)),
+                "/old/ts.m3u8" => list(ts_list("/old/p/", false)),
+                "/live.m3u8" => list(ts_list("p/", true)),
+                "/fmp4.m3u8" => list(fmp4_list()),
+                "/a.m4a" => reply("200 OK", &[("Content-Type", "audio/mp4")], &audio_bytes()),
+                "/all.mp4" => {
+                    let all = fmp4_bytes();
+                    let asked = request
+                        .header("Range")
+                        .and_then(|r| r.strip_prefix("bytes="))
+                        .and_then(|r| r.split_once('-'))
+                        .and_then(|(a, b)| {
+                            Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?))
+                        });
+                    match asked {
+                        Some((first, last)) if first <= last && last < all.len() => {
+                            let range = format!("bytes {first}-{last}/{}", all.len());
+                            reply(
+                                "206 Partial Content",
+                                &[("Content-Range", &range)],
+                                &all[first..=last],
+                            )
+                        }
+                        _ => reply("200 OK", &[], &all),
+                    }
+                }
+                p if p.starts_with("/old/") => reply("403 Forbidden", &[], b""),
+                p => match p
+                    .strip_prefix("/p/")
+                    .and_then(|n| n.strip_suffix(".ts"))
+                    .and_then(|n| n.parse::<usize>().ok())
+                {
+                    Some(i) if i < PIECES => {
+                        reply("200 OK", &[("Content-Type", "video/mp2t")], &ts_piece(i))
+                    }
+                    _ => reply("404 Not Found", &[], b""),
+                },
+            }
+        },
+        pace,
+    )
+}
+
+/// Réponse de `yt-dlp -J` : le flux HLS `list`, et le son direct si `audio`.
+fn hls_answer(server: &crate::testing::Server, list: &str, audio: bool) -> String {
+    let mut formats = vec![serde_json::json!({
+        "format_id": "hls-1", "ext": "mp4", "vcodec": "avc1",
+        "acodec": if audio { "none" } else { "mp4a" },
+        "protocol": "m3u8_native", "url": server.url(list),
+        "http_headers": {"User-Agent": "essai-ua"}
+    })];
+    if audio {
+        formats.push(serde_json::json!({
+            "format_id": "a1", "ext": "m4a", "vcodec": "none", "acodec": "mp4a",
+            "protocol": "http", "url": server.url("/a.m4a")
+        }));
+    }
+    serde_json::json!({"title": "HLS", "duration": 6.0, "requested_formats": formats}).to_string()
+}
+
+/// Un moteur dont le faux yt-dlp rend `answer` et écrit `par yt-dlp` s'il télécharge.
+fn hls_setup(answer: &str) -> Setup {
+    setup_with(|fake| crate::media::tools::Sources {
+        local_ytdlp: Some(crate::testing::tools::fake_ytdlp_media(
+            fake,
+            answer,
+            b"par yt-dlp",
+            0,
+        )),
+        local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(fake, "6.0")),
+        system_ffmpeg: false,
+        ..Default::default()
+    })
+}
+
+/// Requêtes du serveur vers `path` (sans la requête).
+fn asked(server: &crate::testing::Server, path: &str) -> usize {
+    server
+        .requests()
+        .iter()
+        .filter(|r| r.path.split('?').next() == Some(path))
+        .count()
+}
+
+#[test]
+fn mpeg_ts_is_recognised_by_its_sync_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("f");
+    std::fs::write(&file, ts_bytes()).unwrap();
+    assert!(super::looks_like_mpeg_ts(&file));
+    std::fs::write(&file, [0x47u8; 10]).unwrap();
+    assert!(super::looks_like_mpeg_ts(&file));
+    std::fs::write(&file, fmp4_bytes()).unwrap();
+    assert!(!super::looks_like_mpeg_ts(&file));
+    let mut wrong = ts_bytes();
+    wrong[188] = 0;
+    std::fs::write(&file, wrong).unwrap();
+    assert!(!super::looks_like_mpeg_ts(&file));
+    std::fs::write(&file, b"").unwrap();
+    assert!(!super::looks_like_mpeg_ts(&file));
+    assert!(!super::looks_like_mpeg_ts(&dir.path().join("absent")));
+}
+
+/// Les morceaux d'un flux HLS : par le moteur, chacun une fois, trois à la fois, avec les
+/// en-têtes de yt-dlp ; écrits dans l'ordre, puis fusionnés avec le son. yt-dlp ne
+/// télécharge rien.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hls_pieces_are_downloaded_by_the_engine_then_merged() {
+    let server = hls_site(Some(crate::testing::Pace {
+        chunk: 16 * 1024,
+        delay: Duration::from_millis(5),
+    }));
+    let s = hls_setup(&hls_answer(&server, "/ts.m3u8", true));
+    let mut events = s.engine.subscribe();
+    let mut add = add_video(&s, "https://exemple.org/page");
+    add.max_connections = Some(3);
+    let id = s.engine.add(add).await.unwrap();
+    let end = wait_end(&mut events, &id).await;
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+    let mut expected = ts_bytes();
+    expected.extend(audio_bytes());
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        expected
+    );
+    for i in 0..PIECES {
+        assert_eq!(asked(&server, &format!("/p/{i}.ts")), 1, "morceau {i}");
+    }
+    assert!(
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.path.starts_with("/p/"))
+            .all(|r| r.header("User-Agent") == Some("essai-ua"))
+    );
+    let peak = server.peak_connections();
+    assert!((2..=3).contains(&peak), "connexions à la fois : {peak}");
+    assert!(
+        !s._dir.path().join("faux").join("downloads.txt").exists(),
+        "yt-dlp n'a rien téléchargé"
+    );
+    assert_eq!(files_in(&s.dest).len(), 1, "{:?}", files_in(&s.dest));
+    crate::testing::stop(&s.engine).await;
+}
+
+/// fMP4 en plages d'un seul fichier : l'en-tête puis les morceaux, demandés par plages ; un
+/// flux seul qui n'est pas du MPEG-TS garde ses octets.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_fmp4_stream_in_byte_ranges_is_written_in_order() {
+    let server = hls_site(None);
+    let s = hls_setup(&hls_answer(&server, "/fmp4.m3u8", false));
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(add_video(&s, "https://exemple.org/page"))
+        .await
+        .unwrap();
+    let end = wait_end(&mut events, &id).await;
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        fmp4_bytes()
+    );
+    let ranges: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path == "/all.mp4")
+        .filter_map(|r| r.header("Range").map(str::to_owned))
+        .collect();
+    assert_eq!(ranges.len(), PIECES + 1, "{ranges:?}");
+    assert!(
+        ranges.contains(&format!("bytes=0-{}", INIT - 1)),
+        "{ranges:?}"
+    );
+    let last = INIT + PIECES * PIECE - 1;
+    assert!(
+        ranges.contains(&format!("bytes={}-{last}", last + 1 - PIECE)),
+        "{ranges:?}"
+    );
+    assert_eq!(files_in(&s.dest).len(), 1, "{:?}", files_in(&s.dest));
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Pause en plein flux : la base note les morceaux écrits et vidés ; la reprise ramène le
+/// `.part` à leur longueur et repart au suivant, sans redemander ceux-là.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paused_hls_stream_resumes_after_its_written_pieces() {
+    let server = hls_site(Some(crate::testing::Pace {
+        chunk: 4 * 1024,
+        delay: Duration::from_millis(20),
+    }));
+    let s = hls_setup(&hls_answer(&server, "/ts.m3u8", false));
+    let mut events = s.engine.subscribe();
+    let mut add = add_video(&s, "https://exemple.org/page");
+    add.max_connections = Some(2);
+    let id = s.engine.add(add).await.unwrap();
+    wait_received(&mut events, &id, (3 * PIECE) as u64).await;
+    s.engine.pause(&id).await.unwrap();
+    assert_eq!(wait_end(&mut events, &id).await, TaskState::Paused);
+    let (done, bytes): (i64, i64) = rusqlite::Connection::open(s._dir.path().join("auro.db"))
+        .unwrap()
+        .query_row(
+            "SELECT pieces_done, pieces_bytes FROM media_streams WHERE task_id = ?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(
+        done >= 2 && (done as usize) < PIECES,
+        "morceaux notés : {done}"
+    );
+    assert_eq!(bytes as usize, done as usize * PIECE);
+    s.engine.resume(&id).await.unwrap();
+    assert_eq!(wait_end(&mut events, &id).await, TaskState::Completed);
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        ts_bytes()
+    );
+    for i in 0..done as usize {
+        assert_eq!(asked(&server, &format!("/p/{i}.ts")), 1, "morceau {i}");
+    }
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Morceaux refusés (`403`, adresse expirée) : la résolution se refait, et les morceaux
+/// viennent de la nouvelle liste.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn expired_pieces_are_resolved_again() {
+    let server = hls_site(None);
+    let first = hls_answer(&server, "/old/ts.m3u8", false);
+    let second = hls_answer(&server, "/ts.m3u8", false);
+    let s = setup(&[&first, &second], true);
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(add_video(&s, "https://exemple.org/page"))
+        .await
+        .unwrap();
+    let end = wait_end(&mut events, &id).await;
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+    assert!(asked(&server, "/old/p/0.ts") >= 1);
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        ts_bytes()
+    );
+    crate::testing::stop(&s.engine).await;
+}
+
+/// Une liste sans fin (direct) repart vers yt-dlp, comme avant.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_hls_list_goes_to_ytdlp() {
+    let server = hls_site(None);
+    let s = hls_setup(&hls_answer(&server, "/live.m3u8", false));
+    let mut events = s.engine.subscribe();
+    let id = s
+        .engine
+        .add(add_video(&s, "https://exemple.org/page"))
+        .await
+        .unwrap();
+    let end = wait_end(&mut events, &id).await;
+    let task = s.engine.get(&id).await.unwrap();
+    assert_eq!(end, TaskState::Completed, "{task:?}");
+    assert_eq!(
+        std::fs::read(s.dest.join(task.file_name.as_deref().unwrap())).unwrap(),
+        b"par yt-dlp"
+    );
+    assert_eq!(asked(&server, "/p/0.ts"), 0);
+    let downloads =
+        std::fs::read_to_string(s._dir.path().join("faux").join("downloads.txt")).unwrap();
+    assert!(downloads.contains("hls-1"), "{downloads}");
+    crate::testing::stop(&s.engine).await;
 }

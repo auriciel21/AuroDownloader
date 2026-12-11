@@ -3,15 +3,22 @@
 //! Windows, `SIGKILL` ailleurs), puis relancé, encore et encore ; un cycle sur cinq se
 //! termine par un arrêt demandé.
 //!
-//! Chaque vidéo a deux flux : un flux fragmenté, que le faux yt-dlp « télécharge » en une
-//! à deux secondes, et un flux direct (son), servi en local et bridé, que le moteur
-//! télécharge par sa tâche HTTP interne. Le faux ffmpeg attend une seconde avant de
-//! fusionner : des arrêts tombent aussi pendant la fusion (`post_processing`). Les outils
-//! sont imposés par `aurod --media-ytdlp --media-ffmpeg --media-ffprobe`.
+//! Chaque vidéo a trois flux :
+//! - un flux HLS dont le moteur télécharge lui-même les morceaux, servis en local et
+//!   bridés (HLS par le moteur, 2026-12-11) : des arrêts tombent entre deux morceaux écrits
+//!   et vidés, et la reprise ramène le `.part` à la longueur notée ;
+//! - un flux HLS sans fin (direct), que le moteur confie à yt-dlp : le faux yt-dlp le
+//!   « télécharge » en une à deux secondes ;
+//! - un flux direct (son), servi en local et bridé, que le moteur télécharge par sa tâche
+//!   HTTP interne.
+//!
+//! Le faux ffmpeg attend une seconde avant de fusionner : des arrêts tombent aussi pendant
+//! la fusion (`post_processing`). Les outils sont imposés par `aurod --media-ytdlp
+//! --media-ffmpeg --media-ffprobe`.
 //!
 //! Après chaque arrêt, le banc vérifie qu'aucune vidéo n'est en échec ni annulée, que
-//! chaque vidéo terminée est juste octet par octet (flux fragmenté puis son, bout à bout),
-//! et qu'elle ne laisse ni flux ni `.part`.
+//! chaque vidéo terminée est juste octet par octet (les trois flux bout à bout), et qu'elle
+//! ne laisse ni flux ni `.part`.
 //!
 //! Réglages, par variables d'environnement :
 //! - `AURO_CRASH_CYCLES` : lancements d'`aurod` (défaut 6) ;
@@ -31,14 +38,65 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use auro_engine::store::media::load_streams;
 use auro_engine::store::tasks::{TaskKind, TaskState, list_tasks};
 use auro_engine::testing::tools::{fake_ffmpeg_slow, fake_ytdlp_media};
-use auro_engine::testing::{FileSite, Pace, Server, content_range, serve_file_paced};
+use auro_engine::testing::{
+    FileSite, Pace, Server, content_range, reply, serve_file_paced, serve_paced,
+};
 use serde_json::{Value, json};
 
 const MIB: u64 = 1024 * 1024;
 
-/// Contenu du flux fragmenté (écrit par le faux yt-dlp).
+/// Contenu du flux fragmenté confié à yt-dlp (écrit par le faux yt-dlp).
 const FRAGMENTED_LEN: usize = 200 * 1024;
 const FRAGMENTED_OFFSET: u64 = 900_000_000;
+
+/// Morceaux du flux HLS téléchargé par le moteur.
+const PIECES: usize = 24;
+const PIECE: usize = 32 * 1024;
+const PIECES_OFFSET: u64 = 800_000_000;
+
+fn piece(i: usize) -> Vec<u8> {
+    content_range(PIECES_OFFSET + (i * PIECE) as u64, PIECE)
+}
+
+/// Liste HLS de `PIECES` morceaux ; sans `#EXT-X-ENDLIST` si `live` (le moteur la confie
+/// alors à yt-dlp).
+fn hls_list(live: bool) -> String {
+    let mut text = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n".to_owned();
+    for i in 0..PIECES {
+        text.push_str(&format!("#EXTINF:0.25,\np/{i}.ts?jeton=1\n"));
+    }
+    if !live {
+        text.push_str("#EXT-X-ENDLIST\n");
+    }
+    text
+}
+
+/// Le site des listes HLS : `/v.m3u8`, `/direct.m3u8` (sans fin) et les morceaux `/p/<i>.ts`,
+/// chacun lu environ une demi-seconde.
+fn hls_site() -> Server {
+    let pace = Pace {
+        chunk: 4 * 1024,
+        delay: Duration::from_millis(60),
+    };
+    serve_paced(
+        |request| {
+            let path = request.path.split('?').next().unwrap_or_default();
+            match path {
+                "/v.m3u8" => reply("200 OK", &[], hls_list(false).as_bytes()),
+                "/direct.m3u8" => reply("200 OK", &[], hls_list(true).as_bytes()),
+                p => match p
+                    .strip_prefix("/p/")
+                    .and_then(|n| n.strip_suffix(".ts"))
+                    .and_then(|n| n.parse::<usize>().ok())
+                {
+                    Some(i) if i < PIECES => reply("200 OK", &[], &piece(i)),
+                    _ => reply("404 Not Found", &[], b""),
+                },
+            }
+        },
+        Some(pace),
+    )
+}
 
 /// Générateur pseudo-aléatoire xorshift64* : reproductible à partir de sa graine.
 struct Rng(u64);
@@ -129,6 +187,7 @@ struct Bench {
     downloads: PathBuf,
     log: PathBuf,
     _server: Server,
+    hls: Server,
     ytdlp: PathBuf,
     ffmpeg: PathBuf,
     ffprobe: PathBuf,
@@ -148,12 +207,15 @@ impl Bench {
         // Plages et ETag : le flux direct reprend là où il en était, comme sur un vrai site.
         let audio = content_range(0, size);
         let server = serve_file_paced(Arc::new(Mutex::new(FileSite::new(size as u64))), Some(pace));
+        let hls = hls_site();
         let fragment = content_range(FRAGMENTED_OFFSET, FRAGMENTED_LEN);
         let answer = json!({
             "title": "Banc", "duration": 6.0,
             "requested_formats": [
                 {"format_id": "hls-1", "ext": "mp4", "vcodec": "avc1", "acodec": "none",
-                 "protocol": "m3u8_native", "url": server.url("/v.m3u8")},
+                 "protocol": "m3u8_native", "url": hls.url("/v.m3u8")},
+                {"format_id": "hls-2", "ext": "m4a", "vcodec": "none", "acodec": "mp4a",
+                 "protocol": "m3u8_native", "url": hls.url("/direct.m3u8")},
                 {"format_id": "a1", "ext": "m4a", "vcodec": "none", "acodec": "mp4a",
                  "protocol": "http", "url": server.url("/a.m4a")}
             ]
@@ -162,7 +224,8 @@ impl Bench {
         let fake = dir.path().join("faux");
         let ytdlp = fake_ytdlp_media(&fake, &answer, &fragment, 1);
         let (ffmpeg, ffprobe) = fake_ffmpeg_slow(&fake, "6.0", 1);
-        let mut expected = fragment;
+        let mut expected: Vec<u8> = (0..PIECES).flat_map(piece).collect();
+        expected.extend(fragment);
         expected.extend(audio);
         let endpoint = if cfg!(windows) {
             format!(
@@ -178,6 +241,7 @@ impl Bench {
             downloads,
             endpoint,
             _server: server,
+            hls,
             ytdlp,
             ffmpeg,
             ffprobe,
@@ -351,6 +415,8 @@ impl Bench {
             for stream in load_streams(&conn, &task.id).unwrap() {
                 let file = self.downloads.join(&stream.file_name);
                 assert!(!file.exists(), "{} reste", file.display());
+                let part = self.downloads.join(format!("{}.part", stream.file_name));
+                assert!(!part.exists(), "{} reste", part.display());
             }
             finals.push(name);
             self.verified += 1;
@@ -437,14 +503,27 @@ fn killed_engine_finishes_its_videos_without_corruption() {
         .filter(|n| !n.starts_with("Banc"))
         .collect();
     let finals = std::fs::read_dir(&bench.downloads).unwrap().count();
+    // Morceaux HLS demandés par le moteur : au moins une fois chacun par vidéo, plus ceux
+    // qu'un arrêt a interrompus.
+    let pieces = bench
+        .hls
+        .requests()
+        .iter()
+        .filter(|r| r.path.starts_with("/p/"))
+        .count();
     eprintln!(
         "{kills} arrêts brutaux, {shutdowns} arrêts demandés, {} vidéos ajoutées, {} arrêts \
          pendant une fusion, {} vidéos terminées et vérifiées octet par octet, {finals} \
-         fichiers dans le dossier (dossier {})",
+         fichiers dans le dossier, {pieces} morceaux HLS demandés par le moteur (dossier {})",
         bench.added,
         bench.in_merge,
         bench.verified,
         bench.dir().display()
+    );
+    assert!(
+        pieces >= PIECES * bench.added as usize,
+        "{pieces} morceaux HLS demandés pour {} vidéos",
+        bench.added
     );
     assert!(left.is_empty(), "restent : {left:?}");
     assert_eq!(bench.verified, bench.added);

@@ -963,6 +963,41 @@ impl Client {
         Ok(Body::http(response, self.read))
     }
 
+    /// Un morceau d'une liste HLS (SPEC §7.17, HLS par le moteur) : le fichier entier (`200`),
+    /// ou la plage `first..=last` (`206` qui l'annonce exactement, corps non compressé). Un
+    /// `200` à une demande de plage est [`NetError::RangeIgnored`].
+    pub async fn get_piece(
+        &self,
+        url: &str,
+        task_headers: &[(String, String)],
+        range: Option<(u64, u64)>,
+    ) -> Result<Body, NetError> {
+        let url = parse_url(url)?;
+        let extra = header_map(task_headers)?;
+        let asked = range.map(|(first, last)| format!("bytes={first}-{last}"));
+        let response = self
+            .send(Method::GET, &url, &extra, asked.as_deref(), None)
+            .await?;
+        let seen = Observed::from_headers(response.headers());
+        match (range, response.status()) {
+            (None, StatusCode::OK) => Ok(Body::http(response, self.read)),
+            (Some(wanted), StatusCode::PARTIAL_CONTENT) => {
+                if seen.encoded {
+                    return Err(NetError::BadResponse("plage compressée"));
+                }
+                match seen.content_range.and_then(|cr| cr.range) {
+                    Some(got) if got == wanted => Ok(Body::http(response, self.read)),
+                    _ => Err(NetError::BadResponse(
+                        "plage reçue différente de la demande",
+                    )),
+                }
+            }
+            (Some(_), StatusCode::OK) => Err(NetError::RangeIgnored),
+            (_, s) if s.is_success() => Err(NetError::BadResponse("statut inattendu")),
+            _ => Err(status_error(&response)),
+        }
+    }
+
     /// Petit fichier (empreinte voisine, F-11) : son contenu si le serveur répond `200` avec
     /// au plus `limit` octets, `None` pour toute autre réponse. Sans en-têtes ni identifiants
     /// de tâche ([`sums`]).

@@ -13,7 +13,7 @@
 use crate::net::{Client, NetError};
 
 /// Taille maximale d'une liste lue.
-const MAX_PLAYLIST: usize = 4 << 20;
+pub(crate) const MAX_PLAYLIST: usize = 4 << 20;
 
 /// Listes de variantes lues au plus derrière une liste principale.
 const MAX_VARIANTS: usize = 8;

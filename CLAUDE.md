@@ -174,6 +174,12 @@ téléchargement.
   `--concurrent-fragments`, 16 au plus, limite de débit partagée), garde contre un yt-dlp
   figé (60 s sans octet, 3 relances, puis `NET_TIMEOUT` ; `media::Options::fragment_stall`) ;
   sortie de yt-dlp lue en octets (page de code de Windows, `testing::tools::fake_ytdlp_noisy`).
+  HLS par le moteur (SPEC 7.17, décisions de l'utilisateur du 2026-12-11) : `media::hls::parse_media`
+  (liste de morceaux d'une vidéo à la demande, sinon repli sur yt-dlp), `media::run::pieces`
+  (morceaux à plusieurs à la fois en mémoire, écrits dans l'ordre à la suite du `.part`,
+  avancement noté après vidage : `media_streams.pieces_*`, migration 29 ;
+  `net::Client::get_piece`), réglage caché `media.engineHls` (`Flag::MediaEngineHls`),
+  MPEG-TS seul recopié par ffmpeg (`run::looks_like_mpeg_ts`).
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un
   miroir, état, refus, échecs) ; `task.addSource`. Répartition dans `transfer::pool` :

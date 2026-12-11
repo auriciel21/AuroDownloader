@@ -952,6 +952,14 @@ CREATE TABLE feed_items (
 -- l'ajout d'une vidéo, qui nomme le fichier à la place de celui de yt-dlp (un flux repéré
 -- n'a pour yt-dlp que le nom de sa liste). NULL : le titre de yt-dlp.
 ALTER TABLE media_jobs ADD COLUMN title TEXT;
+-- Migration 0029 (2026-12-11, section 7.17, HLS par le moteur) : avancement d'un flux HLS
+-- dont le moteur télécharge les morceaux, écrits dans l'ordre à la suite de son `.part`.
+-- `pieces_done` : morceaux écrits et vidés sur disque (en-tête compris) ; `pieces_bytes` :
+-- longueur du `.part` après eux ; `pieces_key` : empreinte de la liste (noms et plages des
+-- morceaux). NULL : flux direct, sous-titre, ou flux téléchargé par yt-dlp.
+ALTER TABLE media_streams ADD COLUMN pieces_done INTEGER;
+ALTER TABLE media_streams ADD COLUMN pieces_bytes INTEGER;
+ALTER TABLE media_streams ADD COLUMN pieces_key TEXT;
 
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
@@ -1165,6 +1173,7 @@ Sujets d'abonnement : `tasks` (`task.added`, `task.stateChanged`, `task.updated`
 - **Vidéo, étape 4a** (2026-11-09, section 7.17) :
   - `media.tools` (portée `read`) et `media.installTools` (portée `admin` : elle télécharge et installe des programmes) ; notification `media.tools` (sujet `queues`), avec les mêmes champs que `media.tools` et `rev`, à chaque début, fin ou échec d'une installation.
   - Réglage `media.autoUpdate` (booléen, vrai par défaut ; `settings.updated`) : mise à jour automatique de yt-dlp.
+  - Réglage `media.engineHls` (booléen, vrai par défaut ; `settings.updated`, depuis le 2026-12-11, section 7.17) : HLS par le moteur ; faux, yt-dlp télécharge tous les flux fragmentés. Réglage caché : aucune interface ne le montre, `auro config` le change.
   - Réglages `remote.enabled` et `remote.allowPrivate` (booléens, faux par défaut, depuis le 2026-11-11, section 7.19) : écoute de l'interface distante ; réseau interne permis aux connexions à jeton.
   - Réglage `remote.listen` (texte `adresse:port`, `127.0.0.1:7380` par défaut, null pour y revenir ; `settings.updated`, depuis le 2026-11-11) : écoute de l'interface distante, qui s'y déplace aussitôt.
   - Réglage `remote.hosts` (liste de noms DNS ou d'adresses IP, 32 au plus, null ou liste vide pour aucun ; `settings.updated`, étape 3b) : noms ajoutés de l'interface distante, acceptés dans `Host` et portés par le certificat fabriqué.
@@ -1966,19 +1975,24 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
   - La sortie de yt-dlp se lit en octets, décodée sans échec : sous Windows, il écrit dans un tube avec la page de code du système (nom de fichier accentué). Une lecture en UTF-8 s'arrêtait à cette ligne, et yt-dlp, tube plein, se bloquait hors de la garde (essai réel du 2026-12-08).
   - Taille annoncée d'un flux fragmenté sans taille connue d'avance (HLS) : l'estimation de yt-dlp, plus la taille des autres flux de la vidéo ; sans elle, ni taille ni temps restant (même essai).
   - Pour approcher IDM, le moteur télécharge lui-même les morceaux HLS non chiffrés (étape après la 0.2.2, décision du même jour ; décisions de l'utilisateur du 2026-12-11, paragraphe suivant).
+  - Pause : yt-dlp est arrêté ; à la reprise, il est relancé et reprend ses fichiers partiels.
+  - À la fin, le moteur vide le fichier sur disque avant d'enregistrer le flux comme terminé.
+  - Ici la règle 1 ne vaut qu'à la fin du flux. Une coupure de la machine pendant ce flux peut laisser des fragments perdus que yt-dlp ne revérifie pas. Limite acceptée avec l'architecture mixte ; ffprobe contrôle le fichier fusionné.
 - **HLS par le moteur** (décisions de l'utilisateur du 2026-12-11) :
   - Périmètre : une liste HLS de morceaux d'une vidéo à la demande (`#EXT-X-ENDLIST`), non chiffrée, morceaux MPEG-TS ou fMP4 (en-tête `#EXT-X-MAP`), plages d'octets comprises (`#EXT-X-BYTERANGE`). DASH reste confié à yt-dlp.
   - Lecture (`media::hls::parse_media`, RFC 8216) : adresses des morceaux résolues sur celle de la liste, HTTP(S) seulement ; 50 000 morceaux au plus.
   - Repli sur yt-dlp, comme avant, pour toute autre forme : liste principale, liste sans fin (direct, mise à jour partielle), morceau manquant (`#EXT-X-GAP`), images clés seules, en-tête qui change en cours de liste, plage ou adresse illisible, nombre de morceaux hors limites. Une liste chiffrée reste refusée partout.
   - Écriture : un seul `.part` par flux, écrit dans l'ordre. Les morceaux se téléchargent à plusieurs à la fois, en mémoire (les connexions de la tâche, 16 au plus et en automatique, comme avec yt-dlp), puis s'écrivent bout à bout à la suite de l'en-tête. La base note le dernier morceau écrit et la longueur du `.part` après son vidage sur disque (règle 1). À la reprise, le `.part` est ramené à cette longueur et le téléchargement repart au morceau suivant.
   - Réglage caché `media.engineHls`, vrai par défaut, changé seulement par `auro config` : faux, yt-dlp télécharge tous les flux fragmentés, comme avant.
-  - Pause : yt-dlp est arrêté ; à la reprise, il est relancé et reprend ses fichiers partiels.
-  - À la fin, le moteur vide le fichier sur disque avant d'enregistrer le flux comme terminé.
-  - Ici la règle 1 ne vaut qu'à la fin du flux. Une coupure de la machine pendant ce flux peut laisser des fragments perdus que yt-dlp ne revérifie pas. Limite acceptée avec l'architecture mixte ; ffprobe contrôle le fichier fusionné.
+  - Exécution (`media::run::pieces`) : la liste est relue à chaque exécution, avec les en-têtes de yt-dlp complétés de ceux de la page. Les morceaux sont des tâches `tokio` à part : elles continuent de lire pendant que la boucle du flux, seul écrivain, écrit et vide le `.part`. Chaque lecture attend les seaux de débit, puis les paie (section 7.6). Vidage et note en base au rythme des points de contrôle des tâches HTTP, et à tout arrêt.
+  - Empreinte de la liste (`pieces_key`, migration 29) : nombre de morceaux, en-tête, nom (dernier élément du chemin, sans la requête) et plage de chaque morceau. Une nouvelle résolution rend d'autres adresses mais la même empreinte ; une empreinte différente, ou un `.part` plus court que noté, fait tout recommencer.
+  - Morceau refusé (`403`, `404`, `410`) : la résolution se refait, comme pour un flux direct (trois fois au plus). Erreur passagère : le morceau est redemandé, quatre essais en tout, puis la vidéo réessaie plus tard. Morceau de plus de 32 Mio, ou plages ignorées par le serveur : le flux repart vers yt-dlp, son `.part` et son avancement oubliés (yt-dlp prendrait ce `.part` pour le sien) ; de même quand le réglage est à faux.
+  - Avancement : octets écrits et reçus ; taille exacte si toutes les plages sont connues, sinon la moyenne des morceaux écrits, sinon l'estimation de yt-dlp.
+  - Un flux seul fait de morceaux MPEG-TS (octet de synchronisation `0x47` en tête de ses deux premiers paquets) ne garde pas tel quel un autre conteneur : ffmpeg le recopie sans réencodage, comme yt-dlp le faisait.
 - **Fusion** (`post_processing`, F-23) : `ffmpeg -i <flux>… -map … -c copy` vers un fichier provisoire, sans réencodage.
   - Conteneur : celui demandé, sinon `mp4` si tous les flux sont `mp4` ou `m4a`, `webm` si tous sont `webm`, `mkv` sinon.
   - `ffprobe` vérifie que le fichier produit se lit et qu'il a la durée annoncée, à 2 s près. Le fichier est vidé sur disque, renommé à son nom final (`nom (1).ext` si le nom est pris), puis les fichiers des flux sont effacés.
-  - Un flux unique est seulement contrôlé par `ffprobe` et renommé, sans ffmpeg.
+  - Un flux unique est seulement contrôlé par `ffprobe` et renommé, sans ffmpeg, sauf des morceaux MPEG-TS sous un autre conteneur (HLS par le moteur, 2026-12-11), que ffmpeg recopie.
   - Une coupure pendant la fusion la recommence : le fichier provisoire est effacé au démarrage.
 - **Sous-titres** (F-24, priorité C) : téléchargés par le moteur, gardés à côté de la vidéo (`<nom>.<langue>.<ext>`). Sous-étape à part, après le reste (étape 4e, détail plus bas).
 - **Erreurs** :
@@ -2119,6 +2133,7 @@ Module `media` du moteur : extraction par yt-dlp, téléchargement, fusion par f
   - **Fichiers de flux restants sous Linux** : un `aurod` tué laissait tourner ses outils, qui pouvaient écrire un fichier de flux après la fin de leur vidéo (2 fichiers restants en 150 cycles). Corrigé par `PR_SET_PDEATHSIG`, comme décrit plus haut.
 - **Limite de débit des flux fragmentés** : yt-dlp reçoit `--limit-rate`, la plus petite des limites de la tâche, de sa file et globale, lue au lancement. Ce n'est pas un seau partagé avec les autres téléchargements, qui peuvent donc ensemble dépasser la limite globale ; un changement de limite vaut au flux suivant.
 - **Tests** : flux fragmenté par yt-dlp (`-o`, `--limit-rate` à la plus petite limite) suivi de la fusion ; passage annoncé en `post_processing`.
+- **Tests de HLS par le moteur** (2026-12-11) : lecture des listes et fuzzing (`media::hls`) ; morceaux MPEG-TS téléchargés une fois chacun, trois à la fois, avec les en-têtes de yt-dlp, puis fusionnés ; fMP4 en plages d'un seul fichier écrit tel quel ; pause et reprise après les morceaux notés, sans les redemander ; morceaux expirés et nouvelle résolution ; liste sans fin confiée à yt-dlp ; empreinte de la liste ; `.part` plus court que noté ; reconnaissance du MPEG-TS. Les tests du faux yt-dlp mettent `media.engineHls` à faux.
 - **Reste pour 4e** : essais réels sur PeerTube, Wikimedia Commons et Internet Archive ; sous-titres (F-24).
 
 **Mise en œuvre de l'étape 4e (2026-11-09) : sous-titres et essais réels.**
@@ -2504,7 +2519,7 @@ Le banc de reprise des torrents (`crates/daemon/tests/crash_torrent.rs`, phase 5
 
 La première campagne avait échoué par la faute du pair de test, et non du moteur (section 7.16, étape 3c).
 
-Le banc de reprise des vidéos (`crates/daemon/tests/crash_media.rs`, phase 5, section 7.17) tue `aurod` pendant qu'il télécharge trois vidéos à la fois. Chaque vidéo a deux flux : un flux fragmenté, que le faux yt-dlp écrit en une à deux secondes, et un flux direct de 1 Mio, servi en local, bridé, avec plages et ETag, que le moteur télécharge par sa tâche interne. Le faux ffmpeg met une seconde à fusionner, pour que des arrêts tombent aussi pendant la fusion. Après chaque arrêt, le banc vérifie qu'aucune vidéo n'est en échec, que chaque vidéo terminée est juste octet par octet, et qu'elle ne laisse ni flux ni `.part` ; à la fin, que le dossier ne contient que les vidéos.
+Le banc de reprise des vidéos (`crates/daemon/tests/crash_media.rs`, phase 5, section 7.17) tue `aurod` pendant qu'il télécharge trois vidéos à la fois. Chaque vidéo a trois flux, depuis le 2026-12-11 (HLS par le moteur) : un flux HLS de 24 morceaux bridés, que le moteur télécharge lui-même ; un flux HLS sans fin, qu'il confie au faux yt-dlp, qui l'écrit en une à deux secondes ; et un flux direct de 1 Mio, servi en local, bridé, avec plages et ETag, que le moteur télécharge par sa tâche interne. Avant, deux flux : le fragmenté par yt-dlp et le direct. Le faux ffmpeg met une seconde à fusionner, pour que des arrêts tombent aussi pendant la fusion. Après chaque arrêt, le banc vérifie qu'aucune vidéo n'est en échec, que chaque vidéo terminée est juste octet par octet, et qu'elle ne laisse ni flux ni `.part` ; à la fin, que le dossier ne contient que les vidéos.
 
 Campagnes du 2026-11-09, 150 lancements chacune, sans défaut :
 - Windows 11 (graine 1794262139524606701) : 120 arrêts brutaux et 30 arrêts demandés, 119 vidéos terminées et vérifiées, 64 arrêts pendant une fusion, en 9 min 22 s ;

@@ -44,6 +44,10 @@ pub const TORRENT_INTERFACE: &str = "torrent.interface";
 /// par défaut.
 pub const MEDIA_AUTO_UPDATE: &str = "media.autoUpdate";
 
+/// HLS par le moteur (SPEC §7.17, 2026-12-11) : le moteur télécharge lui-même les morceaux
+/// d'une liste HLS non chiffrée ; faux, yt-dlp les télécharge. Vrai par défaut.
+pub const MEDIA_ENGINE_HLS: &str = "media.engineHls";
+
 /// Bibliothèque (SPEC §7.23 et 8.2) : chaque fin de tâche y entre ; faux, mode « sans
 /// historique », rien n'y est écrit. Vrai par défaut.
 pub const HISTORY_ENABLED: &str = "history.enabled";
@@ -270,10 +274,14 @@ pub enum Flag {
     RemoteEnabled,
     /// Bibliothèque (SPEC §7.23) : faux pour le mode « sans historique » ; vrai par défaut.
     HistoryEnabled,
+    /// HLS par le moteur (SPEC §7.17, décision de l'utilisateur du 2026-12-11) : faux, yt-dlp
+    /// télécharge tous les flux fragmentés, comme avant ; vrai par défaut. Réglage caché,
+    /// changé seulement par `auro config`.
+    MediaEngineHls,
 }
 
 impl Flag {
-    pub const ALL: [Flag; 7] = [
+    pub const ALL: [Flag; 8] = [
         Flag::Preallocate,
         Flag::NeighborChecksum,
         Flag::TorrentUpnp,
@@ -281,6 +289,7 @@ impl Flag {
         Flag::RemoteAllowPrivate,
         Flag::RemoteEnabled,
         Flag::HistoryEnabled,
+        Flag::MediaEngineHls,
     ];
 
     /// Clé du réglage, dans la base et dans le protocole.
@@ -293,6 +302,7 @@ impl Flag {
             Flag::RemoteAllowPrivate => REMOTE_ALLOW_PRIVATE,
             Flag::RemoteEnabled => REMOTE_ENABLED,
             Flag::HistoryEnabled => HISTORY_ENABLED,
+            Flag::MediaEngineHls => MEDIA_ENGINE_HLS,
         }
     }
 

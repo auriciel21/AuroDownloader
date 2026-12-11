@@ -3,8 +3,11 @@
 //!
 //! Un flux direct se télécharge comme une tâche HTTP interne (`tasks.parent_id`), par
 //! `transfer::run` lui-même : règle 1, segments, limites et reprise vérifiée, sans rien de
-//! propre à la vidéo. Un flux fragmenté (HLS, DASH à fragments) est confié à yt-dlp, qui
-//! reprend ses fichiers partiels ; le moteur ne vide son fichier sur disque qu'à la fin.
+//! propre à la vidéo. Un flux HLS non chiffré se télécharge par le moteur, morceau par
+//! morceau ([`pieces`], HLS par le moteur, 2026-12-11). Les autres flux fragmentés (DASH à
+//! fragments, HLS que le moteur ne sait pas lire, réglage `media.engineHls` à faux) sont
+//! confiés à yt-dlp, qui reprend ses fichiers partiels ; le moteur ne vide son fichier sur
+//! disque qu'à la fin.
 //!
 //! Chaque exécution refait la résolution : les adresses des flux expirent. Une adresse
 //! refusée (`HTTP_STATUS`) la fait refaire, au plus [`MAX_REFRESH`] fois.
@@ -36,6 +39,8 @@ use crate::store::tasks::{
 use crate::transfer::{
     self, MAX_FAILURES, Outcome, Progress, TransferError, jitter, retry_delay, wait_stop,
 };
+
+mod pieces;
 
 /// Résolutions refaites dans une exécution pour une adresse refusée.
 pub const MAX_REFRESH: u32 = 3;
@@ -539,26 +544,80 @@ async fn download(
                 )
                 .await?
             } else {
-                fragmented(
-                    conn,
-                    status,
-                    ctx.client,
-                    &task,
-                    stream,
-                    page,
-                    stop,
-                    done_bytes,
-                    // Les autres flux : celui-ci n'a souvent pas de taille connue d'avance.
-                    streams
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, s)| *i != index && !s.is_subtitle())
-                        .map(|(_, s)| s.size)
-                        .sum(),
-                    ctx.opts.media.fragment_stall.unwrap_or(FRAGMENT_STALL),
-                    on_progress,
-                )
-                .await?
+                // Les autres flux : celui-ci n'a souvent pas de taille connue d'avance.
+                let others: Option<u64> = streams
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, s)| *i != index && !s.is_subtitle())
+                    .map(|(_, s)| s.size)
+                    .sum();
+                // HLS par le moteur (décisions de l'utilisateur du 2026-12-11), sauf si le
+                // flux est déjà sous son nom (arrêt avant son enregistrement).
+                let by_engine = hls::is_hls(&resolved.protocol)
+                    && !Path::new(&task.dest_dir).join(&stream.file_name).exists()
+                    && crate::store::settings::flag(
+                        conn,
+                        crate::store::settings::Flag::MediaEngineHls,
+                    )?;
+                let mut step = None;
+                if by_engine {
+                    let reason = match pieces::plan(ctx.client, &resolved.url, &headers, stop).await
+                    {
+                        pieces::Plan::Pieces(list) => {
+                            match pieces::download(
+                                conn,
+                                ctx.client,
+                                ctx.opts,
+                                &task,
+                                stream,
+                                &list,
+                                &headers,
+                                stop,
+                                done_bytes,
+                                others,
+                                on_progress,
+                            )
+                            .await?
+                            {
+                                pieces::Outcome::Step(s) => {
+                                    step = Some(s);
+                                    None
+                                }
+                                pieces::Outcome::Ytdlp(reason) => Some(reason),
+                            }
+                        }
+                        pieces::Plan::Ytdlp(reason) => Some(reason),
+                        pieces::Plan::Step(s) => {
+                            step = Some(s);
+                            None
+                        }
+                    };
+                    if let Some(reason) = reason {
+                        tracing::info!(task = %task.id, reason, "flux HLS confié à yt-dlp");
+                    }
+                }
+                match step {
+                    Some(step) => step,
+                    None => match pieces::forget(conn, &task, stream)? {
+                        Err(end) => Step::End(end),
+                        Ok(()) => {
+                            fragmented(
+                                conn,
+                                status,
+                                ctx.client,
+                                &task,
+                                stream,
+                                page,
+                                stop,
+                                done_bytes,
+                                others,
+                                ctx.opts.media.fragment_stall.unwrap_or(FRAGMENT_STALL),
+                                on_progress,
+                            )
+                            .await?
+                        }
+                    },
+                }
             };
             match step {
                 Step::Done(size) => {
@@ -1254,7 +1313,10 @@ async fn finish(
         crate::postproc::finish(conn, task_id, &final_path, size)?;
         return Ok(End::Completed(final_path));
     }
-    let single_as_is = matches!(&streams[..], [one] if one.ext == container);
+    // Un flux seul garde ses octets, sauf des morceaux MPEG-TS mis bout à bout (HLS par le
+    // moteur) sous un autre conteneur : ffmpeg les recopie, comme yt-dlp le fait.
+    let single_as_is = matches!(&streams[..], [one] if one.ext == container)
+        && (container == "ts" || !looks_like_mpeg_ts(&inputs[0]));
     if !single_as_is {
         // Une fusion refaite n'écrit pas forcément les mêmes octets (identifiant aléatoire
         // d'un Matroska) : l'empreinte d'une fusion d'avant ne vaut plus.
@@ -1305,6 +1367,25 @@ async fn finish(
     }
     crate::postproc::finish(conn, task_id, &final_path, size)?;
     Ok(End::Completed(final_path))
+}
+
+/// Un fichier MPEG-TS : l'octet de synchronisation `0x47` en tête de ses deux premiers
+/// paquets de 188 octets (un seul s'il est plus court).
+fn looks_like_mpeg_ts(path: &Path) -> bool {
+    use std::io::Read as _;
+    let mut head = [0u8; 189];
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut n = 0;
+    let mut reader = file.take(head.len() as u64);
+    while let Ok(read) = reader.read(&mut head[n..]) {
+        if read == 0 {
+            break;
+        }
+        n += read;
+    }
+    n > 0 && head[0] == 0x47 && (n < head.len() || head[188] == 0x47)
 }
 
 /// La fusion d'une vidéo est-elle déjà faite ? Les flux ne s'effacent qu'une fois le
@@ -1434,6 +1515,25 @@ async fn run_tool(
 /// `.part`, le `.part` du nom final ; avec `finals`, le fichier final aussi. Les
 /// sous-titres d'une vidéo terminée sont des fichiers finaux : effacés avec `finals`
 /// seulement ; ceux d'une vidéo inachevée partent avec ses flux.
+/// Ce que yt-dlp laisse d'un flux fragmenté nommé `name` : son état (`.ytdl`) et ses
+/// fragments (`.part-FragN`), qui restaient à l'annulation (audit V13).
+fn remove_ytdlp_leftovers(dir: &Path, name: &str) -> std::io::Result<()> {
+    let remove = |path: PathBuf| match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    remove(dir.join(format!("{name}.ytdl")))?;
+    let fragments = format!("{name}.part-Frag");
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&fragments) {
+                remove(entry.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn delete_files(conn: &Connection, task: &TaskRow, finals: bool) -> std::io::Result<()> {
     let dir = Path::new(&task.dest_dir);
     let remove = |path: PathBuf| match std::fs::remove_file(&path) {
@@ -1456,17 +1556,7 @@ pub fn delete_files(conn: &Connection, task: &TaskRow, finals: bool) -> std::io:
         let path = dir.join(&s.file_name);
         remove(part_path(&path))?;
         remove(path)?;
-        // Flux fragmenté, écrit par yt-dlp : son état (`.ytdl`) et ses fragments
-        // (`.part-FragN`) restaient à l'annulation (audit V13).
-        remove(dir.join(format!("{}.ytdl", s.file_name)))?;
-        let fragments = format!("{}.part-Frag", s.file_name);
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                if entry.file_name().to_string_lossy().starts_with(&fragments) {
-                    remove(entry.path())?;
-                }
-            }
-        }
+        remove_ytdlp_leftovers(dir, &s.file_name)?;
     }
     for child in media::children(conn, &task.id).map_err(std::io::Error::other)? {
         if kept.contains(&child.as_str()) {

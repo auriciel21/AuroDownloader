@@ -293,6 +293,73 @@ pub fn stream_done(
     Ok(())
 }
 
+/// Avancement d'un flux HLS téléchargé par le moteur (SPEC §7.17, migration 29).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pieces {
+    /// Morceaux écrits et vidés sur disque, en-tête d'initialisation compris.
+    pub done: u32,
+    /// Longueur du `.part` après eux.
+    pub bytes: u64,
+    /// Empreinte de la liste (noms et plages des morceaux).
+    pub key: String,
+}
+
+/// L'avancement noté pour le flux `position`, s'il y en a un.
+pub fn pieces(
+    conn: &Connection,
+    task_id: &str,
+    position: u32,
+) -> Result<Option<Pieces>, StoreError> {
+    let row: Option<(Option<i64>, Option<i64>, Option<String>)> = conn
+        .query_row(
+            "SELECT pieces_done, pieces_bytes, pieces_key FROM media_streams
+             WHERE task_id = ?1 AND position = ?2",
+            params![task_id, position],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Ok(match row {
+        Some((Some(done), Some(bytes), Some(key))) => Some(Pieces {
+            done: u32::try_from(done).unwrap_or(0),
+            bytes: bytes.unsigned_abs(),
+            key,
+        }),
+        _ => None,
+    })
+}
+
+/// Note l'avancement du flux `position` ; seulement après le vidage sur disque des octets
+/// qu'il compte (SPEC §5.6, règle 1).
+pub fn save_pieces(
+    conn: &Connection,
+    task_id: &str,
+    position: u32,
+    pieces: &Pieces,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE media_streams SET pieces_done = ?3, pieces_bytes = ?4, pieces_key = ?5
+         WHERE task_id = ?1 AND position = ?2",
+        params![
+            task_id,
+            position,
+            pieces.done,
+            super::to_i64(pieces.bytes, "taille")?,
+            pieces.key
+        ],
+    )?;
+    Ok(())
+}
+
+/// Oublie l'avancement du flux `position` (repli sur yt-dlp, liste changée).
+pub fn clear_pieces(conn: &Connection, task_id: &str, position: u32) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE media_streams SET pieces_done = NULL, pieces_bytes = NULL, pieces_key = NULL
+         WHERE task_id = ?1 AND position = ?2",
+        params![task_id, position],
+    )?;
+    Ok(())
+}
+
 /// Octets reçus (une indication, comme pour un torrent).
 pub fn save_progress(conn: &Connection, task_id: &str, done_bytes: u64) -> Result<(), StoreError> {
     conn.execute(

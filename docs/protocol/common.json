@@ -458,6 +458,10 @@
         "media.autoUpdate": {
           "type": "boolean"
         },
+        "media.engineHls": {
+          "description": "HLS par le moteur : faux, yt-dlp télécharge tous les flux fragmentés (depuis le 2026-12-11, réglage caché).",
+          "type": "boolean"
+        },
         "remote.enabled": {
           "type": "boolean"
         },
@@ -541,6 +545,10 @@
           ]
         },
         "media.autoUpdate": {
+          "type": "boolean"
+        },
+        "media.engineHls": {
+          "description": "HLS par le moteur : faux, yt-dlp télécharge tous les flux fragmentés (depuis le 2026-12-11, réglage caché).",
           "type": "boolean"
         },
         "remote.enabled": {
