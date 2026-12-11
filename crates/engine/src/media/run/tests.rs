@@ -1560,7 +1560,8 @@ async fn a_subtitle_failing_for_any_reason_is_reported_missing() {
 /// moteur, avec les vrais yt-dlp et ffmpeg de `AURO_TOOLS_DIR` (installés s'ils manquent).
 /// Formats légers choisis (une centaine de Mio en tout) : flux direct seul (PeerTube de
 /// Blender, Internet Archive), flux direct et sous-titres WebVTT (Commons, une langue
-/// absente), HLS par yt-dlp et son seul direct fusionnés, avec un sous-titre (Framatube).
+/// absente), HLS par le moteur (morceaux en plages d'un fichier fMP4) et son seul direct
+/// fusionnés, avec un sous-titre (Framatube).
 /// `AURO_TOOLS_DIR=<dossier> cargo test -p auro-engine --lib -- --ignored real_free --nocapture`
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "Internet : vraies pages de vidéos libres, vrais yt-dlp et ffmpeg (AURO_TOOLS_DIR)"]
@@ -1684,6 +1685,21 @@ async fn real_free_videos_are_downloaded_to_the_end() {
     let left = files_in(&dest);
     eprintln!("dossier : {left:?}");
     assert_eq!(left.len(), expected_files, "{left:?}");
+    // Le flux HLS de Framatube : par le moteur, morceau par morceau, pas par yt-dlp.
+    let (by_engine, pieces): (i64, i64) = rusqlite::Connection::open(dir.path().join("auro.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*), COALESCE(SUM(pieces_done), 0) FROM media_streams \
+             WHERE protocol LIKE 'm3u8%' AND pieces_done IS NOT NULL AND done = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    eprintln!("flux HLS par le moteur : {by_engine}, {pieces} morceaux");
+    assert_eq!(
+        by_engine, 1,
+        "flux HLS de Framatube téléchargé par le moteur"
+    );
     crate::testing::stop(&engine).await;
 }
 
