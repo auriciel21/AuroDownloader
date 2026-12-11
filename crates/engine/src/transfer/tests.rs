@@ -977,11 +977,21 @@ mod auto {
         let (_, stop) = watch::channel(false);
         let started = Instant::now();
         let mut most = 0;
+        // Vidage toutes les 2 s, comme en production. Le débit mesuré est celui des octets
+        // remis au disque ; avec les 20 ms des tests, les vidages bloquaient les écritures
+        // sur un disque lent (sous Windows, `FlushFileBuffers` les arrête), et tout le
+        // fichier arrivait par le réseau, dans la file d'écriture, avant la première mesure
+        // non nulle : plus rien à couper pour une connexion de plus (CI Windows, 4 Mio en
+        // 6,1 s, 5 requêtes, 2026-12-11).
+        let opts = Options {
+            checkpoint_every: Duration::from_secs(2),
+            ..auto_opts()
+        };
         let outcome = run(
             &mut case.conn,
             &client,
             &case.task_id,
-            &auto_opts(),
+            &opts,
             stop,
             &mut |p| most = most.max(p.connections),
         )
