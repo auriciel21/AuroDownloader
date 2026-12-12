@@ -233,20 +233,20 @@ mod tests {
         let auth = PageAuth::new(
             "https://Cours.Example/v/master.m3u8?t=1",
             &pairs(&[
-                ("cookie", "session=abc; theme=dark;bad; =x; tab=a\tb"),
+                ("cookie", "session=jeton; theme=dark;bad; =x; tab=a\tb"),
                 ("Referer", "https://cours.example/lecon"),
             ]),
         );
         assert_eq!(
             auth.netscape().unwrap(),
             "# Netscape HTTP Cookie File\n\
-             cours.example\tFALSE\t/\tTRUE\t0\tsession\tabc\n\
+             cours.example\tFALSE\t/\tTRUE\t0\tsession\tjeton\n\
              cours.example\tFALSE\t/\tTRUE\t0\ttheme\tdark\n"
         );
         // Ni cookie ni adresse dans le format de débogage.
         let shown = format!("{auth:?}");
         assert!(
-            !shown.contains("abc") && !shown.contains("cours"),
+            !shown.contains("jeton") && !shown.contains("cours"),
             "{shown}"
         );
 
@@ -264,8 +264,10 @@ mod tests {
         );
         assert_eq!(args[2], "--cookies");
         assert_eq!(args[3], file.path().to_string_lossy());
-        // Le secret n'est jamais dans la ligne de commande.
-        assert!(args.iter().all(|a| !a.contains("abc")), "{args:?}");
+        // Le secret n'est jamais dans la ligne de commande. Il n'a pas que des lettres
+        // hexadécimales : le nom du fichier, aléatoire en hexadécimal, contenait « abc »
+        // une fois sur 70 environ (CI du 2026-12-12).
+        assert!(args.iter().all(|a| !a.contains("jeton")), "{args:?}");
         assert_eq!(
             std::fs::read_to_string(file.path()).unwrap(),
             auth.netscape().unwrap()

@@ -7,7 +7,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
@@ -17,12 +16,12 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 
 /**
  * Écriture dans le dossier des téléchargements, sur chaque version d'Android de la CI
@@ -52,7 +51,9 @@ class StorageTest {
 
     @Test
     fun unTelechargementEcritDansLeDossierPublic() {
-        val body = Random(Build.VERSION.SDK_INT).nextBytes(12 * 1024 * 1024 + 4321)
+        // Contenu calculé position par position, jamais en mémoire en entier : sous Android 10,
+        // l'émulateur de la CI ne permet que 16 Mio au test (CI du 2026-12-12).
+        val body = Content(12L * 1024 * 1024 + 4321, seed = Build.VERSION.SDK_INT)
         val name = "essai-stockage-${System.currentTimeMillis()}.bin"
         val dir = app.defaultFolder()
         Server(body).use { server ->
@@ -84,7 +85,8 @@ class StorageTest {
                 )
                 val file = File(task.getString("destDir"), task.getString("fileName"))
                 assertEquals(dir.canonicalPath, file.parentFile!!.canonicalPath)
-                assertArrayEquals("contenu du fichier", body, file.readBytes())
+                assertEquals("taille du fichier", body.size, file.length())
+                assertEquals("premier octet différent", -1L, body.firstDifference(file))
                 assertFalse("aucun .part laissé", File(file.path + ".part").exists())
                 assertEquals("lu en plusieurs segments", true, server.ranges > 1)
             } finally {
@@ -94,7 +96,7 @@ class StorageTest {
     }
 
     /** Serveur HTTP/1.1 minimal : `HEAD`, `GET`, plages `bytes=a-b` ; une connexion par requête. */
-    private class Server(private val body: ByteArray) : AutoCloseable {
+    private class Server(private val body: Content) : AutoCloseable {
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val port get() = socket.localPort
 
@@ -142,7 +144,7 @@ class StorageTest {
             val out = client.getOutputStream()
             try {
                 out.write(head.toByteArray(Charsets.ISO_8859_1))
-                if (!request.startsWith("HEAD ")) out.write(body, start.toInt(), length.toInt())
+                if (!request.startsWith("HEAD ")) body.writeTo(out, start, end + 1)
                 out.flush()
             } catch (_: Exception) {
                 // Connexion fermée par le moteur (segment redécoupé) : rien à faire.
@@ -152,15 +154,50 @@ class StorageTest {
         override fun close() = socket.close()
     }
 
+    /** Contenu de [size] octets, chacun calculé depuis sa position et [seed]. */
+    private class Content(val size: Long, private val seed: Int) {
+        fun at(position: Long): Byte {
+            var x = position * -0x61c8864680b583ebL + seed
+            x = (x xor (x ushr 29)) * -0x4b47d5b1a5b5f9a7L
+            return (x xor (x ushr 32)).toByte()
+        }
+
+        /** Écrit les octets de `from` (compris) à `to` (exclu), par morceaux de 64 Kio. */
+        fun writeTo(out: OutputStream, from: Long, to: Long) {
+            val chunk = ByteArray(64 * 1024)
+            var position = from
+            while (position < to) {
+                val n = minOf(chunk.size.toLong(), to - position).toInt()
+                for (i in 0 until n) chunk[i] = at(position + i)
+                out.write(chunk, 0, n)
+                position += n
+            }
+        }
+
+        /** Position du premier octet du fichier différent du contenu, sinon -1. */
+        fun firstDifference(file: File): Long {
+            val chunk = ByteArray(64 * 1024)
+            var position = 0L
+            file.inputStream().use { input ->
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) return -1
+                    for (i in 0 until n) if (chunk[i] != at(position + i)) return position + i
+                    position += n
+                }
+            }
+        }
+    }
+
     companion object {
         /**
          * Permissions demandées par l'application, accordées d'avance : leur demande ouvrirait
-         * une fenêtre du système par-dessus l'écran. Écriture sous Android 8 à 10
+         * une fenêtre du système par-dessus l'écran. Lecture et écriture sous Android 8 à 10
          * (`maxSdkVersion` 29), notifications à partir d'Android 13.
          */
         fun permissions(): TestRule = when {
             Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q ->
-                GrantPermissionRule.grant(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                GrantPermissionRule.grant(*MainActivity.STORAGE)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
                 GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
             else -> RuleChain.emptyRuleChain()

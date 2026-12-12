@@ -105,15 +105,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Android 8 à 10 : écrire dans le dossier public demande la permission d'écriture (et,
-     * sous Android 10, `requestLegacyExternalStorage`). Inutile à partir d'Android 11.
-     * Pas encore essayé sur un appareil de ces versions.
+     * Android 8 à 10 : écrire dans le dossier public demande les permissions de lecture et
+     * d'écriture (et, sous Android 10, `requestLegacyExternalStorage`). Inutile à partir
+     * d'Android 11. Essayé sur les émulateurs de la CI (8.0 et 10), pas sur un appareil.
      */
     private fun askLegacyStorage() {
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
-            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+            STORAGE.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         ) {
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+            requestPermissions(STORAGE, 1)
         }
     }
 
@@ -127,6 +127,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Stockage partagé sous Android 8 à 10 : lecture et écriture, demandées ensemble. */
+        val STORAGE = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+
         /** Programmes et paquets d'installation : jamais ouverts depuis l'application. */
         private val EXECUTABLE = setOf("apk", "apks", "xapk", "apkm", "aab", "exe", "msi", "bat", "cmd", "sh", "jar")
     }

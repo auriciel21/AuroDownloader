@@ -11,7 +11,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Dossier public des téléchargements sous Android 8 à 10 ; inutile ensuite. -->
+    <!-- Dossier public des téléchargements sous Android 8 à 10 ; inutile ensuite. Lecture
+         et écriture : sous Android 10, l'écriture seule ne donne pas accès au stockage
+         partagé (CI, émulateur Android 10, 2026-12-12). -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />

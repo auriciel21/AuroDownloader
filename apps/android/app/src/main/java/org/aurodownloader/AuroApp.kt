@@ -1,6 +1,8 @@
 package org.aurodownloader
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -100,7 +102,7 @@ class AuroApp : Application() {
             when {
                 values == null || (current != null && (current != dir.path || dir.isDirectory)) -> then()
                 !dir.isDirectory && !dir.mkdirs() -> {
-                    Log.e(TAG, "dossier par défaut impossible à créer")
+                    Log.e(TAG, "dossier par défaut impossible à créer : ${storageState()}")
                     then()
                 }
                 current == null -> setSetting("downloads.dir", dir.path) { then() }
@@ -280,6 +282,20 @@ class AuroApp : Application() {
         val waiting = waitingForFolder.toList()
         waitingForFolder.clear()
         waiting.forEach { it() }
+    }
+
+    /** État du stockage partagé, pour le journal (aucun nom de fichier, SPEC 8.2). */
+    private fun storageState(): String {
+        val granted = { permission: String -> checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED }
+        val legacy = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
+            Environment.isExternalStorageLegacy().toString()
+        } else {
+            "-"
+        }
+        return "Android ${Build.VERSION.SDK_INT}, lecture ${granted(Manifest.permission.READ_EXTERNAL_STORAGE)}, " +
+            "écriture ${granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)}, ancien stockage $legacy, " +
+            "état ${Environment.getExternalStorageState()}"
     }
 
     fun defaultFolder(): File =

@@ -10,4 +10,11 @@ adb install -r "$out/debug/app-debug.apk"
 adb install -r "$out/androidTest/debug/app-debug-androidTest.apk"
 adb shell am instrument -w -r org.aurodownloader.test/androidx.test.runner.AndroidJUnitRunner \
   | tee "$here/app/build/instrument.txt"
-grep -q '^OK (' "$here/app/build/instrument.txt" || { echo "tests instrumentés en échec"; exit 1; }
+# En échec, les messages de l'application et des plantages, pour le diagnostic (journal
+# de la CI et artefact) : jamais d'adresse ni de nom de fichier (SPEC 8.2).
+if ! grep -q '^OK (' "$here/app/build/instrument.txt"; then
+  echo "--- journal de l'application ---" | tee -a "$here/app/build/instrument.txt"
+  adb logcat -d -s AuroDownloader:V AndroidRuntime:E | tail -n 80 | tee -a "$here/app/build/instrument.txt"
+  echo "tests instrumentés en échec"
+  exit 1
+fi
