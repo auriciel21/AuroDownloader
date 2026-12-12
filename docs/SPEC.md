@@ -349,8 +349,9 @@ Mise en œuvre (phase 3, décisions du 2026-11-07 : Firefox, Chrome et Edge ense
     jour silencieuse (N-14).
   - **Mise à jour du bureau** : `latest.json` signé, joint à la dernière publication GitHub
     (`releases/latest/download/latest.json`), aucun autre serveur ; GitHub ne voit que
-    l'adresse IP et la version demandée, aucune télémétrie. Vérifiée au plus une fois par
-    jour, proposée, installée seulement sur accord. Clé de signature créée par
+    l'adresse IP et la version demandée, aucune télémétrie. Vérifiée à chaque lancement,
+    puis une fois par jour (décision de l'utilisateur du 2026-12-12 ; avant : au plus une
+    fois par jour), proposée, installée seulement sur accord. Clé de signature créée par
     l'utilisateur sur sa machine (`cargo tauri signer generate`), jamais vue par Claude,
     gardée en secret GitHub ; la clé publique est dans `tauri.conf.json`. Windows et
     AppImage se mettent à jour sur accord ; le paquet `.deb` dit seulement qu'une version
@@ -360,9 +361,13 @@ Mise en œuvre (phase 3, décisions du 2026-11-07 : Firefox, Chrome et Edge ense
     par les commandes `update_status`, `update_check`, `update_install`,
     `update_open_page` (aucune permission du greffon donnée à la page). Préférences
     `checkUpdates` (vraie par défaut), `lastUpdateCheck` (tenue par l'application seule,
-    jamais par la page) et `updateNoticeShown`. Recherche de fond une minute après le
-    démarrage, puis toutes les trois heures, faite seulement si un jour a passé (horloge
-    qui recule : refaite) ; l'heure est notée même en cas d'échec. Une version trouvée est
+    jamais par la page) et `updateNoticeShown`. Recherche de fond à chaque lancement,
+    20 s après le démarrage, sans attendre un jour (une version repoussée par « Plus tard »
+    est ainsi proposée de nouveau ; 2026-12-12), un échec retenté une fois 5 minutes plus
+    tard ; puis toutes les trois heures, faite seulement si un jour a passé (horloge qui
+    recule : refaite) ; aucune avant que l'avis du premier lancement ait été lu ; l'heure
+    est notée même en cas d'échec. Une version trouvée avant que la page l'écoute lui est
+    donnée par `update_status` à son chargement. Une version trouvée est
     proposée par la boîte « Nouvelle version » (notes de la publication montrées en texte,
     jamais en HTML), par-dessus les Options (« Rechercher maintenant ») ou à la fermeture de
     la boîte ouverte ; « Installer et redémarrer » (NSIS en mode passif, AppImage : le

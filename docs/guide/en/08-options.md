@@ -15,10 +15,11 @@ to the next.
   its queue, or when its time slot opens. Not for a new attempt after a temporary error, nor
   for the downloads that resume when the session opens.
 - **Offer to add copied links**: see [Link grabber](06-links.md#copied-links).
-- **Updates**: "Check for updates" (at most once a day, from GitHub, which sees the IP address
-  and the version in use, nothing else) and "Check now". A new version shows up in "New
-  version", with "What's new": "Install and restart" (Windows, AppImage), "Open the release
-  page" (`.deb` package), or "Later". The update is checked by its signature; nothing is
+- **Updates**: "Check for updates" (at each launch, then once a day, from GitHub, which sees
+  the IP address and the version in use, nothing else) and "Check now". A new version shows
+  up in "New version", with "What's new": "Install and restart" (Windows, AppImage), "Open
+  the release page" (`.deb` package), or "Later" (it comes back at the next launch, as long
+  as it is not installed). The update is checked by its signature; nothing is
   installed without your consent. During the installation, the application closes, then
   restarts, and downloads resume.
 - **Browser extension**: "Open the extensions folder", installed with the application; see

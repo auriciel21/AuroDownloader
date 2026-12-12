@@ -48,8 +48,8 @@ Voir [Extension de navigateur](09-extension.md).
 
 ## Mises à jour
 
-L'application de bureau cherche ses mises à jour au plus une fois par jour, et propose une
-version nouvelle ; rien ne s'installe sans votre accord (Options, Général, « Mises à jour »).
+L'application de bureau cherche ses mises à jour à chaque lancement, puis une fois par jour,
+et propose une version nouvelle ; rien ne s'installe sans votre accord (Options, Général, « Mises à jour »).
 Le paquet `.deb` ne fait que prévenir, avec le lien de la page de la version : installez le
 nouveau paquet comme le premier. Sous Android, installez le nouvel APK par-dessus l'ancien.
 

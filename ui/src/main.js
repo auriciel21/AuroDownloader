@@ -6226,6 +6226,9 @@ async function setupUpdates() {
     && !document.querySelector("dialog[open]")) {
     $("update-notice").returnValue = "";
     $("update-notice").showModal();
+  } else if (updateStatus?.found) {
+    // Trouvée par la recherche du lancement avant que la page l'écoute.
+    proposeUpdate(updateStatus.found);
   }
 }
 

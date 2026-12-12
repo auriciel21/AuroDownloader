@@ -2,10 +2,11 @@
 //!
 //! `latest.json`, signé, est joint à la dernière publication GitHub ; aucun autre serveur, et
 //! GitHub ne voit que l'adresse IP et la version demandée (aucune télémétrie). La recherche
-//! se fait au plus une fois par jour, préférence `checkUpdates` (active par défaut) ; une
-//! version nouvelle est proposée, et ne s'installe que sur accord. La signature est vérifiée
-//! par le greffon de Tauri avec la clé publique de `tauri.conf.json` : vide, la mise à jour
-//! est « non configurée » et rien n'est cherché.
+//! se fait à chaque lancement, puis une fois par jour, préférence `checkUpdates` (active par
+//! défaut ; décision de l'utilisateur du 2026-12-12) ; une version nouvelle est proposée, de
+//! nouveau à chaque lancement tant qu'elle n'est pas installée, et ne s'installe que sur
+//! accord. La signature est vérifiée par le greffon de Tauri avec la clé publique de
+//! `tauri.conf.json` : vide, la mise à jour est « non configurée » et rien n'est cherché.
 //!
 //! Selon le paquet installé : l'installateur NSIS et l'AppImage s'installent sur accord ; le
 //! paquet `.deb` ne fait qu'avertir, avec le lien de la publication (l'utilisateur installe
@@ -33,8 +34,11 @@ pub const RELEASES: &str = "https://github.com/auriciel21/AuroDownloader/release
 /// Une recherche par jour au plus.
 pub const DAY: u64 = 24 * 3600;
 
-/// Premier coup d'œil après le démarrage, puis toutes les trois heures, si un jour a passé.
-const FIRST_LOOK: Duration = Duration::from_secs(60);
+/// Recherche du lancement, peu après le démarrage ; un échec (réseau pas encore prêt à
+/// l'ouverture de la session) se retente une fois, plus tard ; ensuite toutes les trois
+/// heures, si un jour a passé.
+const FIRST_LOOK: Duration = Duration::from_secs(20);
+const RETRY_LOOK: Duration = Duration::from_secs(5 * 60);
 const LOOK_EVERY: Duration = Duration::from_secs(3 * 3600);
 
 /// Comment cette installation se met à jour.
@@ -139,6 +143,8 @@ pub struct Updates {
 /// Préférences lues et écrites par l'application (`App` de main.rs).
 pub trait Prefs: Send + Sync + 'static {
     fn enabled(&self) -> bool;
+    /// L'avis du premier lancement a été lu (`updateNoticeShown`).
+    fn noticed(&self) -> bool;
     fn last_check(&self) -> Option<u64>;
     /// Note l'heure de la recherche, et l'enregistre.
     fn record_check(&self, at: u64);
@@ -296,9 +302,16 @@ async fn stop_engine<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Recherche de fond : peu après le démarrage, puis toutes les trois heures, si la
-/// préférence le permet et qu'un jour a passé. Une version trouvée est proposée à la page
-/// (événement `update-available`).
+/// Recherche de fond permise : préférence active et avis du premier lancement lu (sinon elle
+/// précéderait son « Ne pas rechercher »).
+fn may_look(prefs: &dyn Prefs) -> bool {
+    prefs.enabled() && prefs.noticed()
+}
+
+/// Recherche de fond : à chaque lancement, sans attendre un jour (une version repoussée par
+/// « Plus tard » est ainsi proposée de nouveau), un échec retenté une fois ; puis toutes les
+/// trois heures, si un jour a passé. Une version trouvée est proposée à la page (événement
+/// `update-available`).
 pub fn spawn<R: Runtime, P: Prefs>(
     app: AppHandle<R>,
     prefs: impl Fn(&AppHandle<R>) -> Option<P> + Send + 'static,
@@ -308,19 +321,38 @@ pub fn spawn<R: Runtime, P: Prefs>(
     }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_LOOK).await;
+        if look(&app, prefs(&app), true).await == Some(false) {
+            tokio::time::sleep(RETRY_LOOK).await;
+            look(&app, prefs(&app), true).await;
+        }
         loop {
-            if let Some(p) = prefs(&app)
-                && p.enabled()
-                && configured(&app)
-                && let Ok(Some(Checked {
-                    found: Some(found), ..
-                })) = check(&app, &p, false).await
-            {
-                let _ = app.emit_to("main", "update-available", found);
-            }
             tokio::time::sleep(LOOK_EVERY).await;
+            look(&app, prefs(&app), false).await;
         }
     });
+}
+
+/// Une recherche de fond ; `force` : sans attendre un jour. `None` : pas de recherche
+/// (non permise, ou pas encore due) ; sinon sa réussite.
+async fn look<R: Runtime, P: Prefs>(
+    app: &AppHandle<R>,
+    prefs: Option<P>,
+    force: bool,
+) -> Option<bool> {
+    let p = prefs?;
+    if !may_look(&p) || !configured(app) {
+        return None;
+    }
+    match check(app, &p, force).await {
+        Ok(None) => None,
+        Ok(Some(checked)) => {
+            if let Some(found) = checked.found {
+                let _ = app.emit_to("main", "update-available", found);
+            }
+            Some(true)
+        }
+        Err(_) => Some(false),
+    }
 }
 
 #[cfg(test)]
@@ -354,6 +386,34 @@ mod tests {
         assert!(due(Some(1_000_000), 1_000_000 + DAY));
         // Horloge qui recule : la recherche n'est pas bloquée pour toujours.
         assert!(due(Some(1_000_000), 999_999));
+    }
+
+    struct FakePrefs {
+        enabled: bool,
+        noticed: bool,
+    }
+
+    impl Prefs for FakePrefs {
+        fn enabled(&self) -> bool {
+            self.enabled
+        }
+        fn noticed(&self) -> bool {
+            self.noticed
+        }
+        fn last_check(&self) -> Option<u64> {
+            None
+        }
+        fn record_check(&self, _at: u64) {}
+    }
+
+    #[test]
+    fn no_background_look_before_the_notice_or_when_turned_off() {
+        let prefs = |enabled, noticed| FakePrefs { enabled, noticed };
+        assert!(may_look(&prefs(true, true)));
+        // Premier lancement : l'avis, avec « Ne pas rechercher », passe avant.
+        assert!(!may_look(&prefs(true, false)));
+        assert!(!may_look(&prefs(false, true)));
+        assert!(!may_look(&prefs(false, false)));
     }
 
     #[test]

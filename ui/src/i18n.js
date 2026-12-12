@@ -815,8 +815,8 @@ export const EN = {
   // Mises à jour de l'application (étape 8b).
   "Mises à jour": "Updates",
   "Rechercher les mises à jour": "Check for updates",
-  "Au plus une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Rien ne s'installe sans votre accord.":
-    "At most once a day, from GitHub, which sees the IP address and the version in use, nothing else. Nothing is installed without your consent.",
+  "À chaque lancement, puis une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Rien ne s'installe sans votre accord.":
+    "At each launch, then once a day, from GitHub, which sees the IP address and the version in use, nothing else. Nothing is installed without your consent.",
   "Rechercher maintenant": "Check now",
   // Dossier des extensions de navigateur installé avec l'application (SPEC 4.5, 2026-12-02).
   "Extension de navigateur": "Browser extension",
@@ -832,8 +832,8 @@ export const EN = {
   "Plus tard": "Later",
   "Ouvrir la page de la version": "Open the release page",
   "Installer et redémarrer": "Install and restart",
-  "AuroDownloader recherche ses mises à jour au plus une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Une version nouvelle vous est proposée ; rien ne s'installe sans votre accord. Vous pouvez couper cette recherche ici ou dans Options, Général.":
-    "AuroDownloader checks for updates at most once a day, from GitHub, which sees the IP address and the version in use, nothing else. A new version is offered to you; nothing is installed without your consent. You can turn this off here or in Options, General.",
+  "AuroDownloader recherche ses mises à jour à chaque lancement, puis une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Une version nouvelle vous est proposée ; rien ne s'installe sans votre accord. Vous pouvez couper cette recherche ici ou dans Options, Général.":
+    "AuroDownloader checks for updates at each launch, then once a day, from GitHub, which sees the IP address and the version in use, nothing else. A new version is offered to you; nothing is installed without your consent. You can turn this off here or in Options, General.",
   "Ne pas rechercher": "Don't check",
   "D'accord": "OK",
   "Mises à jour non configurées dans cette version.": "Updates are not configured in this build.",

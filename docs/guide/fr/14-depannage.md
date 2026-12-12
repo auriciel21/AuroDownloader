@@ -36,7 +36,7 @@ AuroDownloader n'envoie aucune télémétrie. Il ne contacte que :
 
 - les serveurs des fichiers que vous téléchargez (et leurs miroirs) ;
 - les pairs des torrents ;
-- GitHub, une fois par jour au plus, pour les mises à jour (désactivable) ;
+- GitHub, à chaque lancement puis une fois par jour, pour les mises à jour (désactivable) ;
 - les publications officielles de yt-dlp et ffmpeg, si vous les installez ;
 - les domaines déclarés par les plugins que vous installez.
 

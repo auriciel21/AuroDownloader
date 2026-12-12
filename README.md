@@ -40,8 +40,8 @@ same engine.
 - **Accessibility**: keyboard and screen reader support, tested with NVDA, Orca and
   TalkBack (WCAG 2.2 AA review in [`docs/ACCESSIBILITE.md`](docs/ACCESSIBILITE.md), in
   French).
-- **Privacy**: no telemetry. The desktop application looks for updates at most once a day
-  on GitHub (which sees the IP address and the version), installs nothing without your
+- **Privacy**: no telemetry. The desktop application looks for updates at each launch,
+  then once a day, on GitHub (which sees the IP address and the version), installs nothing without your
   consent, and this check can be turned off.
 - **Languages**: English and French.
 

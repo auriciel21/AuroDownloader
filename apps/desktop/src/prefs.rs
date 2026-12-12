@@ -26,8 +26,8 @@ pub struct Prefs {
     /// Une adresse de fichier ou un lien magnet copié fait apparaître une notification qui
     /// propose de l'ajouter (F-30, SPEC §7.18) ; désactivé par défaut.
     pub watch_clipboard: bool,
-    /// Recherche des mises à jour, au plus une fois par jour (SPEC §4.6, étape 8b) ; active
-    /// par défaut.
+    /// Recherche des mises à jour, à chaque lancement puis une fois par jour (SPEC §4.6,
+    /// étape 8b) ; active par défaut.
     pub check_updates: bool,
     /// Heure de la dernière recherche (secondes depuis 1970) ; tenue par l'application seule
     /// (`save_prefs` garde la sienne).

@@ -41,8 +41,8 @@ téléchargement : toutes parlent au même moteur.
 - **Proxy** : celui du système ou un proxy choisi, HTTP, HTTPS ou SOCKS5.
 - **Accessibilité** : clavier et lecteurs d'écran, essayés avec NVDA, Orca et TalkBack
   (revue WCAG 2.2 AA dans [`docs/ACCESSIBILITE.md`](docs/ACCESSIBILITE.md)).
-- **Vie privée** : aucune télémétrie. L'application de bureau cherche ses mises à jour au
-  plus une fois par jour sur GitHub (qui voit l'adresse IP et la version), n'installe rien
+- **Vie privée** : aucune télémétrie. L'application de bureau cherche ses mises à jour à
+  chaque lancement, puis une fois par jour, sur GitHub (qui voit l'adresse IP et la version), n'installe rien
   sans votre accord, et cette recherche se coupe.
 - **Langues** : français et anglais.
 

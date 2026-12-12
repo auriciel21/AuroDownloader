@@ -21,8 +21,8 @@
 
 A `.torrent` or Metalink file dropped on the window opens "Add downloads", already filled in.
 
-On first launch, AuroDownloader tells you it looks for updates at most once a day; "Don't
-check" turns that off, "OK" keeps it.
+On first launch, AuroDownloader tells you it looks for updates at each launch, then once a
+day; "Don't check" turns that off, "OK" keeps it.
 
 ## A first download
 

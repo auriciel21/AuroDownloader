@@ -241,6 +241,15 @@ impl update::Prefs for AppPrefs {
         self.0.state::<App>().prefs.lock().unwrap().check_updates
     }
 
+    fn noticed(&self) -> bool {
+        self.0
+            .state::<App>()
+            .prefs
+            .lock()
+            .unwrap()
+            .update_notice_shown
+    }
+
     fn last_check(&self) -> Option<u64> {
         self.0
             .state::<App>()
@@ -867,7 +876,8 @@ fn main() {
                 },
             );
 
-            // Mises à jour (étape 8b) : au plus une fois par jour, proposées à la page.
+            // Mises à jour (étape 8b) : à chaque lancement, puis une fois par jour, proposées
+            // à la page.
             update::spawn(app.handle().clone(), |app| {
                 app.try_state::<App>().map(|_| AppPrefs(app.clone()))
             });

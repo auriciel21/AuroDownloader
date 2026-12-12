@@ -24,8 +24,8 @@
 Un fichier `.torrent` ou Metalink glissé sur la fenêtre ouvre « Ajouter des téléchargements »,
 déjà rempli.
 
-Au premier lancement, AuroDownloader vous dit qu'il cherche ses mises à jour une fois par jour
-au plus ; « Ne pas rechercher » coupe cette recherche, « D'accord » la garde.
+Au premier lancement, AuroDownloader vous dit qu'il cherche ses mises à jour à chaque lancement,
+puis une fois par jour ; « Ne pas rechercher » coupe cette recherche, « D'accord » la garde.
 
 ## Un premier téléchargement
 

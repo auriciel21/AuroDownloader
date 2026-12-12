@@ -16,11 +16,12 @@ rubrique à l'autre.
   nouvelle tentative après une erreur passagère, ni pour les téléchargements qui reprennent
   à l'ouverture de la session.
 - **Proposer d'ajouter les liens copiés** : voir [Analyse de liens](06-liens.md#liens-copiés).
-- **Mises à jour** : « Rechercher les mises à jour » (au plus une fois par jour, auprès de
-  GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre) et « Rechercher
-  maintenant ». Une version nouvelle s'affiche dans « Nouvelle version », avec ses
-  « Nouveautés » : « Installer et redémarrer » (Windows, AppImage), « Ouvrir la page de la
-  version » (paquet `.deb`), ou « Plus tard ». La mise à jour est vérifiée par sa signature ;
+- **Mises à jour** : « Rechercher les mises à jour » (à chaque lancement, puis une fois par
+  jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre) et
+  « Rechercher maintenant ». Une version nouvelle s'affiche dans « Nouvelle version », avec
+  ses « Nouveautés » : « Installer et redémarrer » (Windows, AppImage), « Ouvrir la page de la
+  version » (paquet `.deb`), ou « Plus tard » (elle revient au lancement suivant, tant
+  qu'elle n'est pas installée). La mise à jour est vérifiée par sa signature ;
   rien ne s'installe sans votre accord. Pendant l'installation, l'application se ferme, puis
   redémarre, et les téléchargements reprennent.
 - **Extension de navigateur** : « Ouvrir le dossier des extensions », installé avec
