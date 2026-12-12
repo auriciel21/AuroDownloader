@@ -1048,3 +1048,34 @@ taille. Médiane de 5, en Mo/s (minimum et maximum entre parenthèses) :
   l'écart réel pourrait être plus grand.
 - Décision de l'utilisateur (SPEC §7.1, F-05 écartée) : HTTP/1.1 seulement dans tout le
   moteur (segments, morceaux HLS, préparation, pages, plugins).
+
+## 2026-12-12 : HLS par le moteur en HTTP/1.1 (Windows 11)
+
+Même vidéo que le 2026-12-11 (3 204 morceaux MPEG-TS, 2 647 276 128 octets ; fichier final de
+2 550 355 614 octets), moteur 6c9d772 (HTTP/1.1 seulement, requête doublée du morceau de tête),
+lancée depuis l'extension sous Edge, moteur et application d'essai. Durée de la phase de
+téléchargement (de `active` à `post_processing`), puis recopie en MP4 :
+
+| Passage | Téléchargement (s) | Mo/s | Recopie (s) | Débit vu dans l'application |
+| --- | --- | --- | --- | --- |
+| 2026-12-11, HTTP/2 (5ddc78d), pour mémoire | 87,9 | 30,1 | 24,2 | 30 à 40 Mio/s |
+| 1 | 95,6 | 27,7 | 24,4 | 22 à 46 Mio/s |
+| 2 | 86,5 | 30,6 | 23,2 | 20 à 71 Mio/s |
+| 3 | 146,3 | 18,1 | 24,3 | 1,9 à 59 Mio/s |
+| 4 (mesure par morceau) | 43,3 | 61,1 | 25,5 | 50 à 82 Mio/s |
+| 5 (mesure par morceau) | 44,8 | 59,1 | 22,8 | 47 à 73 Mio/s |
+
+Les passages 4 et 5 portaient une version jetable (jamais commitée) qui note chaque morceau :
+délai de réponse médian de 15 ms (0,35 s au plus), plus long silence dans un corps de 0,34 s
+au plus, aucune erreur ni reprise, aucune requête doublée, aucune attente du morceau de tête
+d'une seconde ou plus. La veille, le même serveur répondait en 48 ms en médiane et figeait
+16 morceaux de 2,5 à 19 s.
+
+**Lecture :**
+- Aucun recul dû à HTTP/1.1 : quand le serveur ne fige rien, la phase de téléchargement passe
+  sous 45 s (environ 60 Mo/s), deux fois mieux que le meilleur passage en HTTP/2 et que le
+  relevé d'IDM du 2026-12-11 (97 s, durée affichée par IDM).
+- L'écart entre passages (43 à 146 s) suit l'état du serveur. Le ralentissement du passage 3
+  n'a pas été mesuré morceau par morceau ; une hypothèse reste à vérifier quand il reviendra :
+  la requête doublée ne part que tant que le serveur n'a pas répondu, et ne couvre pas un
+  corps figé après les en-têtes.
