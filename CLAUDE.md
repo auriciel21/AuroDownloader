@@ -431,8 +431,9 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   Cargo et le NDK (tâches `cargoBuild-<abi>`, arm64 par défaut ; `-PauroAbis=arm64-v8a,x86_64`
   pour l'émulateur x86_64 de la CI) et prend la partie Kotlin de
   rustls-platform-verifier (groupe `org.rustls`) à la version de `Cargo.lock`.
-  `ci-instrument.sh` : tests instrumentés de la CI (APK installés, `am instrument`, résultat
-  lu ; `ANDROID_SERIAL` pour viser un appareil). Signature de l'APK de publication par
+  `ci-instrument.sh` : tests instrumentés de la CI (accessibilité, `StorageTest` ; APK
+  installés, `am instrument`, résultat lu, journal de l'application joint en échec ;
+  `ANDROID_SERIAL` pour viser un appareil). Signature de l'APK de publication par
   l'environnement (`AURO_KEYSTORE`, `AURO_KEYSTORE_PASSWORD`, `AURO_KEY_ALIAS`,
   `AURO_KEY_PASSWORD`), jamais de clé dans le dépôt.
   `local.properties` (chemin du SDK, non versionné). `AuroApp` (moteur démarré une fois
@@ -452,7 +453,8 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   et plus ; `TransferService`, Android 8 à 13), notifications, « Wi-Fi seulement »,
   redémarrage (`BootReceiver`). Le moteur Android démarre sans réseau utilisable.
 - `.github/workflows/` (étape 8, SPEC 4.6) : `ci.yml` (8a : moteur et bureau sous Windows,
-  Linux et ARM64 natif, page, extension et scripts, licences, Android sur l'émulateur ;
+  Linux et ARM64 natif, page, extension et scripts, licences, Android sur l'émulateur
+  (Android 8.0, 10, 13 et 14 : travail `android-emulator`, 2026-12-12) ;
   banc de performance le lundi) ; `release.yml` (8c : étiquette `v0.x.y`, paquets de toutes
   les plateformes, SignPath facultatif, signature des mises à jour après Authenticode, APK
   signé, brouillon de publication avec `latest.json` et `SHA256SUMS` ; premier passage réussi
