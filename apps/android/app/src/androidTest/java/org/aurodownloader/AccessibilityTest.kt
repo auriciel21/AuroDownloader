@@ -1,7 +1,9 @@
 package org.aurodownloader
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -55,11 +57,19 @@ class AccessibilityTest {
     private fun assertButtonsNamed(where: String) {
         rule.waitForIdle()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        // Android 8.0 et 10 (CI, 2026-12-12) : après la fermeture de la boîte d'ajout, qui a sa
+        // propre fenêtre, la « fenêtre active » restait vide pendant plus de 10 s ; la fenêtre
+        // de l'application est alors prise dans la liste des fenêtres (la plus haute, celle
+        // qui a le focus d'abord).
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         var root: AccessibilityNodeInfo? = null
-        // 10 s au plus : sur l'émulateur d'Android 8.0 de la CI (rendu logiciel), la fenêtre
-        // des réglages n'était pas encore publiée au bout de 2 s (2026-12-12).
-        for (attempt in 0 until 100) {
-            root = automation.rootInActiveWindow
+        for (attempt in 0 until 50) {
+            root = automation.rootInActiveWindow ?: automation.windows
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .let { windows -> windows.firstOrNull { it.isFocused } ?: windows.firstOrNull() }
+                ?.root
             if (root != null) break
             Thread.sleep(100)
         }

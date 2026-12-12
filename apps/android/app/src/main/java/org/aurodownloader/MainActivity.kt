@@ -52,6 +52,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    // Android 8 à 10 : au retour de la demande de permission d'écriture, le dossier par
+    // défaut, que le premier démarrage n'a pas pu créer, est créé et réglé aussitôt.
+    override fun onResume() {
+        super.onResume()
+        if (app.running && Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) app.ensureDefaultFolder()
+    }
+
     // Fenêtre déjà ouverte : la nouvelle demande lui arrive ici.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

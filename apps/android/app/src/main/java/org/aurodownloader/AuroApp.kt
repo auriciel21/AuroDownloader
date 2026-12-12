@@ -76,23 +76,36 @@ class AuroApp : Application() {
         val params = JSONObject().put("sources", JSONArray().put(source))
         if (destDir != null) params.put("destDir", destDir)
         afterFolder {
-            if (destDir == null) ensureDefaultFolder()
-            engine.call("task.add", params) { done(it.exceptionOrNull()) }
+            val send = { engine.call("task.add", params) { done(it.exceptionOrNull()) } }
+            if (destDir == null) ensureDefaultFolder(send) else send()
         }
     }
 
     /**
      * Android 8 à 10 : au premier démarrage, [chooseFolder] passe avant que l'utilisateur
      * accorde la permission d'écriture (demandée par [MainActivity]) ; le dossier par défaut
-     * n'a pas pu être créé, et chaque ajout était refusé jusqu'au démarrage suivant (tests
-     * de la CI sur Android 8.0 et 10, 2026-12-12). Il est donc créé, s'il manque, avant
-     * chaque ajout qui va dans le dossier des réglages, quand c'est le dossier par défaut.
+     * ne peut pas être créé, le moteur refuse donc de le régler (il veut un dossier
+     * existant), et chaque ajout était refusé jusqu'au démarrage suivant (tests de la CI sur
+     * Android 8.0 et 10, 2026-12-12). Avant chaque ajout qui va dans le dossier des réglages,
+     * le dossier par défaut est donc créé s'il manque, et réglé si aucun dossier ne l'est ;
+     * un autre dossier choisi par l'utilisateur n'est jamais remplacé. [then] est appelé
+     * dans tous les cas : le moteur dit lui-même ce qui ne va pas.
      */
-    private fun ensureDefaultFolder() {
-        val dir = defaultFolder()
-        val current = downloads.settings["downloads.dir"] as? String
-        if ((current == null || current == dir.path) && !dir.isDirectory && !dir.mkdirs()) {
-            Log.e(TAG, "dossier par défaut impossible à créer")
+    fun ensureDefaultFolder(then: () -> Unit = {}) {
+        engine.call("settings.get") { reply ->
+            val values = reply.getOrNull()?.optJSONObject("values")
+            val current = values?.takeUnless { it.isNull("downloads.dir") }?.optString("downloads.dir")
+                ?.takeUnless { it.isEmpty() }
+            val dir = defaultFolder()
+            when {
+                values == null || (current != null && (current != dir.path || dir.isDirectory)) -> then()
+                !dir.isDirectory && !dir.mkdirs() -> {
+                    Log.e(TAG, "dossier par défaut impossible à créer")
+                    then()
+                }
+                current == null -> setSetting("downloads.dir", dir.path) { then() }
+                else -> then()
+            }
         }
     }
 
