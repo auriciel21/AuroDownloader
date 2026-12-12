@@ -56,7 +56,9 @@ class AccessibilityTest {
         rule.waitForIdle()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         var root: AccessibilityNodeInfo? = null
-        for (attempt in 0 until 20) {
+        // 10 s au plus : sur l'émulateur d'Android 8.0 de la CI (rendu logiciel), la fenêtre
+        // des réglages n'était pas encore publiée au bout de 2 s (2026-12-12).
+        for (attempt in 0 until 100) {
             root = automation.rootInActiveWindow
             if (root != null) break
             Thread.sleep(100)

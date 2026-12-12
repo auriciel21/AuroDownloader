@@ -57,16 +57,23 @@ class StorageTest {
         val dir = app.defaultFolder()
         Server(body).use { server ->
             val url = "http://127.0.0.1:${server.port}/$name"
-            val params = JSONObject()
-                .put("sources", JSONArray().put(JSONObject().put("url", url)))
-                .put("destDir", dir.path)
-                .put("maxConnections", 4)
-            val taskId = call("task.add", params).getString("taskId")
+            // Comme un ajout de l'utilisateur : par l'application, dans le dossier des réglages.
+            val added = CountDownLatch(1)
+            var refused: Throwable? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                app.add(url) { refused = it; added.countDown() }
+            }
+            if (!added.await(30, TimeUnit.SECONDS)) fail("ajout : pas de réponse")
+            refused?.let { throw AssertionError("Android ${Build.VERSION.SDK_INT} : ajout refusé", it) }
+            val list = call("task.list", JSONObject()).optJSONArray("items") ?: JSONArray()
+            val id = (0 until list.length()).map { list.getJSONObject(it) }
+                .firstOrNull { it.optString("displayName") == name || it.optString("fileName") == name }
+                ?.optString("taskId") ?: error("tâche ajoutée introuvable")
             try {
                 var task = JSONObject()
                 val deadline = System.currentTimeMillis() + 120_000
                 while (System.currentTimeMillis() < deadline) {
-                    task = call("task.get", JSONObject().put("taskId", taskId))
+                    task = call("task.get", JSONObject().put("taskId", id))
                     if (task.optString("state") in setOf("completed", "failed")) break
                     Thread.sleep(250)
                 }
@@ -81,7 +88,7 @@ class StorageTest {
                 assertFalse("aucun .part laissé", File(file.path + ".part").exists())
                 assertEquals("lu en plusieurs segments", true, server.ranges > 1)
             } finally {
-                call("task.remove", JSONObject().put("taskIds", JSONArray().put(taskId)).put("deleteFiles", true))
+                call("task.remove", JSONObject().put("taskIds", JSONArray().put(id)).put("deleteFiles", true))
             }
         }
     }
