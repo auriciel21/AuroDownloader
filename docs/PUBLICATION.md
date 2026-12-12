@@ -311,6 +311,28 @@ maintenant » : Options › À propos montre « AuroDownloader 0.2.2, moteur 0.2
 migrée de 27 à 28, copie `auro.db.bak-v27` écrite avant ; journal du moteur : démarrage en
 0.2.2, sans avertissement.
 
+## 6 sexies. Version 0.2.3 (2026-12-12)
+
+HLS par le moteur (morceaux à plusieurs à la fois, morceau de tête figé redemandé),
+HTTP/1.1 seulement, sites protégés laissés au navigateur par l'extension (commits 451a187
+à 3f2d24f), version portée par le commit 66e16d6 (CI verte, ARM64 et émulateur compris).
+Avant l'étiquette, campagne longue sur 3f2d24f, sous Windows et sous Linux (WSL) :
+licences, fuzzing de l'interface distante (5 000 cas), bancs d'`aurod`, des copies de
+sites, des vidéos et des torrents (150 cycles chacun), banc de reprise de 1 000 cycles sur
+1 Gio ; tout vert, aucun fichier faux. Étiquette `v0.2.3` avec les notes en français et en
+anglais ; workflow réussi en 36 minutes, `.xpi` signé par Mozilla : 17 fichiers. Publiée
+avec « Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.2.3, ses quatre paquets
+pointent vers `v0.2.3` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.2.3, signé, contenu égal à `extension/` (`manifest.json` remis en forme seulement).
+
+Mise à jour depuis l'installation 0.2.2 du mainteneur (Windows x64), par « Rechercher
+maintenant » : Options › À propos montre « AuroDownloader 0.2.3, moteur 0.2.3 » ; base
+migrée de 28 à 29, copie `auro.db.bak-v28` écrite avant ; journal du moteur : démarrage en
+0.2.3, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
