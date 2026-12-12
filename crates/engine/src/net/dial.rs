@@ -417,14 +417,16 @@ mod tests {
     }
 
     /// FTP et SFTP : un serveur joignable seulement en IPv6 l'est encore, l'adresse IPv4
-    /// refusée d'abord.
+    /// refusée d'abord (IPv4 tenue refusée : `testing::ipv6_only_listener`).
     #[tokio::test]
     async fn an_ipv6_only_server_is_still_reached() {
-        let Ok(listener) = tokio::net::TcpListener::bind("[::1]:0").await else {
+        let Some((listener, _refusing)) = crate::testing::ipv6_only_listener() else {
             eprintln!("pas d'IPv6 sur la boucle locale : test sauté");
             return;
         };
         let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
         tokio::spawn(async move { while listener.accept().await.is_ok() {} });
         let addrs = [
             SocketAddr::from(([127, 0, 0, 1], port)),

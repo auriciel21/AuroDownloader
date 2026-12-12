@@ -32,6 +32,27 @@ pub async fn stop(engine: &crate::scheduler::Engine) {
     engine.stopped().await;
 }
 
+/// Écoute sur `[::1]` à un port dont le numéro, en IPv4 sur `127.0.0.1`, est tenu par une
+/// prise liée sans écoute : une connexion IPv4 y est toujours refusée. Pour les essais d'un
+/// serveur joignable seulement en IPv6 : sans cette garde, un autre test pouvait écouter
+/// par hasard en IPv4 au même numéro, et l'IPv4 répondait (CI du 2026-12-12). Garder la
+/// prise rendue jusqu'à la fin du test. `None` sans IPv6 sur la boucle locale.
+#[cfg(test)]
+pub fn ipv6_only_listener() -> Option<(TcpListener, tokio::net::TcpSocket)> {
+    for _ in 0..20 {
+        let listener = TcpListener::bind("[::1]:0").ok()?;
+        let port = listener.local_addr().unwrap().port();
+        let refusing = tokio::net::TcpSocket::new_v4().unwrap();
+        if refusing
+            .bind(std::net::SocketAddr::from(([127, 0, 0, 1], port)))
+            .is_ok()
+        {
+            return Some((listener, refusing));
+        }
+    }
+    panic!("aucun port libre à la fois en IPv4 et en IPv6");
+}
+
 /// Requête reçue par le serveur de test.
 #[derive(Debug, Clone)]
 pub struct Request {

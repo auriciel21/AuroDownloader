@@ -1171,14 +1171,15 @@ async fn ipv4_is_tried_before_ipv6() {
     assert!(got6.try_recv().is_err(), "requête partie en IPv6");
 }
 
-/// Un serveur joignable seulement en IPv6 l'est encore : l'IPv4 refusée, l'IPv6 suit.
+/// Un serveur joignable seulement en IPv6 l'est encore : l'IPv4 refusée, l'IPv6 suit
+/// (IPv4 tenue refusée : `testing::ipv6_only_listener`).
 #[tokio::test]
 async fn an_ipv6_only_server_is_reached_over_http() {
     if !localhost_has_both_families().await {
         eprintln!("localhost sans IPv4 ou sans IPv6 : test sauté");
         return;
     }
-    let Ok(v6) = TcpListener::bind("[::1]:0") else {
+    let Some((v6, _refusing)) = crate::testing::ipv6_only_listener() else {
         eprintln!("pas d'IPv6 sur la boucle locale : test sauté");
         return;
     };
