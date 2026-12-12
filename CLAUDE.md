@@ -965,6 +965,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué
   introuvable, retrouvé par empreinte) : 8.1 catalogue, 8.2 empreinte de chaque fichier,
   8.3 recherche et interface, 8.4 doublons, 8.5 surveillance et flux, 8.6 serveur et NAS.
+  Porte franchie le 2026-12-12, déclarée par l'utilisateur (0.2.0 publiée avant la porte,
+  décision du 2026-12-05 ; usage quotidien sans perte depuis la 0.2.0, bancs du 2026-12-05
+  et du 2026-12-10, migration d'une base 0.1.1 jusqu'à la 29 ; SPEC 9.3).
   G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
   de 19 191 éléments : `measure_a_copy_of_twenty_thousand_items`, ignorée).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
