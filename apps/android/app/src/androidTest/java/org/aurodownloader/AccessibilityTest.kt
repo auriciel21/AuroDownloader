@@ -1,8 +1,6 @@
 package org.aurodownloader
 
-import android.Manifest
 import android.graphics.Rect
-import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,12 +19,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 
@@ -38,13 +34,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AccessibilityTest {
-    // La permission des notifications ouvrirait une fenêtre du système par-dessus l'écran.
+    // La demande d'une permission (notifications, écriture sous Android 8 à 10) ouvrirait
+    // une fenêtre du système par-dessus l'écran.
     @get:Rule(order = 0)
-    val permissions: TestRule = if (Build.VERSION.SDK_INT >= 33) {
-        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-        RuleChain.emptyRuleChain()
-    }
+    val permissions: TestRule = StorageTest.permissions()
 
     @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()

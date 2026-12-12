@@ -216,10 +216,12 @@ jobs:
       - run: cargo deny check licenses
       - run: cargo deny --manifest-path apps/desktop/Cargo.toml --config deny.toml check licenses
 
-  # Android : l'application construite, et ses tests instrumentés (accessibilité, étape 7c)
-  # sur l'émulateur x86_64, avec le moteur compilé pour x86_64 (`auroAbis`).
+  # Android : l'application construite, puis ses tests instrumentés (accessibilité, étape
+  # 7c ; écriture dans le dossier des téléchargements, restes d'Android, étape A) sur
+  # l'émulateur x86_64 de chaque version suivie, avec le moteur compilé pour x86_64
+  # (`auroAbis`).
   android:
-    name: Android (émulateur)
+    name: Android (construction)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
@@ -239,6 +241,34 @@ jobs:
       - name: Construction (arm64 des appareils, x86_64 de l'émulateur)
         working-directory: apps/android
         run: ./gradlew assembleDebug assembleDebugAndroidTest -PauroAbis=arm64-v8a,x86_64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apk
+          path: apps/android/app/build/outputs/apk
+          retention-days: 3
+
+  # Android 8.0 (API 26, la plus ancienne permise), 10 (dernière à demander la permission
+  # d'écriture), 13 (permission des notifications) et 14 (`RUN_USER_INITIATED_JOBS`).
+  android-emulator:
+    name: Android ${{ matrix.version }} (émulateur)
+    needs: android
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: "8.0", api: 26 }
+          - { version: "10", api: 29 }
+          - { version: "13", api: 33 }
+          - { version: "14", api: 34 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-apk
+          path: apps/android/app/build/outputs/apk
       - name: Accélération de l'émulateur (KVM)
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -248,7 +278,7 @@ jobs:
       - name: Tests instrumentés
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           disable-animations: true
@@ -256,7 +286,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: android-instrument
+          name: android-instrument-${{ matrix.api }}
           path: apps/android/app/build/instrument.txt
           if-no-files-found: ignore
 
