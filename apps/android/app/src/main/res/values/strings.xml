@@ -27,6 +27,7 @@
     <string name="refused">Refusé : %1$s</string>
     <string name="not_opened_program">Programme ou paquet d\'installation : AuroDownloader ne l\'ouvre pas (sécurité).</string>
     <string name="no_app_to_open">Aucune application pour ouvrir ce fichier.</string>
+    <string name="document_unknown">Document introuvable : effacé, ou permission du dossier retirée.</string>
     <string name="actions_of">Actions pour %1$s</string>
 
     <!-- États (SPEC §5.5) -->
@@ -36,6 +37,8 @@
     <string name="state_retry_wait">Nouvel essai bientôt</string>
     <string name="state_verifying">Vérification de l\'empreinte</string>
     <string name="state_verifying_pct">Vérification de l\'empreinte (%1$d %%)</string>
+    <string name="state_copying">Copie vers %1$s…</string>
+    <string name="state_copying_pct">Copie vers %1$s… (%2$d %%)</string>
     <string name="state_completed">Terminé</string>
     <string name="state_failed">Échec</string>
     <string name="state_cancelled">Annulé</string>
@@ -65,6 +68,7 @@
     <string name="error_AUTH_FAILED">identifiants refusés par le serveur</string>
     <string name="error_HOST_KEY_UNKNOWN">clé du serveur SSH inconnue</string>
     <string name="error_HOST_KEY_CHANGED">clé du serveur SSH changée</string>
+    <string name="error_EXPORT_FAILED">copie vers le dossier choisi en échec</string>
     <string name="host_key_gone">La clé n\'est plus en attente (le moteur a redémarré) : relancer pour la revoir.</string>
     <string name="host_key_unknown_note">Serveur inconnu : vérifiez cette empreinte auprès de son administrateur avant d\'accepter sa clé.</string>
     <string name="host_key_changed_note">La clé de ce serveur a changé depuis que vous l\'avez acceptée : quelqu\'un pourrait se faire passer pour lui.</string>
@@ -109,10 +113,18 @@
     <string name="folder">Dossier des téléchargements</string>
     <string name="folder_change">Changer de dossier…</string>
     <string name="folder_reset">Revenir au dossier par défaut</string>
-    <string name="folder_note">Un dossier sous « Download » ou « Documents », sur la mémoire de l\'appareil ou une carte SD : Android ne laisse pas AuroDownloader écrire ailleurs. Les téléchargements déjà ajoutés gardent leur dossier.</string>
+    <string name="folder_note">Sous « Download » ou « Documents », AuroDownloader écrit directement dans le dossier. Ailleurs (carte SD, Nextcloud, Google Drive…), il télécharge d\'abord dans son propre dossier, puis copie le fichier à la fin ; les torrents vont alors dans Download/AuroDownloader. Les téléchargements déjà ajoutés gardent leur dossier.</string>
     <string name="folder_changed">Dossier des téléchargements : %1$s</string>
     <string name="folder_unknown">Ce dossier n\'est ni sur la mémoire de l\'appareil ni sur une carte SD (Google Drive, par exemple) : AuroDownloader ne peut pas y écrire.</string>
     <string name="folder_refused">Android ne laisse pas AuroDownloader écrire dans ce dossier. Choisissez un dossier sous « Download » ou « Documents ».</string>
+    <string name="folder_unreadable">Ce dossier est illisible, ou son application refuse de garder l\'accès.</string>
+    <string name="folder_read_only">Ce dossier n\'accepte pas de nouveaux fichiers.</string>
+    <string name="doc_create_refused">l\'application du dossier refuse de créer le fichier</string>
+    <string name="doc_delete_refused">l\'application du dossier refuse d\'effacer le fichier</string>
+    <string name="doc_permission">permission du dossier retirée : choisissez-le de nouveau</string>
+    <string name="doc_full">plus de place dans le dossier choisi</string>
+    <string name="doc_missing">dossier introuvable (carte retirée, ou dossier effacé)</string>
+    <string name="doc_failed">l\'application du dossier ne répond pas, ou refuse</string>
     <string name="save_in">Enregistrer dans</string>
     <string name="limit">Limite de débit globale</string>
     <string name="no_limit">Aucune limite</string>
@@ -152,6 +164,7 @@
     <string name="torrent_unreadable">fichier .torrent illisible</string>
     <string name="torrent_too_big">fichier .torrent de plus de 16 Mio</string>
     <string name="torrent_invalid">ce n\'est pas un fichier .torrent</string>
+    <string name="torrent_to_default">Torrent enregistré dans %1$s : les torrents ne vont pas vers le dossier choisi.</string>
     <string name="torrent_files">Fichiers du torrent</string>
     <string name="torrent_files_wait">La liste des fichiers arrive avec les métadonnées du torrent, une fois qu\'il a démarré.</string>
     <string name="torrent_files_summary">%1$d fichier(s) choisi(s), %2$s à télécharger</string>

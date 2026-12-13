@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.MimeTypeMap
 import android.widget.Toast
@@ -88,19 +89,39 @@ class MainActivity : ComponentActivity() {
      * un paquet d'installation (SPEC §8.1).
      */
     private fun openFile(task: Task) {
+        // Copiée vers une destination document (SPEC §7.5 bis) : le document, dont
+        // l'application garde la permission, et qu'elle prête en lecture.
+        if (task.exportLabel != null) {
+            app.document(task.id) { found ->
+                if (found == null) {
+                    Toast.makeText(this, R.string.document_unknown, Toast.LENGTH_LONG).show()
+                } else {
+                    val (uri, name) = found
+                    view(uri, name, runCatching { contentResolver.getType(uri) }.getOrNull())
+                }
+            }
+            return
+        }
         val name = task.fileName ?: return
+        view(FileProvider.getUriForFile(this, "$packageName.files", File(task.destDir, name)), name, null)
+    }
+
+    /** Ouvre [uri] (nom [name]) avec l'application choisie ; jamais un programme. */
+    private fun view(uri: Uri, name: String, known: String?) {
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension in EXECUTABLE) {
             Toast.makeText(this, R.string.not_opened_program, Toast.LENGTH_LONG).show()
             return
         }
-        val uri = FileProvider.getUriForFile(this, "$packageName.files", File(task.destDir, name))
-        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        val type = known ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             startActivity(Intent.createChooser(view, name))
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(this, R.string.no_app_to_open, Toast.LENGTH_LONG).show()
+        } catch (e: SecurityException) {
+            // Permission du dossier retirée entre-temps.
+            Toast.makeText(this, R.string.document_unknown, Toast.LENGTH_LONG).show()
         }
     }
 

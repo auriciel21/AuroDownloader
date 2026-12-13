@@ -46,6 +46,16 @@ fun Context.stateText(task: Task): String {
     if (task.state == "verifying" && verified != null && total != null && total > 0) {
         return getString(R.string.state_verifying_pct, (minOf(verified, total) * 100 / total).toInt())
     }
+    // Copie vers la destination document (SPEC §7.5 bis) : la tâche n'est terminée qu'après.
+    val label = task.exportLabel
+    if (task.isCopying && label != null) {
+        val copied = task.exportBytes
+        return if (copied != null && total != null && total > 0) {
+            getString(R.string.state_copying_pct, label, (minOf(copied, total) * 100 / total).toInt())
+        } else {
+            getString(R.string.state_copying, label)
+        }
+    }
     val state = when (task.state) {
         "queued" -> getString(R.string.state_queued)
         "active" -> getString(R.string.state_active)

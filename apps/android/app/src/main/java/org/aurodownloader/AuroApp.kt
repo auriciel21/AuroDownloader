@@ -2,6 +2,8 @@ package org.aurodownloader
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -13,6 +15,8 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.util.Base64
 import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.mutableStateOf
 import org.aurodownloader.engine.Downloads
 import org.aurodownloader.engine.EngineClient
 import org.aurodownloader.engine.NativeEngine
@@ -21,6 +25,22 @@ import org.aurodownloader.engine.TorrentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+
+/**
+ * Où un téléchargement s'enregistre : un dossier écrit par chemin, ou une destination
+ * document (SPEC §7.5 bis), où le moteur copie le fichier à la fin depuis le dossier
+ * d'attente de l'application.
+ */
+sealed interface Destination {
+    /** Ce que l'interface montre : le chemin, ou le nom lisible de l'emplacement. */
+    val label: String
+
+    data class Folder(val path: String) : Destination {
+        override val label: String get() = path
+    }
+
+    data class Tree(val uri: String, override val label: String) : Destination
+}
 
 /**
  * Le processus de l'application : le moteur y démarre une fois (SPEC §4.4), avec un
@@ -40,7 +60,12 @@ class AuroApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val reason = NativeEngine.start(this, filesDir.resolve("auro.db").path)
+        // Dossier d'attente des destinations documents (SPEC §7.5 bis) : dans le dossier de
+        // l'application sur le stockage partagé, écrit sans permission ; absent si ce
+        // stockage manque (pas de destination document).
+        val staging = getExternalFilesDir(null)?.resolve("attente")?.path
+        documents = staging != null
+        val reason = NativeEngine.start(this, filesDir.resolve("auro.db").path, staging)
         if (reason.isNotEmpty()) {
             failure = reason
             Log.e(TAG, "moteur non démarré : $reason")
@@ -53,10 +78,15 @@ class AuroApp : Application() {
             index(task)
             if (!background.visible) background.notifyEnd(task, failed = false)
         }
+        loadTree()
         chooseFolder()
     }
 
     val running get() = failure == null
+
+    /** Faux si le moteur n'a pas de dossier d'attente : pas de destination document. */
+    var documents = false
+        private set
 
     // ---------- Actions ----------
 
@@ -64,22 +94,63 @@ class AuroApp : Application() {
      * Ajoute un téléchargement ; [done] reçoit l'erreur du moteur, ou `null`. Attend que le
      * dossier soit réglé ([chooseFolder]) : avant, le moteur n'a pas de dossier où écrire.
      */
-    fun add(url: String, destDir: String? = null, done: (Throwable?) -> Unit = {}) {
-        addSource(JSONObject().put("url", url.trim()), destDir, done)
+    fun add(url: String, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
+        val text = url.trim()
+        addSource(JSONObject().put("url", text), dest, torrent = text.startsWith("magnet:", ignoreCase = true), done)
     }
 
     /** Ajoute un fichier `.torrent` (son contenu, envoyé en base64, SPEC §7.16). */
-    fun addTorrent(bytes: ByteArray, destDir: String? = null, done: (Throwable?) -> Unit = {}) {
-        addSource(JSONObject().put("torrent", Base64.encodeToString(bytes, Base64.NO_WRAP)), destDir, done)
+    fun addTorrent(bytes: ByteArray, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
+        addSource(JSONObject().put("torrent", Base64.encodeToString(bytes, Base64.NO_WRAP)), dest, torrent = true, done)
     }
 
-    /** `task.add` d'une source ; [destDir] : dossier choisi pour ce téléchargement, sinon celui des réglages. */
-    private fun addSource(source: JSONObject, destDir: String?, done: (Throwable?) -> Unit) {
+    /**
+     * `task.add` d'une source ; [dest] : où ce téléchargement-là s'enregistre, sinon le
+     * dossier des réglages ([tree], ou `downloads.dir` du moteur). Un torrent ne va jamais
+     * vers une destination document (SPEC §7.5 bis) : il prend alors le dossier par défaut,
+     * et l'application le dit.
+     */
+    private fun addSource(source: JSONObject, dest: Destination?, torrent: Boolean, done: (Throwable?) -> Unit) {
         val params = JSONObject().put("sources", JSONArray().put(source))
-        if (destDir != null) params.put("destDir", destDir)
         afterFolder {
-            val send = { engine.call("task.add", params) { done(it.exceptionOrNull()) } }
-            if (destDir == null) ensureDefaultFolder(send) else send()
+            val target = dest ?: tree.value
+            val send = { notice: String? ->
+                engine.call("task.add", params) { reply ->
+                    val error = reply.exceptionOrNull()
+                    if (error == null && notice != null) Toast.makeText(this, notice, Toast.LENGTH_LONG).show()
+                    done(error)
+                }
+            }
+            when {
+                target is Destination.Tree && torrent -> {
+                    val dir = defaultFolder()
+                    if (!dir.isDirectory && !dir.mkdirs()) Log.e(TAG, "dossier par défaut impossible à créer : ${storageState()}")
+                    params.put("destDir", dir.path)
+                    send(getString(R.string.torrent_to_default, dir.path))
+                }
+                target is Destination.Tree -> {
+                    params.put("destTree", target.uri).put("destLabel", target.label)
+                    send(null)
+                }
+                target is Destination.Folder -> {
+                    params.put("destDir", target.path)
+                    send(null)
+                }
+                else -> ensureDefaultFolder { send(null) }
+            }
+        }
+    }
+
+    /**
+     * Le document d'une tâche copiée vers une destination document (`task.get`) : son
+     * adresse et son nom réel ; `null` s'il n'est pas (ou plus) connu.
+     */
+    fun document(taskId: String, done: (Pair<Uri, String>?) -> Unit) {
+        engine.call("task.get", JSONObject().put("taskId", taskId)) { reply ->
+            val export = reply.getOrNull()?.optJSONObject("export")
+            val uri = export?.takeUnless { it.isNull("documentUri") }?.optString("documentUri")
+            val name = export?.takeUnless { it.isNull("documentName") }?.optString("documentName")
+            done(if (uri.isNullOrEmpty() || name.isNullOrEmpty()) null else Uri.parse(uri) to name)
         }
     }
 
@@ -301,12 +372,42 @@ class AuroApp : Application() {
     fun defaultFolder(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AuroDownloader")
 
-    // ---------- Choix d'un dossier (décision de l'utilisateur du 2026-12-02) ----------
+    // ---------- Choix d'un dossier (décisions de l'utilisateur du 2026-12-02 et du 2026-12-13) ----------
     //
     // Le sélecteur de dossiers du système (`ACTION_OPEN_DOCUMENT_TREE`) choisit ; le moteur
-    // écrit toujours par chemins ordinaires, sans permission spéciale. Android ne le permet
-    // que dans certains dossiers (sous « Download » et « Documents ») : un essai d'écriture
-    // le vérifie avant d'accepter le dossier.
+    // écrit par chemins ordinaires, sans permission spéciale. Android ne le permet que dans
+    // certains dossiers (sous « Download » et « Documents ») : un essai d'écriture le
+    // vérifie. Tout autre dossier (carte SD, Nextcloud, Google Drive…) devient une
+    // destination document (SPEC §7.5 bis) : l'application garde sa permission et son nom
+    // lisible ; le moteur télécharge dans le dossier d'attente puis copie le fichier.
+
+    private val folderPrefs by lazy { getSharedPreferences("folder", Context.MODE_PRIVATE) }
+
+    /**
+     * Destination document des réglages (préférence de l'application, le moteur ne garde
+     * que `downloads.dir`) ; `null` : le dossier `downloads.dir`.
+     */
+    val tree = mutableStateOf<Destination.Tree?>(null)
+
+    private fun loadTree() {
+        val uri = folderPrefs.getString("tree", null)
+        val label = folderPrefs.getString("label", null)
+        tree.value = if (uri != null && label != null) Destination.Tree(uri, label) else null
+    }
+
+    /** Fait de la destination document [chosen] celle des nouveaux téléchargements. */
+    fun setTree(chosen: Destination.Tree) {
+        folderPrefs.edit().putString("tree", chosen.uri).putString("label", chosen.label).apply()
+        tree.value = chosen
+    }
+
+    private fun clearTree() {
+        folderPrefs.edit().remove("tree").remove("label").apply()
+        tree.value = null
+    }
+
+    /** Le dossier des nouveaux téléchargements, tel que l'interface le montre. */
+    fun folderLabel(): String = tree.value?.label ?: downloads.settings["downloads.dir"]?.toString() ?: ""
 
     /**
      * Chemin du dossier qu'un arbre du sélecteur désigne ; `null` si son fournisseur n'est
@@ -352,36 +453,96 @@ class AuroApp : Application() {
     }
 
     /**
-     * Le dossier choisi par le sélecteur, s'il est accepté : chemin connu, créé au besoin,
-     * et un fichier `.part` d'essai écrit puis effacé (Android refuse ailleurs que sous
-     * « Download » et « Documents », et le type d'un `.part` hors de ces dossiers). Hors du
-     * fil principal ; [done] reçoit le chemin ou la raison du refus, sur le fil principal.
+     * Le dossier choisi par le sélecteur, s'il est accepté. Un dossier par chemin : chemin
+     * connu, créé au besoin, et un fichier `.part` d'essai écrit puis effacé (Android refuse
+     * ailleurs que sous « Download » et « Documents », et le type d'un `.part` hors de ces
+     * dossiers). Sinon une destination document (SPEC §7.5 bis) : dossier où le fournisseur
+     * accepte de nouveaux fichiers, sa permission gardée. Hors du fil principal ; [done]
+     * reçoit la destination ou la raison du refus, sur le fil principal.
      */
-    fun acceptFolder(tree: Uri, done: (Result<String>) -> Unit) {
+    fun acceptFolder(tree: Uri, done: (Result<Destination>) -> Unit) {
         val dir = folderOf(tree)
-        if (dir == null) {
-            done(Result.failure(Exception(getString(R.string.folder_unknown))))
-            return
-        }
         Thread {
-            val result = runCatching {
-                if (!dir.isDirectory && !dir.mkdirs()) error(getString(R.string.folder_refused))
-                val probe = File(dir, ".auro-essai-${System.nanoTime()}.part")
-                try {
-                    probe.writeBytes(ByteArray(1))
-                } catch (e: Exception) {
-                    error(getString(R.string.folder_refused))
-                } finally {
-                    probe.delete()
+            val result = runCatching<Destination> {
+                when {
+                    dir != null && writable(dir) -> Destination.Folder(dir.path)
+                    !documents -> error(getString(if (dir == null) R.string.folder_unknown else R.string.folder_refused))
+                    else -> documentTree(tree)
                 }
-                dir.path
             }
             main.post { done(result) }
         }.start()
     }
 
-    /** Règle le dossier des nouveaux téléchargements (`downloads.dir`). */
-    fun setFolder(path: String, done: (Throwable?) -> Unit) = setSetting("downloads.dir", path, done)
+    /** Le dossier [dir] existe ou se crée, et un `.part` d'essai s'y écrit. */
+    private fun writable(dir: File): Boolean {
+        if (!dir.isDirectory && !dir.mkdirs()) return false
+        val probe = File(dir, ".auro-essai-${System.nanoTime()}.part")
+        return try {
+            probe.writeBytes(ByteArray(1))
+            true
+        } catch (e: Exception) {
+            false
+        } finally {
+            probe.delete()
+        }
+    }
+
+    /**
+     * Destination document d'un arbre du sélecteur : le fournisseur doit y accepter de
+     * nouveaux fichiers ; la permission de lecture et d'écriture est gardée entre les
+     * démarrages (une tâche en cours en a besoin jusqu'à sa copie, et « Ouvrir » ensuite).
+     */
+    private fun documentTree(tree: Uri): Destination.Tree {
+        val id = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull()
+            ?: error(getString(R.string.folder_unknown))
+        val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_FLAGS)
+        val (name, flags) = runCatching {
+            contentResolver.query(folder, columns, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) (cursor.getString(0) ?: "") to cursor.getInt(1) else null
+            }
+        }.getOrNull() ?: error(getString(R.string.folder_unreadable))
+        if (flags and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE == 0) error(getString(R.string.folder_read_only))
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }.onFailure { error(getString(R.string.folder_unreadable)) }
+        return Destination.Tree(tree.toString(), treeLabel(tree, id, name))
+    }
+
+    /**
+     * Nom lisible d'un emplacement (200 caractères au plus, protocole) : l'emplacement
+     * (« Carte SD », ou le nom du fournisseur : « Drive », « Nextcloud ») et le dossier ;
+     * l'emplacement seul pour la racine d'un volume.
+     */
+    private fun treeLabel(tree: Uri, id: String, name: String): String {
+        val place = if (tree.authority == NativeEngine.EXTERNAL_STORAGE) {
+            val volume = id.substringBefore(':')
+            val storage = getSystemService(StorageManager::class.java)
+            val found = if (volume.equals("primary", ignoreCase = true)) {
+                storage.primaryStorageVolume
+            } else {
+                storage.storageVolumes.firstOrNull { it.uuid.equals(volume, ignoreCase = true) }
+            }
+            if (id.substringAfter(':', "").isEmpty()) return clean(found?.getDescription(this) ?: name)
+            found?.getDescription(this)
+        } else {
+            tree.authority?.let { packageManager.resolveContentProvider(it, 0)?.loadLabel(packageManager)?.toString() }
+        }
+        return clean(if (place.isNullOrBlank()) name else "$place › $name")
+    }
+
+    private fun clean(label: String): String =
+        label.filterNot { it.isISOControl() }.trim().ifEmpty { "?" }.take(200)
+
+    /** Règle le dossier des nouveaux téléchargements (`downloads.dir`), dossier par chemin. */
+    fun setFolder(path: String, done: (Throwable?) -> Unit) {
+        clearTree()
+        setSetting("downloads.dir", path, done)
+    }
 
     /** Revient au dossier par défaut, `Download/AuroDownloader`, recréé au besoin. */
     fun resetFolder(done: (Throwable?) -> Unit) {
@@ -396,6 +557,8 @@ class AuroApp : Application() {
      * de l'application Fichiers.
      */
     private fun index(task: Task) {
+        // Une destination document : le fournisseur tient son propre index.
+        if (task.exportLabel != null) return
         val name = task.fileName ?: return
         val top = File(task.destDir, name)
         // Torrent à plusieurs fichiers : un dossier, dont chaque fichier s'indexe.

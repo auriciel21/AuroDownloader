@@ -23,6 +23,7 @@
     <string name="refused">Refused: %1$s</string>
     <string name="not_opened_program">Program or installation package: AuroDownloader does not open it (security).</string>
     <string name="no_app_to_open">No app can open this file.</string>
+    <string name="document_unknown">Document not found: deleted, or access to the folder withdrawn.</string>
     <string name="actions_of">Actions for %1$s</string>
 
     <string name="state_queued">Queued</string>
@@ -31,6 +32,8 @@
     <string name="state_retry_wait">Retrying soon</string>
     <string name="state_verifying">Verifying the checksum</string>
     <string name="state_verifying_pct">Verifying the checksum (%1$d %%)</string>
+    <string name="state_copying">Copying to %1$s…</string>
+    <string name="state_copying_pct">Copying to %1$s… (%2$d %%)</string>
     <string name="state_completed">Completed</string>
     <string name="state_failed">Failed</string>
     <string name="state_cancelled">Cancelled</string>
@@ -58,6 +61,7 @@
     <string name="error_AUTH_FAILED">the server refused the user name or password</string>
     <string name="error_HOST_KEY_UNKNOWN">unknown SSH server key</string>
     <string name="error_HOST_KEY_CHANGED">SSH server key changed</string>
+    <string name="error_EXPORT_FAILED">copy to the chosen folder failed</string>
     <string name="host_key_gone">The key is no longer pending (the engine restarted): retry to see it again.</string>
     <string name="host_key_unknown_note">Unknown server: check this fingerprint with its administrator before accepting its key.</string>
     <string name="host_key_changed_note">This server\'s key has changed since you accepted it: someone could be impersonating it.</string>
@@ -94,10 +98,18 @@
     <string name="folder">Download folder</string>
     <string name="folder_change">Change folder…</string>
     <string name="folder_reset">Back to the default folder</string>
-    <string name="folder_note">A folder under “Download” or “Documents”, on the device\'s storage or an SD card: Android does not let AuroDownloader write elsewhere. Downloads already added keep their folder.</string>
+    <string name="folder_note">Under “Download” or “Documents”, AuroDownloader writes straight into the folder. Elsewhere (SD card, Nextcloud, Google Drive…), it first downloads into its own folder, then copies the file at the end; torrents then go to Download/AuroDownloader. Downloads already added keep their folder.</string>
     <string name="folder_changed">Download folder: %1$s</string>
     <string name="folder_unknown">This folder is neither on the device\'s storage nor on an SD card (Google Drive, for instance): AuroDownloader cannot write there.</string>
     <string name="folder_refused">Android does not let AuroDownloader write to this folder. Choose a folder under “Download” or “Documents”.</string>
+    <string name="folder_unreadable">This folder cannot be read, or its app refuses to keep access.</string>
+    <string name="folder_read_only">This folder does not accept new files.</string>
+    <string name="doc_create_refused">the folder\'s app refuses to create the file</string>
+    <string name="doc_delete_refused">the folder\'s app refuses to delete the file</string>
+    <string name="doc_permission">access to the folder withdrawn: choose it again</string>
+    <string name="doc_full">no space left in the chosen folder</string>
+    <string name="doc_missing">folder not found (card removed, or folder deleted)</string>
+    <string name="doc_failed">the folder\'s app does not answer, or refuses</string>
     <string name="save_in">Save in</string>
     <string name="limit">Global speed limit</string>
     <string name="no_limit">No limit</string>
@@ -136,6 +148,7 @@
     <string name="torrent_unreadable">unreadable .torrent file</string>
     <string name="torrent_too_big">.torrent file over 16 MiB</string>
     <string name="torrent_invalid">not a .torrent file</string>
+    <string name="torrent_to_default">Torrent saved in %1$s: torrents do not go to the chosen folder.</string>
     <string name="torrent_files">Torrent files</string>
     <string name="torrent_files_wait">The file list arrives with the torrent\'s metadata, once it has started.</string>
     <string name="torrent_files_summary">%1$d file(s) chosen, %2$s to download</string>

@@ -28,10 +28,14 @@ A download goes on when the application is closed: a notification shows the prog
 ## Settings
 
 - **Download folder** (`Download/AuroDownloader` at first): **Change folder…** opens
-  Android's folder picker, **Back to the default folder** restores it. Android lets
-  AuroDownloader write only to a folder under `Download` or `Documents`, on the device's
-  storage or an SD card: another folder, or Google Drive, is refused with the reason.
-  Downloads already added keep their folder.
+  Android's folder picker, **Back to the default folder** restores it. Under `Download` or
+  `Documents`, AuroDownloader writes straight into the folder. Elsewhere (SD card, Nextcloud,
+  Google Drive…), it first downloads into its own folder, then copies the file at the end:
+  the row says "Copying to …" during the copy, and the download is finished only once
+  copied. If the copy fails (card removed, access withdrawn, no space left), the file stays
+  with AuroDownloader, and **Retry** only redoes the copy. Torrents do not go to such a
+  folder: they go to `Download/AuroDownloader`, and the application says so. Downloads
+  already added keep their folder.
 - **Global speed limit**.
 - **Look for the checksum next to the file**, **Reserve each file's space from the start**.
 - **Wi-Fi only**: downloads only over Wi-Fi (or Ethernet), never over mobile data. A metered

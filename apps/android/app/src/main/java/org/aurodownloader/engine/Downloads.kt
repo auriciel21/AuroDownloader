@@ -28,6 +28,14 @@ data class Task(
     /** Torrent : octets envoyés aux autres pairs, et débit d'envoi (`task.progress`). */
     val uploadedBytes: Long? = null,
     val uploadBps: Long = 0,
+    /**
+     * Destination document (SPEC §7.5 bis) : nom lisible de l'emplacement, ou `null` pour
+     * une tâche écrite par chemin ; état de la copie (`waiting`, `copying`, `done`) et octets
+     * copiés (`exportBytes` de `task.progress`).
+     */
+    val exportLabel: String? = null,
+    val exportState: String? = null,
+    val exportBytes: Long? = null,
 ) {
     // Mêmes règles que l'application de bureau (`ui/src/model.js`, SPEC §5.5). `seeding` :
     // arrêter un torrent qui partage le termine (SPEC §7.16), ses fichiers restent.
@@ -45,6 +53,9 @@ data class Task(
     /** Un torrent qui partage a fini de recevoir. */
     val isFinished get() = state == "completed" || state == "seeding"
 
+    /** Copie en cours vers la destination document. */
+    val isCopying get() = state == "post_processing" && exportLabel != null
+
     /** Ratio de partage : octets envoyés sur la taille ; `null` s'il est inconnu. */
     val shareRatio: Double?
         get() = if (uploadedBytes == null || totalBytes == null || totalBytes <= 0) null
@@ -55,11 +66,13 @@ data class Task(
         get() = when {
             isFinished -> 1f
             totalBytes == null || totalBytes <= 0 -> null
+            // Pendant la copie : ce qui est copié.
+            isCopying -> ((exportBytes ?: 0L).toDouble() / totalBytes).coerceIn(0.0, 1.0).toFloat()
             else -> (doneBytes.toDouble() / totalBytes).coerceIn(0.0, 1.0).toFloat()
         }
 
     companion object {
-        fun from(json: JSONObject): Task = Task(
+        fun from(json: JSONObject): Task = json.optJSONObject("export").let { export -> Task(
             id = json.getString("taskId"),
             name = json.text("displayName") ?: json.text("fileName") ?: json.getString("taskId"),
             state = json.optString("state"),
@@ -73,7 +86,11 @@ data class Task(
             checksum = json.optJSONObject("checksum"),
             createdAt = json.optLong("createdAt"),
             kind = json.text("kind") ?: "http",
-        )
+            exportLabel = export?.text("label"),
+            exportState = export?.text("state"),
+            exportBytes = export?.let { if (it.isNull("doneBytes")) null else it.optLong("doneBytes") }
+                ?.takeIf { export.text("state") == "copying" },
+        ) }
     }
 }
 
@@ -195,6 +212,7 @@ class Downloads(private val engine: EngineClient) {
                     verifiedBytes = if (item.has("verifiedBytes")) item.long("verifiedBytes") else task.verifiedBytes,
                     uploadedBytes = if (item.has("uploadedBytes")) item.long("uploadedBytes") else task.uploadedBytes,
                     uploadBps = item.optLong("uploadBps"),
+                    exportBytes = if (item.has("exportBytes")) item.long("exportBytes") else task.exportBytes,
                 )
             }
             return
@@ -227,6 +245,18 @@ class Downloads(private val engine: EngineClient) {
                 val transferred = to in setOf("verifying", "post_processing", "seeding", "completed")
                 if (transferred && (next.totalBytes ?: 0) > 0) next = next.copy(doneBytes = next.totalBytes!!)
                 if (to != "seeding") next = next.copy(uploadBps = 0)
+                // Destination document : la copie se fait en `post_processing`, et la tâche
+                // ne se termine qu'une fois copiée (SPEC §7.5 bis).
+                if (next.exportLabel != null) {
+                    next = next.copy(
+                        exportState = when (to) {
+                            "post_processing" -> "copying"
+                            "completed" -> "done"
+                            else -> "waiting"
+                        },
+                        exportBytes = if (to == "post_processing") 0 else null,
+                    )
+                }
                 tasks[task.id] = next
                 // Fichiers à leur nom final : à la fin d'un téléchargement, ou dès le partage
                 // d'un torrent (SPEC §7.16) ; pas une seconde fois quand le partage s'arrête.

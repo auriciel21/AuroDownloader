@@ -5,11 +5,13 @@
 //! L'application envoie un message par appel ([`Host::send`]) ; les réponses et les
 //! notifications lui reviennent une par une, dans l'ordre ([`Host::start`],
 //! `on_message`). [`Host`] ne dépend pas d'Android et se teste partout ; la liaison JNI
-//! (`jni_glue`) n'est compilée que pour Android.
+//! (`jni_glue`, et `documents` : les destinations documents, SPEC §7.5 bis) n'est compilée
+//! que pour Android.
 
 use std::path::Path;
 use std::time::Duration;
 
+use auro_engine::export::Documents;
 use auro_engine::net::Client;
 use auro_engine::rpc;
 use auro_engine::scheduler::{Config, DISK_RECHECK, Engine, Planning};
@@ -19,7 +21,10 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 #[cfg(target_os = "android")]
+mod documents;
+#[cfg(target_os = "android")]
 mod jni_glue;
+pub mod reply;
 
 /// Taille du tampon de la connexion dans le processus, dans chaque sens.
 const PIPE: usize = 1 << 20;
@@ -36,9 +41,16 @@ pub struct Host {
 }
 
 impl Host {
-    /// Démarre le moteur sur la base `db` et ouvre sa connexion. `on_message` reçoit
-    /// chaque message du moteur (une ligne JSON), depuis un fil du moteur.
-    pub fn start(db: &Path, on_message: impl Fn(String) + Send + 'static) -> Result<Host, String> {
+    /// Démarre le moteur sur la base `db` et ouvre sa connexion. `documents` : les
+    /// documents de l'application et son dossier d'attente (SPEC §7.5 bis), qui font
+    /// annoncer la capacité `documents` ; `None` si le stockage de l'application manque.
+    /// `on_message` reçoit chaque message du moteur (une ligne JSON), depuis un fil du
+    /// moteur.
+    pub fn start(
+        db: &Path,
+        documents: Option<Documents>,
+        on_message: impl Fn(String) + Send + 'static,
+    ) -> Result<Host, String> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("auro-moteur")
@@ -55,6 +67,7 @@ impl Host {
             // pour `aurod`. Secrets : la mémoire, jusqu'au Keystore (SPEC §5.1).
             transfer: Options {
                 neighbor_checksum: true,
+                documents,
                 ..Options::default()
             },
             disk_recheck: DISK_RECHECK,

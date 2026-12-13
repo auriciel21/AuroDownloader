@@ -122,9 +122,13 @@ class Background(private val app: AuroApp) {
         main.postDelayed({ if (pendingUsable.remove(action)) action() }, timeoutMs)
     }
 
-    /** Tâches qui demandent du réseau ou du travail : en attente, en cours, à relancer. */
+    /**
+     * Tâches qui demandent du réseau ou du travail : en attente, en cours, à relancer, et la
+     * copie vers une destination document (`post_processing`, SPEC §7.5 bis), protégée jusqu'à
+     * sa fin comme le téléchargement.
+     */
     private fun busy(): List<Task> =
-        app.downloads.tasks.values.filter { it.state in setOf("queued", "active", "retry_wait", "verifying") }
+        app.downloads.tasks.values.filter { it.state in setOf("queued", "active", "retry_wait", "verifying", "post_processing") }
 
     /** Recalcule tout : ce que le moteur peut faire, la protection, la notification. */
     fun refresh() {

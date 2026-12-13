@@ -1,0 +1,129 @@
+//! Réponses de l'application aux demandes de documents du moteur (SPEC §7.5 bis, étape
+//! B3) : texte rendu par les méthodes statiques de `NativeEngine` (Kotlin), lu ici sans
+//! dépendre d'Android, pour se tester partout.
+//!
+//! - création : `"ok\n<descripteur>\n<adresse>\n<nom>"`, ou `"<sorte>\n<raison>"` ;
+//! - effacement : `""`, ou `"<sorte>\n<raison>"`.
+//!
+//! Sortes : `absent`, `permission`, `place`, `autre`. La raison, écrite par l'application
+//! pour l'utilisateur, ne cite jamais l'adresse (SPEC §8.2).
+
+use std::io;
+
+/// Un document créé par l'application : son descripteur détaché, son adresse, son nom réel.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CreatedReply {
+    pub fd: i32,
+    pub uri: String,
+    pub name: String,
+}
+
+/// Lit la réponse d'une création.
+pub fn created(reply: &str) -> io::Result<CreatedReply> {
+    let Some(rest) = reply.strip_prefix("ok\n") else {
+        return Err(refusal(reply));
+    };
+    let unreadable = || io::Error::other("réponse de l'application illisible");
+    // Le nom en dernier : seul champ qui pourrait contenir un saut de ligne.
+    let mut parts = rest.splitn(3, '\n');
+    let (Some(fd), Some(uri), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(unreadable());
+    };
+    let fd: i32 = fd.parse().map_err(|_| unreadable())?;
+    if fd < 0 || !uri.starts_with("content://") || name.is_empty() {
+        return Err(unreadable());
+    }
+    Ok(CreatedReply {
+        fd,
+        uri: uri.to_owned(),
+        name: name.to_owned(),
+    })
+}
+
+/// Lit la réponse d'un effacement.
+pub fn deleted(reply: &str) -> io::Result<()> {
+    if reply.is_empty() {
+        Ok(())
+    } else {
+        Err(refusal(reply))
+    }
+}
+
+/// Refus de l'application, `"<sorte>\n<raison>"`, en erreur d'entrée-sortie.
+fn refusal(reply: &str) -> io::Error {
+    let (kind, reason) = reply.split_once('\n').unwrap_or(("autre", reply));
+    let kind = match kind {
+        "absent" => io::ErrorKind::NotFound,
+        "permission" => io::ErrorKind::PermissionDenied,
+        "place" => io::ErrorKind::StorageFull,
+        _ => io::ErrorKind::Other,
+    };
+    let reason = if reason.is_empty() {
+        "refusé par l'application"
+    } else {
+        reason
+    };
+    io::Error::new(kind, reason.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_created_document_gives_its_descriptor_address_and_real_name() {
+        let reply = created("ok\n42\ncontent://fournisseur/tree/x/document/y\nv (1).bin").unwrap();
+        assert_eq!(
+            reply,
+            CreatedReply {
+                fd: 42,
+                uri: "content://fournisseur/tree/x/document/y".into(),
+                name: "v (1).bin".into(),
+            }
+        );
+        // Le nom vient en dernier : il garde tout ce qui suit.
+        assert_eq!(created("ok\n3\ncontent://a\nb\nc").unwrap().name, "b\nc");
+    }
+
+    #[test]
+    fn a_malformed_creation_reply_is_refused() {
+        for reply in [
+            "ok\n",
+            "ok\n42",
+            "ok\n42\ncontent://a",
+            "ok\nx\ncontent://a\nv.bin",
+            "ok\n-1\ncontent://a\nv.bin",
+            "ok\n42\nfile:///a\nv.bin",
+            "ok\n42\ncontent://a\n",
+        ] {
+            let error = created(reply).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Other, "{reply:?}");
+            assert_eq!(error.to_string(), "réponse de l'application illisible");
+        }
+    }
+
+    #[test]
+    fn a_refusal_keeps_its_kind_and_reason() {
+        let cases = [
+            ("absent\ndossier introuvable", io::ErrorKind::NotFound),
+            (
+                "permission\npermission retirée",
+                io::ErrorKind::PermissionDenied,
+            ),
+            ("place\nplus de place", io::ErrorKind::StorageFull),
+            ("autre\nfournisseur injoignable", io::ErrorKind::Other),
+        ];
+        for (reply, kind) in cases {
+            let error = created(reply).unwrap_err();
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.to_string(), reply.split_once('\n').unwrap().1);
+            assert_eq!(deleted(reply).unwrap_err().kind(), kind);
+        }
+        assert_eq!(created("bizarre").unwrap_err().to_string(), "bizarre");
+        assert_eq!(
+            deleted("permission\n").unwrap_err().to_string(),
+            "refusé par l'application"
+        );
+        assert!(deleted("").is_ok());
+    }
+}

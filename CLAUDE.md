@@ -430,9 +430,12 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   téléchargements avant l'extension et ouvre ses propres fenêtres.
 - `crates/android` (`auro-android`, `libauro_android.so`) : le moteur dans le processus de
   l'application Android (SPEC 4.4) : `Host` (runtime, moteur, connexion JSON-RPC dans le
-  processus, testé partout) et `jni_glue` (Android seulement : `NativeEngine.start`, `send`,
+  processus, testé partout) et `jni_glue` (Android seulement : `NativeEngine.startEngine`, `send`,
   `stop`, rappel `onMessage` ; initialise `rustls-platform-verifier`, puis
-  `net::platform_tls_ready`).
+  `net::platform_tls_ready`) ; destinations documents (SPEC 7.5 bis, étape B3) : `documents`
+  (Android seulement, `DocumentHost` par les méthodes statiques `createDocument`,
+  `deleteDocument`, `documentSize` de `NativeEngine`) et `reply` (leurs réponses, testé
+  partout).
 - `apps/android` : application Android (Gradle 8.14.3, AGP 8.10.1, Kotlin ; projet à part,
   hors de l'espace de travail Cargo). `app/build.gradle.kts` compile la bibliothèque par
   Cargo et le NDK (tâches `cargoBuild-<abi>`, arm64 par défaut ; `-PauroAbis=arm64-v8a,x86_64`
@@ -445,7 +448,9 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `AURO_KEY_PASSWORD`), jamais de clé dans le dépôt.
   `local.properties` (chemin du SDK, non versionné). `AuroApp` (moteur démarré une fois
   par processus, dossier par défaut `Download/AuroDownloader`, dossier choisi par le sélecteur
-  du système et traduit en chemin, essai d'écriture (`acceptFolder`, 2026-12-02), indexation par
+  du système et traduit en chemin, essai d'écriture (`acceptFolder`, 2026-12-02), sinon
+  destination document `Destination.Tree` (permission gardée, nom lisible, préférences
+  `folder`, torrents vers le dossier par défaut ; SPEC 7.5 bis, 2026-12-13), indexation par
   `MediaScannerConnection`, actions) ; `engine/` : `NativeEngine`, `EngineClient` (client
   JSON-RPC Kotlin), `Downloads` (état des tâches pour Compose, mêmes règles de révision que
   `ui/src/model.js`) ; `ui/` : `Screens` (liste, détails, réglages, ajout ; Material 3),

@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.aurodownloader.AuroApp
+import org.aurodownloader.Destination
 import org.aurodownloader.R
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.TorrentFile
@@ -132,9 +133,20 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
     var screen by rememberSaveable { mutableStateOf("list") }
     var adding by rememberSaveable { mutableStateOf(false) }
     // Dossier de ce téléchargement-là, choisi dans la boîte d'ajout (`null` : celui des
-    // réglages), et la raison d'un dossier refusé, montrée dans la boîte.
-    var addFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    // réglages) : un chemin, ou une destination document (adresse de l'arbre et nom lisible,
+    // SPEC §7.5 bis) ; et la raison d'un dossier refusé, montrée dans la boîte.
+    var addPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var addTree by rememberSaveable { mutableStateOf<String?>(null) }
+    var addLabel by rememberSaveable { mutableStateOf<String?>(null) }
     var addFolderError by rememberSaveable { mutableStateOf("") }
+    val tree = addTree
+    val treeLabel = addLabel
+    val path = addPath
+    val addDest: Destination? = when {
+        tree != null && treeLabel != null -> Destination.Tree(tree, treeLabel)
+        path != null -> Destination.Folder(path)
+        else -> null
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -159,7 +171,9 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             details = { screen = "details:$it" },
             settings = { screen = "settings" },
             add = {
-                addFolder = null
+                addPath = null
+                addTree = null
+                addLabel = null
                 addFolderError = ""
                 adding = true
             },
@@ -176,14 +190,16 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
     // Fichier `.torrent` choisi par le sélecteur du système (étape 5e). Les fournisseurs ne
     // connaissent pas tous son type : tous les fichiers sont proposés, le contenu est vérifié.
     val pickTorrent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, addFolder, added) }, report) }
+        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, addDest, added) }, report) }
     }
     val pickAddFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
             app.acceptFolder(tree) { result ->
                 result.fold(
-                    {
-                        addFolder = it
+                    { dest ->
+                        addPath = (dest as? Destination.Folder)?.path
+                        addTree = (dest as? Destination.Tree)?.uri
+                        addLabel = (dest as? Destination.Tree)?.label
                         addFolderError = ""
                     },
                     { addFolderError = it.message ?: "" },
@@ -192,12 +208,12 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
         }
     }
     if (adding) {
-        val folder = addFolder ?: app.downloads.settings["downloads.dir"]?.toString() ?: ""
+        val folder = addDest?.label ?: app.folderLabel()
         AddDialog(
             dismiss = { adding = false },
             confirm = { url ->
                 adding = false
-                app.add(url, addFolder, added)
+                app.add(url, addDest, added)
             },
             chooseTorrent = {
                 adding = false
@@ -205,7 +221,15 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             },
             folder = folder,
             folderError = addFolderError,
-            changeFolder = { pickAddFolder.launch(app.pickerStart(folder)) },
+            changeFolder = {
+                // Le sélecteur s'ouvre sur le dossier par chemin en vigueur, s'il y en a un.
+                val start = when (addDest) {
+                    is Destination.Folder -> addDest.path
+                    is Destination.Tree -> null
+                    null -> app.downloads.settings["downloads.dir"]?.toString()?.takeIf { app.tree.value == null }
+                }
+                pickAddFolder.launch(app.pickerStart(start))
+            },
         )
     }
 }
@@ -337,7 +361,7 @@ private fun Progress(task: Task) {
     val color = when (task.state) {
         "completed", "seeding" -> Color(0xFF43A047)
         "failed", "cancelled" -> MaterialTheme.colorScheme.error
-        "active", "verifying" -> MaterialTheme.colorScheme.primary
+        "active", "verifying", "post_processing" -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.outline
     }
     val fraction = task.fraction
@@ -388,7 +412,8 @@ private fun DetailsScreen(
             Progress(task)
             Fact(R.string.f_state, context.stateText(task))
             task.fileName?.let { Fact(R.string.f_file, it) }
-            Fact(R.string.f_folder, task.destDir)
+            // Destination document : l'emplacement choisi, pas le dossier d'attente.
+            Fact(R.string.f_folder, task.exportLabel ?: task.destDir)
             Fact(R.string.f_size, task.totalBytes?.let { context.bytes(it) } ?: stringResource(R.string.unknown_size))
             Fact(R.string.f_done, context.doneText(task))
             if (task.state == "active") {
@@ -442,7 +467,9 @@ private fun DetailsScreen(
             // Un fichier seulement : un torrent à plusieurs fichiers est un dossier.
             val name = task.fileName
             val single = remember(task.destDir, name, task.state) { name != null && File(task.destDir, name).isFile }
-            if (task.isFinished && single) {
+            // Copiée vers une destination document : le document s'ouvre (SPEC §7.5 bis).
+            val document = task.exportLabel != null && task.state == "completed"
+            if (task.isFinished && (single || document)) {
                 Button(onClick = { open(task) }, modifier = wide) { Text(stringResource(R.string.open)) }
             }
             // Annuler abandonne le téléchargement : son `.part` part avec lui, comme sur le
@@ -598,18 +625,35 @@ private fun SettingsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = app.downloads.settings
-    val folder = settings["downloads.dir"]?.toString() ?: ""
+    val path = settings["downloads.dir"]?.toString() ?: ""
+    val chosenTree = app.tree.value
+    val folder = chosenTree?.label ?: path
     val folderSet: (Throwable?) -> Unit = { error ->
         if (error != null) {
             report(error)
         } else {
-            val now = app.downloads.settings["downloads.dir"]?.toString() ?: ""
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.folder_changed, now)) }
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.folder_changed, app.folderLabel())) }
         }
     }
-    // Dossier des nouveaux téléchargements, choisi par le sélecteur du système (2026-12-02).
+    // Dossier des nouveaux téléchargements, choisi par le sélecteur du système (2026-12-02) :
+    // un dossier par chemin, ou une destination document (SPEC §7.5 bis, 2026-12-13).
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) app.acceptFolder(tree) { result -> result.fold({ app.setFolder(it, folderSet) }, report) }
+        if (tree != null) {
+            app.acceptFolder(tree) { result ->
+                result.fold(
+                    { dest ->
+                        when (dest) {
+                            is Destination.Folder -> app.setFolder(dest.path, folderSet)
+                            is Destination.Tree -> {
+                                app.setTree(dest)
+                                folderSet(null)
+                            }
+                        }
+                    },
+                    report,
+                )
+            }
+        }
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -628,10 +672,10 @@ private fun SettingsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
             Fact(R.string.folder, folder)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { pickFolder.launch(app.pickerStart(folder)) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { pickFolder.launch(app.pickerStart(path.takeIf { chosenTree == null })) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.folder_change))
             }
-            if (folder != app.defaultFolder().path) {
+            if (chosenTree != null || path != app.defaultFolder().path) {
                 TextButton(onClick = { app.resetFolder(folderSet) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.folder_reset))
                 }
