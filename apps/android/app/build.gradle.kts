@@ -28,8 +28,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Réglés par scripts/version.sh (versionCode = majeur × 10000 + mineur × 100 + correctif).
-        versionCode = 203
-        versionName = "0.2.3"
+        versionCode = 204
+        versionName = "0.2.4"
         // Tests instrumentés (accessibilité, étape 7c) : androidTest/.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
