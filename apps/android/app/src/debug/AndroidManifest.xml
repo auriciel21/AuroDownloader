@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  APK de débogage seulement (essais) : fournisseur de documents d'essai des tests
+  instrumentés des destinations documents (SPEC 7.5 bis, étape B4). Android exige d'un
+  fournisseur de documents qu'il soit exporté et protégé par MANAGE_DOCUMENTS (permission
+  du système) : seule l'application elle-même l'ouvre. Sans racine, il n'apparaît pas dans
+  le sélecteur de dossiers. Absent de l'APK publié.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name=".EssaiDocuments"
+            android:authorities="org.aurodownloader.essai.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

@@ -441,7 +441,9 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   Cargo et le NDK (tâches `cargoBuild-<abi>`, arm64 par défaut ; `-PauroAbis=arm64-v8a,x86_64`
   pour l'émulateur x86_64 de la CI) et prend la partie Kotlin de
   rustls-platform-verifier (groupe `org.rustls`) à la version de `Cargo.lock`.
-  `ci-instrument.sh` : tests instrumentés de la CI (accessibilité, `StorageTest` ; APK
+  `ci-instrument.sh` : tests instrumentés de la CI (accessibilité, `StorageTest`,
+  `DocumentsTest` avec le fournisseur de documents d'essai `EssaiDocuments` de l'APK de
+  débogage, `src/debug`, SPEC 7.5 bis ; serveur commun `Essais.kt` ; APK
   installés, `am instrument`, résultat lu, journal de l'application joint en échec ;
   `ANDROID_SERIAL` pour viser un appareil). Signature de l'APK de publication par
   l'environnement (`AURO_KEYSTORE`, `AURO_KEYSTORE_PASSWORD`, `AURO_KEY_ALIAS`,
