@@ -753,6 +753,16 @@ pub struct Checker {
     /// Arrêts brutaux pendant le calcul de l'empreinte (`verifying`, F-11) : la reprise
     /// le refait.
     pub checking: usize,
+    /// Racine des documents de `aurod --fake-documents` (`FolderHost`), pour les tâches
+    /// copiées vers une destination document (SPEC §7.5 bis) ; leur dossier d'attente est
+    /// `downloads`.
+    pub documents: Option<std::path::PathBuf>,
+    /// Arrêts pendant la copie vers un document (ligne `copying`) : la reprise efface le
+    /// document partiel et recommence.
+    pub copying: usize,
+    /// Arrêts entre la fin de la copie enregistrée et l'effacement du fichier d'attente :
+    /// le démarrage suivant l'efface.
+    pub copied_unremoved: usize,
 }
 
 /// Découpages initiaux possibles (connexions imposées ou 4 au départ en automatique).
@@ -793,6 +803,110 @@ impl Checker {
             split_layouts: 0,
             renamed_unrecorded: 0,
             checking: 0,
+            documents: None,
+            copying: 0,
+            copied_unremoved: 0,
+        }
+    }
+
+    /// Tâche terminée copiée vers un document : le document est entier et juste, la
+    /// bibliothèque le désigne ; le fichier d'attente est effacé, ou complet s'il reste
+    /// (arrêt juste après la fin). Le document est ensuite supprimé, comme un fichier final.
+    fn check_document(&mut self, conn: &rusqlite::Connection, task: &crate::store::tasks::TaskRow) {
+        use crate::store::exports::ExportState;
+        let export = task.export.as_ref().expect("destination document");
+        let root = self
+            .documents
+            .as_ref()
+            .expect("dossier des documents du banc");
+        let host = crate::export::FolderHost::new(root);
+        assert_eq!(
+            export.state,
+            ExportState::Done,
+            "tâche terminée, copie inachevée"
+        );
+        let uri = export.document_uri.as_deref().expect("adresse du document");
+        let path = host.path(uri).unwrap();
+        let len = std::fs::metadata(&path)
+            .unwrap_or_else(|e| panic!("document terminé absent : {e}"))
+            .len();
+        assert_eq!(len, self.size, "taille du document");
+        if let Err(e) = same_as_served(&path, 0, len) {
+            panic!("document corrompu : {e}");
+        }
+        let (final_path, recorded): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT final_path, sha256 FROM history WHERE task_id = ?1",
+                [&task.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(final_path.as_deref(), Some(uri), "bibliothèque : document");
+        let actual = crate::io::checksum::hash_all(&path, None, None, |_| true)
+            .unwrap()
+            .unwrap()
+            .sha256;
+        assert_eq!(recorded, Some(actual), "empreinte de la bibliothèque");
+        let name = task.file_name.as_deref().expect("nom du fichier");
+        let staged = self.downloads.join(name);
+        assert!(!crate::io::part_path(&staged).exists(), ".part restant");
+        if staged.exists() {
+            if let Err(e) = same_as_served(&staged, 0, self.size) {
+                panic!("fichier d'attente restant corrompu : {e}");
+            }
+            self.copied_unremoved += 1;
+        }
+        std::fs::remove_file(&path).unwrap();
+        self.verified.insert(task.id.clone());
+    }
+
+    /// Tâche en `post_processing` vers un document : le fichier d'attente est entier et
+    /// juste ; la copie n'est pas faite ; un document partiel n'a que des octets justes.
+    fn check_copy(&mut self, task: &crate::store::tasks::TaskRow) {
+        use crate::store::exports::ExportState;
+        let export = task.export.as_ref().expect("destination document");
+        let name = task.file_name.as_deref().expect("nom du fichier");
+        let staged = self.downloads.join(name);
+        assert!(!crate::io::part_path(&staged).exists(), ".part restant");
+        let len = std::fs::metadata(&staged)
+            .unwrap_or_else(|e| panic!("fichier d'attente absent : {e}"))
+            .len();
+        assert_eq!(len, self.size, "taille du fichier d'attente");
+        if let Err(e) = same_as_served(&staged, 0, len) {
+            panic!("fichier d'attente corrompu : {e}");
+        }
+        match export.state {
+            ExportState::Done => panic!("copie faite, tâche inachevée"),
+            ExportState::Waiting => {
+                assert!(
+                    export.document_uri.is_none(),
+                    "document d'une copie à faire"
+                )
+            }
+            ExportState::Copying => {
+                self.copying += 1;
+                let root = self
+                    .documents
+                    .as_ref()
+                    .expect("dossier des documents du banc");
+                let host = crate::export::FolderHost::new(root);
+                // Document absent : effacé par une reprise arrêtée avant de remettre la
+                // ligne à faire.
+                let partial = export
+                    .document_uri
+                    .as_deref()
+                    .map(|u| host.path(u).unwrap());
+                if let Some(len) = partial
+                    .as_ref()
+                    .and_then(|p| std::fs::metadata(p).ok())
+                    .map(|m| m.len())
+                {
+                    assert!(len <= self.size, "document plus long que le fichier");
+                    if let Err(e) = same_as_served(partial.as_ref().unwrap(), 0, len) {
+                        panic!("document partiel corrompu : {e}");
+                    }
+                }
+            }
         }
     }
 
@@ -824,6 +938,10 @@ impl Checker {
                         .unwrap();
                     assert_eq!(history, 1, "règle 4 : historique");
                     if self.verified.contains(&task.id) {
+                        continue;
+                    }
+                    if task.export.is_some() {
+                        self.check_document(&conn, &task);
                         continue;
                     }
                     let name = task.file_name.as_deref().expect("nom du fichier");
@@ -912,6 +1030,10 @@ impl Checker {
                             );
                         }
                     }
+                }
+                // Copie vers un document (SPEC §7.5 bis), à faire ou en cours.
+                tasks::TaskState::PostProcessing if task.export.is_some() => {
+                    self.check_copy(&task);
                 }
                 other => panic!(
                     "état inattendu {other:?} : {:?} {:?}\n{}",

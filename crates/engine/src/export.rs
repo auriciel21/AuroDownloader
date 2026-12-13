@@ -72,12 +72,16 @@ pub struct Documents {
     pub host: Arc<dyn DocumentHost>,
     /// Dossier d'attente des téléchargements (`<dossier de l'application>/attente`).
     pub staging: PathBuf,
+    /// Essais seulement : pause après chaque morceau copié, pour que les arrêts du banc de
+    /// reprise tombent pendant la copie (`aurod --fake-documents-pace-ms`).
+    pub pace: Option<Duration>,
 }
 
 impl fmt::Debug for Documents {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Documents")
             .field("staging", &self.staging)
+            .field("pace", &self.pace)
             .finish_non_exhaustive()
     }
 }
@@ -193,9 +197,10 @@ pub async fn run(
 
     let done = Arc::new(AtomicU64::new(0));
     let cancel = Arc::new(AtomicBool::new(false));
+    let pace = documents.pace;
     let mut work = tokio::task::spawn_blocking({
         let (done, cancel) = (Arc::clone(&done), Arc::clone(&cancel));
-        move || copy(&path, file, &done, &cancel)
+        move || copy(&path, file, &done, &cancel, pace)
     });
     let report = |copied: u64| Progress {
         received: total,
@@ -278,8 +283,14 @@ pub async fn run(
 }
 
 /// Copie `from` dans `to`, d'un seul flux, puis vide et ferme le document. Rend les octets
-/// lus ; s'arrête sur `cancel`.
-fn copy(from: &Path, mut to: File, done: &AtomicU64, cancel: &AtomicBool) -> io::Result<u64> {
+/// lus ; s'arrête sur `cancel`. `pace` : pause après chaque morceau (essais).
+fn copy(
+    from: &Path,
+    mut to: File,
+    done: &AtomicU64,
+    cancel: &AtomicBool,
+    pace: Option<Duration>,
+) -> io::Result<u64> {
     let mut source = File::open(from)?;
     let mut buffer = vec![0u8; CHUNK];
     let mut copied = 0u64;
@@ -296,6 +307,9 @@ fn copy(from: &Path, mut to: File, done: &AtomicU64, cancel: &AtomicBool) -> io:
         to.write_all(&buffer[..n])?;
         copied += n as u64;
         done.store(copied, Ordering::Relaxed);
+        if let Some(pace) = pace {
+            std::thread::sleep(pace);
+        }
     }
     to.flush()?;
     // Un fournisseur en ligne donne un tube, qu'on ne vide pas : sa fermeture suffit.

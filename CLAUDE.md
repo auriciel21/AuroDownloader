@@ -187,7 +187,8 @@ téléchargement.
   `transfer::Options`, dossier d'attente ; copie d'un seul flux en `post_processing` après
   `postproc::run`, journal `store::exports`, table `task_exports`, migration 30 ; faux hôte
   `FolderHost` des tests), `destTree` et `destLabel` de `task.add`, capacité `documents`,
-  `EXPORT_FAILED`.
+  `EXPORT_FAILED` ; banc `crash_export` (`aurod --fake-documents`, `--fake-documents-pace-ms`,
+  contrôles de la copie dans `testing::Checker`).
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un
   miroir, état, refus, échecs) ; `task.addSource`. Répartition dans `transfer::pool` :
@@ -596,6 +597,9 @@ AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_media -- 
 # la réécriture, en mode copie et fichiers seuls ; chaque copie finie comparée à une copie
 # faite sans arrêt) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_site -- --nocapture
+# Banc de reprise de la copie vers une destination document (aurod tué pendant le
+# téléchargement et la copie ; documents servis par un dossier : aurod --fake-documents) :
+AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_export -- --nocapture
 # Disque vraiment plein (Linux, WSL) : tmpfs de 8 Mio monté sans root, puis le test ignoré :
 D=$(mktemp -d); unshare -rm sh -c "mount -t tmpfs -o size=8m tmpfs $D && \
   AURO_FULL_DISK_DIR=$D cargo test -p auro-engine --lib -- --ignored really_full"
@@ -721,7 +725,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   `testing::swarm`). Toute modification du module `media` ou de `store::media` passe aussi celui des
   vidéos (`crates/daemon/tests/crash_media.rs`, faux outils de `testing::tools`). Toute
   modification du module `site` ou de `store::site` passe aussi celui des copies de sites
-  (`crates/daemon/tests/crash_site.rs`, copies ajoutées en base moteur arrêté).
+  (`crates/daemon/tests/crash_site.rs`, copies ajoutées en base moteur arrêté). Toute
+  modification du module `export` ou de `store::exports` passe aussi celui de la copie vers
+  une destination document (`crates/daemon/tests/crash_export.rs`).
 - Guide de l'utilisateur (`docs/guide/fr` et `docs/guide/en`, mêmes fichiers numérotés et
   mêmes titres dans les deux langues) : tout changement de l'interface qui le concerne s'y
   reporte, dans les deux langues, avec les libellés exacts de la page (`index.html`,

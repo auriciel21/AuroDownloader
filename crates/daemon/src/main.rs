@@ -6,9 +6,11 @@
 //! Il s'arrête proprement sur Ctrl-C, sur SIGTERM (Unix) ou par `engine.shutdown`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use auro_engine::export::{Documents, FolderHost};
 use auro_engine::media;
 use auro_engine::net::Client;
 use auro_engine::paths;
@@ -92,6 +94,16 @@ struct Args {
     #[arg(long, value_name = "MS")]
     site_spacing_ms: Option<u64>,
 
+    /// Essais : destinations documents servies par ce dossier, comme l'hôte Android
+    /// (arbres `content://auro.dossier/<chemin>` sous `<DOSSIER>/documents`, attente dans
+    /// `<DOSSIER>/attente` ; banc de reprise de la copie)
+    #[arg(long, value_name = "DOSSIER")]
+    fake_documents: Option<PathBuf>,
+
+    /// Essais : pause après chaque morceau de 1 Mio copié vers un document, en millisecondes
+    #[arg(long, value_name = "MS", requires = "fake_documents")]
+    fake_documents_pace_ms: Option<u64>,
+
     /// Désinstallation : efface du coffre du système les secrets de la base (cookies, mots
     /// de passe des sites et du proxy), sans toucher à ceux d'une autre base, puis sort ;
     /// moteur arrêté
@@ -170,13 +182,20 @@ fn main() -> Result<()> {
     let site_spacing = args
         .site_spacing_ms
         .map_or(auro_engine::linkscan::crawl::SPACING, Duration::from_millis);
+    // Essais seulement : des destinations documents servies par un dossier (banc de reprise
+    // de la copie).
+    let documents = args.fake_documents.map(|dir| Documents {
+        host: Arc::new(FolderHost::new(dir.join("documents"))),
+        staging: dir.join("attente"),
+        pace: args.fake_documents_pace_ms.map(Duration::from_millis),
+    });
     runtime.block_on(run(
         db,
         vault,
         endpoint,
         client,
         planning,
-        (torrent, media),
+        (torrent, media, documents),
         site_spacing,
     ))
 }
@@ -218,7 +237,7 @@ async fn run(
     endpoint: String,
     client: Client,
     planning: Planning,
-    (torrent, media): (torrent::Options, media::Options),
+    (torrent, media, documents): (torrent::Options, media::Options, Option<Documents>),
     site_spacing: Duration,
 ) -> Result<()> {
     let engine = Engine::start(Config {
@@ -232,6 +251,7 @@ async fn run(
             torrent,
             media,
             site_spacing,
+            documents,
             ..Options::default()
         },
         disk_recheck: DISK_RECHECK,

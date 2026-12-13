@@ -50,6 +50,7 @@ impl Setup {
         self.engine_with(Some(Documents {
             host: Arc::clone(&self.host) as Arc<dyn super::DocumentHost>,
             staging: self.staging(),
+            pace: None,
         }))
     }
 
@@ -430,6 +431,53 @@ async fn recovery_of_an_interrupted_copy() {
     let engine = setup.engine();
     assert!(setup.staged().is_empty(), "{:?}", setup.staged());
     assert_eq!(engine.get(&id).await.unwrap().state, TaskState::Completed);
+    crate::testing::stop(&engine).await;
+}
+
+/// Seule fenêtre sans journal (SPEC §7.5 bis) : un arrêt entre la création du document et
+/// l'enregistrement de son adresse laisse un document vide, inconnu du moteur ; la copie
+/// suivante en crée un autre, sans toucher au premier.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_between_creation_and_journal_leaves_an_empty_document() {
+    let setup = Setup::new();
+    let server = site();
+    let id = {
+        let engine = setup.engine();
+        let mut events = engine.subscribe();
+        setup.faults(|f| f.create = true);
+        let id = engine.add(add(&server, "/v.bin")).await.unwrap();
+        states_until(&mut events, &id, END).await;
+        crate::testing::stop(&engine).await;
+        id
+    };
+    // Ce que cet arrêt laisse : la ligne `copying` sans adresse, et le document vide.
+    {
+        let conn = crate::store::open(&setup.dir.path().join("auro.db")).unwrap();
+        crate::store::exports::begin(&conn, &id).unwrap();
+    }
+    std::fs::write(setup.music().join("v.bin"), b"").unwrap();
+    setup.faults(|f| f.create = false);
+    let engine = setup.engine();
+    let mut events = engine.subscribe();
+    let export = engine.get(&id).await.unwrap().export.unwrap();
+    assert_eq!(export.state, ExportState::Copying);
+    assert_eq!(export.document_uri, None);
+    engine.resume(&id).await.unwrap();
+    let (states, _) = states_until(&mut events, &id, END).await;
+    assert_eq!(states.last(), Some(&TaskState::Completed));
+    assert_eq!(setup.documents(), ["v (1).bin", "v.bin"]);
+    assert_eq!(
+        std::fs::read(setup.music().join("v (1).bin")).unwrap(),
+        content(LEN as usize)
+    );
+    assert!(
+        std::fs::read(setup.music().join("v.bin"))
+            .unwrap()
+            .is_empty()
+    );
+    let export = engine.get(&id).await.unwrap().export.unwrap();
+    assert_eq!(export.display_name.as_deref(), Some("v (1).bin"));
+    assert!(setup.staged().is_empty(), "{:?}", setup.staged());
     crate::testing::stop(&engine).await;
 }
 

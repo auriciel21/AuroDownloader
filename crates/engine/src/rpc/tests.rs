@@ -2785,6 +2785,7 @@ async fn the_clients_corpus_still_works() {
         config.transfer.documents = Some(crate::export::Documents {
             host: Arc::new(crate::export::FolderHost::new(dir.path().join("carte"))),
             staging: dir.path().join("attente"),
+            pace: None,
         });
         let engine = Engine::start(config).unwrap();
         engine
