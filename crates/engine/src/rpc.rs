@@ -237,6 +237,15 @@ pub fn task_json(t: &TaskRow) -> Value {
         // (F-46, SPEC §7.23, depuis le 2026-12-03).
         "duplicateOf": t.duplicate_of,
         "checksum": checksum_json(t.checksum.as_ref(), t.checksum_source.as_deref()),
+        // Destination document (SPEC §7.5 bis, depuis le 2026-12-13) : seulement pour une
+        // tâche qui en a une.
+        "export": t.export.as_ref().map(|e| json!({
+            "label": e.label,
+            "state": e.state.as_sql(),
+            "doneBytes": e.done_bytes,
+            "documentUri": e.document_uri,
+            "documentName": e.display_name,
+        })),
     })
 }
 

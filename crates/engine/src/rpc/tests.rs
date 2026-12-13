@@ -2779,12 +2779,23 @@ async fn the_clients_corpus_still_works() {
             }
             _ => file_handler(r),
         });
-        let engine = engine(dir.path());
+        // Un hôte de documents (SPEC §7.5 bis) : `destTree` du corpus d'Android.
+        std::fs::create_dir_all(dir.path().join("carte").join("Musique")).unwrap();
+        let mut config = engine_config(dir.path());
+        config.transfer.documents = Some(crate::export::Documents {
+            host: Arc::new(crate::export::FolderHost::new(dir.path().join("carte"))),
+            staging: dir.path().join("attente"),
+        });
+        let engine = Engine::start(config).unwrap();
         engine
             .set_download_dir(Some(dir_text(dir.path())))
             .await
             .unwrap();
         let mut vars: HashMap<String, Value> = HashMap::new();
+        vars.insert(
+            "tree".into(),
+            json!(crate::export::FolderHost::tree("Musique")),
+        );
         let b64 = |bytes: &[u8]| json!(base64::engine::general_purpose::STANDARD.encode(bytes));
         vars.insert("dir".into(), json!(dir_text(dir.path())));
         let mut metainfo = b"d4:infod5:filesld6:lengthi3e4:pathl5:a.binee\

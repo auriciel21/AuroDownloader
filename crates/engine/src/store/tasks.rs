@@ -195,6 +195,9 @@ pub struct TaskRow {
     /// Entrée de la bibliothèque de même nom et de même taille, trouvée à sa préparation
     /// (F-46, SPEC §7.23, migration 25).
     pub duplicate_of: Option<String>,
+    /// Destination document (SPEC §7.5 bis, migration 30) : copiée à la fin vers un
+    /// dossier du sélecteur de stockage d'Android ; `None` pour une tâche ordinaire.
+    pub export: Option<super::exports::Export>,
 }
 
 /// Une source de téléchargement : la référence (rang 0) ou un miroir (SPEC §7.7).
@@ -405,7 +408,7 @@ pub fn create_task(
     conn: &mut Connection,
     new: &NewTask<'_>,
 ) -> Result<(String, String), StoreError> {
-    create_task_with_pieces(conn, new, &[], None, Start::default())
+    create_task_with_pieces(conn, new, &[], None, Start::default(), None)
 }
 
 /// Crée une tâche `queued`, sa source de référence et ses miroirs (rangs 1 et plus, à
@@ -418,7 +421,7 @@ pub fn create_task_with_mirrors(
     new: &NewTask<'_>,
     mirrors: &[String],
 ) -> Result<(String, String), StoreError> {
-    create_task_with_pieces(conn, new, mirrors, None, Start::default())
+    create_task_with_pieces(conn, new, mirrors, None, Start::default(), None)
 }
 
 /// Crée une tâche `queued`, sa source de référence et ses miroirs (SPEC §7.7), avec les
@@ -430,6 +433,7 @@ pub fn create_task_with_pieces(
     mirrors: &[String],
     pieces: Option<&crate::pieces::Pieces>,
     start: Start,
+    export: Option<(&str, &str)>,
 ) -> Result<(String, String), StoreError> {
     if 1 + mirrors.len() > super::sources::MAX_SOURCES {
         return Err(StoreError::BadValue(format!(
@@ -475,6 +479,11 @@ pub fn create_task_with_pieces(
     if let Some(pieces) = pieces {
         super::pieces::save_in(&tx, &task_id, pieces)?;
     }
+    // Destination document (SPEC §7.5 bis) : avec la tâche, jamais une tâche qui finirait
+    // dans le dossier d'attente sans sa copie.
+    if let Some((tree_uri, label)) = export {
+        super::exports::insert(&tx, &task_id, tree_uri, label)?;
+    }
     apply_start(&tx, &task_id, start)?;
     tx.commit()?;
     Ok((task_id, source_id))
@@ -484,7 +493,9 @@ const TASK_COLUMNS: &str = "id, state, display_name, dest_dir, file_name, total_
      done_bytes, retry_count, pause_reason, error_code, error_detail, max_connections, \
      queue_id, priority, speed_limit_bps, created_at, finished_at, requested_name, \
      EXISTS (SELECT 1 FROM file_moves m WHERE m.task_id = tasks.id), checksum_algo, \
-     checksum_value, checksum_source, kind, public_only, insecure_redirect, duplicate_of";
+     checksum_value, checksum_source, kind, public_only, insecure_redirect, duplicate_of, \
+     (SELECT json_array(x.tree_uri, x.label, x.state, x.document_uri, x.display_name, \
+             x.done_bytes) FROM task_exports x WHERE x.task_id = tasks.id)";
 
 /// Ligne `tasks` telle que SQLite la rend, avant vérification des valeurs.
 struct RawTask {
@@ -514,6 +525,7 @@ struct RawTask {
     public_only: bool,
     insecure_redirect: bool,
     duplicate_of: Option<String>,
+    export: Option<String>,
 }
 
 fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
@@ -544,6 +556,7 @@ fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
         public_only: row.get(23)?,
         insecure_redirect: row.get(24)?,
         duplicate_of: row.get(25)?,
+        export: row.get(26)?,
     })
 }
 
@@ -559,7 +572,9 @@ impl TryFrom<RawTask> for TaskRow {
             (None, None) => None,
             _ => return Err(bad("empreinte incomplète")),
         };
+        let export = super::exports::from_task_column(&raw.id, raw.export.as_deref())?;
         Ok(TaskRow {
+            export,
             checksum_source: raw.checksum_source.filter(|_| checksum.is_some()),
             public_only: raw.public_only,
             insecure_redirect: raw.insecure_redirect,
@@ -1116,9 +1131,22 @@ pub fn complete_task(
     total_bytes: u64,
 ) -> Result<(), StoreError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    complete_task_in(&tx, task_id, final_path, total_bytes)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// [`complete_task`] dans une transaction ouverte par l'appelant : la fin d'une copie vers
+/// une destination document s'y enregistre avec elle (SPEC §7.5 bis).
+pub(crate) fn complete_task_in(
+    tx: &Connection,
+    task_id: &str,
+    final_path: &str,
+    total_bytes: u64,
+) -> Result<(), StoreError> {
     // Un torrent finit son partage (`seeding` → `completed`, SPEC §7.16).
-    let seeding = load_task(&tx, task_id)?.state == TaskState::Seeding;
-    let from = match check_transition(&tx, task_id, TaskState::Verifying) {
+    let seeding = load_task(tx, task_id)?.state == TaskState::Seeding;
+    let from = match check_transition(tx, task_id, TaskState::Verifying) {
         Ok(from) => from,
         Err(StoreError::BadTransition {
             from: "verifying", ..
@@ -1139,9 +1167,9 @@ pub fn complete_task(
     let now = now_ms();
 
     // Mode « sans historique » (SPEC §8.2 et 7.23) : rien n'entre dans la bibliothèque.
-    if super::settings::flag(&tx, super::settings::Flag::HistoryEnabled)? {
-        let host = reference_host(&tx, task_id)?;
-        let (url, page) = super::history::origin(&tx, task_id)?;
+    if super::settings::flag(tx, super::settings::Flag::HistoryEnabled)? {
+        let host = reference_host(tx, task_id)?;
+        let (url, page) = super::history::origin(tx, task_id)?;
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
                                   source_host, final_state, sha256, finished_at, url, page_url,
@@ -1166,8 +1194,7 @@ pub fn complete_task(
         params![task_id, total, now],
     )?;
     // Les sources restent (depuis le 2026-11-07) : « Retélécharger » en a besoin.
-    super::segments::clear(&tx, task_id)?;
-    tx.commit()?;
+    super::segments::clear(tx, task_id)?;
     Ok(())
 }
 
@@ -1222,6 +1249,14 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
     // Morceaux faux (F-12) : un nouveau téléchargement, ses tours et son compte repartent.
     tx.execute(
         "UPDATE task_pieces SET rounds = 0, redone = 0 WHERE task_id = ?1",
+        [task_id],
+    )?;
+    // Destination document (SPEC §7.5 bis) : un nouveau document à la fin ; l'ancien, s'il
+    // reste, est désormais un fichier de l'utilisateur.
+    tx.execute(
+        "UPDATE task_exports SET state = 'waiting', document_uri = NULL, display_name = NULL,
+           done_bytes = 0
+         WHERE task_id = ?1",
         [task_id],
     )?;
     tx.execute(

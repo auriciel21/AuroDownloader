@@ -16,8 +16,8 @@ use crate::io::checksum::Checksum;
 use crate::metalink::Metalink;
 use crate::schedule::Rules;
 use crate::scheduler::{
-    AddTask, EngineError, Include, LoginChange, LoginView, MediaRequest, MetalinkSource,
-    QueueChange, SiteRequest, TaskDetails, TaskUpdate,
+    AddTask, EngineError, ExportRequest, Include, LoginChange, LoginView, MediaRequest,
+    MetalinkSource, QueueChange, SiteRequest, TaskDetails, TaskUpdate,
 };
 use crate::store::history::{self, Cursor, HistoryFilter, HistoryRow};
 use crate::store::settings::{
@@ -1092,17 +1092,26 @@ fn hello(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
     Ok(json!({
         "engine": {"version": env!("CARGO_PKG_VERSION"), "platform": std::env::consts::OS},
         "protocol": format!("{major}.{minor}"),
-        // Vidéo (SPEC §7.17) : Windows et Linux seulement. Analyse de liens (SPEC §7.18) et
-        // Metalink : depuis le 2026-11-11. Exploration d'un site (§7.18 bis) et copie d'un
-        // site (§7.18 ter) : 2026-11-26. Projets (§7.18 quater) : 2026-11-27.
-        "capabilities": if crate::media::SUPPORTED {
-            json!(["torrent", "media", "linkscan", "metalink", "crawl", "site", "projects"])
-        } else {
-            json!(["torrent", "linkscan", "metalink", "crawl", "site", "projects"])
-        },
+        "capabilities": capabilities(ctx.engine.documents()),
         "rev": ctx.engine.rev(),
         "scope": ctx.scope.as_str(),
     }))
+}
+
+/// Capacités du moteur (`engine.hello`). Vidéo (SPEC §7.17) : Windows et Linux seulement.
+/// Analyse de liens (SPEC §7.18) et Metalink : depuis le 2026-11-11. Exploration d'un site
+/// (§7.18 bis) et copie d'un site (§7.18 ter) : 2026-11-26. Projets (§7.18 quater) :
+/// 2026-11-27. Destinations documents (§7.5 bis) : selon l'hôte, depuis le 2026-12-13.
+fn capabilities(documents: bool) -> Value {
+    let mut all = vec!["torrent"];
+    if crate::media::SUPPORTED {
+        all.push("media");
+    }
+    all.extend(["linkscan", "metalink", "crawl", "site", "projects"]);
+    if documents {
+        all.push("documents");
+    }
+    json!(all)
 }
 
 /// Réglages du moteur (`settings.get`) : tous ceux qu'il prend en charge, avec la valeur
@@ -1411,6 +1420,7 @@ async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         .collect::<Result<_, _>>()?;
     // Absent : le dossier des téléchargements du moteur (`settings.get`).
     let dest_dir = p.str("destDir")?;
+    let export = export_param(p)?;
     let max_connections = p.u32("maxConnections")?;
     if max_connections.is_some_and(|c| c == 0 || c > MAX_CONNECTIONS) {
         return Err(RpcError::invalid_params(format!(
@@ -1445,10 +1455,33 @@ async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             // `plugin: false` : l'adresse telle quelle, même pour un site d'un plugin
             // (SPEC §7.20).
             no_plugin: matches!(p.get("plugin"), Some(Value::Bool(false))),
+            export,
         })
         .await
         .map_err(|e| add_error(ctx, e))?;
     Ok(json!({"taskId": task_id}))
+}
+
+/// `destTree` et `destLabel` (SPEC §7.5 bis) : une destination document, à la place de
+/// `destDir` et `subDir`. Les deux vont ensemble ; le moteur vérifie le reste.
+fn export_param(p: &Params) -> Result<Option<ExportRequest>, RpcError> {
+    match (p.str("destTree")?, p.str("destLabel")?) {
+        (None, None) => Ok(None),
+        (Some(tree_uri), Some(label)) => {
+            if p.get("destDir").is_some() || p.get("subDir").is_some() {
+                return Err(RpcError::invalid_params("destTree : ni destDir ni subDir"));
+            }
+            if p.get("media").is_some() || p.get("site").is_some() {
+                return Err(RpcError::invalid_params(
+                    "destTree : un fichier HTTP(S), FTP ou SFTP seulement",
+                ));
+            }
+            Ok(Some(ExportRequest { tree_uri, label }))
+        }
+        _ => Err(RpcError::invalid_params(
+            "destTree et destLabel vont ensemble",
+        )),
+    }
 }
 
 /// Erreur d'un ajout : `ALREADY_DOWNLOADED` porte l'entrée de la bibliothèque trouvée
@@ -1758,6 +1791,12 @@ fn metalink_json(doc: &Metalink) -> Value {
 /// miroirs et son empreinte (SPEC §7.7). Un refus n'arrête pas les autres fichiers : il est
 /// rendu dans `errors`, avec le code d'erreur qu'aurait eu `task.add`.
 async fn metalink_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
+    // Destination document (SPEC §7.5 bis) : un fichier par `task.add` seulement.
+    if p.get("destTree").is_some() {
+        return Err(RpcError::invalid_params(
+            "destTree : un fichier par task.add seulement",
+        ));
+    }
     let (doc, _) = ctx.engine.read_metalink(metalink_source(p)?).await?;
     let select: Vec<usize> = match p.get("select") {
         None | Some(Value::Null) => (0..doc.files.len()).collect(),

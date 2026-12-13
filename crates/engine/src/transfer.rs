@@ -139,6 +139,10 @@ pub struct Options {
     /// Cause qu'enregistre la pause d'un arrêt demandé : `user` par défaut ; le
     /// planificateur la règle avant d'arrêter l'exécution pour une plage ou le réseau.
     pub stop_cause: StopCause,
+    /// Documents de l'hôte et dossier d'attente des destinations documents (SPEC §7.5
+    /// bis) ; `None` : l'hôte n'en offre pas (tout autre que l'application Android, sauf
+    /// les tests et le banc de reprise).
+    pub documents: Option<crate::export::Documents>,
 }
 
 /// Cause de la pause d'un arrêt demandé (SPEC §7.15 : `network` quand le réseau manque,
@@ -188,6 +192,7 @@ impl Default for Options {
             site_start_public: false,
             file_sha256: true,
             stop_cause: StopCause::default(),
+            documents: None,
         }
     }
 }
@@ -253,6 +258,9 @@ pub struct Progress {
     /// Copie d'un site (SPEC §7.18 ter) : ses nombres d'éléments ; `None` pour une autre
     /// sorte de tâche.
     pub site: Option<crate::store::site::Counts>,
+    /// Copie vers une destination document (`post_processing`, SPEC §7.5 bis) : octets
+    /// copiés ; `None` hors de la copie.
+    pub exported: Option<u64>,
 }
 
 /// Un segment qu'une connexion reçoit en ce moment.
@@ -1388,6 +1396,7 @@ async fn read_part<T: Send + 'static>(
         seeding: false,
         merging: false,
         site: None,
+        exported: None,
     };
     on_progress(report(0));
     let read = Arc::new(AtomicU64::new(0));
@@ -2710,6 +2719,7 @@ fn progress(
         seeding: false,
         merging: false,
         site: None,
+        exported: None,
     }
 }
 

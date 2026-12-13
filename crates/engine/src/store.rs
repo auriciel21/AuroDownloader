@@ -14,6 +14,7 @@ use rusqlite::{Connection, params};
 use crate::segmenter::CoverageError;
 
 pub mod claims;
+pub mod exports;
 pub mod headers;
 pub mod history;
 pub mod host_keys;
@@ -231,6 +232,12 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 29,
         name: "media_pieces",
         sql: include_str!("../migrations/0029_media_pieces.sql"),
+        rebuild: None,
+    },
+    Migration {
+        version: 30,
+        name: "task_exports",
+        sql: include_str!("../migrations/0030_task_exports.sql"),
         rebuild: None,
     },
 ];
@@ -576,7 +583,7 @@ pub fn now_ms() -> i64 {
 pub(crate) mod tests {
     use super::*;
 
-    const EXPECTED_TABLES: [&str; 28] = [
+    const EXPECTED_TABLES: [&str; 29] = [
         "event_log",
         "feed_items",
         "file_moves",
@@ -600,6 +607,7 @@ pub(crate) mod tests {
         "site_logins",
         "sources",
         "ssh_host_keys",
+        "task_exports",
         "task_files",
         "task_headers",
         "task_pieces",
@@ -649,7 +657,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn migrations_create_the_28_tables_of_the_spec() {
+    fn migrations_create_the_29_tables_of_the_spec() {
         let conn = open_in_memory().unwrap();
         assert_eq!(table_names(&conn), EXPECTED_TABLES);
         assert_eq!(current_version(&conn).unwrap(), latest());
@@ -768,10 +776,11 @@ pub(crate) mod tests {
         let conn = open(&path).unwrap();
         assert_eq!(current_version(&conn).unwrap(), latest());
         assert!(dir.path().join("auro.db.bak-v24").exists());
-        // Tables venues après la 25 (vides) : `feed_items` (migration 27).
+        // Tables venues après la 25 (vides) : `feed_items` (migration 27), `task_exports`
+        // (migration 30).
         let after_rows: Vec<_> = rows_of_every_table(&conn)
             .into_iter()
-            .filter(|(t, _)| t != "feed_items")
+            .filter(|(t, _)| !matches!(t.as_str(), "feed_items" | "task_exports"))
             .collect();
         assert_eq!(after_rows, before_rows);
         assert_eq!(task_indexes(&conn), before_indexes);
@@ -939,7 +948,12 @@ pub(crate) mod tests {
             .filter(|(t, _)| {
                 !matches!(
                     t.as_str(),
-                    "site_jobs" | "site_items" | "projects" | "history_tags" | "feed_items"
+                    "site_jobs"
+                        | "site_items"
+                        | "projects"
+                        | "history_tags"
+                        | "feed_items"
+                        | "task_exports"
                 )
             })
             .collect();

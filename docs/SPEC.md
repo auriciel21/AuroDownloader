@@ -965,6 +965,22 @@ ALTER TABLE media_jobs ADD COLUMN title TEXT;
 ALTER TABLE media_streams ADD COLUMN pieces_done INTEGER;
 ALTER TABLE media_streams ADD COLUMN pieces_bytes INTEGER;
 ALTER TABLE media_streams ADD COLUMN pieces_key TEXT;
+-- Migration 0030 (2026-12-13, section 7.5 bis, Android) : destination document d'une
+-- tâche, et journal de sa copie. `state` : waiting (téléchargement, ou copie à refaire),
+-- copying (`document_uri`, s'il est là : document partiel à effacer avant de recommencer),
+-- done (copie faite, enregistrée avec la fin de la tâche). `document_uri` est écrit avant
+-- la première écriture dans le document. Aucun secret.
+CREATE TABLE task_exports (
+  task_id      TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  tree_uri     TEXT NOT NULL,                  -- arbre content:// choisi
+  label        TEXT NOT NULL,                  -- son nom lisible, 200 caractères au plus
+  state        TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','copying','done')),
+  document_uri TEXT,
+  display_name TEXT,                           -- nom réel du document (« (1) » ajouté)
+  done_bytes   INTEGER NOT NULL DEFAULT 0 CHECK (done_bytes >= 0),
+  CHECK (state = 'copying' OR state = 'done' OR document_uri IS NULL),
+  CHECK (state <> 'done' OR document_uri IS NOT NULL)
+);
 
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
@@ -1073,7 +1089,7 @@ Paramètre facultatif `scope` (depuis le 2026-11-07) : la portée que le client 
 | --- | --- | --- |
 | `engine.hello` | `client`, `protocol`, `scope` | Version retenue, capacités, `rev`, `scope` |
 | `engine.shutdown` | `graceful` | Arrêt après sauvegarde de l'état |
-| `task.add` | `sources[]`, `queueId`, `destDir`, `subDir`, `fileName`, `maxConnections`, `speedLimitBps`, `checksum`, `headers`, `startPaused`, `idempotencyKey`, `plugin` (faux : l'adresse telle quelle même pour un site d'un plugin, section 7.20), `site` (copie d'un site à la place de `sources`, section 7.18 ter, depuis le 2026-11-26), `checkDuplicate` (vérifier la bibliothèque, section 7.23, depuis le 2026-12-03) | `taskId` |
+| `task.add` | `sources[]`, `queueId`, `destDir`, `subDir`, `fileName`, `maxConnections`, `speedLimitBps`, `checksum`, `headers`, `startPaused`, `idempotencyKey`, `plugin` (faux : l'adresse telle quelle même pour un site d'un plugin, section 7.20), `site` (copie d'un site à la place de `sources`, section 7.18 ter, depuis le 2026-11-26), `checkDuplicate` (vérifier la bibliothèque, section 7.23, depuis le 2026-12-03), `destTree` et `destLabel` (destination document à la place de `destDir`, capacité `documents`, section 7.5 bis, depuis le 2026-12-13) | `taskId` |
 | `task.addBatch` | `items[]` de paramètres `task.add` (1 000 au plus) | `tasks[]` (`index`, `taskId`), `errors[]` (`index`, `code`, `message`) |
 | `task.get` | `taskId`, `include` (`segments`, `sources`, `files`, `items`) | Tâche complète ; pour une copie de site, `site` et, avec `items`, ses éléments (section 7.18 ter, depuis le 2026-11-26) ; pour une tâche venue d'un plugin, `plugin` : `page`, `pluginId`, `name` (null si le plugin a été retiré) (section 7.20, depuis le 2026-11-12) ; pour une tâche aux empreintes de morceaux, `pieces` : `count`, `length`, `algo`, `redone` (morceaux retéléchargés), `rounds` (tours depuis la dernière relance) ; chaque source a `badPieces` (section 7.9, depuis le 2026-11-17) |
 | `task.list` | `queueId`, `states[]`, `limit` (au moins 1), `cursor` | `items[]`, `nextCursor`, `rev` |
@@ -1131,7 +1147,7 @@ Un client abonné reçoit ces notifications, sans y répondre. Chacune porte la 
 | `task.added` | Tâche complète |
 | `task.updated` | `taskId` et seulement les champs modifiés |
 | `task.stateChanged` | `taskId`, ancien et nouvel état, `pauseReason` ou `errorCode` |
-| `task.progress` | Lot de `{taskId, doneBytes, totalBytes, bps, connections, etaS}`, regroupé selon `progressIntervalMs` (500 ms par défaut) ; pendant `verifying`, `verifiedBytes` en plus : octets du fichier déjà lus par le calcul de l'empreinte (depuis le 2026-11-08) ; pour une copie de site, `site` : nombres d'éléments (section 7.18 ter, depuis le 2026-11-26) |
+| `task.progress` | Lot de `{taskId, doneBytes, totalBytes, bps, connections, etaS}`, regroupé selon `progressIntervalMs` (500 ms par défaut) ; pendant `verifying`, `verifiedBytes` en plus : octets du fichier déjà lus par le calcul de l'empreinte (depuis le 2026-11-08) ; pour une copie de site, `site` : nombres d'éléments (section 7.18 ter, depuis le 2026-11-26) ; pendant la copie vers une destination document, `exportBytes` : octets copiés (section 7.5 bis, depuis le 2026-12-13) |
 | `task.removed` | `taskId` |
 | `queue.updated` | File modifiée |
 | `limits.updated` | Limites globales, comme `limits.get` (depuis le 2026-11-07) |
@@ -1364,6 +1380,7 @@ Quand une tâche échoue, `error_code` indique la cause. Le moteur décide seul 
 | `MERGE_FAILED` | non | ffmpeg n'a pas pu fusionner les flux, ou ffprobe refuse le fichier produit (section 7.17) |
 | `ADDRESS_FORBIDDEN` | non | Tâche ajoutée ou modifiée par une connexion à jeton : une adresse (redirection ou miroir compris) mène au réseau interne (section 7.19, depuis le 2026-11-11) |
 | `POSTPROCESS_FAILED` | non | La commande de fin de la règle a rendu un code non nul, dépassé son délai ou n'a pas pu être lancée ; le fichier reste en place, relancer la tâche relance la commande seule (section 7.21, depuis le 2026-11-16) |
+| `EXPORT_FAILED` | non | La copie vers une destination document a échoué (permission perdue, carte retirée, fournisseur injoignable, place manquante, taille différente) ; le fichier reste dans le dossier d'attente, sans document partiel, et relancer la tâche refait la copie seule (section 7.5 bis, depuis le 2026-12-13) |
 | `HOST_KEY_UNKNOWN` | non | SFTP : la clé du serveur n'a jamais été acceptée ; `error_detail` donne son algorithme et son empreinte. L'accepter (`hostkey.accept`) relance la tâche (section 7.22, depuis le 2026-11-17) |
 | `HOST_KEY_CHANGED` | non | SFTP : la clé du serveur diffère de celle acceptée, attaque possible ; la tâche reste bloquée jusqu'à une nouvelle décision de l'utilisateur (section 7.22, depuis le 2026-11-17) |
 
@@ -1543,7 +1560,7 @@ Décisions de l'utilisateur :
 Conception (validée par l'utilisateur le 2026-12-13, avec six points de détail : torrent vers le dossier par défaut, limite de débit hors de la copie, « Déplacer/Renommer » refusé après la copie, code `EXPORT_FAILED`, contrôle de la taille seulement, dossier choisi gardé par l'application) :
 
 - **Choix** : le sélecteur de dossiers du système (`ACTION_OPEN_DOCUMENT_TREE`) accepte tout fournisseur. Un dossier traduit en chemin, où l'essai d'écriture réussit (`acceptFolder`, section 4.4), reste un dossier par chemin. Sinon, l'application garde la permission du dossier (`takePersistableUriPermission`, lecture et écriture) et son nom lisible (fournisseur et dossier, par exemple « Carte SD › Musique ») ; « Changer de dossier… » des Réglages en fait le dossier des nouveaux téléchargements (préférence de l'application, le moteur ne garde que `downloads.dir`), et celui de la boîte « Ajouter » vaut pour ce téléchargement seul. Un torrent ajouté pendant que le dossier des réglages est un emplacement document va dans le dossier par défaut, et l'application le dit.
-- **Protocole** : `task.add` accepte `destTree` (champ facultatif) : l'adresse `content://` de l'arbre et `destLabel`, son nom lisible (200 caractères au plus). Exclusif avec `destDir` et `subDir` ; HTTP(S), FTP et SFTP seulement (torrent, vidéo, Metalink à plusieurs fichiers, copie de site : `INVALID_PARAMS`). Seul un moteur dont l'hôte sait ouvrir des documents l'accepte (capacité `documents`, annoncée par l'hôte Android ; ailleurs `CAPABILITY_MISSING`). Une tâche ainsi ajoutée porte `export` : `label`, `state` (`waiting` : téléchargement en cours ; `copying` ; `done`), `doneBytes` pendant la copie, et `documentUri` une fois copiée. L'avancement de la copie passe par `task.progress` (`exportBytes`).
+- **Protocole** : `task.add` accepte `destTree` (champ facultatif) : l'adresse `content://` de l'arbre et `destLabel`, son nom lisible (200 caractères au plus). Exclusif avec `destDir` et `subDir` ; HTTP(S), FTP et SFTP seulement (torrent, vidéo, Metalink à plusieurs fichiers, copie de site : `INVALID_PARAMS`). Seul un moteur dont l'hôte sait ouvrir des documents l'accepte (capacité `documents`, annoncée par l'hôte Android ; ailleurs `CAPABILITY_MISSING`). Une tâche ainsi ajoutée porte `export` : `label`, `state` (`waiting` : téléchargement en cours ; `copying` ; `done`), `doneBytes` pendant la copie, et `documentUri` et `documentName` (nom réel) une fois copiée ; `null` pour une autre tâche. L'avancement de la copie passe par `task.progress` (`exportBytes`). `metalink.add` refuse `destTree` (`INVALID_PARAMS`).
 - **Dossier d'attente** : `<dossier de l'application>/attente`, donné par l'hôte au démarrage du moteur. La tâche y est préparée comme une autre (`dest_dir`, noms pris par `claims::claim`, `.part`, reprise, empreintes, réservation de la place), mais aucune règle de rangement ne la déplace (sa destination est choisie).
 - **Base** (migration 30) : table `task_exports` (`task_id`, `tree_uri`, `label`, `state`, `document_uri`, `display_name`, `done_bytes`). Le journal est cette ligne : `document_uri` y est écrit **avant** la première écriture dans le document.
 - **Fin du téléchargement** : `postproc::finish` passe la tâche en `post_processing` (durable) quand elle a une destination document ; le nom final, l'empreinte SHA-256 du fichier (étape 8.2) et l'historique se font comme pour toute tâche, dans le dossier d'attente. Hors de la boucle du planificateur :
@@ -1551,9 +1568,11 @@ Conception (validée par l'utilisateur le 2026-12-13, avec six points de détail
   2. le moteur copie le fichier d'un seul flux dans ce descripteur (la plupart des fournisseurs refusent l'écriture positionnée), avec l'avancement, la limite de débit globale ne s'y applique pas ; puis vidage et fermeture, et contrôle de la taille quand le fournisseur la donne ;
   3. une transaction passe la ligne à `done` et la tâche à `completed` (`history.final_path` : l'adresse du document) ;
   4. le fichier du dossier d'attente est effacé ensuite.
+- **Fenêtre sans journal** (mise en œuvre du 2026-12-13) : un arrêt entre la création du document et l'enregistrement de son adresse laisse un document vide que le moteur ne connaît pas ; la copie suivante en crée un autre (« (1) »). Rien de tel une fois l'adresse notée.
 - **Échec** (carte retirée, permission perdue, fournisseur injoignable, place manquante) : le document partiel est effacé, la tâche passe en `failed`, code `EXPORT_FAILED` (nouveau, section 6.8, non relançable seul) avec la raison sans adresse ; le fichier reste dans le dossier d'attente ; « Reprendre » la remet en `post_processing` et refait seulement la copie.
 - **Reprise au démarrage**, avant toute exécution : ligne `copying` avec `document_uri` : le document partiel est effacé (par l'hôte) et la copie recommence depuis le début ; ligne `done` dont le fichier d'attente existe encore : il est effacé. Le fichier d'attente n'est jamais effacé avant `done` : à tout instant, la tâche désigne un fichier complet.
-- **Ensuite** : « Ouvrir » ouvre le document (`ACTION_VIEW`, lecture accordée à l'application choisie) ; « Retirer » avec les fichiers efface le document par l'hôte ; un retéléchargement repasse par le dossier d'attente et crée un nouveau document ; « Déplacer/Renommer » est refusé pour une tâche copiée (`INVALID_STATE`). Le moteur n'ouvre jamais un document lui-même : seul l'hôte (l'application Android) le fait, par une interface Rust (`DocumentHost` : créer, effacer, taille) branchée par JNI.
+- **Ensuite** : « Ouvrir » ouvre le document (`ACTION_VIEW`, lecture accordée à l'application choisie) ; « Retirer » avec les fichiers efface le document par l'hôte (hors de la boucle, sans attendre) ; le fichier d'attente part toujours, au retrait comme au retéléchargement, ainsi qu'un document partiel resté au journal ; un retéléchargement repasse par le dossier d'attente et crée un nouveau document ; « Déplacer/Renommer » est refusé pour une tâche copiée (`INVALID_STATE`). Le moteur n'ouvre jamais un document lui-même : seul l'hôte (l'application Android) le fait, par une interface Rust (`DocumentHost` : créer, effacer, taille) branchée par JNI.
+- **Mise en œuvre** : B1, moteur et protocole (écrite le 2026-12-13) : module `export` (`DocumentHost`, `Documents` de `transfer::Options`, faux hôte `FolderHost`, copie et reprise), `store::exports`, migration 30, `destTree` de `task.add`, capacité `documents`, `export` des tâches, `exportBytes`, `EXPORT_FAILED` ; B2 banc de reprise ; B3 hôte JNI et application ; B4 tests instrumentés.
 - **Tests** : moteur avec un faux hôte de documents (un dossier ordinaire) : chaque point d'arrêt de la copie et de la reprise ; nouveau banc de reprise de la copie (`aurod` tué pendant la copie, faux hôte imposé par une option de test) ; tests instrumentés Android avec un vrai fournisseur sur l'émulateur ; essai réel sur la carte SD de la tablette (étape C).
 
 ### 7.6 Limitation de débit

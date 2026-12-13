@@ -267,6 +267,7 @@ fn progress(received: u64, merging: bool, counts: site::Counts) -> Progress {
         seeding: false,
         merging,
         site: Some(counts),
+        exported: None,
     }
 }
 

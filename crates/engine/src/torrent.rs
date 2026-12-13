@@ -1002,6 +1002,7 @@ impl Counters {
             seeding,
             merging: false,
             site: None,
+            exported: None,
         }
     }
 }

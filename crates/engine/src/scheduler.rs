@@ -619,6 +619,19 @@ pub struct AddTask {
     /// Adresse ajoutée telle quelle, même si un plugin prend son site en charge
     /// (`plugin: false` de `task.add`, SPEC §7.20).
     pub no_plugin: bool,
+    /// Destination document (`destTree` de `task.add`, SPEC §7.5 bis) : téléchargée dans le
+    /// dossier d'attente, puis copiée par l'hôte. Sans `dest_dir` ni `sub_dir` ; HTTP(S),
+    /// FTP et SFTP seulement.
+    pub export: Option<ExportRequest>,
+}
+
+/// Destination document d'un ajout (SPEC §7.5 bis).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportRequest {
+    /// Adresse `content://` de l'arbre choisi dans le sélecteur de stockage.
+    pub tree_uri: String,
+    /// Son nom lisible (« Carte SD › Musique »).
+    pub label: String,
 }
 
 /// Poignée faible du moteur ([`Engine::downgrade`]).
@@ -1166,6 +1179,8 @@ pub struct Engine {
     network_usable: Arc<AtomicBool>,
     /// Explorations de sites en cours (SPEC §7.18 bis), partagé par les copies.
     crawls: Arc<AtomicUsize>,
+    /// L'hôte ouvre des documents (SPEC §7.5 bis) : capacité `documents`.
+    documents: bool,
 }
 
 impl Engine {
@@ -1187,6 +1202,9 @@ impl Engine {
         crate::moves::recover(&mut conn)?;
         // Noms réservés sans être enregistrés, avant un arrêt (SPEC §5.6, règle 7).
         crate::claims::recover(&conn)?;
+        // Fichiers d'attente des copies vers une destination document déjà faites
+        // (SPEC §7.5 bis).
+        crate::export::recover(&conn)?;
         // Couverture des segments (SPEC §5.6, règle 2 ; audit S8), avant toute reprise : une
         // tâche qui peut échouer passe en `failed` `INTERNAL` (un retéléchargement la
         // relance) ; une tâche en file ou en pause sera arrêtée par le même contrôle à sa
@@ -1235,6 +1253,7 @@ impl Engine {
                 .map(|k| (k.host, k.port, k.fingerprint)),
         );
         let config_proxy = config.client.proxy_shared();
+        let documents = config.transfer.documents.is_some();
         let (commands, inbox) = mpsc::channel(64);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (stopped_tx, stopped) = watch::channel(false);
@@ -1288,6 +1307,7 @@ impl Engine {
             data_dir,
             network_usable,
             crawls: Arc::default(),
+            documents,
         };
         // Liens expirés des tâches venues d'un plugin (SPEC §7.20) : poignée faible, qui
         // n'empêche pas le moteur de s'arrêter quand ses poignées disparaissent.
@@ -1342,6 +1362,12 @@ impl Engine {
     /// Révision courante (SPEC §6.10).
     pub fn rev(&self) -> u64 {
         self.rev.load(Ordering::SeqCst)
+    }
+
+    /// L'hôte ouvre des documents : `destTree` de `task.add` est accepté (capacité
+    /// `documents`, SPEC §7.5 bis).
+    pub fn documents(&self) -> bool {
+        self.documents
     }
 
     /// Revient quand la boucle du moteur s'est arrêtée (`shutdown`, ou plus de poignée).
@@ -4282,6 +4308,9 @@ impl Scheduler {
 
     fn add_new(&mut self, task: AddTask) -> Result<String, EngineError> {
         let mut task = task;
+        if task.export.is_some() {
+            self.check_export(&mut task)?;
+        }
         // Pause demandée, et sans dossier choisi : les règles pourront la ranger à sa
         // préparation (SPEC §7.21). Enregistrés avec la tâche, dans la transaction qui la
         // crée (audit P14).
@@ -4290,6 +4319,7 @@ impl Scheduler {
             ruled: task.dest_dir.is_none() && task.sub_dir.is_empty(),
             check_duplicate: task.check_duplicate,
         };
+        let export = task.export.clone();
         if !task.sub_dir.is_empty() {
             task.dest_dir = Some(self.resolve_sub_dir(
                 task.dest_dir.clone(),
@@ -4392,6 +4422,9 @@ impl Scheduler {
             &task.mirrors,
             task.pieces.as_ref(),
             start,
+            export
+                .as_ref()
+                .map(|e| (e.tree_uri.as_str(), e.label.as_str())),
         );
         let (task_id, _) = match created {
             Ok(created) => created,
@@ -4404,6 +4437,47 @@ impl Scheduler {
             tasks::set_plugin_origin(&self.conn, &task_id, &origin.page, &origin.plugin_id)?;
         }
         Ok(self.added(task_id, start))
+    }
+
+    /// Destination document d'un ajout (SPEC §7.5 bis) : tout est vérifié, puis la tâche
+    /// prend le dossier d'attente pour dossier (sans règle de rangement : sa destination est
+    /// choisie).
+    fn check_export(&self, task: &mut AddTask) -> Result<(), EngineError> {
+        let Some(export) = &task.export else {
+            return Ok(());
+        };
+        let Some(documents) = &self.config.transfer.documents else {
+            return Err(EngineError::CapabilityMissing(
+                "destTree : cet hôte n'ouvre pas les documents (capacité documents)".into(),
+            ));
+        };
+        if task.remote {
+            return Err(EngineError::BadRequest(
+                "destTree : par le canal local seulement".into(),
+            ));
+        }
+        if task.dest_dir.is_some() || !task.sub_dir.is_empty() {
+            return Err(EngineError::BadRequest(
+                "destTree : ni destDir ni subDir".into(),
+            ));
+        }
+        if task.torrent.is_some()
+            || is_magnet(&task.url)
+            || task.media.is_some()
+            || task.site.is_some()
+            || task.pieces.is_some()
+        {
+            return Err(EngineError::BadRequest(
+                "destTree : un fichier HTTP(S), FTP ou SFTP seulement".into(),
+            ));
+        }
+        crate::export::check_destination(&export.tree_uri, &export.label)
+            .map_err(EngineError::BadRequest)?;
+        std::fs::create_dir_all(&documents.staging).map_err(|e| {
+            EngineError::DestDir(format!("dossier d'attente impossible à créer : {e}"))
+        })?;
+        task.dest_dir = Some(documents.staging.to_string_lossy().into_owned());
+        Ok(())
     }
 
     /// Dossier et file d'un ajout : ceux demandés, sinon le dossier des téléchargements du
@@ -5259,6 +5333,7 @@ impl Scheduler {
         }
         // Une copie de site repart d'un dossier vide (SPEC §7.18 ter).
         remove_files(&self.conn, &task, task.kind == TaskKind::Site)?;
+        self.forget_export(&task, delete_files);
         let from = tasks::restart_task(&mut self.conn, task_id)?;
         self.broken.remove(task_id);
         let id = task_id.to_owned();
@@ -5270,6 +5345,26 @@ impl Scheduler {
         });
         self.changed(task_id, from, TaskState::Queued);
         Ok(())
+    }
+
+    /// Retrait ou retéléchargement d'une tâche à destination document (SPEC §7.5 bis) : ses
+    /// fichiers d'attente partent toujours (jamais des fichiers de l'utilisateur) ; un
+    /// document partiel aussi ; le document copié seulement avec `delete_files`.
+    fn forget_export(&self, task: &TaskRow, delete_files: bool) {
+        let Some(export) = &task.export else {
+            return;
+        };
+        crate::export::remove_staging_files(task);
+        let partial = export.state == store::exports::ExportState::Copying;
+        if let Some(uri) = &export.document_uri
+            && (partial || delete_files)
+        {
+            crate::export::delete_later(
+                self.config.transfer.documents.as_ref(),
+                &task.id,
+                uri.clone(),
+            );
+        }
     }
 
     /// Une tâche qui ne tourne pas et dont le fichier ne bouge pas : ce qu'exigent un
@@ -5341,6 +5436,14 @@ impl Scheduler {
         remote: bool,
     ) -> Result<TaskRow, EngineError> {
         let task = self.idle(task_id, "déplacement")?;
+        // Destination document (SPEC §7.5 bis) : son fichier est dans le dossier d'attente,
+        // puis dans un document que seul l'hôte ouvre.
+        if task.export.is_some() {
+            return Err(Self::invalid(
+                &task,
+                "déplacement d'une tâche copiée vers un document",
+            ));
+        }
         // Connexion à jeton : un autre dossier, seulement sous celui des téléchargements.
         if remote && let Some(dir) = &dest_dir {
             check_dest_dir(dir)?;
@@ -5689,6 +5792,7 @@ impl Scheduler {
         if delete_files {
             remove_files(&self.conn, &task, task.state == TaskState::Completed)?;
         }
+        self.forget_export(&task, delete_files);
         let mut secrets = headers::secret_refs(&self.conn, task_id)?;
         // Les tâches internes partent avec elle (`ON DELETE CASCADE`), leurs secrets aussi
         // (audit V9).
@@ -6359,6 +6463,7 @@ async fn execute(
         // Un téléchargement après la vérification : des morceaux faux (F-12). La
         // vérification suivante sera annoncée de nouveau.
         if progress.verified.is_none()
+            && progress.exported.is_none()
             && !progress.seeding
             && !progress.merging
             && std::mem::take(&mut verifying)
@@ -6481,6 +6586,22 @@ async fn execute(
                     &mut on_progress,
                 )
                 .await?;
+            }
+            // Destination document (SPEC §7.5 bis) : la copie, puis la fin.
+            crate::postproc::Ran::Done if store::exports::pending(&conn, task_id)? => {
+                return match crate::export::run(
+                    &mut conn,
+                    config.transfer.documents.as_ref(),
+                    task_id,
+                    &mut command_stop,
+                    &mut on_progress,
+                )
+                .await?
+                {
+                    crate::export::Copied::Done(done) => Ok(done),
+                    crate::export::Copied::Failed(failed) => Ok(failed),
+                    crate::export::Copied::Stopped => Ok(Outcome::PostProcessing),
+                };
             }
             crate::postproc::Ran::Done => return crate::postproc::complete(&mut conn, task_id),
         }

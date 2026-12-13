@@ -846,6 +846,11 @@ impl ProgressBatch {
                 item["uploadedBytes"] = json!(uploaded);
                 item["uploadBps"] = json!(p.upload_bps.unwrap_or(0));
             }
+            // Copie vers une destination document (SPEC §7.5 bis, depuis le 2026-12-13) :
+            // octets copiés.
+            if let Some(exported) = p.exported {
+                item["exportBytes"] = json!(exported);
+            }
             // Copie d'un site (SPEC §7.18 ter, depuis le 2026-11-26) : ses éléments.
             if let Some(c) = p.site {
                 item["site"] = json!({
@@ -884,6 +889,7 @@ mod tests {
             seeding: false,
             merging: false,
             site: None,
+            exported: None,
         }
     }
 

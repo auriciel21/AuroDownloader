@@ -177,6 +177,7 @@ mod tests {
             &["https://b.exemple/f.iso".into()],
             Some(&pieces),
             Default::default(),
+            None,
         )
         .unwrap();
         let done = |idx, start, end: u64| Segment {

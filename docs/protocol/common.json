@@ -230,6 +230,48 @@
         },
         "checksum": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/checksum"
+        },
+        "export": {
+          "description": "Destination document (SPEC 7.5 bis, Android, depuis le 2026-12-13) : la tâche se télécharge dans le dossier d'attente (destDir), puis le moteur la copie dans un document du dossier choisi. null pour une tâche ordinaire. state : waiting (téléchargement, ou copie à refaire), copying, done. documentUri et documentName : le document, une fois copié (documentName : son nom réel, « (1) » ajouté si le nom était pris).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "waiting",
+                "copying",
+                "done"
+              ]
+            },
+            "doneBytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "documentUri": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "documentName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "label",
+            "state",
+            "doneBytes",
+            "documentUri",
+            "documentName"
+          ]
         }
       },
       "required": [
@@ -1154,6 +1196,16 @@
         },
         "subDir": {
           "type": "string"
+        },
+        "destTree": {
+          "description": "Destination document (SPEC 7.5 bis, depuis le 2026-12-13) : adresse content:// d'un arbre du sélecteur de stockage d'Android, avec destLabel. Ni destDir ni subDir ; HTTP(S), FTP et SFTP seulement (INVALID_PARAMS sinon) ; seulement si le moteur annonce la capacité documents (CAPABILITY_MISSING sinon).",
+          "type": "string",
+          "maxLength": 4096
+        },
+        "destLabel": {
+          "description": "Nom lisible de destTree (« Carte SD › Musique »), de 1 à 200 caractères.",
+          "type": "string",
+          "minLength": 1
         },
         "queueId": {
           "type": "string"

@@ -3483,7 +3483,8 @@ async fn a_password_written_in_an_address_never_stays_in_the_base() {
             paused: true,
             ..tasks::Start::default()
         };
-        let (id, _) = tasks::create_task_with_pieces(&mut conn, &new, &[], None, start).unwrap();
+        let (id, _) =
+            tasks::create_task_with_pieces(&mut conn, &new, &[], None, start, None).unwrap();
         conn.execute(
             "INSERT INTO history (id, task_id, display_name, final_state, finished_at, url)
              VALUES ('h1', NULL, 'a.bin', 'completed', 1,

@@ -182,6 +182,12 @@ téléchargement.
   `net::Client::get_piece` ; morceau de tête figé redemandé sur une autre connexion,
   `pieces::hedge_delay`, essai réel du 2026-12-11), réglage caché `media.engineHls` (`Flag::MediaEngineHls`),
   MPEG-TS seul recopié par ffmpeg (`run::looks_like_mpeg_ts`).
+  Destinations documents (SPEC 7.5 bis, Android, restes d'Android étape B, 2026-12-13) :
+  `export` (`DocumentHost` de l'hôte : créer, effacer, taille ; `Documents` de
+  `transfer::Options`, dossier d'attente ; copie d'un seul flux en `post_processing` après
+  `postproc::run`, journal `store::exports`, table `task_exports`, migration 30 ; faux hôte
+  `FolderHost` des tests), `destTree` et `destLabel` de `task.add`, capacité `documents`,
+  `EXPORT_FAILED`.
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un
   miroir, état, refus, échecs) ; `task.addSource`. Répartition dans `transfer::pool` :

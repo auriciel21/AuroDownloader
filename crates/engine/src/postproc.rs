@@ -38,15 +38,16 @@ pub fn pending(conn: &Connection, task_id: &str) -> Result<Option<Command>, Stor
 }
 
 /// Fin du téléchargement d'une tâche, fichier à son nom : terminée, ou en
-/// `post_processing` si sa règle a une commande, que l'exécution lance ensuite
-/// ([`run`]). Rend vrai dans ce second cas.
+/// `post_processing` si sa règle a une commande, ou si elle a une copie à faire vers une
+/// destination document (SPEC §7.5 bis), que l'exécution lance ensuite ([`run`], puis
+/// `export::run`). Rend vrai dans ce second cas.
 pub fn finish(
     conn: &mut Connection,
     task_id: &str,
     final_path: &Path,
     total: u64,
 ) -> Result<bool, StoreError> {
-    if pending(conn, task_id)?.is_none() {
+    if pending(conn, task_id)?.is_none() && !crate::store::exports::pending(conn, task_id)? {
         complete_task(conn, task_id, &final_path.to_string_lossy(), total)?;
         return Ok(false);
     }

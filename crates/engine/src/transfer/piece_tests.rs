@@ -91,6 +91,7 @@ impl Case {
             &[],
             Some(&pieces()),
             Default::default(),
+            None,
         )
         .unwrap();
         Case { conn, task_id, dir }
