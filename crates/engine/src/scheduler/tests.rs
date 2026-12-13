@@ -2599,6 +2599,9 @@ async fn a_completed_file_is_copied_to_another_volume() {
         .unwrap();
     wait_state(&mut events, &id, TaskState::Completed).await;
 
+    // La copie attend ce fichier : elle est encore en cours au retrait refusé.
+    let hold = other.join(crate::moves::HOLD_COPY);
+    std::fs::write(&hold, b"").unwrap();
     let started = engine
         .relocate(&id, Some(dir_text(&other)), None)
         .await
@@ -2613,6 +2616,7 @@ async fn a_completed_file_is_copied_to_another_volume() {
         engine.remove(&id, true).await,
         Err(EngineError::Moving(_))
     ));
+    std::fs::remove_file(&hold).unwrap();
     assert_eq!(wait_relocated(&mut events, &id).await, None);
 
     let t = task(dir.path(), &id);

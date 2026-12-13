@@ -23,6 +23,13 @@ pub const TEMP_SUFFIX: &str = ".auro-move";
 #[cfg(test)]
 pub const SIMULATED_VOLUME: &str = "autre-volume";
 
+/// Tests : tant qu'un fichier de ce nom est dans le dossier de destination, [`copy_across`]
+/// attend avant de copier. Un test garde ainsi la copie en cours le temps de vérifier ce
+/// qui est refusé pendant elle (sans cela, un petit fichier se copiait parfois avant :
+/// CI ARM du 2026-12-13).
+#[cfg(test)]
+pub const HOLD_COPY: &str = ".auro-copie-retenue";
+
 /// Copie temporaire d'un déplacement vers `to`.
 pub fn temp_for(to: &Path) -> PathBuf {
     let mut name = to.as_os_str().to_os_string();
@@ -59,6 +66,12 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<bool> {
 /// de modification d'origine, puis renommée en `to`, qui ne doit pas exister. L'original
 /// reste ; une copie interrompue laisse `temp`, que l'appelant efface.
 pub fn copy_across(from: &Path, temp: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    if let Some(dir) = to.parent() {
+        while dir.join(HOLD_COPY).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
     let modified = std::fs::metadata(from)?.modified()?;
     std::fs::copy(from, temp)?;
     let copy = OpenOptions::new().write(true).open(temp)?;
