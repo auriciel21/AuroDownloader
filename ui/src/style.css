@@ -1030,6 +1030,8 @@ input.token { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monosp
 .guide pre { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--row-line); border-radius: 4px; overflow-x: auto; }
 .guide table { border-collapse: collapse; margin: 6px 0; }
 .guide th, .guide td { border: 1px solid var(--row-line); padding: 3px 8px; text-align: left; vertical-align: top; }
+/* Codes courts des tableaux (19 caractères au plus) : jamais coupés après le « - » d'une exclusion. */
+.guide td code { white-space: nowrap; }
 .guide .guide-url { overflow-wrap: anywhere; }
 .guide h2:focus, .guide h3:focus, .guide h4:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Mises à jour (étape 8b) : rubrique d'Options › Général, notes de la version proposée. */
