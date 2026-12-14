@@ -984,7 +984,11 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   **Version 0.2.3 publiée le 2026-12-12** (étiquette `v0.2.3`, commit 66e16d6 ; HLS par le
   moteur, HTTP/1.1 seulement, sites protégés laissés au navigateur ; `.xpi` signé) : mise à
   jour réussie depuis l'installation 0.2.2 de l'utilisateur, base migrée de 28 à 29
-  (section 6 sexies). Phase 8
+  (section 6 sexies). **Version 0.2.4 publiée le 2026-12-14** (étiquette `v0.2.4`, commit
+  aef257a ; destinations documents sous Android, Android 8 à 10, mises à jour cherchées à chaque
+  lancement ; `.xpi` signé ; travail Android relancé après un `429` de Maven Central) : mise à
+  jour réussie depuis l'installation 0.2.3 de l'utilisateur, base migrée de 29 à 30
+  (section 6 septies). Phase 8
   « Bibliothèque », plan validé par l'utilisateur le 2026-12-03 (SPEC 7.23, F-45 à F-47 ;
   décisions : adresse d'origine gardée entière en base locale, rendue à toute portée ;
   SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué

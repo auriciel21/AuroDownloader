@@ -333,6 +333,33 @@ maintenant » : Options › À propos montre « AuroDownloader 0.2.3, moteur 0.2
 migrée de 28 à 29, copie `auro.db.bak-v28` écrite avant ; journal du moteur : démarrage en
 0.2.3, sans avertissement.
 
+## 6 septies. Version 0.2.4 (2026-12-14)
+
+Destinations documents sous Android (emplacements du sélecteur de stockage, carte SD comprise :
+attente dans le dossier de l'application, copie par le moteur, SPEC 7.5 bis), Android 8 à 10,
+recherche des mises à jour à chaque lancement (commits 5a22539 à 08b0084), version portée par
+le commit aef257a (CI verte, ARM64 et émulateurs Android 8.0, 10, 13 et 14 compris). Avant
+l'étiquette, campagne longue sur ce contenu, sous Windows et sous Linux (WSL) : licences,
+fuzzing de l'interface distante (5 000 cas), bancs d'`aurod`, des copies de sites, des vidéos,
+des torrents et, pour la première fois, de la copie vers un document (150 cycles chacun), banc
+de reprise de 1 000 cycles sur 1 Gio ; tout vert, aucun fichier faux. Étiquette `v0.2.4` avec
+les notes en français et en anglais.
+
+Premier passage du workflow en échec sur le seul travail Android : Maven Central a répondu
+`429 Too Many Requests` à chaque composant de Gradle, avant toute compilation. Le travail
+relancé seul (« Re-run failed jobs ») a réussi, les autres fichiers gardés : 17 fichiers,
+`.xpi` signé par Mozilla sans attente. Publiée avec « Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.2.4, ses quatre paquets
+pointent vers `v0.2.4` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.2.4, signé, contenu égal à `extension/` (`manifest.json` remis en forme seulement).
+
+Mise à jour depuis l'installation 0.2.3 du mainteneur (Windows x64), proposée par la boîte
+« Nouvelle version » : Options › À propos montre « AuroDownloader 0.2.4, moteur 0.2.4 » ; base
+migrée de 29 à 30, copie `auro.db.bak-v29` écrite avant ; journal du moteur : démarrage en
+0.2.4, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
