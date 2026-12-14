@@ -361,6 +361,37 @@ Mise à jour depuis l'installation 0.2.3 du mainteneur (Windows x64), proposée 
 migrée de 29 à 30, copie `auro.db.bak-v29` écrite avant ; journal du moteur : démarrage en
 0.2.4, sans avertissement.
 
+## 6 octies. Version 0.2.5 (2026-12-14)
+
+Sous Android, raison d'un échec montrée sans rechargement et document copié relu par SHA-256
+sur le stockage de l'appareil (copie relue différente : document effacé, échec relançable) ;
+nouvel essai de Gradle à la publication sur une erreur de téléchargement (commits 81d45f6 et
+e0ccc2f), version portée par le commit 28e1741 (CI verte, ARM64 et émulateurs Android
+compris). Seuls la copie vers un document et Android ont changé depuis la 0.2.4 : pas de
+campagne longue, mais le banc de la copie vers un document (150 cycles) vert sous Windows et
+sous Linux (WSL), avec les tests et `clippy`. Un échec du banc court des
+torrents sur la machine ARM64 de la CI (module inchangé, graine rejouée sans échec en local)
+est passé au second essai. Étiquette `v0.2.5` avec les notes en français et en anglais.
+
+Premier passage du workflow en échec à l'étape du brouillon : GitHub a répondu `408 Upload
+body timed out` pendant l'envoi du `.deb` ARM64. Le brouillon incomplet effacé (étiquette
+gardée), le travail relancé seul (« Re-run failed jobs ») a réussi : 17 fichiers, `.xpi`
+signé par Mozilla. Publiée avec « Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.2.5, ses quatre paquets
+pointent vers `v0.2.5` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.2.5, signé, contenu égal à `extension/` (`manifest.json` remis en forme seulement) ;
+APK égal à son empreinte.
+
+APK publié installé sur la tablette (Android 15) : copie vers un dossier de la carte SD relue
+avant l'effacement du fichier en attente, empreinte juste après démontage et remontage de la
+carte ; carte démontée : raison de l'échec (« création du document impossible ») affichée
+aussitôt, « Relancer » recopie sans retélécharger, empreinte juste. Mise à jour depuis
+l'installation 0.2.4 du mainteneur (Windows x64), proposée par la boîte « Nouvelle version » :
+Options › À propos montre « AuroDownloader 0.2.5, moteur 0.2.5 » ; aucune migration (base en
+version 30) ; journal du moteur : démarrage en 0.2.5, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle

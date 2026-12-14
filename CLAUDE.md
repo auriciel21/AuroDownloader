@@ -989,7 +989,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   aef257a ; destinations documents sous Android, Android 8 à 10, mises à jour cherchées à chaque
   lancement ; `.xpi` signé ; travail Android relancé après un `429` de Maven Central) : mise à
   jour réussie depuis l'installation 0.2.3 de l'utilisateur, base migrée de 29 à 30
-  (section 6 septies). Phase 8
+  (section 6 septies). **Version 0.2.5 publiée le 2026-12-14** (étiquette `v0.2.5`, commit
+  28e1741 ; raison d'un échec Android montrée sans rechargement, document copié relu par
+  SHA-256 ; `.xpi` signé ; brouillon refait après un `408` de GitHub à l'envoi) : mise à jour
+  réussie depuis l'installation 0.2.4 de l'utilisateur, sans migration (section 6 octies). Phase 8
   « Bibliothèque », plan validé par l'utilisateur le 2026-12-03 (SPEC 7.23, F-45 à F-47 ;
   décisions : adresse d'origine gardée entière en base locale, rendue à toute portée ;
   SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué
