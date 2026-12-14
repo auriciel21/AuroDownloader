@@ -923,6 +923,28 @@ impl Checker {
         let conn = store::open(&self.db).unwrap();
         let broken = segments::find_coverage_errors(&conn).unwrap();
         assert!(broken.is_empty(), "règle 2 : {broken:?}");
+        // Durée active (SPEC §7.23, « Statistiques ») : une période ouverte seulement à
+        // l'état `active`, jamais une durée négative, et celle de la bibliothèque est celle de
+        // la tâche terminée.
+        let bad_periods: Vec<String> = conn
+            .prepare(
+                "SELECT id || ' ' || state FROM tasks
+                 WHERE (state = 'active') != (active_since IS NOT NULL)
+                    OR active_ms < 0
+                    OR (state = 'completed' AND parent_id IS NULL AND NOT EXISTS (
+                          SELECT 1 FROM history h
+                           WHERE h.task_id = tasks.id AND h.active_ms IS tasks.active_ms))",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            bad_periods.is_empty(),
+            "durée active : {bad_periods:?} ; {}",
+            explain()
+        );
 
         for task in tasks::list_tasks(&conn).unwrap() {
             let segs = segments::load_segments(&conn, &task.id).unwrap();

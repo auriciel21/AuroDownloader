@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-stats 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-stats \- Statistiques de la bibliothèque : fichiers terminés et volume par mois, par type et par site, vitesse moyenne ; sur les entrées que garde la recherche (même syntaxe qu\*(Aqauro history), toute la bibliothèque sans recherche
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro stats\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-json\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fIRECHERCHE\fR] 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Statistiques de la bibliothèque : fichiers terminés et volume par mois, par type et par site, vitesse moyenne ; sur les entrées que garde la recherche (même syntaxe qu\*(Aqauro history), toute la bibliothèque sans recherche
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-json\fR
+La réponse du moteur en JSON, telle quelle
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+[\fIRECHERCHE\fR]
+Recherche, comme celle d\*(Aqauro history (entre guillemets pour une exclusion, une phrase ou une taille)

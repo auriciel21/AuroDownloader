@@ -130,6 +130,15 @@ SHA-256.
   détails. Rien n'est jamais effacé ni fusionné sans vous.
 - **Tags, séparés par des virgules** et **Note**, puis « Enregistrer les tags et la note » :
   la recherche les trouve.
+- **Statistiques…** : par-dessus la bibliothèque, les fichiers terminés que gardent sa
+  recherche et ses filtres (toute la bibliothèque sans recherche) : le total, puis trois
+  tableaux, **Par mois** (les 12 derniers mois qui en ont, puis « Avant »), **Par type** et
+  **Par site** (les 10 plus gros, puis « Autres sites » et « Sans site », pour les torrents),
+  avec le nombre de fichiers, le volume et la **Vitesse moyenne** : le volume divisé par le
+  temps passé à télécharger vraiment (ni l'attente dans la file, ni les pauses, ni la
+  vérification). Cette vitesse n'est connue que pour les fichiers terminés depuis l'arrivée
+  des statistiques, sans arrêt brutal de l'ordinateur pendant le téléchargement, et jamais
+  pour une copie de site ; sinon « — ».
 - **Exporter en CSV…** : la liste filtrée, à ouvrir dans un tableur.
 - **Effacer l'historique…** : après confirmation (« Effacer »), la bibliothèque est vidée ;
   les fichiers restent sur le disque.

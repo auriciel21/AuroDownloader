@@ -85,6 +85,8 @@
     {"method": "history.update", "params": {"historyId": "${entry}", "note": null}},
     {"method": "history.list", "params": {"limit": 500, "types": ["documents", "video"], "host": "exemple.org", "minSize": 1048576, "maxSize": 10485760, "after": 1764543600000, "states": ["completed"]}},
     {"method": "history.list", "params": {"limit": 500, "duplicates": true}},
+    {"method": "history.stats", "params": {}},
+    {"method": "history.stats", "params": {"search": "site:exemple.org depuis:1a"}},
     {"method": "history.locate", "params": {"historyId": "${entry}", "path": "${dir}"}, "expect": ["INVALID_PARAMS"]},
     {"method": "history.clear", "params": {}},
     {"method": "login.list", "params": {}},

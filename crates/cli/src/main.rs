@@ -477,6 +477,18 @@ enum Command {
         #[arg(long, conflicts_with = "query")]
         clear: bool,
     },
+    /// Statistiques de la bibliothèque : fichiers terminés et volume par mois, par type et
+    /// par site, vitesse moyenne ; sur les entrées que garde la recherche (même syntaxe
+    /// qu'auro history), toute la bibliothèque sans recherche
+    Stats {
+        /// Recherche, comme celle d'auro history (entre guillemets pour une exclusion, une
+        /// phrase ou une taille)
+        #[arg(value_name = "RECHERCHE")]
+        query: Vec<String>,
+        /// La réponse du moteur en JSON, telle quelle
+        #[arg(long)]
+        json: bool,
+    },
     /// Proxy des connexions HTTP(S) : celui du système (par défaut), aucun, ou un proxy
     /// choisi ; sans argument, l'affiche
     Proxy {
@@ -1656,6 +1668,9 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                         remote::history(&mut rpc, &filters, csv).await
                     }
                 },
+                Command::Stats { query, json } => {
+                    remote::stats(&mut rpc, search_text(&query), json).await
+                }
                 Command::Diagnostic { save } => remote::diagnostic(&mut rpc, save.as_deref()).await,
                 Command::Rules { action } => match action.unwrap_or(RulesAction::Show) {
                     RulesAction::Show => remote::rules_show(&mut rpc).await,

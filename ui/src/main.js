@@ -4116,7 +4116,7 @@ function renderHistory() {
     ? t("Aucune entrée")
     : historyNext ? t("{0} entrées affichées, d'autres suivent", n) : t("{0} entrée(s)", n);
   $("h-more").hidden = !historyNext;
-  for (const id of ["h-more", "h-export", "h-clear"]) $(id).disabled = !connected;
+  for (const id of ["h-more", "h-export", "h-clear", "h-stats"]) $(id).disabled = !connected;
   $("h-export").disabled ||= n === 0;
   renderHistoryDetails();
 }
@@ -4297,6 +4297,82 @@ async function historyAction(action) {
 
 /// Toutes les entrées de la recherche en cours, en CSV, dans un fichier choisi par
 /// l'utilisateur.
+/// Statistiques (phase 9, SPEC §7.23) : par-dessus la bibliothèque, sur sa recherche et ses
+/// filtres (`history.stats`) ; le focus revient au bouton à la fermeture (boîte native).
+let statsSeq = 0;
+
+async function openStats() {
+  const dialog = $("stats-dialog");
+  if (!connected || dialog.open) return;
+  const params = historyParams();
+  const seq = ++statsSeq;
+  $("st-scope").textContent = Object.keys(params).length === 0
+    ? t("Toute la bibliothèque, fichiers terminés seulement.")
+    : t("Selon la recherche et les filtres de la bibliothèque, fichiers terminés seulement.");
+  $("st-total").textContent = t("Calcul…");
+  for (const id of ["st-months", "st-types", "st-sites"]) {
+    $(id).tBodies[0].replaceChildren();
+    $(id).closest("section").hidden = false;
+  }
+  dialog.returnValue = "";
+  dialog.showModal();
+  // Le contenu défile au clavier ; le total est annoncé par sa zone d'état à l'arrivée.
+  const content = $("st-content");
+  content.scrollTop = 0;
+  content.focus();
+  try {
+    const stats = await host.call("history.stats", params);
+    if (seq !== statsSeq || !dialog.open) return;
+    renderStats(stats);
+  } catch (e) {
+    if (seq !== statsSeq || !dialog.open) return;
+    $("st-total").textContent = refused(e);
+  }
+}
+
+/// Mois « AAAA-MM » écrit dans la langue de la page (« décembre 2026 »).
+function monthText(month) {
+  const [year, number] = month.split("-").map(Number);
+  return new Intl.DateTimeFormat(lang, { month: "long", year: "numeric" }).format(new Date(year, number - 1, 1));
+}
+
+function renderStats(stats) {
+  const total = stats.total;
+  const speed = (g) => (g.bytesPerSecond == null ? "—" : rate(g.bytesPerSecond));
+  if (total.count === 0) {
+    $("st-total").textContent = t("Aucun fichier terminé ne correspond.");
+    for (const id of ["st-months", "st-types", "st-sites"]) $(id).closest("section").hidden = true;
+    return;
+  }
+  $("st-total").textContent = t("{0} fichier(s), {1}, vitesse moyenne {2}",
+    total.count, bytes(total.bytes, lang, t), speed(total));
+  const fill = (id, rows, label, withSpeed) => {
+    const most = Math.max(1, ...rows.map((g) => g.bytes));
+    $(id).tBodies[0].replaceChildren(...rows.map((g) => {
+      const row = document.createElement("tr");
+      const cell = (className, ...content) => {
+        const td = document.createElement("td");
+        td.className = className;
+        td.append(...content);
+        row.append(td);
+      };
+      cell("label", label(g));
+      cell("num", String(g.count));
+      // Barre décorative : le volume est écrit à côté.
+      const bar = document.createElement("span");
+      bar.className = "bar";
+      bar.setAttribute("aria-hidden", "true");
+      bar.style.width = `${Math.round((g.bytes / most) * 100)}%`;
+      cell("num volume", bytes(g.bytes, lang, t), bar);
+      if (withSpeed) cell("num", speed(g));
+      return row;
+    }));
+  };
+  fill("st-months", stats.months, (m) => (m.month ? monthText(m.month) : t("Avant")), true);
+  fill("st-types", stats.types, (g) => t(CATEGORY_LABELS[g.type] ?? "Autres"), false);
+  fill("st-sites", stats.sites, (g) => g.host ?? (g.other ? t("Autres sites") : t("Sans site")), true);
+}
+
 async function exportHistory() {
   const filters = historyParams();
   const items = [];
@@ -5704,6 +5780,7 @@ function wire() {
   }
   $("h-more").addEventListener("click", () => loadHistory(false));
   $("h-export").addEventListener("click", exportHistory);
+  $("h-stats").addEventListener("click", openStats);
   $("h-clear").addEventListener("click", openClearHistory);
   $("history-clear-dialog").addEventListener("close", closeClearHistory);
   $("history-dialog").addEventListener("close", () => {

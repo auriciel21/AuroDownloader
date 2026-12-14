@@ -1824,6 +1824,111 @@ fn local_midnight(clock: &rusqlite::Connection, date: &str) -> Result<i64> {
     ms.ok_or_else(|| anyhow::anyhow!("--since : date AAAA-MM-JJ attendue ({date})"))
 }
 
+/// `auro stats` (phase 9, SPEC §7.23, « Statistiques ») : entrées terminées de la
+/// bibliothèque que garde la recherche, par mois, par type et par site ; `json` : la réponse
+/// du moteur telle quelle.
+pub async fn stats(rpc: &mut Rpc, search: Option<String>, json: bool) -> Result<()> {
+    let mut params = json!({});
+    if let Some(text) = search {
+        params["search"] = json!(text);
+    }
+    let reply = rpc.call("history.stats", params).await?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&reply)?);
+    } else {
+        print!("{}", stats_text(&reply));
+    }
+    Ok(())
+}
+
+/// Les tableaux de `auro stats` : total, puis par mois, par type et par site ; colonnes
+/// alignées, vitesse « — » quand elle est inconnue.
+fn stats_text(reply: &Value) -> String {
+    let speed = |g: &Value| match g["bytesPerSecond"].as_u64() {
+        Some(bps) => format!("{}/s", size(bps)),
+        None => "—".to_owned(),
+    };
+    let count = |g: &Value| g["count"].as_u64().unwrap_or(0);
+    let bytes = |g: &Value| size(g["bytes"].as_u64().unwrap_or(0));
+    let total = &reply["total"];
+    if count(total) == 0 {
+        return "Aucun fichier terminé ne correspond.\n".to_owned();
+    }
+    let mut out = format!(
+        "Total : {} fichier(s), {}, vitesse moyenne {}\n",
+        count(total),
+        bytes(total),
+        speed(total)
+    );
+    let mut table = |title: &str, rows: Vec<(String, &Value)>, with_speed: bool| {
+        let width = rows
+            .iter()
+            .map(|(label, _)| label.chars().count())
+            .max()
+            .unwrap_or(0);
+        out.push_str(&format!("\n{title}\n"));
+        for (label, g) in rows {
+            let pad = " ".repeat(width - label.chars().count());
+            let mut line = format!("  {label}{pad}  {:>6}  {:>10}", count(g), bytes(g));
+            if with_speed {
+                line.push_str(&format!("  {:>12}", speed(g)));
+            }
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+    };
+    let list = |key: &str| reply[key].as_array().cloned().unwrap_or_default();
+    let months = list("months");
+    table(
+        "Par mois (fichiers, volume, vitesse)",
+        months
+            .iter()
+            .map(|m| {
+                let label = m["month"].as_str().unwrap_or("avant").to_owned();
+                (label, m)
+            })
+            .collect(),
+        true,
+    );
+    let types = list("types");
+    table(
+        "Par type (fichiers, volume)",
+        types
+            .iter()
+            .map(|t| {
+                let label = match t["type"].as_str().unwrap_or_default() {
+                    "video" => "vidéo",
+                    "music" => "musique",
+                    "documents" => "documents",
+                    "compressed" => "archives",
+                    "images" => "images",
+                    "programs" => "programmes",
+                    _ => "autres",
+                };
+                (label.to_owned(), t)
+            })
+            .collect(),
+        false,
+    );
+    let sites = list("sites");
+    table(
+        "Par site (fichiers, volume, vitesse)",
+        sites
+            .iter()
+            .map(|s| {
+                let label = match (s["host"].as_str(), s["other"].as_bool()) {
+                    (Some(host), _) => host.to_owned(),
+                    (None, Some(true)) => "autres sites".to_owned(),
+                    (None, _) => "sans site".to_owned(),
+                };
+                (label, s)
+            })
+            .collect(),
+        true,
+    );
+    out
+}
+
 pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Result<()> {
     // L'heure locale, d'après SQLite (modificateur `localtime`), comme le moteur.
     let clock = rusqlite::Connection::open_in_memory()?;
@@ -3047,6 +3152,50 @@ pub async fn plugin_add(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `auro stats` : total, mois (« avant »), types en français, « autres sites » et
+    /// « sans site », vitesse inconnue en « — » ; rien qui corresponde.
+    #[test]
+    fn statistics_are_printed_as_aligned_tables() {
+        let reply = json!({
+            "total": {"count": 3, "bytes": 3072, "bytesPerSecond": 1024},
+            "months": [
+                {"month": "2026-12", "count": 2, "bytes": 2048, "bytesPerSecond": 1024},
+                {"month": null, "count": 1, "bytes": 1024, "bytesPerSecond": null}
+            ],
+            "types": [{"type": "compressed", "count": 3, "bytes": 3072}],
+            "sites": [
+                {"host": "deb.debian.org", "count": 1, "bytes": 1024, "bytesPerSecond": 1024},
+                {"host": null, "other": true, "count": 1, "bytes": 1024, "bytesPerSecond": null},
+                {"host": null, "count": 1, "bytes": 1024, "bytesPerSecond": null}
+            ]
+        });
+        let text = stats_text(&reply);
+        assert!(text.starts_with("Total : 3 fichier(s), 3.0 Kio, vitesse moyenne 1.0 Kio/s\n"));
+        assert!(
+            text.contains("\n  2026-12       2     2.0 Kio     1.0 Kio/s\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  avant         1     1.0 Kio             —\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  archives       3     3.0 Kio\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  autres sites         1     1.0 Kio             —\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  sans site            1     1.0 Kio             —\n"),
+            "{text}"
+        );
+        let none = json!({"total": {"count": 0, "bytes": 0, "bytesPerSecond": null},
+                          "months": [], "types": [], "sites": []});
+        assert_eq!(stats_text(&none), "Aucun fichier terminé ne correspond.\n");
+    }
 
     fn crawl() -> crate::links::Crawl {
         crate::links::Crawl {

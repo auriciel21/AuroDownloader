@@ -247,6 +247,14 @@ Colonnes :
   du champ vide, la syntaxe est décrite dans le guide. Le texte d'exemple (`placeholder`)
   garde la couleur du moteur de rendu, comme l'ancien « Rechercher (Ctrl+F) ». Contrôlée par axe et les tests de la page vivante ;
   pas encore essayée avec un lecteur d'écran réel.
+- **Statistiques (phase 9, étape 2, 2026-12-14).** Boîte ouverte par-dessus la bibliothèque par
+  « Statistiques… » ; le focus va sur son contenu (zone nommée « Contenu des statistiques »,
+  qui défile au clavier) et revient au bouton à la fermeture. Le total est dans une zone
+  d'état créée d'avance dans la boîte (« Calcul… », puis le total ou « Aucun fichier terminé
+  ne correspond. »). Trois tableaux titrés (`h3`, `aria-labelledby`), en-têtes de colonnes
+  (`th scope="col"`) ; la barre de chaque volume est décorative (`aria-hidden`), le volume
+  est écrit ; une vitesse inconnue s'écrit « — ». Contrôlée par axe et les tests de la page
+  vivante ; pas encore essayée avec un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

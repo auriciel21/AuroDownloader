@@ -532,9 +532,61 @@
       </section>
       <div class="buttons">
         <span class="row">
+          <button type="button" id="h-stats" data-i18n="Statistiques…">Statistiques…</button>
           <button type="button" id="h-export" data-i18n="Exporter en CSV…">Exporter en CSV…</button>
           <button type="button" id="h-clear" data-needs="control" class="danger" data-i18n="Effacer l'historique…">Effacer l'historique…</button>
         </span>
+        <button value="close" data-i18n="Fermer">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Statistiques (phase 9, SPEC §7.23) : ouverte par-dessus la bibliothèque, sur sa
+       recherche et ses filtres ; barres décoratives, les nombres sont écrits. -->
+  <dialog id="stats-dialog" class="wide" aria-labelledby="stats-title">
+    <form method="dialog">
+      <h2 id="stats-title" data-i18n="Statistiques">Statistiques</h2>
+      <p id="st-scope" class="note flush"></p>
+      <p id="st-total" role="status"></p>
+      <div id="st-content" class="stats" role="region" tabindex="0"
+        data-i18n-label="Contenu des statistiques" aria-label="Contenu des statistiques">
+        <section aria-labelledby="st-months-title">
+          <h3 id="st-months-title" data-i18n="Par mois">Par mois</h3>
+          <table id="st-months" aria-labelledby="st-months-title">
+            <thead><tr>
+              <th scope="col" data-i18n="Mois">Mois</th>
+              <th scope="col" class="num" data-i18n="Fichiers">Fichiers</th>
+              <th scope="col" data-i18n="Volume">Volume</th>
+              <th scope="col" class="num" data-i18n="Vitesse moyenne">Vitesse moyenne</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+        <section aria-labelledby="st-types-title">
+          <h3 id="st-types-title" data-i18n="Par type">Par type</h3>
+          <table id="st-types" aria-labelledby="st-types-title">
+            <thead><tr>
+              <th scope="col" data-i18n="Type">Type</th>
+              <th scope="col" class="num" data-i18n="Fichiers">Fichiers</th>
+              <th scope="col" data-i18n="Volume">Volume</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+        <section aria-labelledby="st-sites-title">
+          <h3 id="st-sites-title" data-i18n="Par site">Par site</h3>
+          <table id="st-sites" aria-labelledby="st-sites-title">
+            <thead><tr>
+              <th scope="col" data-i18n="Site">Site</th>
+              <th scope="col" class="num" data-i18n="Fichiers">Fichiers</th>
+              <th scope="col" data-i18n="Volume">Volume</th>
+              <th scope="col" class="num" data-i18n="Vitesse moyenne">Vitesse moyenne</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+      </div>
+      <div class="buttons end">
         <button value="close" data-i18n="Fermer">Fermer</button>
       </div>
     </form>

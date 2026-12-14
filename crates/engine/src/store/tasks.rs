@@ -1074,6 +1074,14 @@ pub(super) fn change_state_in(
            retry_count = CASE ?2 WHEN 'retry_wait' THEN retry_count + 1 ELSE retry_count END,
            started_at = CASE ?2 WHEN 'active' THEN COALESCE(started_at, ?7) ELSE started_at END,
            finished_at = CASE WHEN ?2 IN ('failed', 'cancelled') THEN ?7 ELSE NULL END,
+           -- Durée active (SPEC §7.23, « Statistiques ») : la période se ferme en quittant
+           -- `active`, s'ouvre en y entrant (les deux lisent l'état d'avant).
+           active_ms = CASE WHEN state = 'active' AND ?2 != 'active'
+                            THEN active_ms + MAX(0, ?7 - COALESCE(active_since, ?7))
+                            ELSE active_ms END,
+           active_since = CASE WHEN ?2 != 'active' THEN NULL
+                               WHEN state = 'active' THEN active_since
+                               ELSE ?7 END,
            updated_at = ?7
          WHERE id = ?1",
         params![
@@ -1172,6 +1180,14 @@ pub(crate) fn complete_task_in(
     ));
     let total = super::to_i64(total_bytes, "taille")?;
     let now = now_ms();
+    // Fin directe depuis `active` (sans empreinte à contrôler) : sa dernière période se
+    // ferme avant d'entrer dans la bibliothèque (SPEC §7.23, « Statistiques »).
+    tx.execute(
+        "UPDATE tasks SET active_ms = active_ms + MAX(0, ?2 - COALESCE(active_since, ?2)),
+                          active_since = NULL
+         WHERE id = ?1 AND state = 'active'",
+        params![task_id, now],
+    )?;
 
     // Mode « sans historique » (SPEC §8.2 et 7.23) : rien n'entre dans la bibliothèque.
     if super::settings::flag(tx, super::settings::Flag::HistoryEnabled)? {
@@ -1180,13 +1196,13 @@ pub(crate) fn complete_task_in(
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
                                   source_host, final_state, sha256, finished_at, url, page_url,
-                                  kind)
+                                  kind, active_ms)
              SELECT ?2, id, display_name, ?3, ?4, ?5, 'completed',
                     -- SHA-256 du fichier, calculée à la fin (SPEC §7.23) ; sinon celle
                     -- vérifiée (F-11), d'une tâche finie avant le calcul.
                     COALESCE(sha256,
                              CASE WHEN checksum_algo = 'sha256' THEN checksum_value END),
-                    ?6, ?7, ?8, kind
+                    ?6, ?7, ?8, kind, active_ms
              FROM tasks WHERE id = ?1
                -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
                AND parent_id IS NULL",
@@ -1196,7 +1212,7 @@ pub(crate) fn complete_task_in(
     tx.execute(
         "UPDATE tasks SET state = 'completed', total_bytes = ?2, done_bytes = ?2,
            pause_reason = NULL, error_code = NULL, error_detail = NULL, next_retry_at = NULL,
-           retry_count = 0, finished_at = ?3, updated_at = ?3
+           retry_count = 0, finished_at = ?3, updated_at = ?3, active_since = NULL
          WHERE id = ?1",
         params![task_id, total, now],
     )?;
@@ -1284,6 +1300,8 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
            -- Retéléchargement demandé : jamais arrêté devant le fichier qu'il remplace, ni
            -- devant sa propre entrée de la bibliothèque (F-46, audit B1).
            check_duplicate = 0, duplicate_of = NULL,
+           -- Un nouveau téléchargement : sa durée active repart de zéro (SPEC §7.23).
+           active_ms = 0, active_since = NULL,
            updated_at = ?2
          WHERE id = ?1",
         params![task_id, now_ms()],
@@ -1353,9 +1371,9 @@ pub fn remove_task(conn: &mut Connection, task_id: &str) -> Result<(), StoreErro
         let (url, page) = super::history::origin(&tx, task_id)?;
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes, source_host,
-                                  final_state, finished_at, url, page_url, kind)
+                                  final_state, finished_at, url, page_url, kind, active_ms)
              SELECT ?2, id, display_name, NULL, total_bytes, ?3, state,
-                    COALESCE(finished_at, ?4), ?5, ?6, kind
+                    COALESCE(finished_at, ?4), ?5, ?6, kind, active_ms
              FROM tasks WHERE id = ?1",
             params![task_id, new_id(), host, now_ms(), url, page],
         )?;
@@ -1394,6 +1412,17 @@ pub struct Candidate {
     pub state: TaskState,
     /// Torrent ou HTTP : un torrent attend son interface réseau (SPEC §7.16).
     pub kind: TaskKind,
+}
+
+/// Démarrage du moteur (SPEC §7.23, « Statistiques ») : une tâche encore `active` a été
+/// interrompue par un arrêt brutal (un arrêt propre la remet en file). La fin de sa période
+/// est perdue : sa durée active devient inconnue, jamais inventée, et une nouvelle période
+/// s'ouvre pour la reprise. Rend le nombre de tâches concernées.
+pub fn forget_interrupted_activity(conn: &Connection, now: i64) -> Result<usize, StoreError> {
+    Ok(conn.execute(
+        "UPDATE tasks SET active_ms = NULL, active_since = ?1 WHERE state = 'active'",
+        [now],
+    )?)
 }
 
 /// Réseau revenu (SPEC §7.15) : les tâches qui attendent un nouvel essai après une erreur de
@@ -1869,6 +1898,100 @@ mod tests {
             (path.as_str(), host.as_str(), state.as_str()),
             ("/dl/f.iso", "exemple.org", "completed")
         );
+    }
+
+    /// Durée active (SPEC §7.23, « Statistiques ») : seules les périodes `active` comptent
+    /// (ni la vérification ni la pause), la fin directe ferme la dernière, la bibliothèque la
+    /// reçoit, un retéléchargement repart de zéro, un arrêt brutal la rend inconnue.
+    #[test]
+    fn active_time_counts_only_the_active_periods() {
+        let mut conn = open_in_memory().unwrap();
+        let (id, _) = new_http_task(&mut conn);
+        let times = |conn: &Connection| -> (Option<i64>, Option<i64>) {
+            conn.query_row(
+                "SELECT active_ms, active_since FROM tasks WHERE id = ?1",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        // Recule le début de la période en cours de `ms`.
+        let elapse = |conn: &Connection, ms: i64| {
+            conn.execute(
+                "UPDATE tasks SET active_since = active_since - ?2 WHERE id = ?1",
+                params![&id, ms],
+            )
+            .unwrap();
+        };
+        let within = |got: Option<i64>, ms: i64| {
+            let got = got.expect("durée connue");
+            assert!((ms..ms + 60_000).contains(&got), "{got} pour {ms}");
+        };
+        let pause = Change {
+            pause_reason: Some(PauseReason::User),
+            ..Change::to(TaskState::Paused)
+        };
+        assert_eq!(times(&conn), (Some(0), None));
+
+        change_state(&mut conn, &id, &Change::to(TaskState::Active)).unwrap();
+        assert!(matches!(times(&conn), (Some(0), Some(_))));
+        elapse(&conn, 5_000);
+        change_state(&mut conn, &id, &pause).unwrap();
+        let (ms, since) = times(&conn);
+        within(ms, 5_000);
+        assert_eq!(since, None);
+        let paused = ms.unwrap();
+
+        // La pause ne compte pas ; la vérification non plus.
+        change_state(&mut conn, &id, &Change::to(TaskState::Queued)).unwrap();
+        change_state(&mut conn, &id, &Change::to(TaskState::Active)).unwrap();
+        elapse(&conn, 3_000);
+        change_state(&mut conn, &id, &Change::to(TaskState::Verifying)).unwrap();
+        let (ms, since) = times(&conn);
+        within(ms, paused + 3_000);
+        assert_eq!(since, None);
+        complete_task(&mut conn, &id, "/dl/f.iso", 100).unwrap();
+        let recorded: Option<i64> = conn
+            .query_row(
+                "SELECT active_ms FROM history WHERE task_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded, ms);
+
+        // Retéléchargement : de zéro ; fin directe depuis `active` : période fermée avant
+        // l'entrée de la bibliothèque.
+        restart_task(&mut conn, &id).unwrap();
+        assert_eq!(times(&conn), (Some(0), None));
+        change_state(&mut conn, &id, &Change::to(TaskState::Active)).unwrap();
+        elapse(&conn, 2_000);
+        complete_task(&mut conn, &id, "/dl/f.iso", 100).unwrap();
+        let (ms, since) = times(&conn);
+        within(ms, 2_000);
+        assert_eq!(since, None);
+        let latest: Option<i64> = conn
+            .query_row(
+                "SELECT active_ms FROM history WHERE task_id = ?1
+                 ORDER BY finished_at DESC, rowid DESC LIMIT 1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(latest, ms);
+
+        // Arrêt brutal pendant `active` : durée inconnue, qui le reste.
+        let (other, _) = new_http_task(&mut conn);
+        change_state(&mut conn, &other, &Change::to(TaskState::Active)).unwrap();
+        assert_eq!(forget_interrupted_activity(&conn, now_ms()).unwrap(), 1);
+        change_state(&mut conn, &other, &pause).unwrap();
+        let ms: Option<i64> = conn
+            .query_row("SELECT active_ms FROM tasks WHERE id = ?1", [&other], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(ms, None);
+        assert_eq!(forget_interrupted_activity(&conn, now_ms()).unwrap(), 0);
     }
 
     /// Bibliothèque (SPEC §7.23) : l'adresse entière et la page source entrent avec la fin ;

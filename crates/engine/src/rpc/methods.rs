@@ -340,6 +340,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(task_json(&task))
         }
         "history.list" => history_list(ctx, &p).await,
+        "history.stats" => history_stats(ctx, &p).await,
         // Bibliothèque (SPEC §7.23, depuis le 2026-12-03) : fichier déplacé hors de
         // l'application, retrouvé ; accepté seulement si c'est le même (empreinte, sinon
         // taille). Canal local seulement : le chemin est celui de cette machine.
@@ -2353,6 +2354,62 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     if limit == Some(0) {
         return Err(RpcError::invalid_params("limit : au moins 1"));
     }
+    let filter = HistoryFilter {
+        cursor,
+        limit,
+        ..history_filter(p)?
+    };
+    let rows = ctx.engine.history(filter).await?;
+    let next = match (limit, rows.last()) {
+        (Some(l), Some(last)) if rows.len() == l as usize => Some(
+            Cursor {
+                finished_at: last.finished_at,
+                id: last.id.clone(),
+            }
+            .text(),
+        ),
+        _ => None,
+    };
+    Ok(json!({
+        "items": rows.iter().map(history_json).collect::<Vec<_>>(),
+        "nextCursor": next,
+    }))
+}
+
+/// `history.stats` (phase 9, SPEC §7.23, « Statistiques ») : les filtres de `history.list`,
+/// sans pages ; entrées terminées par mois, par type et par site.
+async fn history_stats(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
+    let stats = ctx.engine.history_stats(history_filter(p)?).await?;
+    let group = |g: &history::StatsGroup, speed: bool| {
+        let mut v = json!({"count": g.count, "bytes": g.bytes});
+        if speed {
+            v["bytesPerSecond"] = json!(g.bytes_per_second());
+        }
+        v
+    };
+    let with = |mut v: Value, key: &str, value: Value| {
+        v[key] = value;
+        v
+    };
+    Ok(json!({
+        "total": group(&stats.total, true),
+        "months": stats.months.iter()
+            .map(|m| with(group(&m.group, true), "month", json!(m.month)))
+            .collect::<Vec<_>>(),
+        "types": stats.types.iter()
+            .map(|t| with(group(&t.group, false), "type", json!(t.category)))
+            .collect::<Vec<_>>(),
+        "sites": stats.sites.iter()
+            .map(|s| {
+                let v = with(group(&s.group, true), "host", json!(s.host));
+                if s.other { with(v, "other", json!(true)) } else { v }
+            })
+            .collect::<Vec<_>>(),
+    }))
+}
+
+/// Filtres communs de `history.list` et `history.stats`, sans curseur ni limite.
+fn history_filter(p: &Params) -> Result<HistoryFilter, RpcError> {
     let types = p.strings("types")?.unwrap_or_default();
     if let Some(bad) = types
         .iter()
@@ -2371,7 +2428,7 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             "states : état inconnu {bad:?}"
         )));
     }
-    let filter = HistoryFilter {
+    Ok(HistoryFilter {
         query: p.str("query")?,
         search: p.str("search")?,
         tag: p.str("tag")?,
@@ -2384,24 +2441,9 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         duplicates: p.bool("duplicates")?,
         sha256: p.str("sha256")?,
         before: p.i64("before")?,
-        cursor,
-        limit,
-    };
-    let rows = ctx.engine.history(filter).await?;
-    let next = match (limit, rows.last()) {
-        (Some(l), Some(last)) if rows.len() == l as usize => Some(
-            Cursor {
-                finished_at: last.finished_at,
-                id: last.id.clone(),
-            }
-            .text(),
-        ),
-        _ => None,
-    };
-    Ok(json!({
-        "items": rows.iter().map(history_json).collect::<Vec<_>>(),
-        "nextCursor": next,
-    }))
+        cursor: None,
+        limit: None,
+    })
 }
 
 fn history_json(h: &HistoryRow) -> Value {

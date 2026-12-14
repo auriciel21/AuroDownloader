@@ -116,6 +116,12 @@ téléchargement.
   (`site:` dans la liste) ; page : `parseSearch`, `matchesSearch`, `searchPhrase`, exemple dans
   les champs, boutons « ? » `ls-help` et `h-help` vers la rubrique du guide (`GUIDE_SEARCH`) ;
   CLI : `auro history <recherche>…` (arguments joints).
+  Statistiques (phase 9, étape 9.2, SPEC §7.23, 2026-12-14) : durée active (migration 31 :
+  `tasks.active_ms`, `active_since`, `history.active_ms` ; comptée par `change_state_in`,
+  `complete_task_in`, remise à zéro par `restart_task` et `begin_update`, inconnue après un
+  arrêt brutal : `store::tasks::forget_interrupted_activity` au démarrage), `store::history::stats`
+  (filtres communs `filter_sql`), méthode `history.stats` ; CLI `auro stats` ; page : bouton
+  `h-stats` et boîte `stats-dialog` (`openStats`, `renderStats`).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -569,6 +575,7 @@ cargo run -p auro-cli -- history [texte] [--tag T] [--csv] ; history --clear
 cargo run -p auro-cli -- history edit <id> --tags a,b --note "…" ; config history.keepDays 365
 cargo run -p auro-cli -- history --type documents --site exemple.org --min-size 1M --since 2026-01-01 ; history locate <id> <fichier>
 cargo run -p auro-cli -- history 'site:debian.org ext:iso >1G depuis:30j -brouillon "mot à mot"'   # recherche à syntaxe
+cargo run -p auro-cli -- stats ; stats 'site:debian.org depuis:1a' --json   # statistiques de la bibliothèque
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système

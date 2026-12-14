@@ -121,6 +121,14 @@ address, the page where the link was found, its location and its SHA-256 checksu
   Nothing is ever deleted or merged without you.
 - **Tags, separated by commas** and **Note**, then "Save the tags and note": the search finds
   them.
+- **Statistics…**: over the library, the finished files kept by its search and filters (the
+  whole library without a search): the total, then three tables, **By month** (the last 12
+  months that have some, then "Earlier"), **By type** and **By site** (the 10 largest, then
+  "Other sites" and "No site", for torrents), with the number of files, the volume and the
+  **Average speed**: the volume divided by the time really spent downloading (not the wait in
+  the queue, the pauses or the verification). This speed is only known for files finished
+  since statistics were added, without the computer stopping abruptly during the download,
+  and never for a site copy; otherwise "—".
 - **Export as CSV…**: the filtered list, to open in a spreadsheet.
 - **Clear history…**: after confirmation ("Clear"), the library is emptied; the files stay on
   disk.

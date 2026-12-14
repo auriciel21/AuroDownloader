@@ -43,7 +43,7 @@ use crate::schedule::{EndAction, LocalNow, Rules, Schedule};
 use crate::secrets::{Vault, VaultError};
 use crate::segmenter::Segment;
 use crate::store::headers::{self, Stored, StoredHeader};
-use crate::store::history::{self, HistoryChange, HistoryFilter, HistoryRow};
+use crate::store::history::{self, HistoryChange, HistoryFilter, HistoryRow, Stats};
 use crate::store::segments::load_segments;
 use crate::store::settings::Flag;
 use crate::store::tasks::{
@@ -1054,6 +1054,7 @@ enum Command {
     Details(String, Include, Reply<TaskDetails>),
     List(TaskFilter, Reply<(Vec<TaskRow>, u64)>),
     History(HistoryFilter, Reply<Vec<HistoryRow>>),
+    HistoryStats(HistoryFilter, Reply<Stats>),
     ClearHistory(Option<i64>, Reply<u64>),
     UpdateHistory(String, HistoryChange, Reply<Option<HistoryRow>>),
     HistoryEntry(String, Reply<Option<HistoryRow>>),
@@ -1202,6 +1203,8 @@ impl Engine {
         crate::moves::recover(&mut conn)?;
         // Noms réservés sans être enregistrés, avant un arrêt (SPEC §5.6, règle 7).
         crate::claims::recover(&conn)?;
+        // Durée active des tâches interrompues pendant `active` : inconnue (SPEC §7.23).
+        tasks::forget_interrupted_activity(&conn, now_ms())?;
         // Fichiers d'attente des copies vers une destination document déjà faites
         // (SPEC §7.5 bis).
         crate::export::recover(&conn)?;
@@ -1396,6 +1399,12 @@ impl Engine {
     /// Historique (F-35) selon `filter`, les entrées les plus récentes d'abord.
     pub async fn history(&self, filter: HistoryFilter) -> Result<Vec<HistoryRow>, EngineError> {
         self.ask(|reply| Command::History(filter, reply)).await
+    }
+
+    /// Statistiques de la bibliothèque (phase 9, SPEC §7.23) : entrées terminées que garde
+    /// `filter`, par mois, par type et par site.
+    pub async fn history_stats(&self, filter: HistoryFilter) -> Result<Stats, EngineError> {
+        self.ask(|reply| Command::HistoryStats(filter, reply)).await
     }
 
     /// Efface l'historique, ou ses entrées finies avant `before` ; renvoie leur nombre.
@@ -3752,6 +3761,9 @@ impl Scheduler {
             }
             Command::History(filter, reply) => {
                 let _ = reply.send(history::list(&self.conn, &filter).map_err(Into::into));
+            }
+            Command::HistoryStats(filter, reply) => {
+                let _ = reply.send(history::stats(&self.conn, &filter).map_err(Into::into));
             }
             Command::ClearHistory(before, reply) => {
                 let _ = reply.send(history::clear(&self.conn, before).map_err(Into::into));

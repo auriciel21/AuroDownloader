@@ -240,6 +240,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0030_task_exports.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 31,
+        name: "active_time",
+        sql: include_str!("../migrations/0031_active_time.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
@@ -822,6 +828,51 @@ pub(crate) mod tests {
             )
             .unwrap();
         assert_eq!((check, of), (0, None));
+    }
+
+    /// Migration 31 (SPEC §7.23, « Statistiques ») : les tâches et les entrées d'avant ont une
+    /// durée active inconnue ; une tâche nouvelle part de zéro.
+    #[test]
+    fn migration_31_leaves_older_durations_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..30]).unwrap();
+            let queue = tasks::ensure_queue(&conn, "default").unwrap();
+            insert_task(&conn, "t1", &queue, "active").unwrap();
+            conn.execute(
+                "INSERT INTO history (id, display_name, final_state, finished_at)
+                 VALUES ('h1', 'a.iso', 'completed', 0)",
+                [],
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        assert_eq!(current_version(&conn).unwrap(), latest());
+        assert!(dir.path().join("auro.db.bak-v30").exists());
+        let old: (Option<i64>, Option<i64>, Option<i64>) = conn
+            .query_row(
+                "SELECT t.active_ms, t.active_since, h.active_ms FROM tasks t, history h
+                 WHERE t.id = 't1' AND h.id = 'h1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(old, (None, None, None));
+        let queue: String = conn
+            .query_row("SELECT queue_id FROM tasks WHERE id = 't1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        insert_task(&conn, "t2", &queue, "queued").unwrap();
+        let new: Option<i64> = conn
+            .query_row("SELECT active_ms FROM tasks WHERE id = 't2'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(new, Some(0));
     }
 
     /// Migration 26 (F-47, SPEC §7.23) : un projet et une copie d'avant gardent leur

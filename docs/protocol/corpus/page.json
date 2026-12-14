@@ -74,6 +74,7 @@
     {"method": "task.cancel", "params": {"taskIds": ["${entryTask}"], "deleteFiles": true}},
     {"method": "task.remove", "params": {"taskIds": ["${entryTask}"], "deleteFiles": true}},
     {"method": "history.list", "params": {"search": "bibliotheque", "types": ["documents"], "host": "exemple.org", "minSize": 1048576, "maxSize": 104857599, "after": 1764543600000, "states": ["completed"], "limit": 200}},
+    {"method": "history.stats", "params": {"search": "bibliotheque", "types": ["documents"], "host": "exemple.org", "minSize": 1048576, "maxSize": 104857599, "after": 1764543600000, "states": ["completed"]}},
     {"method": "history.list", "params": {"limit": 200}, "save": {"entry": "/items/0/historyId"}},
     {"method": "history.update", "params": {"historyId": "${entry}", "tags": ["gps", "montre"], "note": "Notice d'origine"}},
     {"method": "history.locate", "params": {"historyId": "${entry}", "path": "${dir}"}, "expect": ["INVALID_PARAMS"]},

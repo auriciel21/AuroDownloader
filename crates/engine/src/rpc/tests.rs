@@ -1681,6 +1681,102 @@ async fn checksums_are_given_checked_and_announced() {
     crate::testing::stop(&engine).await;
 }
 
+/// Statistiques (phase 9, SPEC §7.23) : un téléchargement réel entre dans la bibliothèque
+/// avec sa durée active ; `history.stats` rend chaque sorte de ligne (mois, « avant »,
+/// types, sites, « autres sites », « sans site »), suit les filtres, et la portée `read`
+/// le lit.
+#[tokio::test]
+async fn history_stats_groups_the_library() {
+    let len = 64 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let server = site(len);
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let id = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": server.url("/reel.bin")}], "destDir": dir_text(dir.path())}),
+        )
+        .await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == json!(id) && p["to"] == "completed"
+    })
+    .await;
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    let active: Option<i64> = conn
+        .query_row(
+            "SELECT active_ms FROM history WHERE task_id = ?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(active.is_some_and(|ms| ms >= 0), "durée active connue");
+    // Douze sites anciens (deux de trop : « autres sites », mois « avant ») et un torrent
+    // sans site.
+    for i in 0..12 {
+        conn.execute(
+            "INSERT INTO history (id, display_name, total_bytes, source_host, final_state,
+                                  finished_at, active_ms, kind)
+             VALUES (?1, ?2, 1000, ?3, 'completed', ?4, 500, 'http')",
+            rusqlite::params![
+                format!("h{i}"),
+                format!("f{i}.pdf"),
+                format!("s{i}.org"),
+                1_600_000_000_000_i64 + i64::from(i) * 2_700_000_000
+            ],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO history (id, display_name, total_bytes, final_state, finished_at, kind)
+         VALUES ('t', 'lot.iso', 10, 'completed', 1600000000000, 'torrent')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let all = c.result("history.stats", json!({})).await;
+    assert_eq!(all["total"]["count"], 14, "{all}");
+    assert_eq!(all["total"]["bytes"], 12_000 + 10 + len);
+    assert!(all["total"]["bytesPerSecond"].as_u64().unwrap() > 0);
+    let months = all["months"].as_array().unwrap();
+    assert_eq!(months.len(), 13, "{all}");
+    assert!(months[12]["month"].is_null());
+    let sites = all["sites"].as_array().unwrap();
+    assert_eq!(sites.len(), 12, "{all}");
+    assert_eq!(sites[10]["other"], true);
+    assert!(sites[11]["host"].is_null() && sites[11].get("other").is_none());
+    assert_eq!(sites[11]["bytesPerSecond"], Value::Null);
+    let types = all["types"].as_array().unwrap();
+    assert!(types.iter().all(|t| t.get("bytesPerSecond").is_none()));
+
+    let pdf = c
+        .result(
+            "history.stats",
+            json!({"search": "ext:pdf", "host": "s3.org"}),
+        )
+        .await;
+    assert_eq!(
+        pdf["total"],
+        json!({"count": 1, "bytes": 1000, "bytesPerSecond": 2000})
+    );
+    let mut reader = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("read");
+    reader.result("engine.hello", params).await;
+    let read = reader
+        .result("history.stats", json!({"types": ["documents"]}))
+        .await;
+    assert_eq!(read["total"]["count"], 12);
+    crate::testing::stop(&engine).await;
+}
+
 /// Historique (F-35) : une tâche terminée y entre, avec son empreinte SHA-256 vérifiée ;
 /// une tâche annulée y entre à son retrait ; recherche, pages et effacement ; la portée
 /// `read` lit sans effacer.

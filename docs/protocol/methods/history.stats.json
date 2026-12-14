@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/history.stats.json",
+  "title": "history.stats",
+  "description": "Statistiques de la bibliothèque : entrées terminées que gardent les filtres de history.list, par mois, par type et par site (phase 9, SPEC 7.23, depuis le 2026-12-14).",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Texte cherché dans le nom, le chemin, l'hôte, l'adresse, la page, la note et les tags (depuis le 2026-12-03 pour les quatre derniers)."
+        },
+        "search": {
+          "type": "string",
+          "description": "Texte à syntaxe : mots en ET sans casse ni accents, phrase, exclusion, site:, tag:, type:, ext:, tailles, depuis:, avant:, état:, doublon (SPEC 7.23) ; en ET avec les autres filtres (depuis le 2026-12-14)."
+        },
+        "tag": {
+          "description": "Seulement les entrées qui ont ce tag, casse ignorée (depuis le 2026-12-03).",
+          "type": "string"
+        },
+        "after": {
+          "description": "Seulement les entrées finies à partir de cette date, en millisecondes Unix (depuis le 2026-12-03).",
+          "type": "integer"
+        },
+        "minSize": {
+          "description": "Taille au moins, en octets (depuis le 2026-12-03).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxSize": {
+          "description": "Taille au plus, en octets (depuis le 2026-12-03).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "host": {
+          "description": "Site : l'hôte ou l'un de ses sous-domaines, casse ignorée (depuis le 2026-12-03).",
+          "type": "string"
+        },
+        "types": {
+          "description": "Types de fichier, comme ceux des règles (depuis le 2026-12-03).",
+          "type": "array",
+          "items": {
+            "enum": [
+              "compressed",
+              "documents",
+              "images",
+              "music",
+              "programs",
+              "video",
+              "other"
+            ]
+          }
+        },
+        "states": {
+          "description": "États de fin (depuis le 2026-12-03).",
+          "type": "array",
+          "items": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          }
+        },
+        "duplicates": {
+          "description": "Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre, à un autre chemin (F-46, depuis le 2026-12-03 ; même chemin écarté depuis l'audit B3 de la 0.2.0).",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "Seulement les entrées de cette SHA-256, casse ignorée : les copies d'un même fichier (F-46, depuis le 2026-12-03).",
+          "type": "string"
+        },
+        "before": {
+          "description": "Seulement les entrées finies avant cette date, en millisecondes Unix.",
+          "type": "integer"
+        }
+      },
+      "required": []
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "description": "Nombre d'entrées.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "description": "Somme des tailles connues, en octets (une taille inconnue compte dans le nombre seulement).",
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytesPerSecond": {
+              "description": "Vitesse moyenne : somme des tailles sur somme des durées actives, sur les entrées de taille et de durée connues, hors copies de sites ; null sans aucune.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          },
+          "required": [
+            "count",
+            "bytes",
+            "bytesPerSecond"
+          ],
+          "additionalProperties": false
+        },
+        "months": {
+          "description": "Les 12 mois les plus récents qui ont des entrées (heure locale du moteur), les plus récents d'abord, puis « avant » (month à null) pour les plus anciens.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "description": "Nombre d'entrées.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "bytes": {
+                "description": "Somme des tailles connues, en octets (une taille inconnue compte dans le nombre seulement).",
+                "type": "integer",
+                "minimum": 0
+              },
+              "bytesPerSecond": {
+                "description": "Vitesse moyenne : somme des tailles sur somme des durées actives, sur les entrées de taille et de durée connues, hors copies de sites ; null sans aucune.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "month": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]{4}-[0-9]{2}$"
+              }
+            },
+            "required": [
+              "count",
+              "bytes",
+              "bytesPerSecond",
+              "month"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "types": {
+          "description": "Types de l'application, du plus gros volume au plus petit.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "description": "Nombre d'entrées.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "bytes": {
+                "description": "Somme des tailles connues, en octets (une taille inconnue compte dans le nombre seulement).",
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "enum": [
+                  "compressed",
+                  "documents",
+                  "images",
+                  "music",
+                  "programs",
+                  "video",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "count",
+              "bytes",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sites": {
+          "description": "Les 10 sites de plus gros volume, puis « autres sites » (host à null, other vrai), puis « sans site » (host à null, sans other).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "description": "Nombre d'entrées.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "bytes": {
+                "description": "Somme des tailles connues, en octets (une taille inconnue compte dans le nombre seulement).",
+                "type": "integer",
+                "minimum": 0
+              },
+              "bytesPerSecond": {
+                "description": "Vitesse moyenne : somme des tailles sur somme des durées actives, sur les entrées de taille et de durée connues, hors copies de sites ; null sans aucune.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "other": {
+                "const": true
+              }
+            },
+            "required": [
+              "count",
+              "bytes",
+              "bytesPerSecond",
+              "host"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "total",
+        "months",
+        "types",
+        "sites"
+      ]
+    }
+  }
+}

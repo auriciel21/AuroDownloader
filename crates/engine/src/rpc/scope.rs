@@ -61,6 +61,7 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         "task.get" | "task.list" | "queue.list" | "limits.get" | "schedule.list" | "project.list"
         | "settings.get" | "events.subscribe" | "events.unsubscribe" | "sync.snapshot"
         | "history.list"
+        | "history.stats"
         // État des outils de la vidéo (SPEC §7.17).
         | "media.tools" => Scope::Read,
         "task.add" | "task.addBatch" | "media.probe" | "linkscan.run"

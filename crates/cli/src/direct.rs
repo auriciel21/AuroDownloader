@@ -41,6 +41,8 @@ pub fn open_db(path: &Path) -> Result<Db> {
         .with_context(|| format!("impossible d'ouvrir la base {}", path.display()))?;
     // Sans moteur, comme à son démarrage : noms réservés avant un arrêt (SPEC §5.6, règle 7).
     auro_engine::claims::recover(&conn)?;
+    // Durée active d'une tâche interrompue pendant `active` : inconnue (SPEC §7.23).
+    auro_engine::store::tasks::forget_interrupted_activity(&conn, auro_engine::store::now_ms())?;
     Ok(Db { conn, _lock: lock })
 }
 

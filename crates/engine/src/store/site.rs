@@ -964,7 +964,9 @@ pub fn begin_update(conn: &mut Connection, task_id: &str) -> Result<(), StoreErr
     tx.execute(
         "UPDATE tasks SET state = 'queued', pause_reason = NULL, error_code = NULL,
                           error_detail = NULL, retry_count = 0, next_retry_at = NULL,
-                          finished_at = NULL, updated_at = ?2
+                          finished_at = NULL, updated_at = ?2,
+                          -- Une nouvelle copie : sa durée repart de zéro (SPEC §7.23).
+                          active_ms = 0, active_since = NULL
          WHERE id = ?1",
         params![task_id, now_ms()],
     )?;

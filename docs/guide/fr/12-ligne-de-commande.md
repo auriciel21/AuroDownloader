@@ -55,6 +55,7 @@ auro history edit 4f2a9c1e --tags linux,iso --note "Notice d'origine"
 auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié
 auro history --duplicates   # fichiers de même empreinte téléchargés plusieurs fois
+auro stats ; auro stats site:debian.org depuis:1a   # par mois, type et site ; --json
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

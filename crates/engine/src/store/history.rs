@@ -274,6 +274,22 @@ fn finish_row(conn: &Connection, (mut entry, total): RawRow) -> Result<HistoryRo
 
 /// Entrées de l'historique, les plus récentes d'abord.
 pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>, StoreError> {
+    let (conditions, values) = filter_sql(filter);
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT}
+         WHERE {conditions}
+         ORDER BY finished_at DESC, id DESC
+         LIMIT ?5"
+    ))?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(values), raw_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
+}
+
+/// Conditions de [`list`] (et de [`stats`]) et leurs valeurs : les [`FIXED_VALUES`] fixes
+/// (`?5` : la limite, que seule [`list`] lit), puis celles de la recherche à syntaxe.
+fn filter_sql(filter: &HistoryFilter) -> (String, Vec<Value>) {
     let mut values: Vec<Value> = Vec::new();
     let search = filter
         .search
@@ -281,9 +297,8 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
         .map(|text| search_sql(&crate::search::parse(text), super::now_ms(), &mut values))
         .unwrap_or_default();
     // `instr` plutôt que `LIKE` : ni `%` ni `_` à échapper dans le texte cherché.
-    let mut stmt = conn.prepare(&format!(
-        "{SELECT}
-         WHERE (?1 IS NULL
+    let conditions = format!(
+        "(?1 IS NULL
                 OR instr(lower(display_name), lower(?1)) > 0
                 OR instr(lower(COALESCE(final_path, '')), lower(?1)) > 0
                 OR instr(lower(COALESCE(source_host, '')), lower(?1)) > 0
@@ -308,10 +323,8 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
            AND (?12 IS NULL OR final_state IN (SELECT value FROM json_each(?12)))
            AND (?13 = 0 OR {DUPLICATE})
            AND (?14 IS NULL OR sha256 = lower(?14))
-           {search}
-         ORDER BY finished_at DESC, id DESC
-         LIMIT ?5"
-    ))?;
+           {search}"
+    );
     let query = filter.query.as_deref().filter(|q| !q.trim().is_empty());
     let tag = filter
         .tag
@@ -356,13 +369,212 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
     ];
     // Les valeurs de la recherche à syntaxe suivent les 14 fixes (`search_sql` numérote à
     // partir de 15).
+    (conditions, fixed.into_iter().chain(values).collect())
+}
+
+/// Un groupe des statistiques (SPEC §7.23, « Statistiques ») : entrées terminées.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatsGroup {
+    /// Nombre d'entrées.
+    pub count: u64,
+    /// Somme des tailles connues (une taille inconnue compte dans `count` seulement).
+    pub bytes: u64,
+    /// Octets et millisecondes des entrées de taille et de durée active connues, hors copies
+    /// de sites : la vitesse moyenne du groupe.
+    timed_bytes: u64,
+    timed_ms: u64,
+}
+
+impl StatsGroup {
+    fn add(&mut self, row: &StatsRow) {
+        self.count += 1;
+        if let Some(bytes) = row.bytes {
+            self.bytes = self.bytes.saturating_add(bytes);
+        }
+        if let (Some(bytes), Some(ms)) = (row.bytes, row.active_ms)
+            && ms > 0
+            && row.kind.as_deref() != Some("site")
+        {
+            self.timed_bytes = self.timed_bytes.saturating_add(bytes);
+            self.timed_ms = self.timed_ms.saturating_add(ms);
+        }
+    }
+
+    fn merge(&mut self, other: &StatsGroup) {
+        self.count += other.count;
+        self.bytes = self.bytes.saturating_add(other.bytes);
+        self.timed_bytes = self.timed_bytes.saturating_add(other.timed_bytes);
+        self.timed_ms = self.timed_ms.saturating_add(other.timed_ms);
+    }
+
+    /// Vitesse moyenne, en octets par seconde : somme des tailles sur somme des durées ;
+    /// `None` sans aucune entrée mesurée.
+    pub fn bytes_per_second(&self) -> Option<u64> {
+        (self.timed_ms > 0).then(|| {
+            let speed = u128::from(self.timed_bytes) * 1000 / u128::from(self.timed_ms);
+            u64::try_from(speed).unwrap_or(u64::MAX)
+        })
+    }
+}
+
+/// Mois des statistiques : « AAAA-MM », ou `None` pour « avant » (mois plus anciens que les
+/// [`STATS_MONTHS`] gardés).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthStats {
+    pub month: Option<String>,
+    pub group: StatsGroup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeStats {
+    /// Type de l'application (`rules::CATEGORIES`).
+    pub category: String,
+    pub group: StatsGroup,
+}
+
+/// Site des statistiques : un hôte ; ou `None` avec `other` pour « autres sites » (au-delà
+/// des [`STATS_SITES`] gardés), `None` sans `other` pour « sans site ».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteStats {
+    pub host: Option<String>,
+    pub other: bool,
+    pub group: StatsGroup,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub total: StatsGroup,
+    /// Les plus récents d'abord, puis « avant ».
+    pub months: Vec<MonthStats>,
+    /// Du plus gros volume au plus petit.
+    pub types: Vec<TypeStats>,
+    /// Du plus gros volume au plus petit, puis « autres sites », puis « sans site ».
+    pub sites: Vec<SiteStats>,
+}
+
+/// Mois gardés un par un ; les plus anciens vont dans « avant ».
+pub const STATS_MONTHS: usize = 12;
+/// Sites gardés un par un ; les autres vont dans « autres sites ».
+pub const STATS_SITES: usize = 10;
+
+struct StatsRow {
+    month: String,
+    category: String,
+    host: Option<String>,
+    bytes: Option<u64>,
+    active_ms: Option<u64>,
+    kind: Option<String>,
+}
+
+/// Statistiques de la bibliothèque (phase 9, SPEC §7.23, « Statistiques ») : les entrées
+/// terminées que garde `filter` (ni curseur ni limite), groupées par mois de fin (heure
+/// locale du moteur), par type et par site.
+pub fn stats(conn: &Connection, filter: &HistoryFilter) -> Result<Stats, StoreError> {
+    let filter = HistoryFilter {
+        cursor: None,
+        limit: None,
+        ..filter.clone()
+    };
+    let (conditions, values) = filter_sql(&filter);
+    let mut stmt = conn.prepare(&format!(
+        "SELECT strftime('%Y-%m', finished_at / 1000, 'unixepoch', 'localtime'),
+                auro_category(display_name), lower(source_host), total_bytes, active_ms, kind
+         FROM history
+         WHERE final_state = 'completed' AND {conditions}"
+    ))?;
+    let unsigned = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
     let rows = stmt
-        .query_map(
-            rusqlite::params_from_iter(fixed.into_iter().chain(values)),
-            raw_row,
-        )?
+        .query_map(rusqlite::params_from_iter(values), |r| {
+            Ok(StatsRow {
+                month: r.get(0)?,
+                category: r.get(1)?,
+                host: r.get::<_, Option<String>>(2)?.filter(|h| !h.is_empty()),
+                bytes: unsigned(r.get(3)?),
+                active_ms: unsigned(r.get(4)?),
+                kind: r.get(5)?,
+            })
+        })?
         .collect::<Result<Vec<_>, _>>()?;
-    rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
+
+    let mut total = StatsGroup::default();
+    let mut months: std::collections::BTreeMap<String, StatsGroup> = Default::default();
+    let mut types: std::collections::BTreeMap<String, StatsGroup> = Default::default();
+    let mut hosts: std::collections::BTreeMap<String, StatsGroup> = Default::default();
+    let mut no_site = StatsGroup::default();
+    for row in &rows {
+        total.add(row);
+        months.entry(row.month.clone()).or_default().add(row);
+        types.entry(row.category.clone()).or_default().add(row);
+        match &row.host {
+            Some(host) => hosts.entry(host.clone()).or_default().add(row),
+            None => no_site.add(row),
+        }
+    }
+
+    // Mois : les plus récents d'abord ; au-delà des 12, une ligne « avant ».
+    let mut month_rows: Vec<MonthStats> = Vec::new();
+    let mut before = StatsGroup::default();
+    for (i, (month, group)) in months.into_iter().rev().enumerate() {
+        if i < STATS_MONTHS {
+            month_rows.push(MonthStats {
+                month: Some(month),
+                group,
+            });
+        } else {
+            before.merge(&group);
+        }
+    }
+    if before.count > 0 {
+        month_rows.push(MonthStats {
+            month: None,
+            group: before,
+        });
+    }
+
+    // Types et sites : plus gros volume d'abord, puis plus d'entrées, puis par nom.
+    let by_volume =
+        |a: &StatsGroup, b: &StatsGroup| b.bytes.cmp(&a.bytes).then(b.count.cmp(&a.count));
+    let mut type_rows: Vec<TypeStats> = types
+        .into_iter()
+        .map(|(category, group)| TypeStats { category, group })
+        .collect();
+    type_rows.sort_by(|a, b| by_volume(&a.group, &b.group).then(a.category.cmp(&b.category)));
+
+    let mut site_list: Vec<(String, StatsGroup)> = hosts.into_iter().collect();
+    site_list.sort_by(|a, b| by_volume(&a.1, &b.1).then(a.0.cmp(&b.0)));
+    let mut site_rows: Vec<SiteStats> = Vec::new();
+    let mut others = StatsGroup::default();
+    for (i, (host, group)) in site_list.into_iter().enumerate() {
+        if i < STATS_SITES {
+            site_rows.push(SiteStats {
+                host: Some(host),
+                other: false,
+                group,
+            });
+        } else {
+            others.merge(&group);
+        }
+    }
+    if others.count > 0 {
+        site_rows.push(SiteStats {
+            host: None,
+            other: true,
+            group: others,
+        });
+    }
+    if no_site.count > 0 {
+        site_rows.push(SiteStats {
+            host: None,
+            other: false,
+            group: no_site,
+        });
+    }
+    Ok(Stats {
+        total,
+        months: month_rows,
+        types: type_rows,
+        sites: site_rows,
+    })
 }
 
 /// Doublon : le même contenu à un autre chemin. Un fichier retéléchargé au même endroit
@@ -1160,5 +1372,157 @@ mod tests {
         row("copie", "/autre/f.iso", "aa", 3);
         row("autre", "/dl/g.iso", "bb", 4);
         assert_eq!(duplicates(&conn), "copie,refaite,ancienne");
+    }
+
+    /// Statistiques (phase 9, SPEC §7.23) : entrées terminées seulement ; 12 mois puis
+    /// « avant », 10 sites puis « autres sites » et « sans site », types du plus gros volume ;
+    /// taille inconnue dans le nombre seulement ; vitesse sur les entrées de taille et de durée
+    /// connues, hors copies de sites ; la recherche s'applique.
+    #[test]
+    fn statistics_group_finished_entries_by_month_type_and_site() {
+        let conn = open_in_memory().unwrap();
+        // Le 15 à midi (UTC) : le même mois dans tout fuseau.
+        let row = |id: &str,
+                   name: &str,
+                   host: Option<&str>,
+                   state: &str,
+                   size: Option<i64>,
+                   months: i64,
+                   active: Option<i64>,
+                   kind: &str| {
+            conn.execute(
+                "INSERT INTO history (id, display_name, total_bytes, source_host, final_state,
+                                      finished_at, active_ms, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5,
+                         unixepoch('2025-01-15 12:00', ?6 || ' months') * 1000, ?7, ?8)",
+                params![
+                    id,
+                    name,
+                    size,
+                    host,
+                    state,
+                    format!("+{months}"),
+                    active,
+                    kind
+                ],
+            )
+            .unwrap();
+        };
+        for i in 0..14_i64 {
+            let host = format!("h{i}.org");
+            row(
+                &format!("p{i}"),
+                &format!("f{i}.pdf"),
+                Some(&host),
+                "completed",
+                Some((i + 1) * 1000),
+                i,
+                Some(1000),
+                "http",
+            );
+        }
+        row(
+            "v",
+            "v.mp4",
+            None,
+            "completed",
+            Some(500),
+            13,
+            None,
+            "torrent",
+        );
+        row(
+            "x",
+            "x.pdf",
+            Some("H13.org"),
+            "completed",
+            None,
+            13,
+            Some(1000),
+            "http",
+        );
+        row(
+            "site",
+            "copie",
+            Some("site.org"),
+            "completed",
+            Some(10_000_000),
+            13,
+            Some(1),
+            "site",
+        );
+        row(
+            "echec",
+            "e.pdf",
+            Some("h0.org"),
+            "failed",
+            Some(99),
+            13,
+            Some(1000),
+            "http",
+        );
+
+        let stats = stats(&conn, &HistoryFilter::default()).unwrap();
+        assert_eq!(stats.total.count, 17);
+        assert_eq!(stats.total.bytes, 105_000 + 500 + 10_000_000);
+        // 105 000 octets des PDF en 14 s : la copie de site et le PDF sans taille n'y sont pas.
+        assert_eq!(stats.total.bytes_per_second(), Some(7_500));
+
+        let months: Vec<_> = stats
+            .months
+            .iter()
+            .map(|m| (m.month.as_deref(), m.group.count, m.group.bytes))
+            .collect();
+        assert_eq!(months.len(), 13);
+        assert_eq!(months[0], (Some("2026-02"), 4, 14_000 + 500 + 10_000_000));
+        assert_eq!(months[11], (Some("2025-03"), 1, 3_000));
+        assert_eq!(months[12], (None, 2, 3_000));
+
+        let types: Vec<_> = stats
+            .types
+            .iter()
+            .map(|t| (t.category.as_str(), t.group.count, t.group.bytes))
+            .collect();
+        assert_eq!(
+            types,
+            [
+                ("other", 1, 10_000_000),
+                ("documents", 15, 105_000),
+                ("video", 1, 500)
+            ]
+        );
+
+        let sites: Vec<_> = stats
+            .sites
+            .iter()
+            .map(|s| (s.host.as_deref(), s.other, s.group.count, s.group.bytes))
+            .collect();
+        assert_eq!(sites.len(), 12);
+        assert_eq!(sites[0], (Some("site.org"), false, 1, 10_000_000));
+        // Casse ignorée : le PDF sans taille compte avec h13.org.
+        assert_eq!(sites[1], (Some("h13.org"), false, 2, 14_000));
+        assert_eq!(sites[9], (Some("h5.org"), false, 1, 6_000));
+        assert_eq!(sites[10], (None, true, 5, 15_000));
+        assert_eq!(sites[11], (None, false, 1, 500));
+        assert_eq!(stats.sites[0].group.bytes_per_second(), None);
+        assert_eq!(stats.sites[11].group.bytes_per_second(), None);
+        assert_eq!(stats.sites[1].group.bytes_per_second(), Some(14_000));
+
+        // La recherche et les filtres s'appliquent ; une issue autre que « terminé » ne
+        // donne rien.
+        let only = |search: &str| HistoryFilter {
+            search: Some(search.to_owned()),
+            ..HistoryFilter::default()
+        };
+        let videos = super::stats(&conn, &only("ext:mp4")).unwrap();
+        assert_eq!((videos.total.count, videos.total.bytes), (1, 500));
+        assert_eq!(
+            super::stats(&conn, &only("etat:echec")).unwrap(),
+            Stats::default()
+        );
+        assert_eq!(
+            super::stats(&conn, &only("introuvable")).unwrap(),
+            Stats::default()
+        );
     }
 }

@@ -1712,6 +1712,79 @@ test("recherche à syntaxe : exemple dans les champs, « ? » vers la rubrique d
   await closeAll();
 });
 
+test("statistiques : par-dessus la bibliothèque, sur sa recherche, trois tableaux, focus rendu (phase 9)", async () => {
+  await closeAll();
+  const { document } = window;
+  const asked = [];
+  let reply = {
+    total: { count: 3, bytes: 3072, bytesPerSecond: 1024 },
+    months: [
+      { month: "2026-12", count: 2, bytes: 2048, bytesPerSecond: 1024 },
+      { month: null, count: 1, bytes: 1024, bytesPerSecond: null },
+    ],
+    types: [{ type: "compressed", count: 3, bytes: 3072 }],
+    sites: [
+      { host: "deb.debian.org", count: 1, bytes: 2048, bytesPerSecond: 1024 },
+      { host: null, other: true, count: 1, bytes: 512, bytesPerSecond: null },
+      { host: null, count: 1, bytes: 512, bytesPerSecond: null },
+    ],
+  };
+  const original = { ...ENGINE };
+  ENGINE["history.stats"] = (params) => { asked.push(params); return reply; };
+  try {
+    document.getElementById("tb-history").click();
+    await settle();
+    const library = document.getElementById("history-dialog");
+    document.getElementById("h-query").value = "ext:iso";
+    const button = document.getElementById("h-stats");
+    assert.equal(button.textContent, "Statistiques…");
+    button.focus();
+    button.click();
+    await settle();
+    const dialog = document.getElementById("stats-dialog");
+    assert.ok(dialog.open);
+    assert.ok(library.hasAttribute("open"), "la bibliothèque reste ouverte");
+    assert.deepEqual(asked, [{ search: "ext:iso" }]);
+    assert.equal(document.activeElement?.id, "st-content", "le contenu, qui défile au clavier");
+    assert.match(document.getElementById("st-scope").textContent, /^Selon la recherche/);
+    assert.match(document.getElementById("st-total").textContent, /^3 fichier\(s\), .+, vitesse moyenne .+\/s$/);
+    const rows = (id) => [...document.querySelectorAll(`#${id} tbody tr`)]
+      .map((tr) => [...tr.cells].map((td) => td.textContent));
+    const months = rows("st-months");
+    assert.equal(months.length, 2);
+    assert.match(months[0][0], /^décembre 2026$/i);
+    assert.equal(months[1][0], "Avant");
+    assert.equal(months[1][3], "—", "vitesse inconnue");
+    assert.deepEqual(rows("st-types").map((r) => r[0]), ["Archives"]);
+    assert.equal(rows("st-types")[0].length, 3, "pas de vitesse par type");
+    assert.deepEqual(rows("st-sites").map((r) => r[0]), ["deb.debian.org", "Autres sites", "Sans site"]);
+    const bars = [...document.querySelectorAll("#st-sites .bar")];
+    assert.ok(bars.every((b) => b.getAttribute("aria-hidden") === "true"), "barres décoratives");
+    assert.deepEqual(bars.map((b) => b.style.width), ["100%", "25%", "25%"]);
+    assert.deepEqual(await audit(dialog), []);
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, button, "focus rendu au bouton");
+    assert.ok(library.hasAttribute("open"));
+
+    // Rien qui corresponde : le message, sans tableaux ; toute la bibliothèque sans recherche.
+    reply = { total: { count: 0, bytes: 0, bytesPerSecond: null }, months: [], types: [], sites: [] };
+    document.getElementById("h-query").value = "";
+    button.click();
+    await settle();
+    assert.deepEqual(asked.at(-1), {});
+    assert.match(document.getElementById("st-scope").textContent, /^Toute la bibliothèque/);
+    assert.equal(document.getElementById("st-total").textContent, "Aucun fichier terminé ne correspond.");
+    assert.ok([...dialog.querySelectorAll("section")].every((sec) => sec.hidden));
+    dialog.close();
+    await settle();
+  } finally {
+    Object.assign(ENGINE, original);
+    delete ENGINE["history.stats"];
+    await closeAll();
+  }
+});
+
 /** Une entrée de la bibliothèque, pour les tests des doublons (F-46). */
 function libraryEntry(over) {
   return {
