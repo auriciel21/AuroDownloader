@@ -17,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * notifications arrivent aux écouteurs, une ligne JSON chacune, depuis un fil du moteur.
  *
  * Le moteur n'ouvre jamais un document lui-même (destinations documents, SPEC §7.5 bis) :
- * il appelle [createDocument], [deleteDocument] et [documentSize], depuis ses fils
+ * il appelle [createDocument], [deleteDocument], [documentSize] et [openDocument], depuis ses fils
  * bloquants. Leurs réponses (lues par `crates/android/src/reply.rs`) ne citent jamais
  * l'adresse d'un document (SPEC §8.2).
  */
@@ -132,6 +132,26 @@ object NativeEngine {
                     if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
                 }
         }.getOrNull() ?: -1
+    }
+
+    /**
+     * Ouvre un document en lecture, pour sa relecture après la copie (SPEC §7.5 bis,
+     * décision du 2026-12-14) : `"ok\n<descripteur>"`, le descripteur détaché, que le moteur
+     * ferme ; `""` hors du stockage de l'appareil (pas de relecture, comme [documentSize]) ;
+     * sinon `"<sorte>\n<raison>"`.
+     */
+    @JvmStatic
+    fun openDocument(uri: String): String {
+        val context = app ?: return refusal("autre", null)
+        val document = Uri.parse(uri)
+        if (document.authority != EXTERNAL_STORAGE) return ""
+        return try {
+            val file = context.contentResolver.openFileDescriptor(document, "r")
+                ?: throw FileNotFoundException()
+            "ok\n${file.detachFd()}"
+        } catch (e: Exception) {
+            refusalOf(context, e)
+        }
     }
 
     private fun displayName(context: Context, document: Uri): String? = runCatching {

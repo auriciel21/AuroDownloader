@@ -154,7 +154,8 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
    - prépare l'extension de navigateur (`.zip`), et la fait signer par Mozilla (`.xpi`) si
      ses secrets existent (section 7) ;
    - construit les installateurs NSIS (x64 et ARM64), les `.deb` et AppImage (x64 et
-     aarch64), qui gardent l'extension dans leur dossier `extensions`, l'APK (arm64) ;
+     aarch64), qui gardent l'extension dans leur dossier `extensions`, l'APK (arm64 ; jusqu'à
+     trois essais quand Maven Central refuse un téléchargement, depuis le 2026-12-14) ;
    - construit les archives pour serveur (`AuroDownloader-server_…_linux_x86_64.tar.gz` et
      `…_aarch64.tar.gz` : `aurod` et `auro` statiques, service systemd, `install.sh`) ;
    - fait signer les installateurs Windows par SignPath si elle est configurée (non retenue :

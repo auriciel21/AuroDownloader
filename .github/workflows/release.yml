@@ -300,9 +300,24 @@ jobs:
       # Construit sans clé (sans AURO_KEYSTORE, Gradle ne signe pas), puis signé par
       # apksigner dans une étape à part : ni la clé ni ses mots de passe ne restent pendant
       # la construction (audit W3).
+      # Maven Central refuse parfois les téléchargements (`429 Too Many Requests`, travail
+      # relancé à la main pour la 0.2.4) : jusqu'à trois essais, espacés, seulement sur une
+      # erreur de téléchargement ; Gradle garde dans ~/.gradle ce qu'il a déjà reçu pendant
+      # ce travail. Toujours aucun cache d'un travail à l'autre (audit W17).
       - name: APK de publication, non signé
         working-directory: apps/android
-        run: ./gradlew assembleRelease -PauroAbis=arm64-v8a
+        run: |
+          log="$RUNNER_TEMP/gradle.log"
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease -PauroAbis=arm64-v8a 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ] || ! grep -qE "Could not (resolve|GET|HEAD|download)|429|Read timed out|Connection reset" "$log"; then
+              exit 1
+            fi
+            echo "::warning::téléchargement des dépendances Gradle en échec (essai $attempt), nouvel essai dans $((attempt * 60)) s"
+            sleep $((attempt * 60))
+          done
       - name: Signature par la clé de l'utilisateur
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

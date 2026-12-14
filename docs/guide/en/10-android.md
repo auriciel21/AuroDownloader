@@ -32,8 +32,10 @@ A download goes on when the application is closed: a notification shows the prog
   `Documents`, AuroDownloader writes straight into the folder. Elsewhere (SD card, Nextcloud,
   Google Drive…), it first downloads into its own folder, then copies the file at the end:
   the row says "Copying to …" during the copy, and the download is finished only once
-  copied. If the copy fails (card removed, access withdrawn, no space left), the file stays
-  with AuroDownloader, and **Retry** only redoes the copy. Torrents do not go to such a
+  copied. On the device's memory, an SD card or a USB drive, the copy is then read back and
+  compared with the downloaded file: a faulty card gives a failure rather than a damaged
+  file. If the copy fails (card removed, access withdrawn, no space left, copy read back
+  different), the file stays with AuroDownloader, and **Retry** only redoes the copy. Torrents do not go to such a
   folder: they go to `Download/AuroDownloader`, and the application says so. Downloads
   already added keep their folder.
 - **Global speed limit**.

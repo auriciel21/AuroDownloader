@@ -34,8 +34,11 @@ notifications au premier téléchargement.
   remet. Sous `Download` ou `Documents`, AuroDownloader écrit directement dans le dossier.
   Ailleurs (carte SD, Nextcloud, Google Drive…), il télécharge d'abord dans son propre
   dossier, puis copie le fichier à la fin : la ligne dit « Copie vers … » pendant la copie,
-  et le téléchargement n'est terminé qu'une fois copié. Si la copie échoue (carte retirée,
-  accès retiré, plus de place), le fichier reste chez AuroDownloader, et **Relancer** refait
+  et le téléchargement n'est terminé qu'une fois copié. Sur la mémoire de l'appareil, une
+  carte SD ou une clé USB, la copie est ensuite relue et comparée au fichier téléchargé : une
+  carte défectueuse donne un échec plutôt qu'un fichier abîmé. Si la copie échoue (carte
+  retirée, accès retiré, plus de place, copie relue différente), le fichier reste chez
+  AuroDownloader, et **Relancer** refait
   seulement la copie. Les torrents ne vont pas vers un tel dossier : ils vont dans
   `Download/AuroDownloader`, et l'application le dit. Les téléchargements déjà ajoutés
   gardent leur dossier.

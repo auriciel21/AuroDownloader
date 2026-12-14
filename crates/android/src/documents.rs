@@ -5,7 +5,9 @@
 //!
 //! - `createDocument(tree: String, name: String): String` ;
 //! - `deleteDocument(uri: String): String` ;
-//! - `documentSize(uri: String): Long` : la taille, ou `-1` si le fournisseur ne la donne pas.
+//! - `documentSize(uri: String): Long` : la taille, ou `-1` si le fournisseur ne la donne pas ;
+//! - `openDocument(uri: String): String` : ouverture en lecture pour la relecture après la
+//!   copie (stockage de l'appareil seulement, 2026-12-14).
 //!
 //! Les réponses textuelles se lisent dans [`crate::reply`]. Le descripteur d'un document
 //! créé est détaché par l'application (`ParcelFileDescriptor.detachFd`) : il appartient au
@@ -99,6 +101,29 @@ impl DocumentHost for AndroidDocuments {
             })
             .map_err(failure)?;
         Ok(u64::try_from(size).ok())
+    }
+
+    fn open_read(&self, document_uri: &str) -> io::Result<Option<File>> {
+        let text = self
+            .vm
+            .attach_current_thread(|env: &mut Env| -> Result<String, Error> {
+                let uri = env.new_string(document_uri)?;
+                let reply = env
+                    .call_static_method(
+                        &self.class,
+                        jni_str!("openDocument"),
+                        jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                        &[JValue::Object(&uri)],
+                    )?
+                    .l()?;
+                env.cast_local::<JString>(reply)?.try_to_string(env)
+            })
+            .map_err(failure)?;
+        Ok(reply::opened(&text)?.map(|fd| {
+            // SAFETY: l'application a détaché ce descripteur (`detachFd`) pour le donner au
+            // moteur ; personne d'autre ne le ferme.
+            unsafe { File::from_raw_fd(fd) }
+        }))
     }
 }
 

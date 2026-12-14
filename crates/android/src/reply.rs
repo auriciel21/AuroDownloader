@@ -3,7 +3,9 @@
 //! dépendre d'Android, pour se tester partout.
 //!
 //! - création : `"ok\n<descripteur>\n<adresse>\n<nom>"`, ou `"<sorte>\n<raison>"` ;
-//! - effacement : `""`, ou `"<sorte>\n<raison>"`.
+//! - effacement : `""`, ou `"<sorte>\n<raison>"` ;
+//! - ouverture en lecture (relecture, 2026-12-14) : `"ok\n<descripteur>"`, `""` (pas de
+//!   relecture : fournisseur en ligne), ou `"<sorte>\n<raison>"`.
 //!
 //! Sortes : `absent`, `permission`, `place`, `autre`. La raison, écrite par l'application
 //! pour l'utilisateur, ne cite jamais l'adresse (SPEC §8.2).
@@ -38,6 +40,21 @@ pub fn created(reply: &str) -> io::Result<CreatedReply> {
         uri: uri.to_owned(),
         name: name.to_owned(),
     })
+}
+
+/// Lit la réponse d'une ouverture en lecture : le descripteur détaché, ou `None` quand le
+/// fournisseur ne se relit pas.
+pub fn opened(reply: &str) -> io::Result<Option<i32>> {
+    if reply.is_empty() {
+        return Ok(None);
+    }
+    let Some(fd) = reply.strip_prefix("ok\n") else {
+        return Err(refusal(reply));
+    };
+    match fd.parse::<i32>() {
+        Ok(fd) if fd >= 0 => Ok(Some(fd)),
+        _ => Err(io::Error::other("réponse de l'application illisible")),
+    }
 }
 
 /// Lit la réponse d'un effacement.
@@ -125,5 +142,21 @@ mod tests {
             "refusé par l'application"
         );
         assert!(deleted("").is_ok());
+    }
+
+    #[test]
+    fn an_opened_document_gives_its_descriptor_or_nothing_to_reread() {
+        assert_eq!(opened("ok\n7").unwrap(), Some(7));
+        assert_eq!(opened("").unwrap(), None);
+        for reply in ["ok\n", "ok\nx", "ok\n-1", "ok\n7\n8"] {
+            assert_eq!(
+                opened(reply).unwrap_err().to_string(),
+                "réponse de l'application illisible",
+                "{reply:?}"
+            );
+        }
+        let error = opened("absent\ndossier introuvable").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "dossier introuvable");
     }
 }

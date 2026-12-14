@@ -211,7 +211,9 @@ async fn a_download_is_copied_to_a_document_before_it_completes() {
 
 /// Une copie ratée (écriture refusée, taille différente, création refusée) met la tâche en
 /// `failed`, `EXPORT_FAILED`, sans document partiel, le fichier gardé dans le dossier
-/// d'attente ; « Reprendre » refait seulement la copie, sans rien retélécharger.
+/// d'attente ; « Reprendre » refait seulement la copie, sans rien retélécharger. Un
+/// document relu différent (support défectueux) échoue de même ; un fournisseur en ligne
+/// n'est pas relu.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_copy_keeps_the_file_and_resuming_copies_again_only() {
     let setup = Setup::new();
@@ -259,8 +261,20 @@ async fn a_failed_copy_keeps_the_file_and_resuming_copies_again_only() {
     states_until(&mut events, &id, END).await;
     failed(&engine.get(&id).await.unwrap(), "création du document");
 
-    // Tout va bien : la copie seule.
-    setup.faults(|f| f.create = false);
+    // Support défectueux : le document relu diffère (relecture, décision du 2026-12-14).
+    setup.faults(|f| {
+        f.create = false;
+        f.damage = true;
+    });
+    engine.resume(&id).await.unwrap();
+    states_until(&mut events, &id, END).await;
+    failed(&engine.get(&id).await.unwrap(), "support défectueux");
+    assert!(setup.documents().is_empty(), "{:?}", setup.documents());
+    assert_eq!(setup.staged(), ["a.bin"]);
+
+    // Fournisseur en ligne : jamais relu (sans quoi la panne laissée l'aurait abîmé), la
+    // copie seule.
+    setup.faults(|f| f.online = true);
     engine.resume(&id).await.unwrap();
     let (states, _) = states_until(&mut events, &id, END).await;
     assert_eq!(states.last(), Some(&TaskState::Completed));

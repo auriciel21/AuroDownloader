@@ -13,6 +13,10 @@
 //! depuis le début. Seule fenêtre sans journal : un arrêt entre la création du document et
 //! l'enregistrement de son adresse laisse un document vide, que la copie suivante ne
 //! connaît pas (elle en crée un autre, « (1) » ajouté par le fournisseur).
+//!
+//! Relecture (décision du 2026-12-14) : sur le stockage de l'appareil, le document copié est
+//! relu, cache du système oublié, et son SHA-256 comparé à celui de la copie ; une carte
+//! défectueuse (essai de l'étape C : carte contrefaite) donne un échec, pas un fichier abîmé.
 
 use std::fmt;
 use std::fs::File;
@@ -64,6 +68,10 @@ pub trait DocumentHost: Send + Sync {
     fn delete(&self, document_uri: &str) -> io::Result<()>;
     /// Taille d'un document ; `None` quand le fournisseur ne la donne pas de façon sûre.
     fn size(&self, document_uri: &str) -> io::Result<Option<u64>>;
+    /// Ouvre un document en lecture, pour la relecture après la copie ; `None` quand le
+    /// fournisseur ne le relit pas de façon sûre (en ligne : le fichier part après la
+    /// fermeture). Seul le stockage de l'appareil est relu.
+    fn open_read(&self, document_uri: &str) -> io::Result<Option<File>>;
 }
 
 /// Ce que l'hôte offre aux destinations documents : ses documents et le dossier d'attente.
@@ -239,7 +247,7 @@ pub async fn run(
             }
         }
     };
-    let copied = match copied {
+    let (copied, digest) = match copied {
         Ok(copied) => copied,
         Err(e) => {
             forget_partial(conn, &host, task_id, &uri).await?;
@@ -275,6 +283,55 @@ pub async fn run(
         Err(e) => tracing::warn!(tache = %task_id, erreur = %e, "taille du document illisible"),
     }
     on_progress(report(total));
+    // Relecture du document (stockage de l'appareil seulement) : son empreinte face à
+    // celle de la copie.
+    let opened = blocking({
+        let (host, uri) = (Arc::clone(&host), uri.clone());
+        move || host.open_read(&uri)
+    })
+    .await;
+    match opened {
+        Ok(Some(document)) => {
+            let mut reread = tokio::task::spawn_blocking({
+                let cancel = Arc::clone(&cancel);
+                move || hash(document, &cancel)
+            });
+            let reread = tokio::select! {
+                result = &mut reread => result.unwrap_or_else(|e| Err(io::Error::other(e))),
+                () = stopped(stop) => {
+                    cancel.store(true, Ordering::Relaxed);
+                    let _ = (&mut reread).await;
+                    forget_partial(conn, &host, task_id, &uri).await?;
+                    tracing::info!(tache = %task_id, "relecture arrêtée avec le moteur");
+                    return Ok(Copied::Stopped);
+                }
+            };
+            let detail = match reread {
+                Ok((read, again)) if read == total && again == digest => None,
+                Ok((read, _)) if read != total => Some(format!(
+                    "le document relu fait {read} octets au lieu de {total}"
+                )),
+                Ok(_) => Some(
+                    "le document relu diffère du fichier copié : support défectueux ?".to_owned(),
+                ),
+                Err(e) => Some(format!("relecture du document impossible : {e}")),
+            };
+            if let Some(detail) = detail {
+                forget_partial(conn, &host, task_id, &uri).await?;
+                return fail(conn, task_id, detail);
+            }
+            tracing::info!(tache = %task_id, "document relu, empreinte juste");
+        }
+        Ok(None) => {}
+        Err(e) => {
+            forget_partial(conn, &host, task_id, &uri).await?;
+            return fail(
+                conn,
+                task_id,
+                format!("relecture du document impossible : {e}"),
+            );
+        }
+    }
     exports::finish(conn, task_id, total)?;
     tracing::info!(tache = %task_id, "copie vers le document faite");
     // Après la fin enregistrée : la tâche désigne désormais le document.
@@ -282,18 +339,33 @@ pub async fn run(
     Ok(Copied::Done(Outcome::Completed(PathBuf::from(uri))))
 }
 
+/// Empreinte SHA-256.
+type Digest = [u8; 32];
+
+fn sha256() -> aws_lc_rs::digest::Context {
+    aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256)
+}
+
+fn finish_sha256(context: aws_lc_rs::digest::Context) -> Digest {
+    let mut digest = [0u8; 32];
+    digest.copy_from_slice(context.finish().as_ref());
+    digest
+}
+
 /// Copie `from` dans `to`, d'un seul flux, puis vide et ferme le document. Rend les octets
-/// lus ; s'arrête sur `cancel`. `pace` : pause après chaque morceau (essais).
+/// lus et leur SHA-256 ; s'arrête sur `cancel`. `pace` : pause après chaque morceau
+/// (essais).
 fn copy(
     from: &Path,
     mut to: File,
     done: &AtomicU64,
     cancel: &AtomicBool,
     pace: Option<Duration>,
-) -> io::Result<u64> {
+) -> io::Result<(u64, Digest)> {
     let mut source = File::open(from)?;
     let mut buffer = vec![0u8; CHUNK];
     let mut copied = 0u64;
+    let mut context = sha256();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "copie arrêtée"));
@@ -305,6 +377,7 @@ fn copy(
             Err(e) => return Err(e),
         };
         to.write_all(&buffer[..n])?;
+        context.update(&buffer[..n]);
         copied += n as u64;
         done.store(copied, Ordering::Relaxed);
         if let Some(pace) = pace {
@@ -323,7 +396,51 @@ fn copy(
         Err(e) => return Err(e),
     }
     drop(to);
-    Ok(copied)
+    Ok((copied, finish_sha256(context)))
+}
+
+/// Relit un document en entier : octets lus et leur SHA-256 ; s'arrête sur `cancel`. Le
+/// système oublie d'abord les pages du document en cache (vidées sur disque par la copie),
+/// pour lire le support plutôt que la mémoire.
+fn hash(mut document: File, cancel: &AtomicBool) -> io::Result<(u64, Digest)> {
+    forget_cache(&document);
+    let mut buffer = vec![0u8; CHUNK];
+    let mut read = 0u64;
+    let mut context = sha256();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "relecture arrêtée",
+            ));
+        }
+        let n = match document.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        context.update(&buffer[..n]);
+        read += n as u64;
+    }
+    Ok((read, finish_sha256(context)))
+}
+
+/// Demande au système d'oublier les pages en cache du fichier (`POSIX_FADV_DONTNEED`) ;
+/// sans effet ailleurs qu'Unix. Un refus n'empêche pas la relecture.
+fn forget_cache(file: &File) {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: descripteur ouvert, gardé par `file` pendant l'appel ; aucun pointeur.
+        let code =
+            unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+        if code != 0 {
+            tracing::debug!(code, "cache du document non oublié");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = file;
 }
 
 /// Efface le document partiel et remet la copie à faire ; si l'hôte ne peut pas l'effacer,
@@ -448,6 +565,10 @@ pub struct Faults {
     pub delete: bool,
     /// Taille annoncée à la place de la vraie.
     pub size: Option<u64>,
+    /// Fournisseur en ligne : pas de relecture.
+    pub online: bool,
+    /// Support défectueux : le premier octet du document est changé avant sa relecture.
+    pub damage: bool,
 }
 
 impl FolderHost {
@@ -552,6 +673,24 @@ impl DocumentHost for FolderHost {
             return Ok(Some(size));
         }
         Ok(Some(std::fs::metadata(self.path(document_uri)?)?.len()))
+    }
+
+    fn open_read(&self, document_uri: &str) -> io::Result<Option<File>> {
+        let faults = self.faults();
+        if faults.online {
+            return Ok(None);
+        }
+        let path = self.path(document_uri)?;
+        if faults.damage {
+            let mut file = File::options().read(true).write(true).open(&path)?;
+            let mut first = [0u8; 1];
+            if file.read(&mut first)? == 1 {
+                use std::io::{Seek, SeekFrom};
+                file.seek(SeekFrom::Start(0))?;
+                file.write_all(&[first[0] ^ 0xff])?;
+            }
+        }
+        File::open(path).map(Some)
     }
 }
 

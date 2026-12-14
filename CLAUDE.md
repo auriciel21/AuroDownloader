@@ -187,7 +187,8 @@ téléchargement.
   `transfer::Options`, dossier d'attente ; copie d'un seul flux en `post_processing` après
   `postproc::run`, journal `store::exports`, table `task_exports`, migration 30 ; faux hôte
   `FolderHost` des tests), `destTree` et `destLabel` de `task.add`, capacité `documents`,
-  `EXPORT_FAILED` ; banc `crash_export` (`aurod --fake-documents`, `--fake-documents-pace-ms`,
+  `EXPORT_FAILED` ; relecture SHA-256 du document sur le stockage de l'appareil, cache oublié
+  (`DocumentHost::open_read`, `openDocument` de `NativeEngine`, 2026-12-14) ; banc `crash_export` (`aurod --fake-documents`, `--fake-documents-pace-ms`,
   contrôles de la copie dans `testing::Checker`).
   Miroirs (SPEC 7.7, phase 6) : `mirrors` (validation d'un miroir face à la référence :
   taille et échantillons ; en-têtes envoyés à chaque source), `store::sources` (ajout d'un
