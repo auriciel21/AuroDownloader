@@ -68,9 +68,37 @@ de l'ordinateur (pas par l'interface distante).
 
 Le champ « Rechercher (Ctrl+F) », à l'extrémité droite de la barre d'outils, filtre la liste
 pendant la frappe : nom ou dossier, sans tenir compte des majuscules ni des accents, dans la
-catégorie choisie. Sous le champ, le nombre de lignes trouvées et, s'il y en a, un lien « N résultats
-dans la bibliothèque » qui l'ouvre sur la même recherche (téléchargements retirés de la liste
-compris). Échap vide le champ ; Entrée ou la flèche bas va à la première ligne trouvée.
+catégorie choisie. Plusieurs mots sont tous exigés, et des mots-clés affinent la recherche
+(voir « Syntaxe de la recherche » ci-dessous ; le bouton « ? » à côté du champ y mène). Sous le
+champ, le nombre de lignes trouvées et, s'il y en a, un lien « N résultats dans la
+bibliothèque » qui l'ouvre sur la même recherche (téléchargements retirés de la liste compris).
+Échap vide le champ ; Entrée ou la flèche bas va à la première ligne trouvée.
+
+## Syntaxe de la recherche
+
+La même syntaxe sert dans la liste, dans la bibliothèque et pour `auro history`. Les
+majuscules et les accents ne comptent pas ; tous les termes sont exigés.
+
+| Écrire | Trouve |
+| --- | --- |
+| `rapport annuel` | les deux mots, dans n'importe quel ordre |
+| `"rapport annuel"` | la phrase exacte |
+| `-brouillon` | sans ce mot (le signe moins exclut aussi un mot-clé : `-site:exemple.org`) |
+| `site:debian.org` | ce site et ses sous-domaines |
+| `tag:astronomie` | ce tag (bibliothèque seulement : les téléchargements de la liste n'en ont pas) |
+| `type:vidéo` | ce type : vidéo, musique, document, archive, image, programme, autre |
+| `ext:iso` | cette extension |
+| `>4G`, `<100M`, `>=1.5G` | une taille (K, M, G, T ; une taille inconnue ne correspond jamais) |
+| `depuis:2026-03`, `avant:2026-06-01` | fini à partir de, ou avant, cette date (année, mois ou jour) |
+| `depuis:30j` | ces 30 derniers jours (aussi `2s` semaines, `6m` mois, `1a` an) |
+| `état:échec` | cet état : terminé, échec, annulé ; dans la liste aussi actif, pause, attente, partage |
+| `doublon` | dans la bibliothèque, les fichiers de même empreinte téléchargés plusieurs fois ; dans la liste, ceux arrêtés « déjà dans la bibliothèque » |
+
+Plusieurs valeurs d'un même mot-clé, séparées par des virgules, valent « l'une ou l'autre » :
+`ext:iso,img`. Les mots-clés s'écrivent aussi sans accent ou en anglais (`etat:`, `state:`,
+`since:`, `before:`, `duplicate`). Un mot-clé inconnu ou mal écrit est cherché comme du texte.
+Dans la liste, la date est celle de la fin d'un téléchargement fini, sinon celle de son ajout.
+Exemple : `site:debian.org ext:iso >1G depuis:30j`.
 
 ## Bibliothèque
 
@@ -80,7 +108,7 @@ son adresse d'origine, la page où le lien a été trouvé, son emplacement et s
 SHA-256.
 
 - **Rechercher (nom, dossier, site, adresse, tags ou note)** : la liste se filtre pendant la
-  frappe.
+  frappe, avec la syntaxe décrite plus haut (bouton « ? » à côté du champ).
 - **Filtres** : Type (Documents, Vidéos, Archives…), Site (et ses sous-domaines), Taille,
   Fini (Aujourd'hui, Ces 7 derniers jours…), État, **Doublons seulement** (fichiers de même
   empreinte téléchargés plusieurs fois) ; ils se combinent avec la recherche.

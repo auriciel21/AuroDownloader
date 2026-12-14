@@ -413,7 +413,7 @@ test("bibliothèque (SPEC 7.23) : filtres, chemins, tags, page source, retéléc
   assert.deepEqual(libraryParams({}, now), {}, "rien : tout");
   assert.deepEqual(
     libraryParams({ query: " garmin ", type: "documents", site: " exemple.org ", size: "medium", state: "completed" }, now),
-    { query: "garmin", types: ["documents"], host: "exemple.org", minSize: 1048576, maxSize: 104857599, states: ["completed"] },
+    { search: "garmin", types: ["documents"], host: "exemple.org", minSize: 1048576, maxSize: 104857599, states: ["completed"] },
   );
   assert.deepEqual(libraryParams({ size: "small" }, now), { maxSize: 1048575 });
   assert.deepEqual(libraryParams({ size: "huge" }, now), { minSize: 1073741824 });

@@ -427,8 +427,13 @@ enum Command {
     History {
         #[command(subcommand)]
         action: Option<HistoryAction>,
-        /// Texte cherché dans le nom, le chemin, le site, l'adresse, la note ou les tags
-        query: Option<String>,
+        /// Recherche dans le nom, le chemin, le site, l'adresse, la note ou les tags : mots tous
+        /// exigés, sans casse ni accents ; "phrase", -exclu, site:, tag:, type:, ext:, tailles
+        /// (>4G, <100M), depuis:2026-01, avant:…, depuis:30j, état:échec, doublon. Entre
+        /// guillemets pour une exclusion, une phrase ou une taille (le shell lirait > et <) :
+        /// 'rapport -brouillon "mot à mot" >4G'
+        #[arg(value_name = "RECHERCHE")]
+        query: Vec<String>,
         /// Seulement les entrées qui ont ce tag
         #[arg(long, conflicts_with = "clear")]
         tag: Option<String>,
@@ -667,6 +672,13 @@ fn parse_size(text: &str) -> Result<u64, String> {
             "taille illisible : {text} (exemples : 500K, 2M, 1G)"
         )),
     }
+}
+
+/// Texte à syntaxe de `auro history` (SPEC §7.23) : les arguments joints par des espaces,
+/// lus par le moteur comme le champ de recherche de la page ; `None` sans argument.
+fn search_text(args: &[String]) -> Option<String> {
+    let text = args.join(" ");
+    (!text.trim().is_empty()).then_some(text)
 }
 
 /// « 0,2-4 » : rangs et intervalles, sans doublon.
@@ -1631,7 +1643,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     (None, true) => remote::clear_history(&mut rpc).await,
                     (None, false) => {
                         let filters = remote::HistoryFilters {
-                            query,
+                            search: search_text(&query),
                             tag,
                             types,
                             site,
@@ -2085,6 +2097,41 @@ mod man_pages;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `auro history` : mots et options mêlés, joints en un texte à syntaxe (SPEC §7.23).
+    #[test]
+    fn history_words_make_one_search_text() {
+        let words = |args: &[&str]| {
+            let cli = Cli::try_parse_from(["auro", "history"].iter().chain(args).copied()).unwrap();
+            match cli.command {
+                Command::History {
+                    query, tag, csv, ..
+                } => (search_text(&query), tag, csv),
+                _ => panic!("pas history"),
+            }
+        };
+        assert_eq!(words(&[]), (None, None, false));
+        assert_eq!(words(&[" "]).0, None);
+        assert_eq!(
+            words(&[
+                "site:a.org",
+                ">4G",
+                "--tag",
+                "linux",
+                "rapport -brouillon",
+                "--csv"
+            ]),
+            (
+                Some("site:a.org >4G rapport -brouillon".into()),
+                Some("linux".into()),
+                true
+            )
+        );
+        assert_eq!(
+            words(&["--", "-brouillon", "\"mot à mot\""]).0.as_deref(),
+            Some("-brouillon \"mot à mot\"")
+        );
+    }
 
     /// Pages de manuel d'`auro` (étape 9a), et leur installation par le paquet `.deb` :
     /// `bundle.linux.deb.files` de `apps/desktop/tauri.bundle.json` donne toutes les pages de

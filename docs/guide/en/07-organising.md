@@ -62,10 +62,36 @@ torrent only takes the folder. Rules can only be changed in the application on t
 ## Searching the list
 
 The "Search (Ctrl+F)" field, at the right end of the toolbar, filters the list as you type: name or
-folder, ignoring case and accents, within the chosen category. Below the field, the number of
-rows found and, if there are any, a link "N results in the library" that opens it on the same
-search (downloads removed from the list included). Escape clears the field; Enter or the down
-arrow goes to the first row found.
+folder, ignoring case and accents, within the chosen category. Several words are all required,
+and keywords narrow the search (see "Search syntax" below; the "?" button next to the field
+leads there). Below the field, the number of rows found and, if there are any, a link "N results
+in the library" that opens it on the same search (downloads removed from the list included).
+Escape clears the field; Enter or the down arrow goes to the first row found.
+
+## Search syntax
+
+The same syntax works in the list, in the library and for `auro history`. Case and accents do
+not matter; every term is required.
+
+| Type | Finds |
+| --- | --- |
+| `annual report` | both words, in any order |
+| `"annual report"` | the exact phrase |
+| `-draft` | without this word (the minus sign also excludes a keyword: `-site:example.org`) |
+| `site:debian.org` | this site and its subdomains |
+| `tag:astronomy` | this tag (library only: downloads in the list have none) |
+| `type:video` | this type: video, music, document, archive, image, program, other |
+| `ext:iso` | this extension |
+| `>4G`, `<100M`, `>=1.5G` | a size (K, M, G, T; an unknown size never matches) |
+| `since:2026-03`, `before:2026-06-01` | finished from, or before, this date (year, month or day) |
+| `since:30d` | the last 30 days (also `2w` weeks, `6m` months, `1y` year) |
+| `state:failed` | this state: completed, failed, cancelled; in the list also active, paused, queued, seeding |
+| `duplicate` | in the library, files with the same checksum downloaded several times; in the list, those stopped "already in the library" |
+
+Several values of one keyword, separated by commas, mean "either": `ext:iso,img`. Keywords can
+also be written in French (`depuis:`, `avant:`, `état:`, `doublon`). An unknown or misspelt
+keyword is searched as text. In the list, the date is the end of a finished download, otherwise
+the date it was added. Example: `site:debian.org ext:iso >1G since:30d`.
 
 ## Library
 
@@ -73,7 +99,8 @@ arrow goes to the first row found.
 Finished, Name, Size, State (completed, failed, cancelled), Site. Each keeps its original
 address, the page where the link was found, its location and its SHA-256 checksum.
 
-- **Search (name, folder, site, address, tags or note)**: the list filters as you type.
+- **Search (name, folder, site, address, tags or note)**: the list filters as you type, with
+  the syntax described above ("?" button next to the field).
 - **Filters**: Type (Documents, Videos, Archives…), Site (and its subdomains), Size, Finished
   (Today, Last 7 days…), State, **Duplicates only** (files with the same checksum downloaded
   several times); they combine with the search.

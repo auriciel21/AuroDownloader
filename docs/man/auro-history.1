@@ -8,7 +8,7 @@ auro\-history \- Historique des téléchargements, les plus récents d\*(Aqabord
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-tag\fR] [\fB\-\-no\-start\fR] [\fB\-\-type\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-duplicates\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIQUERY\fR] [\fIsubcommands\fR]
+\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-tag\fR] [\fB\-\-no\-start\fR] [\fB\-\-type\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-duplicates\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIRECHERCHE\fR] [\fIsubcommands\fR]
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -59,8 +59,8 @@ Au format CSV (virgules, RFC 4180), pour un tableur ou un script
 \fB\-\-clear\fR
 Effacer tout l\*(Aqhistorique (ni les tâches ni les fichiers)
 .TP
-[\fIQUERY\fR]
-Texte cherché dans le nom, le chemin, le site, l\*(Aqadresse, la note ou les tags
+[\fIRECHERCHE\fR]
+Recherche dans le nom, le chemin, le site, l\*(Aqadresse, la note ou les tags : mots tous exigés, sans casse ni accents ; "phrase", \-exclu, site:, tag:, type:, ext:, tailles (>4G, <100M), depuis:2026\-01, avant:…, depuis:30j, état:échec, doublon. Entre guillemets pour une exclusion, une phrase ou une taille (le shell lirait > et <) : \*(Aqrapport \-brouillon "mot à mot" >4G\*(Aq
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SUBCOMMANDS

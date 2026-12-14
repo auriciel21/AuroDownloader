@@ -1131,6 +1131,16 @@ async fn already_downloaded_files_are_refused_unless_forced() {
         shown.contains("doc.pdf") && shown.contains("doc (1).pdf"),
         "{shown}"
     );
+    // Recherche à syntaxe (phase 9, SPEC §7.23), lue par le moteur.
+    let shown = ok(&ep, &["history", "doublon", "type:document", "ext:PDF"]).await;
+    assert!(
+        shown.contains("doc.pdf") && shown.contains("doc (1).pdf"),
+        "{shown}"
+    );
+    let shown = ok(&ep, &["history", "doc -doublon"]).await;
+    assert!(!shown.contains("doc.pdf"), "{shown}");
+    let shown = ok(&ep, &["history", "ext:iso", "--duplicates"]).await;
+    assert!(!shown.contains("doc"), "{shown}");
     auro_engine::testing::stop(&engine).await;
 }
 

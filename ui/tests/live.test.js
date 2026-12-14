@@ -1584,7 +1584,7 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
   const found = { pause: 3, tout: 101 };
   ENGINE["history.list"] = (params) => {
     listed.push(params);
-    const n = found[params.query.toLowerCase()] ?? 0;
+    const n = found[params.search.toLowerCase()] ?? 0;
     const items = Array.from({ length: n }, (_, i) => ({
       historyId: `h${i}`, taskId: null, displayName: `${i}.iso`, finalPath: null, totalBytes: null,
       sourceHost: null, finalState: "completed", sha256: null, finishedAt: NOW, url: null, pageUrl: null,
@@ -1618,7 +1618,7 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
     assert.equal(document.getElementById("ls-count").textContent, "1 dans la liste");
     assert.equal(link.hidden, false);
     assert.equal(link.textContent, "3 résultats dans la bibliothèque");
-    assert.deepEqual(listed.at(-1), { query: "PAUSE", limit: 101 });
+    assert.deepEqual(listed.at(-1), { search: "PAUSE", limit: 101 });
 
     // Accents ignorés, dans le dossier (« Téléchargements »).
     await type("telechargements");
@@ -1668,6 +1668,48 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
   } finally {
     ENGINE["history.list"] = original;
   }
+});
+
+test("recherche à syntaxe : exemple dans les champs, « ? » vers la rubrique du guide (phase 9)", async () => {
+  await closeAll();
+  const { document } = window;
+  const guide = document.getElementById("guide-dialog");
+  const section = "guide-07-organisation-syntaxe-de-la-recherche";
+
+  // Liste : l'exemple dans le champ vide ; « ? » nommé, ouvre la rubrique, puis rend le focus.
+  assert.match(document.getElementById("ls-query").placeholder, /ext:iso >1G/);
+  const listHelp = document.getElementById("ls-help");
+  assert.equal(listHelp.getAttribute("aria-label"), "Aide de la recherche");
+  listHelp.focus();
+  listHelp.click();
+  await settle();
+  assert.ok(guide.open);
+  assert.equal(document.activeElement?.id, section, "la rubrique de la syntaxe");
+  guide.close();
+  await settle();
+  assert.equal(document.activeElement, listHelp);
+  assert.deepEqual(await audit(document.querySelector("header")), []);
+
+  // Bibliothèque : le guide par-dessus, elle reste ouverte et retrouve son « ? ».
+  document.getElementById("tb-history").click();
+  await settle();
+  const library = document.getElementById("history-dialog");
+  assert.ok(library.hasAttribute("open"));
+  assert.match(document.getElementById("h-query").placeholder, /site:debian\.org ext:iso >1G depuis:30j/);
+  assert.equal(document.querySelector('label[for="h-query"]').textContent,
+    "Rechercher (nom, dossier, site, adresse, tags ou note)");
+  const libraryHelp = document.getElementById("h-help");
+  libraryHelp.focus();
+  libraryHelp.click();
+  await settle();
+  assert.ok(guide.open);
+  assert.ok(library.hasAttribute("open"), "la bibliothèque reste ouverte");
+  assert.equal(document.activeElement?.id, section);
+  guide.close();
+  await settle();
+  assert.equal(document.activeElement, libraryHelp);
+  assert.deepEqual(await audit(library), []);
+  await closeAll();
 });
 
 /** Une entrée de la bibliothèque, pour les tests des doublons (F-46). */
@@ -1741,7 +1783,7 @@ test("Propriétés : une tâche arrêtée devant un doublon se télécharge quan
   await settle();
   assert.equal(details.open, false);
   assert.ok(document.getElementById("history-dialog").open, "bibliothèque ouverte");
-  assert.equal(document.getElementById("h-query").value, "doublon.iso");
+  assert.equal(document.getElementById("h-query").value, '"doublon.iso"', "le nom en phrase");
   await closeAll();
   notify("task.removed", { taskIds: ["doublon"] });
   await settle();

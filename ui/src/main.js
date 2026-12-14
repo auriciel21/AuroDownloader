@@ -6,7 +6,7 @@ import {
   TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName, fold,
   canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canSetChecksum, detailsOutdated,
   parseChecksum, ALGO_LABELS, historyCsv, localStamp, canChooseFiles, isFinishedDownload, isMagnet,
-  libraryParams, splitPath, tagsOf, sourcePage, redoParams, otherCopies,
+  libraryParams, searchPhrase, splitPath, tagsOf, sourcePage, redoParams, otherCopies,
   shareRatio, qualityChoices, exactFormat, formatContent, parseMirrors, canAddMirror, sourceName,
   SOURCE_STATES, MAX_SOURCES, isMetalinkName, isMetalinkUrl, scanRequest, linkFilter, reclassifyLink,
   CRAWL_TEMPLATES, templateExtensions, matchingTemplate, crawlParams, siteSubDir,
@@ -647,7 +647,8 @@ async function renderSearchStatus() {
   let library = 0;
   if (query && connected && caps.read) {
     try {
-      library = (await host.call("history.list", { query, limit: LIBRARY_PEEK + 1 })).items.length;
+      // Même texte à syntaxe, lu par le moteur (phase 9, SPEC §7.23).
+      library = (await host.call("history.list", { search: query, limit: LIBRARY_PEEK + 1 })).items.length;
     } catch {
       library = 0;
     }
@@ -5862,7 +5863,7 @@ function wire() {
     $("details").close();
     // Le focus sur sa ligne d'abord : la bibliothèque le lui rendra.
     if (task) rows.get(task.taskId)?.focus();
-    openHistory(task ? taskFileName(task) : "");
+    openHistory(task ? searchPhrase(taskFileName(task)) : "");
   });
   $("hostkey-dialog").querySelector("form").addEventListener("submit", (event) => {
     if (event.submitter?.value === "accept") acceptHostKey(event);
@@ -6100,6 +6101,11 @@ function wire() {
     }
   });
   $("ls-library").addEventListener("click", () => openHistory(listQuery.trim()));
+  // « ? » : la rubrique de la syntaxe dans le guide, par-dessus la bibliothèque s'il le faut
+  // (comme F1) ; le focus revient au bouton à sa fermeture.
+  for (const id of ["ls-help", "h-help"]) {
+    $(id).addEventListener("click", () => openGuide(GUIDE_SEARCH[lang === "en" ? "en" : "fr"]));
+  }
   $("guide-open").addEventListener("click", openGuide);
   $("guide-content").addEventListener("click", followGuideLink);
   // Recherche et impression du guide (2026-11-26).
@@ -6506,6 +6512,12 @@ function runHelp(choice) {
 const GUIDE_KEYS = {
   fr: "guide-13-accessibilite-clavier-dans-la-fenêtre",
   en: "guide-13-accessibility-keyboard-in-the-window",
+};
+
+/// Rubrique de la syntaxe de la recherche dans chaque guide (chapitre 7, phase 9).
+const GUIDE_SEARCH = {
+  fr: "guide-07-organisation-syntaxe-de-la-recherche",
+  en: "guide-07-organising-search-syntax",
 };
 
 // ---------- Guide de l'utilisateur (étape 9d) ----------

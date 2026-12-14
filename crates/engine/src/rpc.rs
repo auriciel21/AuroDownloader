@@ -236,6 +236,9 @@ pub fn task_json(t: &TaskRow) -> Value {
         // Entrée de la bibliothèque de même nom et de même taille, trouvée à la préparation
         // (F-46, SPEC §7.23, depuis le 2026-12-03).
         "duplicateOf": t.duplicate_of,
+        // Hôte de la source préférée, pour `site:` dans la recherche de la liste (phase 9,
+        // SPEC §7.23, depuis le 2026-12-14).
+        "host": t.host,
         "checksum": checksum_json(t.checksum.as_ref(), t.checksum_source.as_deref()),
         // Destination document (SPEC §7.5 bis, depuis le 2026-12-13) : seulement pour une
         // tâche qui en a une.

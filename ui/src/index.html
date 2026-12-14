@@ -92,9 +92,15 @@
        lien ouvre la bibliothèque sur le même texte. -->
   <div id="list-search" class="list-search" role="search" data-needs="read"
     data-i18n-label="Recherche dans la liste" aria-label="Recherche dans la liste">
-    <input type="search" id="ls-query" autocomplete="off" spellcheck="false" aria-keyshortcuts="Control+F"
-      data-i18n-label="Rechercher dans la liste" aria-label="Rechercher dans la liste"
-      data-i18n-placeholder="Rechercher (Ctrl+F)" placeholder="Rechercher (Ctrl+F)">
+    <!-- Exemple de la syntaxe dans le champ vide, et « ? » vers sa rubrique du guide (phase 9,
+         SPEC 7.23). -->
+    <span class="search-row">
+      <input type="search" id="ls-query" autocomplete="off" spellcheck="false" aria-keyshortcuts="Control+F"
+        data-i18n-label="Rechercher dans la liste" aria-label="Rechercher dans la liste"
+        data-i18n-placeholder="Rechercher (Ctrl+F), ex. : ext:iso >1G" placeholder="Rechercher (Ctrl+F), ex. : ext:iso >1G">
+      <button type="button" id="ls-help" class="search-help" data-i18n-label="Aide de la recherche"
+        aria-label="Aide de la recherche" data-i18n-title="Aide de la recherche" title="Aide de la recherche">?</button>
+    </span>
     <span id="ls-status" class="ls-status" aria-live="polite"><span id="ls-count"></span>
       <button type="button" id="ls-library" class="ls-library" hidden></button></span>
   </div>
@@ -435,10 +441,16 @@
   <dialog id="history-dialog" class="wide library" aria-labelledby="history-title">
     <form method="dialog">
       <h2 id="history-title" data-i18n="Bibliothèque">Bibliothèque</h2>
-      <label class="field">
-        <span data-i18n="Rechercher (nom, dossier, site, adresse, tags ou note)">Rechercher (nom, dossier, site, adresse, tags ou note)</span>
-        <input id="h-query" type="search" spellcheck="false" autocomplete="off">
-      </label>
+      <div class="field">
+        <label for="h-query" data-i18n="Rechercher (nom, dossier, site, adresse, tags ou note)">Rechercher (nom, dossier, site, adresse, tags ou note)</label>
+        <span class="search-row">
+          <input id="h-query" type="search" spellcheck="false" autocomplete="off"
+            data-i18n-placeholder="ex. : site:debian.org ext:iso >1G depuis:30j"
+            placeholder="ex. : site:debian.org ext:iso >1G depuis:30j">
+          <button type="button" id="h-help" class="search-help" data-i18n-label="Aide de la recherche"
+            aria-label="Aide de la recherche" data-i18n-title="Aide de la recherche" title="Aide de la recherche">?</button>
+        </span>
+      </div>
       <fieldset class="h-filters">
         <legend data-i18n="Filtres">Filtres</legend>
         <label><span data-i18n="Type">Type</span>

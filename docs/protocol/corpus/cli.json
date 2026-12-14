@@ -78,6 +78,7 @@
     {"method": "task.cancel", "params": {"taskIds": ["${entryTask}"], "deleteFiles": false}},
     {"method": "task.remove", "params": {"taskIds": ["${entryTask}"], "deleteFiles": true}},
     {"method": "history.list", "params": {"query": "a", "limit": 20}},
+    {"method": "history.list", "params": {"search": "site:exemple.org ext:iso,img >1G depuis:30j -\"vieille version\" état:terminé doublon", "limit": 20}},
     {"method": "history.list", "params": {"tag": "linux", "limit": 500}},
     {"method": "history.list", "params": {"limit": 500}, "save": {"entry": "/items/0/historyId"}},
     {"method": "history.update", "params": {"historyId": "${entry}", "tags": ["linux", "iso"], "note": "Notice"}},

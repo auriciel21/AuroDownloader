@@ -75,6 +75,11 @@ tokio = { version = "1.53.3", features = ["io-util", "macros", "net", "process",
 # diagnostic (N-12, `logs::write_archive`).
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
 # Journaux (N-12, phase 7) : événements en lignes JSON, fichiers tournants (`logs`).
+# Recherche à syntaxe (phase 9, SPEC §7.23, module `search`) : comparaison sans accents,
+# comme `fold` de la page (décomposition NFD, marques retirées ; décision du 2026-12-14).
+# La seconde est déjà tirée par d'autres crates.
+unicode-normalization = "0.1.24"
+unicode-general-category = "1.1.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std", "registry"] }
 # TLS de l'interface distante sur une connexion tokio ; déjà tirée par reqwest.

@@ -41,12 +41,250 @@ export function fold(text) {
   return out;
 }
 
-/// La tâche répond à la recherche de la liste (Ctrl+F, étape 8.3c) : le texte, sans casse
-/// ni accents, dans son nom ou son dossier ; un texte vide garde tout.
-export function matchesSearch(task, query) {
-  const q = fold((query ?? "").trim());
-  if (!q) return true;
-  return [taskFileName(task), task.displayName ?? "", task.destDir ?? ""].some((s) => fold(s).includes(q));
+// ---------- Recherche à syntaxe (phase 9, SPEC §7.23) ----------
+//
+// Même lecteur que le moteur (`crates/engine/src/search.rs`), vérifié par le même jeu
+// d'exemples (`crates/engine/src/search/examples.json`) : toute règle changée ici se recopie
+// là-bas. La lecture n'échoue jamais : un mot-clé illisible est cherché comme du texte.
+
+/// Plus grand nombre de termes lus ; les suivants sont ignorés.
+export const MAX_SEARCH_TERMS = 32;
+/// Plus grande taille ou durée lisible (entier exact en JavaScript).
+const MAX_SAFE = 9007199254740992;
+
+const isSearchSpace = (c) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\u00a0" || c === "\u3000";
+
+function trimSearchSpaces(text) {
+  const chars = [...text];
+  let start = 0;
+  let end = chars.length;
+  while (start < end && isSearchSpace(chars[start])) start++;
+  while (end > start && isSearchSpace(chars[end - 1])) end--;
+  return chars.slice(start, end).join("");
+}
+
+const SEARCH_TYPES = new Map(Object.entries({
+  video: "video", videos: "video",
+  music: "music", musique: "music", musiques: "music", audio: "music",
+  documents: "documents", document: "documents",
+  compressed: "compressed", archive: "compressed", archives: "compressed",
+  images: "images", image: "images",
+  programs: "programs", program: "programs", programme: "programs", programmes: "programs",
+  other: "other", others: "other", autre: "other", autres: "other",
+}));
+
+const SEARCH_STATES = new Map(Object.entries({
+  completed: "completed", termine: "completed", terminee: "completed", termines: "completed",
+  terminees: "completed", fini: "completed", finis: "completed",
+  failed: "failed", echec: "failed", echecs: "failed", erreur: "failed", erreurs: "failed",
+  cancelled: "cancelled", canceled: "cancelled", annule: "cancelled", annulee: "cancelled",
+  annules: "cancelled", annulees: "cancelled",
+  queued: "queued", attente: "queued",
+  active: "active", actif: "active", actifs: "active", actives: "active",
+  paused: "paused", pause: "paused",
+  seeding: "seeding", partage: "seeding",
+}));
+
+const DUPLICATE_WORDS = ["doublon", "doublons", "duplicate", "duplicates"];
+
+/// Termes du texte saisi, `MAX_SEARCH_TERMS` au plus : `{text}`, `{site: []}`, `{tag: []}`,
+/// `{type: []}`, `{ext: []}`, `{size, bytes}`, `{since: {date | days}}`,
+/// `{before: {date | days}}`, `{state: []}`, `{duplicate: true}` ; `not: true` : exclu.
+export function parseSearch(text) {
+  const chars = [...(text ?? "")];
+  const terms = [];
+  const push = (not, what) => terms.push(not ? { ...what, not: true } : what);
+  let i = 0;
+  while (i < chars.length && terms.length < MAX_SEARCH_TERMS) {
+    if (isSearchSpace(chars[i])) {
+      i++;
+      continue;
+    }
+    let not = false;
+    if (chars[i] === "-" && i + 1 < chars.length && !isSearchSpace(chars[i + 1])) {
+      not = true;
+      i++;
+    }
+    if (chars[i] === '"') {
+      // Phrase : jusqu'au guillemet suivant, ou jusqu'à la fin.
+      i++;
+      const start = i;
+      while (i < chars.length && chars[i] !== '"') i++;
+      const phrase = fold(trimSearchSpaces(chars.slice(start, i).join("")));
+      i++;
+      if (phrase) push(not, { text: phrase });
+      continue;
+    }
+    // Mot : jusqu'à un espace hors guillemets ; les guillemets du mot sont retirés, le
+    // premier deux-points hors guillemets sépare le mot-clé.
+    let word = "";
+    let colon = -1;
+    let quoted = false;
+    let inQuotes = false;
+    while (i < chars.length && (inQuotes || !isSearchSpace(chars[i]))) {
+      const c = chars[i++];
+      if (c === '"') {
+        inQuotes = !inQuotes;
+        quoted = true;
+        continue;
+      }
+      if (c === ":" && colon < 0 && !inQuotes) colon = word.length;
+      word += c;
+    }
+    if (!word) continue;
+    push(not, readSearchWord(word, colon, quoted) ?? { text: fold(word) });
+  }
+  return terms;
+}
+
+function readSearchWord(word, colon, quoted) {
+  if (colon > 0) {
+    const value = word.slice(colon + 1);
+    const list = (key, read) => {
+      const items = searchValues(value, read);
+      return items ? { [key]: items } : null;
+    };
+    const when = (key) => {
+      const w = readSearchWhen(value);
+      return w ? { [key]: w } : null;
+    };
+    switch (fold(word.slice(0, colon))) {
+      case "site": return list("site", noLeadingDot);
+      case "tag": return list("tag", (v) => v);
+      case "type": return list("type", (v) => SEARCH_TYPES.get(v));
+      case "ext": return list("ext", noLeadingDot);
+      case "depuis": case "since": return when("since");
+      case "avant": case "before": return when("before");
+      case "etat": case "state": return list("state", (v) => SEARCH_STATES.get(v));
+      default: return null;
+    }
+  }
+  if (word.startsWith("<") || word.startsWith(">")) return readSearchSize(word);
+  if (!quoted && DUPLICATE_WORDS.includes(fold(word))) return { duplicate: true };
+  return null;
+}
+
+/// Valeur sans ses points de tête ; `.` seul est illisible.
+function noLeadingDot(value) {
+  const v = value.replace(/^\.+/, "");
+  return v || null;
+}
+
+/// Valeurs séparées par des virgules, chacune passée par `fold` puis lue ; aucune vide
+/// gardée, et rien de lu si l'une est illisible.
+function searchValues(value, read) {
+  const out = [];
+  for (const raw of value.split(",")) {
+    const item = fold(trimSearchSpaces(raw));
+    if (!item) continue;
+    const got = read(item);
+    if (got == null) return null;
+    if (!out.includes(got)) out.push(got);
+  }
+  return out.length ? out : null;
+}
+
+/// `>4G`, `>=1.5G`, `<100M`, `<=2Mio` : unités binaires, décimale par point ou virgule.
+function readSearchSize(word) {
+  const op = [">=", "<=", ">", "<"].find((o) => word.startsWith(o));
+  const rest = word.slice(op.length).replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const m = /^([0-9]+(?:[.,][0-9]+)?)(?:([kmgt])i?)?[ob]?$/.exec(rest);
+  if (!m) return null;
+  const power = m[2] ? "kmgt".indexOf(m[2]) + 1 : 0;
+  const bytes = Math.floor(Number(m[1].replace(",", ".")) * 1024 ** power);
+  return bytes <= MAX_SAFE ? { size: op, bytes } : null;
+}
+
+/// `2026`, `2026-03`, `2026-03-01`, ou `30j` (`d`), `2s` (`w`), `6m`, `1a` (`y`).
+function readSearchWhen(value) {
+  const v = fold(value);
+  if (/[a-zA-Z]$/.test(v)) {
+    const m = /^([0-9]{1,5})([jdswmay])$/.exec(v);
+    if (!m) return null;
+    const per = { j: 1, d: 1, s: 7, w: 7, m: 30, a: 365, y: 365 }[m[2]];
+    return { days: Number(m[1]) * per };
+  }
+  const m = /^([0-9]{4})(?:-([0-9]{1,2})(?:-([0-9]{1,2}))?)?$/.exec(v);
+  if (!m) return null;
+  const year = Number(m[1]);
+  if (year < 1970) return null;
+  let date = m[1];
+  if (m[2] !== undefined) {
+    const month = Number(m[2]);
+    if (month < 1 || month > 12) return null;
+    date += `-${String(month).padStart(2, "0")}`;
+    if (m[3] !== undefined) {
+      const day = Number(m[3]);
+      // Jour 0 du mois suivant : le dernier de celui-ci.
+      if (day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+      date += `-${String(day).padStart(2, "0")}`;
+    }
+  }
+  return { date };
+}
+
+/// Un nom cherché tel quel, en phrase : « -a.iso » ou « site:x » ne sont pas lus comme des
+/// mots-clés ; un nom avec un guillemet reste tel quel.
+export function searchPhrase(text) {
+  return text && !text.includes('"') ? `"${text}"` : text;
+}
+
+/// Début d'une date de la recherche (heure locale du navigateur), ou maintenant moins tant
+/// de jours, en millisecondes.
+function searchMoment(when, now) {
+  if (when.days !== undefined) return now - when.days * 86_400_000;
+  const [y, m = 1, d = 1] = when.date.split("-").map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+
+/// Groupe d'état d'une tâche, comme `état:` le nomme.
+const STATE_GROUP = {
+  queued: "queued", retry_wait: "queued",
+  active: "active", verifying: "active", post_processing: "active",
+  paused: "paused", seeding: "seeding",
+  completed: "completed", failed: "failed", cancelled: "cancelled",
+};
+
+/// Une tâche répond-elle à un terme ? `null` : impossible à dire (taille inconnue), écartée
+/// même exclue, comme dans la bibliothèque.
+function taskMeets(task, term, now) {
+  const name = taskFileName(task);
+  if (term.text !== undefined) {
+    return [name, task.displayName ?? "", task.destDir ?? ""].some((s) => fold(s).includes(term.text));
+  }
+  if (term.site) {
+    const host = (task.host ?? "").toLowerCase();
+    return term.site.some((h) => host === h || host.endsWith(`.${h}`));
+  }
+  // Les tâches n'ont pas de tags (la bibliothèque, si).
+  if (term.tag) return false;
+  if (term.type) return term.type.includes(category(name));
+  if (term.ext) return term.ext.some((e) => fold(name).endsWith(`.${e}`));
+  if (term.size) {
+    if (task.totalBytes == null) return null;
+    const b = task.totalBytes;
+    return { ">": b > term.bytes, ">=": b >= term.bytes, "<": b < term.bytes, "<=": b <= term.bytes }[term.size];
+  }
+  if (term.since || term.before) {
+    // Date de fin d'une tâche finie, sinon date d'ajout.
+    const at = task.finishedAt ?? task.createdAt;
+    if (at == null) return null;
+    return term.since ? at >= searchMoment(term.since, now) : at < searchMoment(term.before, now);
+  }
+  if (term.state) return term.state.includes(STATE_GROUP[task.state]);
+  if (term.duplicate) return task.state === "paused" && task.pauseReason === "duplicate";
+  return false;
+}
+
+/// La tâche répond à la recherche de la liste (Ctrl+F, étape 8.3c ; syntaxe depuis la
+/// phase 9) : chaque terme, sans casse ni accents (texte dans son nom ou son dossier) ; un
+/// texte vide garde tout. `query` : le texte saisi, ou ses termes déjà lus (`parseSearch`).
+export function matchesSearch(task, query, now = Date.now()) {
+  const terms = Array.isArray(query) ? query : parseSearch(query);
+  return terms.every((term) => {
+    const meets = taskMeets(task, term, now);
+    return meets !== null && meets !== Boolean(term.not);
+  });
 }
 
 /// Type d'un fichier d'après son extension ; les archives découpées (`.r00`, `.7z.001`)
@@ -606,7 +844,9 @@ export class TaskStore {
 
   /// Tâches d'une vue de l'arborescence, triées ; `query` : recherche de la liste.
   list(view, column = "added", descending = true, query = "") {
-    const shown = [...this.tasks.values()].filter((t) => inView(t, view) && matchesSearch(t, query));
+    const terms = parseSearch(query);
+    const now = Date.now();
+    const shown = [...this.tasks.values()].filter((t) => inView(t, view) && matchesSearch(t, terms, now));
     return sortTasks(shown, column, descending);
   }
 
@@ -696,7 +936,8 @@ const LIBRARY_SIZES = {
 /// tous. `now` : l'heure, en millisecondes.
 export function libraryParams({ query = "", type = "", site = "", size = "", days = "", state = "", duplicates = false }, now) {
   const params = {};
-  if (query.trim()) params.query = query.trim();
+  // Texte à syntaxe, lu par le moteur (phase 9, SPEC §7.23).
+  if (query.trim()) params.search = query.trim();
   if (type) params.types = [type];
   if (site.trim()) params.host = site.trim();
   Object.assign(params, LIBRARY_SIZES[size] ?? {});

@@ -6,6 +6,7 @@
 //!
 //! L'adresse et la page ne vont jamais dans un journal ni dans le diagnostic (SPEC §8.2).
 
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::StoreError;
@@ -71,6 +72,9 @@ pub struct HistoryFilter {
     /// Texte cherché, sans égard à la casse (lettres ASCII), dans le nom, le chemin, l'hôte,
     /// l'adresse, la page, la note et les tags.
     pub query: Option<String>,
+    /// Texte à syntaxe (phase 9, SPEC §7.23, « Recherche à syntaxe ») : termes lus par
+    /// `search::parse`, tous exigés, en plus des autres filtres.
+    pub search: Option<String>,
     /// Seulement les entrées qui ont ce tag (casse des lettres ASCII ignorée).
     pub tag: Option<String>,
     /// Seulement les entrées finies strictement avant (millisecondes Unix).
@@ -270,6 +274,12 @@ fn finish_row(conn: &Connection, (mut entry, total): RawRow) -> Result<HistoryRo
 
 /// Entrées de l'historique, les plus récentes d'abord.
 pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>, StoreError> {
+    let mut values: Vec<Value> = Vec::new();
+    let search = filter
+        .search
+        .as_deref()
+        .map(|text| search_sql(&crate::search::parse(text), super::now_ms(), &mut values))
+        .unwrap_or_default();
     // `instr` plutôt que `LIKE` : ni `%` ni `_` à échapper dans le texte cherché.
     let mut stmt = conn.prepare(&format!(
         "{SELECT}
@@ -296,13 +306,9 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
            AND (?11 IS NULL OR auro_category(display_name)
                                IN (SELECT value FROM json_each(?11)))
            AND (?12 IS NULL OR final_state IN (SELECT value FROM json_each(?12)))
-           -- Doublon : le même contenu à un autre chemin. Un fichier retéléchargé au même
-           -- endroit n'est pas le doublon de lui-même (audit B3).
-           AND (?13 = 0 OR (sha256 IS NOT NULL
-                            AND EXISTS (SELECT 1 FROM history d
-                                         WHERE d.sha256 = history.sha256 AND d.id <> history.id
-                                           AND d.final_path IS NOT history.final_path)))
+           AND (?13 = 0 OR {DUPLICATE})
            AND (?14 IS NULL OR sha256 = lower(?14))
+           {search}
          ORDER BY finished_at DESC, id DESC
          LIMIT ?5"
     ))?;
@@ -324,32 +330,172 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
     let list = |items: &[String]| {
         (!items.is_empty()).then(|| serde_json::Value::from(items.to_vec()).to_string())
     };
+    let text = |t: Option<&str>| t.map_or(Value::Null, |t| Value::Text(t.to_owned()));
+    let int = |n: Option<i64>| n.map_or(Value::Null, Value::Integer);
+    let fixed = [
+        text(query),
+        int(filter.before),
+        int(filter.cursor.as_ref().map(|c| c.finished_at)),
+        text(filter.cursor.as_ref().map(|c| c.id.as_str())),
+        Value::Integer(limit),
+        text(tag),
+        int(filter.after),
+        int(size(filter.min_size)),
+        int(size(filter.max_size)),
+        text(host.as_deref()),
+        text(list(&filter.types).as_deref()),
+        text(list(&filter.states).as_deref()),
+        Value::Integer(i64::from(filter.duplicates)),
+        text(
+            filter
+                .sha256
+                .as_deref()
+                .map(str::trim)
+                .filter(|h| !h.is_empty()),
+        ),
+    ];
+    // Les valeurs de la recherche à syntaxe suivent les 14 fixes (`search_sql` numérote à
+    // partir de 15).
     let rows = stmt
         .query_map(
-            params![
-                query,
-                filter.before,
-                filter.cursor.as_ref().map(|c| c.finished_at),
-                filter.cursor.as_ref().map(|c| c.id.as_str()),
-                limit,
-                tag,
-                filter.after,
-                size(filter.min_size),
-                size(filter.max_size),
-                host,
-                list(&filter.types),
-                list(&filter.states),
-                filter.duplicates,
-                filter
-                    .sha256
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|h| !h.is_empty())
-            ],
+            rusqlite::params_from_iter(fixed.into_iter().chain(values)),
             raw_row,
         )?
         .collect::<Result<Vec<_>, _>>()?;
     rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
+}
+
+/// Doublon : le même contenu à un autre chemin. Un fichier retéléchargé au même endroit
+/// n'est pas le doublon de lui-même (audit B3).
+const DUPLICATE: &str = "(sha256 IS NOT NULL
+      AND EXISTS (SELECT 1 FROM history d
+                   WHERE d.sha256 = history.sha256 AND d.id <> history.id
+                     AND d.final_path IS NOT history.final_path))";
+
+/// Nombre de paramètres fixes de [`list`] ; ceux de la recherche à syntaxe suivent.
+const FIXED_VALUES: usize = 14;
+
+/// Conditions de la recherche à syntaxe (SPEC §7.23), une par terme, chacune précédée de
+/// `AND` ; leurs valeurs vont dans `values`, numérotées après les [`FIXED_VALUES`] fixes.
+/// Jamais une valeur dans le texte SQL. `now` : maintenant, en millisecondes (durées
+/// `depuis:30j`).
+fn search_sql(terms: &[crate::search::Term], now: i64, values: &mut Vec<Value>) -> String {
+    use crate::search::{What, When};
+    fn bind(values: &mut Vec<Value>, v: Value) -> String {
+        values.push(v);
+        format!("?{}", FIXED_VALUES + values.len())
+    }
+    let json_list = |items: Vec<String>| Value::Text(serde_json::Value::from(items).to_string());
+    let mut sql = String::new();
+    for term in terms {
+        let condition = match &term.what {
+            What::Text(t) => {
+                let p = bind(values, Value::Text(t.clone()));
+                let fields = [
+                    "display_name",
+                    "COALESCE(final_path, '')",
+                    "COALESCE(source_host, '')",
+                    "COALESCE(url, '')",
+                    "COALESCE(page_url, '')",
+                    "COALESCE(note, '')",
+                ];
+                let mut parts: Vec<String> = fields
+                    .iter()
+                    .map(|f| format!("instr(auro_fold({f}), {p}) > 0"))
+                    .collect();
+                parts.push(format!(
+                    "EXISTS (SELECT 1 FROM history_tags t WHERE t.history_id = history.id
+                              AND instr(auro_fold(t.tag), {p}) > 0)"
+                ));
+                format!("({})", parts.join(" OR "))
+            }
+            What::Site(sites) => {
+                let parts: Vec<String> = sites
+                    .iter()
+                    .map(|h| {
+                        let same = bind(values, Value::Text(h.clone()));
+                        let escaped = h.replace('!', "!!").replace('%', "!%").replace('_', "!_");
+                        let below = bind(values, Value::Text(escaped));
+                        format!(
+                            "lower(COALESCE(source_host, '')) = {same}
+                             OR lower(COALESCE(source_host, '')) LIKE '%.' || {below} ESCAPE '!'"
+                        )
+                    })
+                    .collect();
+                format!("({})", parts.join(" OR "))
+            }
+            What::Tag(tags) => {
+                let p = bind(values, json_list(tags.clone()));
+                format!(
+                    "EXISTS (SELECT 1 FROM history_tags t WHERE t.history_id = history.id
+                              AND auro_fold(t.tag) IN (SELECT value FROM json_each({p})))"
+                )
+            }
+            What::Type(types) => {
+                let p = bind(
+                    values,
+                    json_list(types.iter().map(|t| (*t).to_owned()).collect()),
+                );
+                format!("auro_category(display_name) IN (SELECT value FROM json_each({p}))")
+            }
+            What::Ext(exts) => {
+                // Fin du nom après un point, comme `endsWith` de la page.
+                let parts: Vec<String> = exts
+                    .iter()
+                    .map(|e| {
+                        let tail = format!(".{e}");
+                        let n = bind(values, Value::Integer(tail.chars().count() as i64));
+                        let p = bind(values, Value::Text(tail));
+                        format!("substr(auro_fold(display_name), -{n}) = {p}")
+                    })
+                    .collect();
+                format!("({})", parts.join(" OR "))
+            }
+            What::Size(cmp, bytes) => {
+                let p = bind(
+                    values,
+                    Value::Integer(i64::try_from(*bytes).unwrap_or(i64::MAX)),
+                );
+                format!("total_bytes {} {p}", cmp.sql())
+            }
+            What::Since(when) | What::Before(when) => {
+                let op = if matches!(term.what, What::Since(_)) {
+                    ">="
+                } else {
+                    "<"
+                };
+                match when {
+                    When::Days(days) => {
+                        let ago = i64::try_from(*days)
+                            .unwrap_or(i64::MAX)
+                            .saturating_mul(86_400_000);
+                        let p = bind(values, Value::Integer(now.saturating_sub(ago)));
+                        format!("finished_at {op} {p}")
+                    }
+                    // Début du jour à l'heure locale du moteur (« utc » : la valeur est
+                    // locale, convertie en temps universel).
+                    When::Date { .. } => {
+                        let p = bind(values, Value::Text(when.date_text().unwrap_or_default()));
+                        format!("finished_at {op} unixepoch({p}, 'utc') * 1000")
+                    }
+                }
+            }
+            What::State(states) => {
+                let p = bind(
+                    values,
+                    json_list(states.iter().map(|s| (*s).to_owned()).collect()),
+                );
+                format!("final_state IN (SELECT value FROM json_each({p}))")
+            }
+            What::Duplicate => DUPLICATE.to_owned(),
+        };
+        if term.not {
+            sql.push_str(&format!("\n           AND NOT ({condition})"));
+        } else {
+            sql.push_str(&format!("\n           AND ({condition})"));
+        }
+    }
+    sql
 }
 
 /// Ce que l'utilisateur change d'une entrée (`history.update`) : ses tags, sa note
@@ -691,6 +837,131 @@ mod tests {
             "la page du plugin d'abord"
         );
         assert_eq!(origin(&conn, "absente").unwrap(), (None, None));
+    }
+
+    /// Recherche à syntaxe (phase 9, SPEC §7.23) : chaque mot-clé, phrase, exclusion, sans
+    /// casse ni accents, OU par virgule, mot-clé illisible cherché comme du texte.
+    #[test]
+    fn the_search_syntax_reads_every_keyword() {
+        let conn = open_in_memory().unwrap();
+        let row = |id: &str, name: &str, host: &str, state: &str, size: Option<u64>, at: &str| {
+            // Date locale, convertie comme le fait la recherche.
+            conn.execute(
+                "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
+                                      source_host, final_state, finished_at)
+                 VALUES (?1, NULL, ?2, '/dl/' || ?1, ?3, ?4, ?5, unixepoch(?6, 'utc') * 1000)",
+                params![id, name, size.map(|s| s as i64), host, state, at],
+            )
+            .unwrap();
+        };
+        const MIB: u64 = 1024 * 1024;
+        row(
+            "a",
+            "Rapport Annuel 2025.pdf",
+            "docs.exemple.org",
+            "completed",
+            Some(2 * MIB),
+            "2025-06-15 12:00:00",
+        );
+        row(
+            "b",
+            "Déjà vu.mkv",
+            "video.exemple.net",
+            "completed",
+            Some(5 * 1024 * MIB),
+            "2026-03-10 12:00:00",
+        );
+        row(
+            "c",
+            "copie.mkv",
+            "video.exemple.net",
+            "completed",
+            Some(5 * 1024 * MIB),
+            "2026-03-11 12:00:00",
+        );
+        row(
+            "d",
+            "brouillon.tar.gz",
+            "exemple.org",
+            "failed",
+            None,
+            "2026-01-05 12:00:00",
+        );
+        row(
+            "e",
+            "setup.exe",
+            "cdn.autre.example",
+            "cancelled",
+            Some(100 * 1024),
+            "2020-01-01",
+        );
+        // `e` fini hier : pour les durées comptées depuis maintenant.
+        conn.execute(
+            "UPDATE history SET finished_at = ?1 WHERE id = 'e'",
+            [crate::store::now_ms() - 86_400_000],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO history_tags (history_id, tag) VALUES ('a', 'Astronomie'), ('a', 'Été');
+             UPDATE history SET note = 'Conférence de juin' WHERE id = 'a';
+             UPDATE history SET sha256 = 'aa' WHERE id IN ('b', 'c');",
+        )
+        .unwrap();
+        let find = |text: &str| {
+            let filter = HistoryFilter {
+                search: Some(text.into()),
+                ..HistoryFilter::default()
+            };
+            ids(&list(&conn, &filter).unwrap())
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let none = Vec::<String>::new();
+        assert_eq!(find(""), ["e", "c", "b", "d", "a"]);
+        assert_eq!(find("rapport annuel"), ["a"]);
+        assert_eq!(find("RAPPORT -annuel"), none);
+        assert_eq!(find("\"rapport annuel\""), ["a"]);
+        assert_eq!(find("\"annuel rapport\""), none);
+        assert_eq!(find("deja"), ["b"], "sans accents");
+        assert_eq!(find("conference"), ["a"], "la note");
+        assert_eq!(find("ete"), ["a"], "un tag");
+        assert_eq!(find("site:exemple.org"), ["d", "a"]);
+        assert_eq!(find("site:exemple.org,autre.example"), ["e", "d", "a"]);
+        assert_eq!(find("-site:exemple.org"), ["e", "c", "b"]);
+        assert_eq!(find("tag:ASTRONOMIE"), ["a"]);
+        assert_eq!(find("tag:ete"), ["a"]);
+        assert_eq!(find("tag:astro"), none, "un tag entier");
+        assert_eq!(find("type:vidéo"), ["c", "b"]);
+        assert_eq!(find("type:archive"), ["d"]);
+        assert_eq!(find("ext:gz"), ["d"]);
+        assert_eq!(find("ext:.tar.gz"), ["d"]);
+        assert_eq!(find("ext:mkv,exe"), ["e", "c", "b"]);
+        assert_eq!(find(">1G"), ["c", "b"]);
+        assert_eq!(find("<1M"), ["e"], "taille inconnue écartée");
+        assert_eq!(find("-<1M"), ["c", "b", "a"], "taille inconnue écartée");
+        assert_eq!(find(">=2M <=2M"), ["a"]);
+        assert_eq!(find("depuis:2026-03 avant:2026-04"), ["c", "b"]);
+        assert_eq!(find("depuis:2026-01-05 avant:2026-01-06"), ["d"]);
+        assert_eq!(find("avant:2026"), ["a"]);
+        assert_eq!(find("depuis:7j"), ["e"]);
+        assert_eq!(find("état:échec"), ["d"]);
+        assert_eq!(find("etat:termine,annule"), ["e", "c", "b", "a"]);
+        assert_eq!(find("état:pause"), none);
+        assert_eq!(find("doublon"), ["c", "b"]);
+        assert_eq!(find("-doublon"), ["e", "d", "a"]);
+        assert_eq!(find("type:video >1G deja"), ["b"]);
+        assert_eq!(find("foo:bar"), none, "mot-clé inconnu : du texte");
+        assert_eq!(find("100%"), none, "% n'est pas un joker");
+        assert_eq!(find("site:exemple_org"), none, "_ n'est pas un joker");
+
+        // Avec les autres filtres, en ET.
+        let filter = HistoryFilter {
+            search: Some("site:exemple.org".into()),
+            states: vec!["completed".into()],
+            ..HistoryFilter::default()
+        };
+        assert_eq!(ids(&list(&conn, &filter).unwrap()), ["a"]);
     }
 
     /// Filtres de la bibliothèque (SPEC §7.23) : taille, site et sous-domaines, dates, type

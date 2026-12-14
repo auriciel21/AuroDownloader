@@ -108,6 +108,14 @@ téléchargement.
   Recherche de la liste (étape 8.3c) : champ `ls-query` de l'en-tête, Ctrl+F, `matchesSearch`
   et `fold` de `model.js` (`TaskStore.list(…, query)`), lien `ls-library` vers la bibliothèque
   (101 entrées demandées au plus : `history.list` ne compte pas).
+  Recherche à syntaxe (phase 9, étape 9.1, SPEC §7.23, 2026-12-14) : `search` (lecteur des
+  termes, `fold` ; jeu d'exemples `search/examples.json` commun avec `parseSearch` de
+  `ui/src/model.js` : toute règle se change dans les deux lecteurs et dans les exemples),
+  fonction SQLite `auro_fold` (`store::configure`), paramètre `search` de `history.list`
+  (`store::history::search_sql`, valeurs toujours en paramètres), champ `host` des tâches
+  (`site:` dans la liste) ; page : `parseSearch`, `matchesSearch`, `searchPhrase`, exemple dans
+  les champs, boutons « ? » `ls-help` et `h-help` vers la rubrique du guide (`GUIDE_SEARCH`) ;
+  CLI : `auro history <recherche>…` (arguments joints).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -560,6 +568,7 @@ cargo run -p auro-cli -- checksum <id> <empreinte> ; checksum <id> --clear
 cargo run -p auro-cli -- history [texte] [--tag T] [--csv] ; history --clear
 cargo run -p auro-cli -- history edit <id> --tags a,b --note "…" ; config history.keepDays 365
 cargo run -p auro-cli -- history --type documents --site exemple.org --min-size 1M --since 2026-01-01 ; history locate <id> <fichier>
+cargo run -p auro-cli -- history 'site:debian.org ext:iso >1G depuis:30j -brouillon "mot à mot"'   # recherche à syntaxe
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système

@@ -2342,8 +2342,8 @@ fn details_json(d: &TaskDetails) -> Value {
 }
 
 /// `history.list` (F-35) : entrées les plus récentes d'abord, filtrées par `query` (nom,
-/// chemin, hôte, adresse, page, note, tags), `tag` et `before` ; `limit` et `cursor` pour
-/// lire page par page.
+/// chemin, hôte, adresse, page, note, tags), `search` (texte à syntaxe, phase 9), `tag` et
+/// `before` ; `limit` et `cursor` pour lire page par page.
 async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     let cursor = p
         .str("cursor")?
@@ -2373,6 +2373,7 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     }
     let filter = HistoryFilter {
         query: p.str("query")?,
+        search: p.str("search")?,
         tag: p.str("tag")?,
         after: p.i64("after")?,
         min_size: p.u64("minSize")?,

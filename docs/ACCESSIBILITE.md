@@ -239,6 +239,14 @@ Colonnes :
   phase 8 (2026-12-05) : aucun défaut trouvé dans le balisage ni dans les tests ; essai NVDA
   sur la variante d'essai après la version 0.2.0, hors de la porte (décision de
   l'utilisateur du 2026-12-05).
+- **Recherche à syntaxe (phase 9, étape 1, 2026-12-14).** Bouton « ? » à côté du champ de
+  la liste et de celui de la bibliothèque, nommé « Aide de la recherche » (`aria-label` et
+  infobulle) ; il ouvre le guide sur la rubrique de la syntaxe, le focus sur son titre, par-dessus
+  la bibliothèque comme F1, et le focus revient au bouton à la fermeture. Le champ de la
+  bibliothèque garde son libellé visible (`label for`) ; l'exemple n'est qu'un texte indicatif
+  du champ vide, la syntaxe est décrite dans le guide. Le texte d'exemple (`placeholder`)
+  garde la couleur du moteur de rendu, comme l'ancien « Rechercher (Ctrl+F) ». Contrôlée par axe et les tests de la page vivante ;
+  pas encore essayée avec un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

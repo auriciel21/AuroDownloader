@@ -429,6 +429,18 @@ fn configure(conn: &Connection) -> Result<(), StoreError> {
             Ok(crate::rules::category(&name))
         },
     )?;
+    // Texte sans casse ni accents, comme la page : recherche à syntaxe de la bibliothèque
+    // (phase 9, SPEC §7.23).
+    conn.create_scalar_function(
+        "auro_fold",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8
+            | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let text: Option<String> = ctx.get(0)?;
+            Ok(text.map(|t| crate::search::fold(&t)))
+        },
+    )?;
     Ok(())
 }
 

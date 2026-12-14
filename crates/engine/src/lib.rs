@@ -33,6 +33,7 @@ pub mod rpc;
 pub mod rules;
 pub mod schedule;
 pub mod scheduler;
+pub mod search;
 pub mod secrets;
 pub mod segmenter;
 pub mod site;

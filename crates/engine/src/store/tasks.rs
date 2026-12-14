@@ -198,6 +198,9 @@ pub struct TaskRow {
     /// Destination document (SPEC §7.5 bis, migration 30) : copiée à la fin vers un
     /// dossier du sélecteur de stockage d'Android ; `None` pour une tâche ordinaire.
     pub export: Option<super::exports::Export>,
+    /// Hôte de la source préférée (recherche `site:` de la liste, phase 9, SPEC §7.23) ;
+    /// aucun pour un lien magnet.
+    pub host: Option<String>,
 }
 
 /// Une source de téléchargement : la référence (rang 0) ou un miroir (SPEC §7.7).
@@ -495,7 +498,8 @@ const TASK_COLUMNS: &str = "id, state, display_name, dest_dir, file_name, total_
      EXISTS (SELECT 1 FROM file_moves m WHERE m.task_id = tasks.id), checksum_algo, \
      checksum_value, checksum_source, kind, public_only, insecure_redirect, duplicate_of, \
      (SELECT json_array(x.tree_uri, x.label, x.state, x.document_uri, x.display_name, \
-             x.done_bytes) FROM task_exports x WHERE x.task_id = tasks.id)";
+             x.done_bytes) FROM task_exports x WHERE x.task_id = tasks.id), \
+     (SELECT s.url FROM sources s WHERE s.task_id = tasks.id ORDER BY s.rank, s.id LIMIT 1)";
 
 /// Ligne `tasks` telle que SQLite la rend, avant vérification des valeurs.
 struct RawTask {
@@ -526,6 +530,7 @@ struct RawTask {
     insecure_redirect: bool,
     duplicate_of: Option<String>,
     export: Option<String>,
+    source_url: Option<String>,
 }
 
 fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
@@ -557,6 +562,7 @@ fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
         insecure_redirect: row.get(24)?,
         duplicate_of: row.get(25)?,
         export: row.get(26)?,
+        source_url: row.get(27)?,
     })
 }
 
@@ -575,6 +581,7 @@ impl TryFrom<RawTask> for TaskRow {
         let export = super::exports::from_task_column(&raw.id, raw.export.as_deref())?;
         Ok(TaskRow {
             export,
+            host: raw.source_url.as_deref().and_then(crate::net::host_of),
             checksum_source: raw.checksum_source.filter(|_| checksum.is_some()),
             public_only: raw.public_only,
             insecure_redirect: raw.insecure_redirect,

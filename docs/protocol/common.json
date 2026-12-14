@@ -228,6 +228,10 @@
             "null"
           ]
         },
+        "host": {
+          "description": "Hôte de la source préférée (aucun pour un lien magnet), pour site: dans la recherche de la liste (phase 9, SPEC 7.23, depuis le 2026-12-14).",
+          "type": ["string", "null"]
+        },
         "checksum": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/checksum"
         },

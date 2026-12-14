@@ -11,6 +11,10 @@
           "type": "string",
           "description": "Texte cherché dans le nom, le chemin, l'hôte, l'adresse, la page, la note et les tags (depuis le 2026-12-03 pour les quatre derniers)."
         },
+        "search": {
+          "type": "string",
+          "description": "Texte à syntaxe : mots en ET sans casse ni accents, phrase, exclusion, site:, tag:, type:, ext:, tailles, depuis:, avant:, état:, doublon (SPEC 7.23) ; en ET avec les autres filtres (depuis le 2026-12-14)."
+        },
         "tag": {
           "description": "Seulement les entrées qui ont ce tag, casse ignorée (depuis le 2026-12-03).",
           "type": "string"

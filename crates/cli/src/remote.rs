@@ -1787,7 +1787,8 @@ pub async fn sources(rpc: &mut Rpc, id: &str) -> Result<()> {
 /// Filtres de `auro history` (SPEC §7.23).
 #[derive(Default)]
 pub struct HistoryFilters {
-    pub query: Option<String>,
+    /// Texte à syntaxe (phase 9, SPEC §7.23), lu par le moteur.
+    pub search: Option<String>,
     pub tag: Option<String>,
     pub types: Vec<String>,
     pub site: Option<String>,
@@ -1841,8 +1842,8 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
     let (mut cursor, mut count): (Option<String>, usize) = (None, 0);
     loop {
         let mut params = json!({"limit": 500});
-        if let Some(q) = &filters.query {
-            params["query"] = json!(q);
+        if let Some(q) = &filters.search {
+            params["search"] = json!(q);
         }
         if let Some(t) = &filters.tag {
             params["tag"] = json!(t);

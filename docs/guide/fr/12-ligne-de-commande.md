@@ -49,6 +49,8 @@ auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set <site> -u <nom> ; auro hostkey list
 auro proxy manual socks5://hôte:1080 -u moi ; auro proxy system
 auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque entrée
+auro history site:debian.org ext:iso ">1G" depuis:30j   # syntaxe de la recherche (chapitre 7)
+auro history "rapport -brouillon"   # une exclusion ou une phrase : entre guillemets
 auro history edit 4f2a9c1e --tags linux,iso --note "Notice d'origine"
 auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié

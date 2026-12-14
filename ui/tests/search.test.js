@@ -1,0 +1,77 @@
+// Recherche à syntaxe (phase 9, SPEC 7.23) : le lecteur de la page face au jeu d'exemples
+// commun avec le moteur, et la recherche de la liste.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const { parseSearch, matchesSearch, searchPhrase, MAX_SEARCH_TERMS } = await import("../src/model.js");
+
+test("le lecteur de la page lit chaque exemple commun comme le moteur", () => {
+  const url = new URL("../../crates/engine/src/search/examples.json", import.meta.url);
+  const { examples } = JSON.parse(readFileSync(url, "utf8"));
+  assert.ok(examples.length > 50);
+  for (const { input, terms } of examples) {
+    assert.deepEqual(parseSearch(input), terms, `texte saisi : ${JSON.stringify(input)}`);
+  }
+});
+
+test("un texte quelconque se lit sans échec, en 32 termes au plus", () => {
+  const alphabet = ['-', '"', ":", " ", ",", ".", "<", ">", "=", "0", "9", "k", "G", "i", "o", "é", "\t", "a", "z"];
+  let seed = 7;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+  for (let n = 0; n < 2000; n++) {
+    let text = "";
+    const len = next() % 300;
+    for (let k = 0; k < len; k++) text += alphabet[next() % alphabet.length];
+    const terms = parseSearch(text);
+    assert.ok(terms.length <= MAX_SEARCH_TERMS, text);
+    for (const term of terms) if ("text" in term) assert.ok(term.text.length > 0, text);
+  }
+  assert.deepEqual(parseSearch(undefined), []);
+});
+
+test("recherche de la liste : chaque mot-clé sur les tâches", () => {
+  const now = new Date(2026, 11, 14, 12).getTime();
+  const tasks = {
+    iso: { taskId: "iso", fileName: "Debian 13.iso", destDir: "C:\\Téléchargements", host: "cdimage.debian.org",
+      totalBytes: 700 * 1024 ** 2, state: "active", createdAt: now - 3_600_000 },
+    pdf: { taskId: "pdf", fileName: "Rapport annuel.pdf", destDir: "/home/moi", host: "exemple.org",
+      totalBytes: 2 * 1024 ** 2, state: "completed", createdAt: new Date(2026, 0, 3).getTime(),
+      finishedAt: new Date(2026, 0, 4).getTime() },
+    dup: { taskId: "dup", fileName: "copie.mkv", destDir: "/v", host: "video.exemple.net", totalBytes: null,
+      state: "paused", pauseReason: "duplicate", createdAt: now - 40 * 86_400_000 },
+    mag: { taskId: "mag", displayName: "ubuntu", destDir: "/t", host: null, totalBytes: 5 * 1024 ** 3,
+      state: "seeding", createdAt: now - 86_400_000 },
+  };
+  const find = (text) => Object.values(tasks).filter((t) => matchesSearch(t, text, now)).map((t) => t.taskId);
+  assert.deepEqual(find(""), ["iso", "pdf", "dup", "mag"]);
+  assert.deepEqual(find("debian telechargements"), ["iso"], "mots en ET, sans accents, dossier compris");
+  assert.deepEqual(find("debian -iso"), []);
+  assert.deepEqual(find('"rapport annuel"'), ["pdf"]);
+  assert.deepEqual(find("site:debian.org"), ["iso"], "sous-domaine");
+  assert.deepEqual(find("site:exemple.org,ubuntu.com"), ["pdf"], "exemple.net n'est pas exemple.org");
+  assert.deepEqual(find("-site:exemple.org"), ["iso", "dup", "mag"], "sans hôte : gardé par l'exclusion");
+  assert.deepEqual(find("tag:linux"), [], "les tâches n'ont pas de tags");
+  assert.deepEqual(find("-tag:linux"), ["iso", "pdf", "dup", "mag"]);
+  assert.deepEqual(find("type:programme"), ["iso"]);
+  assert.deepEqual(find("ext:PDF,mkv"), ["pdf", "dup"]);
+  assert.deepEqual(find(">1G"), ["mag"]);
+  assert.deepEqual(find("<1G"), ["iso", "pdf"], "taille inconnue écartée");
+  assert.deepEqual(find("-<1G"), ["mag"], "taille inconnue écartée, même exclue");
+  assert.deepEqual(find("depuis:7j"), ["iso", "mag"], "date d'ajout d'une tâche en cours");
+  assert.deepEqual(find("avant:2026-01-05"), ["pdf"], "date de fin d'une tâche finie");
+  assert.deepEqual(find("depuis:2026-01-04 avant:2026-01-04"), []);
+  assert.deepEqual(find("état:actif,partage"), ["iso", "mag"]);
+  assert.deepEqual(find("etat:termine"), ["pdf"]);
+  assert.deepEqual(find("doublon"), ["dup"]);
+  assert.deepEqual(find("-doublon ext:mkv"), []);
+  assert.deepEqual(find("foo:bar"), [], "mot-clé inconnu : du texte");
+  assert.deepEqual(find("ubuntu"), ["mag"], "nom provisoire avant la préparation");
+});
+
+test("un nom cherché tel quel, en phrase", () => {
+  assert.equal(searchPhrase("-a b.iso"), '"-a b.iso"');
+  assert.deepEqual(parseSearch(searchPhrase("site:x.iso")), [{ text: "site:x.iso" }]);
+  assert.equal(searchPhrase('a"b'), 'a"b');
+  assert.equal(searchPhrase(""), "");
+});
