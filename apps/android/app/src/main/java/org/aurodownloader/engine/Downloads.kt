@@ -261,7 +261,10 @@ class Downloads(private val engine: EngineClient) {
                 // Fichiers à leur nom final : à la fin d'un téléchargement, ou dès le partage
                 // d'un torrent (SPEC §7.16) ; pas une seconde fois quand le partage s'arrête.
                 if (to == "seeding" || (to == "completed" && task.state != "seeding")) onCompleted(next)
-                if (to == "failed") onFailed(next)
+                if (to == "failed") {
+                    onFailed(next)
+                    readErrorDetail(task.id)
+                }
             }
             "task.updated" -> {
                 val task = tasks[params.optString("taskId")] ?: return reload()
@@ -283,6 +286,23 @@ class Downloads(private val engine: EngineClient) {
             "limits.updated" -> {
                 if (params.has("downloadBps")) downloadLimit.value = params.long("downloadBps")
                 if (params.has("uploadBps")) uploadLimit.value = params.long("uploadBps")
+            }
+        }
+    }
+
+    /**
+     * Raison d'un échec : `task.stateChanged` ne porte que son code (SPEC §6.5), la raison
+     * se relit par `task.get`, comme les détails du bureau. Sans elle, les détails ne la
+     * montraient qu'après un rechargement (trouvé à l'essai de la carte SD, 2026-12-14).
+     */
+    private fun readErrorDetail(id: String) {
+        engine.call("task.get", JSONObject().put("taskId", id)) { reply ->
+            reply.onSuccess { json ->
+                val task = tasks[id] ?: return@onSuccess
+                // Toujours en échec, de part et d'autre : sinon un état plus récent a déjà suivi.
+                if (task.state == "failed" && json.optString("state") == "failed") {
+                    tasks[id] = task.copy(errorDetail = json.text("errorDetail"))
+                }
             }
         }
     }

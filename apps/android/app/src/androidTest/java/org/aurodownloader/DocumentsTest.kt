@@ -171,6 +171,18 @@ class DocumentsTest {
             val staged = File(failed.getString("destDir"), failed.getString("fileName"))
             assertEquals("fichier d'attente gardé", body.size, staged.length())
             assertEquals("aucun document", 0, folder.listFiles()?.size ?: 0)
+            // L'interface voit la raison de l'échec sans rechargement (essai du 2026-12-14).
+            val reason = failed.optString("errorDetail")
+            assertTrue("raison donnée par le moteur", reason.isNotEmpty())
+            var shown: String? = null
+            val seen = System.currentTimeMillis() + 10_000
+            while (shown != reason && System.currentTimeMillis() < seen) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    shown = app.downloads.tasks[id]?.errorDetail
+                }
+                if (shown != reason) Thread.sleep(100)
+            }
+            assertEquals("raison montrée dans les détails", reason, shown)
 
             // « Relancer » refait seulement la copie : plus aucune requête au serveur.
             EssaiDocuments.refuseCreate = false
