@@ -376,7 +376,8 @@ impl Builder {
         self.alerts.executables += u64::from(executable);
         self.alerts.unsafe_paths += u64::from(unsafe_path);
         self.alerts.encrypted += u64::from(raw.encrypted && !raw.dir);
-        if !raw.dir {
+        // Un lien ne s'extrait pas en données : seuls les fichiers ordinaires comptent.
+        if !raw.dir && !raw.link {
             self.total = match (self.total, raw.size) {
                 (Some(total), Some(size)) => Some(total.saturating_add(size)),
                 _ => None,

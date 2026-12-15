@@ -108,8 +108,11 @@ fn list4<R: Read + Seek>(r: &mut R, len: u64, b: &mut Builder) -> Result<(), Arc
                         None => String::from_utf8_lossy(raw).into_owned(),
                     }
                 } else {
-                    raw.iter().map(|&x| char::from(x)).collect()
+                    legacy_name(raw, host)
                 };
+                // RAR 4 sépare les dossiers par `\`, quel que soit le système (WinRAR,
+                // RAR pour Unix ; libarchive convertit de même).
+                let name = name.replace('\\', "/");
                 if flags & 0x0003 != 0 {
                     b.multi_volume = true;
                 }
@@ -141,6 +144,19 @@ fn list4<R: Read + Seek>(r: &mut R, len: u64, b: &mut Builder) -> Result<(), Arc
                 return Ok(());
             }
         }
+    }
+}
+
+/// Nom RAR 4 sans forme Unicode : page de code OEM sous MS-DOS et Windows (WinRAR ajoute la
+/// forme Unicode dès qu'un caractère n'est pas ASCII) ; ailleurs, UTF-8 s'il est valide
+/// (archives faites sous Unix), sinon Latin-1.
+fn legacy_name(raw: &[u8], host: u8) -> String {
+    if matches!(host, 0 | 2) {
+        return super::zip::cp437(raw);
+    }
+    match std::str::from_utf8(raw) {
+        Ok(name) => name.to_owned(),
+        Err(_) => raw.iter().map(|&x| char::from(x)).collect(),
     }
 }
 

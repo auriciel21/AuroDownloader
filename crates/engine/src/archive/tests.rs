@@ -318,8 +318,17 @@ fn make_rar5(files: &[Rar5File], encrypted_headers: bool) -> Vec<u8> {
     out
 }
 
-/// Fichier RAR 4 : (nom ASCII, taille, données, drapeaux de fichier).
+/// Fichier RAR 4 fait sous Windows : (nom, taille, données, drapeaux de fichier).
 fn make_rar4(files: &[(&str, u32, &[u8], u16)], main_flags: u16) -> Vec<u8> {
+    let files: Vec<(&[u8], u32, &[u8], u16)> = files
+        .iter()
+        .map(|&(name, size, data, flags)| (name.as_bytes(), size, data, flags))
+        .collect();
+    make_rar4_on(2, &files, main_flags)
+}
+
+/// Fichier RAR 4 fait sur le système `host` (0 MS-DOS, 2 Windows, 3 Unix), noms en octets.
+fn make_rar4_on(host: u8, files: &[(&[u8], u32, &[u8], u16)], main_flags: u16) -> Vec<u8> {
     fn block(kind: u8, flags: u16, fields: &[u8]) -> Vec<u8> {
         let size = (7 + fields.len()) as u16;
         let mut h = vec![kind];
@@ -337,14 +346,14 @@ fn make_rar4(files: &[(&str, u32, &[u8], u16)], main_flags: u16) -> Vec<u8> {
         let mut f = Vec::new();
         f.extend_from_slice(&(data.len() as u32).to_le_bytes());
         f.extend_from_slice(&size.to_le_bytes());
-        f.push(2); // Windows
+        f.push(host);
         f.extend_from_slice(&0u32.to_le_bytes());
         let time = (u32::from(((2026u16 - 1980) << 9) | (12 << 5) | 15) << 16) | (12 << 11);
         f.extend_from_slice(&time.to_le_bytes());
         f.extend([29, 0x33]);
         f.extend_from_slice(&(name.len() as u16).to_le_bytes());
         f.extend_from_slice(&0x20u32.to_le_bytes());
-        f.extend_from_slice(name.as_bytes());
+        f.extend_from_slice(name);
         out.extend(block(0x74, 0x8000 | flags, &f));
         out.extend_from_slice(data);
     }
@@ -703,6 +712,27 @@ fn a_rar4_lists_its_headers() {
 }
 
 #[test]
+fn rar4_names_follow_the_system_that_made_them() {
+    // Windows : `\` sépare les dossiers, nom sans forme Unicode en page OEM (0x82 : « é »).
+    let windows = make_rar4_on(2, &[(b"dossier\\\x82t\x82.txt", 1, b"a", 0)], 0);
+    let l = list_bytes(&windows, "x.rar").unwrap();
+    assert_eq!(paths(&l), ["dossier/été.txt"]);
+    assert!(!l.entries[0].unsafe_path);
+    // Unix : UTF-8 (essai réel : archive d'essai de libarchive) ; `\` sépare aussi.
+    let unix = make_rar4_on(
+        3,
+        &[
+            ("abcテスト.txt".as_bytes(), 1, b"a", 0),
+            (b"a\\b", 1, b"a", 0),
+            (b"\xE9t\xE9", 1, b"a", 0),
+        ],
+        0,
+    );
+    let l = list_bytes(&unix, "x.rar").unwrap();
+    assert_eq!(paths(&l), ["abcテスト.txt", "a/b", "été"]);
+}
+
+#[test]
 fn rar4_unicode_names_are_decoded() {
     // « é » : octet haut 0, drapeaux 0 (un octet par caractère).
     let ascii = b"e.txt";
@@ -733,6 +763,8 @@ fn a_tar_lists_long_names_pax_and_links() {
     assert!(l.entries[4].link && l.entries[4].unsafe_path);
     assert_eq!(l.alerts.executables, 1);
     assert_eq!(l.entry_count, Some(6));
+    // Le lien, sans taille, ne rend pas le total inconnu (essai réel : sources de zstd).
+    assert_eq!(l.total_size, Some(8 + 4 + 3 + 10));
 }
 
 #[test]

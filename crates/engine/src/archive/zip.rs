@@ -263,8 +263,8 @@ pub(super) fn cp437_for_tests(bytes: &[u8]) -> String {
     cp437(bytes)
 }
 
-/// Page de code 437 (noms ZIP sans le drapeau UTF-8).
-fn cp437(bytes: &[u8]) -> String {
+/// Page de code 437 (noms ZIP sans le drapeau UTF-8, noms RAR 4 de MS-DOS et Windows).
+pub(super) fn cp437(bytes: &[u8]) -> String {
     const HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{A0}";
     let high: Vec<char> = HIGH.chars().collect();
     bytes
