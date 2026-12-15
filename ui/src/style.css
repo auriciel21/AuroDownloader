@@ -763,13 +763,18 @@ html[data-platform="linux"] .map .part.receiving .fill::after { animation: none;
 .stats { max-height: min(460px, 60vh); overflow: auto; padding: 0 4px 4px; }
 .stats h3 { font-size: 1em; margin: 12px 0 4px; }
 .stats section:first-child h3 { margin-top: 0; }
-.stats table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stats table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+/* Mêmes largeurs de colonnes dans les trois tableaux : libellé, fichiers, volume, vitesse. */
+.stats th:nth-child(1) { width: 34%; }
+.stats th:nth-child(2) { width: 12%; }
+.stats th:nth-child(3) { width: 32%; }
+/* Types : sans vitesse, le volume prend le reste. */
+#st-types th:nth-child(3) { width: auto; }
 .stats th { text-align: left; font-weight: 600; padding: 2px 8px; white-space: nowrap; }
 .stats td { padding: 2px 8px; border-top: 1px solid var(--row-line); vertical-align: top; }
 .stats td.label { overflow-wrap: anywhere; }
 .stats td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stats th.num { text-align: right; }
-.stats td.volume { width: 40%; }
 .stats .bar { display: block; height: 4px; margin-top: 2px; border-radius: 2px; background: var(--accent); min-width: 1px; }
 /* Bibliothèque (SPEC §7.23, étape 8.3b) : plus large, filtres sur une ligne qui se replie,
    nom en bouton (choisit l'entrée), ligne choisie, volet des détails. */
