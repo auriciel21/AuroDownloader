@@ -999,7 +999,15 @@ async fn destinations_are_checked_and_their_token_kept_in_the_vault() {
         .await
         .unwrap();
     assert_eq!(cleared.secret_ref, None);
-    assert_eq!(vault.get(&secret).unwrap(), None);
+    // Effacé du coffre en tâche de fond (`Vault::forget`) : sous charge, un peu après
+    // (échec de la CI du 2026-12-15, Linux).
+    timeout(WAIT, async {
+        while vault.get(&secret).unwrap().is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("jeton effacé du coffre");
 
     for n in 2..10 {
         engine.set_notify(hooks(n)).await.unwrap();
