@@ -489,6 +489,24 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Contenu d'une archive sans l'extraire (ZIP, 7z, RAR, TAR, compressée ou non) : à son
+    /// adresse avant le téléchargement (ZIP et 7z), d'un fichier de cette machine (lu sans
+    /// le moteur), ou du fichier d'une tâche terminée ; programmes, chemins dangereux,
+    /// fichiers chiffrés et bombes de décompression signalés
+    Archive {
+        /// Adresse, fichier, ou identifiant d'une tâche terminée
+        #[arg(value_name = "CIBLE")]
+        target: String,
+        /// Rang du fichier d'un torrent à plusieurs fichiers (voir auro files)
+        #[arg(long, value_name = "RANG")]
+        file: Option<u32>,
+        /// Toutes les entrées, sans la coupe de l'affichage à 200 lignes
+        #[arg(long)]
+        all: bool,
+        /// La réponse en JSON, telle quelle
+        #[arg(long)]
+        json: bool,
+    },
     /// Proxy des connexions HTTP(S) : celui du système (par défaut), aucun, ou un proxy
     /// choisi ; sans argument, l'affiche
     Proxy {
@@ -1497,8 +1515,32 @@ fn run() -> Result<()> {
                 DirectAction::List => direct::list(&db),
             }
         }
+        // Fichier de cette machine : lu par la bibliothèque, sans moteur (SPEC §7.25).
+        Command::Archive {
+            target: file,
+            file: None,
+            all,
+            json,
+        } if is_local_file(&file) => archive_local(Path::new(&file), all, json),
         command => runtime()?.block_on(engine_command(command, &target)),
     }
+}
+
+/// Un fichier de cette machine, pas une adresse ni un identifiant de tâche.
+fn is_local_file(text: &str) -> bool {
+    !text.contains("://") && Path::new(text).is_file()
+}
+
+/// `auro archive <fichier>` : contenu lu sur place, sans moteur.
+fn archive_local(path: &Path, all: bool, json: bool) -> Result<()> {
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
+    };
+    let free = auro_engine::io::free_space(dir).ok();
+    let listing = auro_engine::archive::list_file(path, free)
+        .with_context(|| format!("contenu de {}", path.display()))?;
+    remote::print_archive(&listing.to_json(usize::MAX), all, json)
 }
 
 async fn engine_command(command: Command, target: &Target) -> Result<()> {
@@ -1819,6 +1861,12 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                         remote::history(&mut rpc, &filters, csv).await
                     }
                 },
+                Command::Archive {
+                    target,
+                    file,
+                    all,
+                    json,
+                } => remote::archive(&mut rpc, &target, file, all, json).await,
                 Command::Stats { query, json } => {
                     remote::stats(&mut rpc, search_text(&query), json).await
                 }

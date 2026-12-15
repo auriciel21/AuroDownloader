@@ -9,6 +9,7 @@
       "deb": {
         "files": {
           "/usr/share/man/man1/auro-add.1": "../../docs/man/auro-add.1",
+          "/usr/share/man/man1/auro-archive.1": "../../docs/man/auro-archive.1",
           "/usr/share/man/man1/auro-cancel.1": "../../docs/man/auro-cancel.1",
           "/usr/share/man/man1/auro-checksum.1": "../../docs/man/auro-checksum.1",
           "/usr/share/man/man1/auro-config.1": "../../docs/man/auro-config.1",

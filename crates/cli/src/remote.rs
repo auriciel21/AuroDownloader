@@ -1890,6 +1890,153 @@ pub async fn stats(rpc: &mut Rpc, search: Option<String>, json: bool) -> Result<
     Ok(())
 }
 
+/// `auro archive` : contenu d'une archive (SPEC §7.25) à son adresse, ou du fichier d'une
+/// tâche terminée.
+pub async fn archive(
+    rpc: &mut Rpc,
+    target: &str,
+    file: Option<u32>,
+    all: bool,
+    json: bool,
+) -> Result<()> {
+    let params = if target.contains("://") {
+        if file.is_some() {
+            bail!("--file : seulement avec l'identifiant d'une tâche");
+        }
+        json!({"url": target})
+    } else {
+        let mut params = json!({"taskId": target});
+        if let Some(index) = file {
+            params["fileIndex"] = json!(index);
+        }
+        params
+    };
+    let reply = rpc.call("archive.list", params).await?;
+    print_archive(&reply, all, json)
+}
+
+/// Affiche le contenu d'une archive (réponse d'`archive.list`).
+pub fn print_archive(reply: &Value, all: bool, json: bool) -> Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(reply)?);
+    } else {
+        print!("{}", archive_text(reply, all));
+    }
+    Ok(())
+}
+
+/// Lignes montrées par `auro archive` sans `--all`.
+const ARCHIVE_LINES: usize = 200;
+
+/// Le texte de `auro archive` : résumé, alertes, puis une ligne par entrée.
+fn archive_text(reply: &Value, all: bool) -> String {
+    let format = match reply["format"].as_str().unwrap_or_default() {
+        "zip" => "ZIP",
+        "rar" => "RAR",
+        "tar" => "TAR",
+        other => other,
+    };
+    let count = reply["entryCount"].as_u64();
+    let total = reply["totalSize"].as_u64();
+    let mut out = format!(
+        "Archive {format}, {}, {} décompressés (archive de {}).\n",
+        match count {
+            Some(n) => format!("{n} entrée(s)"),
+            None => "nombre d'entrées inconnu (lecture arrêtée au bout de 2 minutes)".into(),
+        },
+        total.map_or_else(|| "taille inconnue".to_owned(), size),
+        size(reply["archiveSize"].as_u64().unwrap_or(0)),
+    );
+    let alerts = &reply["alerts"];
+    let n = |key: &str| alerts[key].as_u64().unwrap_or(0);
+    let mut warnings = Vec::new();
+    if n("executables") > 0 {
+        warnings.push(format!("{} programme(s) ou script(s)", n("executables")));
+    }
+    if n("unsafePaths") > 0 {
+        warnings.push(format!(
+            "{} chemin(s) qui sortirai(en)t du dossier à l'extraction, ou lien(s)",
+            n("unsafePaths")
+        ));
+    }
+    if n("encrypted") > 0 {
+        warnings.push(format!("{} fichier(s) chiffré(s)", n("encrypted")));
+    }
+    if !warnings.is_empty() {
+        out.push_str(&format!("Attention : {}.\n", warnings.join(", ")));
+    }
+    if let Some(bomb) = alerts["bomb"].as_str() {
+        let why = match bomb {
+            "freeSpace" => "plus grand que la place libre du dossier",
+            "entryRatio" => "un fichier plus de 1 000 fois plus grand une fois décompressé",
+            _ => "plus de 100 fois la taille de l'archive une fois décompressée",
+        };
+        out.push_str(&format!(
+            "Attention : bombe de décompression possible ({why}).\n"
+        ));
+    }
+    if reply["listEncrypted"] == true {
+        out.push_str("Liste protégée par mot de passe : noms des fichiers illisibles.\n");
+    }
+    if reply["multiVolume"] == true {
+        out.push_str("Volume d'une archive en plusieurs volumes : liste incomplète.\n");
+    }
+    let entries = reply["entries"].as_array().cloned().unwrap_or_default();
+    if entries.is_empty() {
+        return out;
+    }
+    out.push_str(&format!("\n{:>10}  {:<16}  Nom\n", "Taille", "Date"));
+    let shown = if all {
+        entries.len()
+    } else {
+        entries.len().min(ARCHIVE_LINES)
+    };
+    for e in &entries[..shown] {
+        let dir = e["dir"] == true;
+        let mut name = e["path"].as_str().unwrap_or_default().to_owned();
+        if dir && !name.ends_with('/') && !name.ends_with('\\') {
+            name.push('/');
+        }
+        let mut marks = Vec::new();
+        for (key, mark) in [
+            ("executable", "programme"),
+            ("unsafePath", "chemin dangereux"),
+            ("encrypted", "chiffré"),
+            ("link", "lien"),
+        ] {
+            if e[key] == true {
+                marks.push(mark);
+            }
+        }
+        let size_text = match e["size"].as_u64() {
+            Some(bytes) if !dir => size(bytes),
+            _ => "—".to_owned(),
+        };
+        let date = match e["modified"].as_i64() {
+            Some(ms) => local_time(Some(ms)),
+            None => String::new(),
+        };
+        let marks = if marks.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", marks.join(", "))
+        };
+        out.push_str(&format!("{size_text:>10}  {date:<16}  {name}{marks}\n"));
+    }
+    let known = count.unwrap_or(entries.len() as u64);
+    if shown < entries.len() {
+        out.push_str(&format!(
+            "… {shown} entrées montrées sur {known} : --all pour toutes.\n"
+        ));
+    } else if reply["truncated"] == true && (entries.len() as u64) < known {
+        out.push_str(&format!(
+            "… liste coupée à {} entrées sur {known}.\n",
+            entries.len()
+        ));
+    }
+    out
+}
+
 /// Les tableaux de `auro stats` : total, puis par mois, par type et par site ; colonnes
 /// alignées, vitesse « — » quand elle est inconnue.
 fn stats_text(reply: &Value) -> String {
@@ -3339,6 +3486,48 @@ pub async fn plugin_add(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `auro archive` : résumé, alertes, marques des entrées, coupe à 200 lignes.
+    #[test]
+    fn archive_text_shows_alerts_and_cuts_long_lists() {
+        let entry = |path: &str, executable: bool| {
+            json!({"path": path, "dir": false, "size": 2048, "packedSize": 100,
+                   "modified": null, "encrypted": false, "link": false,
+                   "executable": executable, "unsafePath": path.starts_with("..")})
+        };
+        let mut entries = vec![
+            json!({"path": "docs", "dir": true, "size": null, "packedSize": null,
+                   "modified": null, "encrypted": false, "link": false,
+                   "executable": false, "unsafePath": false}),
+            entry("setup.exe", true),
+            entry("../dehors.txt", false),
+        ];
+        for i in 0..300 {
+            entries.push(entry(&format!("f{i}.txt"), false));
+        }
+        let reply = json!({
+            "format": "zip", "archiveSize": 4096, "entryCount": 303, "totalSize": 620_544,
+            "entries": entries, "truncated": false, "listEncrypted": false,
+            "multiVolume": true,
+            "alerts": {"executables": 1, "unsafePaths": 1, "encrypted": 0, "bomb": "ratio"},
+        });
+        let text = archive_text(&reply, false);
+        assert!(text.starts_with("Archive ZIP, 303 entrée(s), "), "{text}");
+        assert!(
+            text.contains("Attention : 1 programme(s) ou script(s), 1 chemin(s)"),
+            "{text}"
+        );
+        assert!(text.contains("bombe de décompression possible"), "{text}");
+        assert!(text.contains("plusieurs volumes"), "{text}");
+        assert!(text.contains("docs/\n"), "{text}");
+        assert!(text.contains("setup.exe [programme]"), "{text}");
+        assert!(text.contains("../dehors.txt [chemin dangereux]"), "{text}");
+        assert!(
+            text.contains("… 200 entrées montrées sur 303 : --all pour toutes."),
+            "{text}"
+        );
+        assert!(!archive_text(&reply, true).contains("--all"));
+    }
 
     /// `auro stats` : total, mois (« avant »), types en français, « autres sites » et
     /// « sans site », vitesse inconnue en « — » ; rien qui corresponde.

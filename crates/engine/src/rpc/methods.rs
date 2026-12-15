@@ -16,8 +16,8 @@ use crate::io::checksum::Checksum;
 use crate::metalink::Metalink;
 use crate::schedule::Rules;
 use crate::scheduler::{
-    AddTask, EngineError, ExportRequest, Include, LoginChange, LoginView, MediaRequest,
-    MetalinkSource, QueueChange, SiteRequest, TaskDetails, TaskUpdate,
+    AddTask, ArchiveSource, EngineError, ExportRequest, Include, LoginChange, LoginView,
+    MediaRequest, MetalinkSource, QueueChange, SiteRequest, TaskDetails, TaskUpdate,
 };
 use crate::store::history::{self, Cursor, HistoryFilter, HistoryRow};
 use crate::store::settings::{
@@ -585,6 +585,41 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             let revoked = ctx.engine.revoke_token(&p.required_str("tokenId")?).await?;
             Ok(json!({"revoked": revoked}))
         }
+        // Contenu d'une archive sans extraction (SPEC §7.25).
+        "archive.list" => {
+            let source = match (p.str("url")?, p.str("taskId")?, p.str("historyId")?) {
+                (Some(url), None, None) => ArchiveSource::Url {
+                    url,
+                    headers: p.string_map("headers")?,
+                    // Une connexion à jeton ne sonde pas la place libre d'un dossier choisi.
+                    destination: if ctx.engine.is_restricted() {
+                        None
+                    } else {
+                        p.str("destination")?
+                    },
+                },
+                (None, Some(id), None) => ArchiveSource::Task {
+                    id,
+                    file_index: p
+                        .u64("fileIndex")?
+                        .map(u32::try_from)
+                        .transpose()
+                        .map_err(|_| Params::wrong("fileIndex", "rang d'un fichier"))?,
+                },
+                (None, None, Some(id)) => ArchiveSource::History(id),
+                _ => {
+                    return Err(RpcError::invalid_params(
+                        "archive.list : une source, et une seule, parmi url, taskId et historyId",
+                    ));
+                }
+            };
+            let limit = match p.u64("limit")? {
+                Some(0) => return Err(Params::wrong("limit", "nombre d'entrées, 1 au moins")),
+                Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
+                None => usize::MAX,
+            };
+            Ok(ctx.engine.list_archive(source).await?.to_json(limit))
+        }
         // Vidéo d'une page (SPEC §7.17).
         "media.probe" => {
             let page = p.required_str("pageUrl")?;
@@ -1130,12 +1165,15 @@ fn hello(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
 /// Analyse de liens (SPEC §7.18) et Metalink : depuis le 2026-11-11. Exploration d'un site
 /// (§7.18 bis) et copie d'un site (§7.18 ter) : 2026-11-26. Projets (§7.18 quater) :
 /// 2026-11-27. Destinations documents (§7.5 bis) : selon l'hôte, depuis le 2026-12-13.
+/// Contenu des archives (§7.25) : depuis le 2026-12-15.
 fn capabilities(documents: bool) -> Value {
     let mut all = vec!["torrent"];
     if crate::media::SUPPORTED {
         all.push("media");
     }
-    all.extend(["linkscan", "metalink", "crawl", "site", "projects"]);
+    all.extend([
+        "linkscan", "metalink", "crawl", "site", "projects", "archive",
+    ]);
     if documents {
         all.push("documents");
     }

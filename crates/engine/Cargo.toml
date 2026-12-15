@@ -74,6 +74,13 @@ tokio = { version = "1.53.3", features = ["io-util", "macros", "net", "process",
 # Archive de ffmpeg sous Windows (builds BtbN, SPEC §7.17, `media::tools`) ; archive du
 # diagnostic (N-12, `logs::write_archive`).
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2"] }
+# Contenu des archives sans extraction (phase 9, SPEC §7.25, module `archive`) : gzip
+# (déjà tirée par zip), LZMA, LZMA2 et xz (en-têtes 7z, `.tar.xz`), zstd, bzip2 (licence
+# « bzip2-1.0.6 », SPEC §8.3) ; décompression en Rust pur, aussi pour Android.
+flate2 = "1.1.11"
+lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+bzip2 = "0.6.1"
 # Journaux (N-12, phase 7) : événements en lignes JSON, fichiers tournants (`logs`).
 # Recherche à syntaxe (phase 9, SPEC §7.23, module `search`) : comparaison sans accents,
 # comme `fold` de la page (décomposition NFD, marques retirées ; décision du 2026-12-14).
@@ -106,6 +113,8 @@ proptest = { version = "1.11.0", default-features = false, features = ["std"] }
 rcgen = { version = "0.14.7", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 rustls = { version = "0.23.46", features = ["aws_lc_rs"] }
 tempfile = "3.27.0"
+# Archives fabriquées par les tests du module `archive` (en-têtes 7z compressés, `.tar.xz`).
+lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz", "encoder"] }
 # Contrat du protocole (SPEC §9.1, phase 7) : réponses et notifications validées contre les
 # schémas de `docs/protocol`. Sans résolution par le réseau.
 jsonschema = { version = "0.61.2", default-features = false }

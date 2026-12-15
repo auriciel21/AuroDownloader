@@ -1,0 +1,630 @@
+//! 7z : en-tête de départ (32 octets : place de l'en-tête de fin), puis en-tête de fin,
+//! le plus souvent compressé (LZMA ou LZMA2) ; décompressé en mémoire, puis lu. Aucune
+//! donnée de fichier n'est lue. Un en-tête chiffré (AES) donne une liste protégée.
+
+use std::io::Read;
+
+use super::{
+    ArchiveError, Builder, Cursor, LZMA_MEMORY_KB, MAX_7Z_HEADER, MAX_7Z_UNPACKED, RawEntry, crc32,
+    damaged, filetime,
+};
+
+pub(super) const SIGNATURE: &[u8] = &[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C];
+const START_LEN: u64 = 32;
+/// En-têtes compressés l'un dans l'autre, au plus.
+pub(super) const MAX_ENCODED_LEVELS: usize = 4;
+
+const END: u8 = 0x00;
+const HEADER: u8 = 0x01;
+const ARCHIVE_PROPERTIES: u8 = 0x02;
+const ADDITIONAL_STREAMS: u8 = 0x03;
+const MAIN_STREAMS: u8 = 0x04;
+const FILES_INFO: u8 = 0x05;
+const PACK_INFO: u8 = 0x06;
+const UNPACK_INFO: u8 = 0x07;
+const SUBSTREAMS_INFO: u8 = 0x08;
+const SIZE: u8 = 0x09;
+const CRC: u8 = 0x0A;
+const FOLDER: u8 = 0x0B;
+const CODERS_UNPACK_SIZE: u8 = 0x0C;
+const NUM_UNPACK_STREAM: u8 = 0x0D;
+const EMPTY_STREAM: u8 = 0x0E;
+const EMPTY_FILE: u8 = 0x0F;
+const NAME: u8 = 0x11;
+const MTIME: u8 = 0x14;
+const WIN_ATTRIBUTES: u8 = 0x15;
+const ENCODED_HEADER: u8 = 0x17;
+const DUMMY: u8 = 0x19;
+
+const COPY: &[u8] = &[0x00];
+const LZMA: &[u8] = &[0x03, 0x01, 0x01];
+const LZMA2: &[u8] = &[0x21];
+const AES: &[u8] = &[0x06, 0xF1, 0x07, 0x01];
+
+/// Nombre d'éléments au plus d'une liste de l'en-tête (fichiers, blocs, flux) : borne
+/// les allocations d'un en-tête hostile.
+const MAX_ITEMS: u64 = 1 << 22;
+
+/// Place et taille de l'en-tête de fin, d'après l'en-tête de départ.
+pub(super) fn start_header(head: &[u8], len: u64) -> Result<(u64, u64), ArchiveError> {
+    if (head.len() as u64) < START_LEN {
+        return Err(damaged("en-tête 7z tronqué"));
+    }
+    let mut c = Cursor::new(&head[8..32]);
+    let crc = c.u32()?;
+    if crc32(&head[12..32]) != crc {
+        return Err(damaged("en-tête de départ 7z"));
+    }
+    let offset = c.u64()?;
+    let size = c.u64()?;
+    let at = START_LEN
+        .checked_add(offset)
+        .ok_or_else(|| damaged("place de l'en-tête 7z"))?;
+    if size == 0 {
+        return Err(damaged("archive 7z vide ou inachevée"));
+    }
+    if at.checked_add(size).is_none_or(|end| end > len) {
+        return Err(ArchiveError::Unsupported(
+            "archive 7z en plusieurs volumes (ou tronquée) : contenu non lisible volume par \
+             volume"
+                .into(),
+        ));
+    }
+    if size > MAX_7Z_HEADER {
+        return Err(damaged("en-tête 7z démesuré"));
+    }
+    Ok((at, size))
+}
+
+/// L'en-tête de fin lu est celui que l'en-tête de départ annonce (CRC).
+pub(super) fn check_next_header(head: &[u8], bytes: &[u8]) -> Result<(), ArchiveError> {
+    let expected = u32::from_le_bytes([head[28], head[29], head[30], head[31]]);
+    if crc32(bytes) != expected {
+        return Err(damaged("en-tête de fin 7z"));
+    }
+    Ok(())
+}
+
+/// Nature de l'en-tête de fin.
+#[derive(Debug)]
+pub(super) enum Top {
+    /// En-tête en clair : à lire par [`read_header`].
+    Header,
+    /// En-tête compressé : à décompresser.
+    Encoded(Packed),
+    /// En-tête chiffré.
+    Encrypted,
+}
+
+/// Flux compressé d'un en-tête.
+#[derive(Debug)]
+pub(super) struct Packed {
+    /// Place du flux, après l'en-tête de départ.
+    pack_pos: u64,
+    pack_size: u64,
+    unpack_size: u64,
+    coder: Coder,
+    crc: Option<u32>,
+}
+
+impl Packed {
+    /// Place et taille dans le fichier.
+    pub(super) fn location(&self, len: u64) -> Result<(u64, u64), ArchiveError> {
+        let at = START_LEN
+            .checked_add(self.pack_pos)
+            .ok_or_else(|| damaged("place de l'en-tête compressé"))?;
+        if at.checked_add(self.pack_size).is_none_or(|e| e > len) {
+            return Err(damaged("en-tête compressé hors du fichier"));
+        }
+        if self.pack_size > MAX_7Z_HEADER {
+            return Err(damaged("en-tête 7z démesuré"));
+        }
+        Ok((at, self.pack_size))
+    }
+
+    /// Décompresse l'en-tête.
+    pub(super) fn decode(&self, packed: &[u8]) -> Result<Vec<u8>, ArchiveError> {
+        if self.unpack_size > MAX_7Z_UNPACKED {
+            return Err(damaged("en-tête 7z démesuré"));
+        }
+        let size = usize::try_from(self.unpack_size).map_err(|_| damaged("taille"))?;
+        let unsupported =
+            || ArchiveError::Unsupported("méthode de compression de l'en-tête 7z inconnue".into());
+        let mut out = Vec::with_capacity(size);
+        let bad = |_| damaged("en-tête 7z compressé illisible");
+        match self.coder.id.as_slice() {
+            COPY => out.extend_from_slice(packed.get(..size).ok_or_else(|| damaged("taille"))?),
+            LZMA => {
+                let props = self.coder.props.as_slice();
+                if props.len() < 5 {
+                    return Err(damaged("propriétés LZMA"));
+                }
+                // Un dictionnaire plus grand que la sortie ne sert à rien : borné par elle.
+                let dict = u32::from_le_bytes([props[1], props[2], props[3], props[4]])
+                    .min(u32::try_from(size.max(4096)).unwrap_or(u32::MAX));
+                let memory = lzma_rust2::lzma_get_memory_usage_by_props(dict, props[0])
+                    .map_err(|_| damaged("propriétés LZMA"))?;
+                if memory > LZMA_MEMORY_KB {
+                    return Err(damaged("dictionnaire LZMA démesuré"));
+                }
+                let reader = lzma_rust2::LzmaReader::new_with_props(
+                    packed,
+                    self.unpack_size,
+                    props[0],
+                    dict,
+                    None,
+                )
+                .map_err(|_| damaged("propriétés LZMA"))?;
+                reader
+                    .take(self.unpack_size)
+                    .read_to_end(&mut out)
+                    .map_err(bad)?;
+            }
+            LZMA2 => {
+                let p = *self.coder.props.first().ok_or_else(|| damaged("LZMA2"))?;
+                if p > 40 {
+                    return Err(damaged("propriétés LZMA2"));
+                }
+                let dict = if p == 40 {
+                    u32::MAX
+                } else {
+                    (2 | u32::from(p & 1)) << (p / 2 + 11)
+                };
+                let dict = dict.min(u32::try_from(size.max(4096)).unwrap_or(u32::MAX));
+                let reader =
+                    lzma_rust2::Lzma2Reader::new_mem_limit(packed, dict, LZMA_MEMORY_KB, None)
+                        .map_err(|_| damaged("dictionnaire LZMA2 démesuré"))?;
+                reader
+                    .take(self.unpack_size)
+                    .read_to_end(&mut out)
+                    .map_err(bad)?;
+            }
+            _ => return Err(unsupported()),
+        }
+        if out.len() != size {
+            return Err(damaged("en-tête 7z compressé plus court qu'annoncé"));
+        }
+        if self.crc.is_some_and(|crc| crc32(&out) != crc) {
+            return Err(damaged("en-tête 7z décompressé"));
+        }
+        Ok(out)
+    }
+}
+
+/// Entier de taille variable de 7z.
+fn number(c: &mut Cursor<'_>) -> Result<u64, ArchiveError> {
+    let first = c.u8()?;
+    let mut mask = 0x80u8;
+    let mut value = 0u64;
+    for i in 0..8 {
+        if first & mask == 0 {
+            let high = u64::from(first & mask.wrapping_sub(1));
+            return Ok(value | (high << (8 * i)));
+        }
+        value |= u64::from(c.u8()?) << (8 * i);
+        mask >>= 1;
+    }
+    Ok(value)
+}
+
+fn count(c: &mut Cursor<'_>) -> Result<u64, ArchiveError> {
+    let n = number(c)?;
+    if n > MAX_ITEMS {
+        return Err(damaged("liste démesurée dans l'en-tête 7z"));
+    }
+    Ok(n)
+}
+
+fn to_usize(n: u64) -> Result<usize, ArchiveError> {
+    usize::try_from(n).map_err(|_| damaged("nombre démesuré"))
+}
+
+/// Vecteur de bits, du bit de poids fort au plus faible.
+fn bits(c: &mut Cursor<'_>, n: usize) -> Result<Vec<bool>, ArchiveError> {
+    let bytes = c.take(n.div_ceil(8) as u64)?;
+    Ok((0..n)
+        .map(|i| bytes[i / 8] & (0x80 >> (i % 8)) != 0)
+        .collect())
+}
+
+/// Bits précédés de « tous définis ».
+fn defined(c: &mut Cursor<'_>, n: usize) -> Result<Vec<bool>, ArchiveError> {
+    if c.u8()? != 0 {
+        Ok(vec![true; n])
+    } else {
+        bits(c, n)
+    }
+}
+
+/// Un codeur d'un bloc.
+#[derive(Debug, Clone, Default)]
+struct Coder {
+    id: Vec<u8>,
+    props: Vec<u8>,
+    ins: u64,
+    outs: u64,
+}
+
+/// Un bloc (« folder ») : codeurs, tailles de sortie, CRC.
+#[derive(Debug, Clone, Default)]
+struct Folder {
+    coders: Vec<Coder>,
+    /// Sortie du bloc : celle qui n'est liée à aucune entrée.
+    unpack_sizes: Vec<u64>,
+    bound_outs: Vec<u64>,
+    packed_streams: u64,
+    crc: Option<u32>,
+}
+
+impl Folder {
+    fn unpack_size(&self) -> u64 {
+        let outs = self.unpack_sizes.len() as u64;
+        (0..outs)
+            .find(|i| !self.bound_outs.contains(i))
+            .and_then(|i| self.unpack_sizes.get(to_usize(i).ok()?).copied())
+            .unwrap_or(0)
+    }
+
+    fn encrypted(&self) -> bool {
+        self.coders.iter().any(|c| c.id == AES)
+    }
+}
+
+fn read_folder(c: &mut Cursor<'_>) -> Result<Folder, ArchiveError> {
+    let n = number(c)?;
+    if n == 0 || n > 64 {
+        return Err(damaged("codeurs d'un bloc 7z"));
+    }
+    let mut folder = Folder::default();
+    let (mut ins, mut outs) = (0u64, 0u64);
+    for _ in 0..n {
+        let flags = c.u8()?;
+        let id = c.take(u64::from(flags & 0x0F))?.to_vec();
+        let (ci, co) = if flags & 0x10 != 0 {
+            (number(c)?, number(c)?)
+        } else {
+            (1, 1)
+        };
+        if ci > 64 || co > 64 {
+            return Err(damaged("codeurs d'un bloc 7z"));
+        }
+        let props = if flags & 0x20 != 0 {
+            let len = number(c)?;
+            c.take(len)?.to_vec()
+        } else {
+            Vec::new()
+        };
+        if flags & 0x80 != 0 {
+            return Err(ArchiveError::Unsupported("codeurs 7z alternatifs".into()));
+        }
+        ins += ci;
+        outs += co;
+        folder.coders.push(Coder {
+            id,
+            props,
+            ins: ci,
+            outs: co,
+        });
+    }
+    if outs == 0 {
+        return Err(damaged("bloc 7z sans sortie"));
+    }
+    for _ in 0..outs - 1 {
+        let _in_index = number(c)?;
+        folder.bound_outs.push(number(c)?);
+    }
+    folder.packed_streams = ins
+        .checked_sub(outs - 1)
+        .ok_or_else(|| damaged("liaisons d'un bloc 7z"))?;
+    if folder.packed_streams > 1 {
+        for _ in 0..folder.packed_streams {
+            number(c)?;
+        }
+    }
+    Ok(folder)
+}
+
+/// Flux d'un en-tête : places, blocs, sous-flux.
+#[derive(Debug, Default)]
+struct Streams {
+    pack_pos: u64,
+    pack_sizes: Vec<u64>,
+    folders: Vec<Folder>,
+    /// Tailles des fichiers non vides, dans l'ordre.
+    sizes: Vec<u64>,
+    /// Bloc de chacun d'eux.
+    folder_of: Vec<usize>,
+}
+
+fn skip_digests(c: &mut Cursor<'_>, n: usize) -> Result<Vec<Option<u32>>, ArchiveError> {
+    let present = defined(c, n)?;
+    present
+        .into_iter()
+        .map(|p| if p { c.u32().map(Some) } else { Ok(None) })
+        .collect()
+}
+
+fn read_streams(c: &mut Cursor<'_>) -> Result<Streams, ArchiveError> {
+    let mut s = Streams::default();
+    let mut unpack_counts: Option<Vec<u64>> = None;
+    loop {
+        match c.u8()? {
+            END => break,
+            PACK_INFO => {
+                s.pack_pos = number(c)?;
+                let n = to_usize(count(c)?)?;
+                loop {
+                    match c.u8()? {
+                        END => break,
+                        SIZE => {
+                            s.pack_sizes = (0..n).map(|_| number(c)).collect::<Result<_, _>>()?;
+                        }
+                        CRC => {
+                            skip_digests(c, n)?;
+                        }
+                        _ => return Err(damaged("informations des flux 7z")),
+                    }
+                }
+            }
+            UNPACK_INFO => {
+                if c.u8()? != FOLDER {
+                    return Err(damaged("blocs 7z attendus"));
+                }
+                let n = to_usize(count(c)?)?;
+                if c.u8()? != 0 {
+                    return Err(ArchiveError::Unsupported("blocs 7z externes".into()));
+                }
+                s.folders = (0..n).map(|_| read_folder(c)).collect::<Result<_, _>>()?;
+                if c.u8()? != CODERS_UNPACK_SIZE {
+                    return Err(damaged("tailles des blocs 7z attendues"));
+                }
+                for f in &mut s.folders {
+                    let outs: u64 = f.coders.iter().map(|c| c.outs).sum();
+                    f.unpack_sizes = (0..outs).map(|_| number(c)).collect::<Result<_, _>>()?;
+                }
+                loop {
+                    match c.u8()? {
+                        END => break,
+                        CRC => {
+                            let crcs = skip_digests(c, s.folders.len())?;
+                            for (f, crc) in s.folders.iter_mut().zip(crcs) {
+                                f.crc = crc;
+                            }
+                        }
+                        _ => return Err(damaged("informations des blocs 7z")),
+                    }
+                }
+            }
+            SUBSTREAMS_INFO => {
+                let mut counts = vec![1u64; s.folders.len()];
+                let mut id = c.u8()?;
+                if id == NUM_UNPACK_STREAM {
+                    for n in &mut counts {
+                        *n = count(c)?;
+                    }
+                    id = c.u8()?;
+                }
+                let total: u64 = counts.iter().sum();
+                if total > MAX_ITEMS {
+                    return Err(damaged("sous-flux 7z démesurés"));
+                }
+                let mut sizes = Vec::new();
+                let mut folder_of = Vec::new();
+                for (i, (&n, f)) in counts.iter().zip(&s.folders).enumerate() {
+                    if n == 0 {
+                        continue;
+                    }
+                    let mut sum = 0u64;
+                    for _ in 1..n {
+                        let size = if id == SIZE { number(c)? } else { 0 };
+                        sum = sum.saturating_add(size);
+                        sizes.push(size);
+                        folder_of.push(i);
+                    }
+                    sizes.push(f.unpack_size().saturating_sub(sum));
+                    folder_of.push(i);
+                }
+                if id == SIZE {
+                    id = c.u8()?;
+                }
+                while id != END {
+                    if id != CRC {
+                        return Err(damaged("sous-flux 7z"));
+                    }
+                    // Un CRC par sous-flux sans CRC de bloc connu (approximation sûre :
+                    // tous ; les CRC ne servent pas ici).
+                    let n = counts
+                        .iter()
+                        .zip(&s.folders)
+                        .map(|(&n, f)| if n == 1 && f.crc.is_some() { 0 } else { n })
+                        .sum::<u64>();
+                    skip_digests(c, to_usize(n)?)?;
+                    id = c.u8()?;
+                }
+                s.sizes = sizes;
+                s.folder_of = folder_of;
+                unpack_counts = Some(counts);
+            }
+            _ => return Err(damaged("flux 7z")),
+        }
+    }
+    if unpack_counts.is_none() {
+        // Sans sous-flux : un fichier par bloc.
+        s.sizes = s.folders.iter().map(Folder::unpack_size).collect();
+        s.folder_of = (0..s.folders.len()).collect();
+    }
+    Ok(s)
+}
+
+/// Lit le premier octet de l'en-tête de fin, et, s'il est compressé, ce qu'il faut pour
+/// le décompresser.
+pub(super) fn read_top(bytes: &[u8]) -> Result<Top, ArchiveError> {
+    let mut c = Cursor::new(bytes);
+    match c.u8()? {
+        HEADER => Ok(Top::Header),
+        ENCODED_HEADER => {
+            let s = read_streams(&mut c)?;
+            let folder = s
+                .folders
+                .first()
+                .ok_or_else(|| damaged("en-tête compressé"))?;
+            if folder.encrypted() {
+                return Ok(Top::Encrypted);
+            }
+            if folder.coders.len() != 1 || folder.coders[0].ins != 1 {
+                return Err(ArchiveError::Unsupported(
+                    "méthode de compression de l'en-tête 7z inconnue".into(),
+                ));
+            }
+            Ok(Top::Encoded(Packed {
+                pack_pos: s.pack_pos,
+                pack_size: *s
+                    .pack_sizes
+                    .first()
+                    .ok_or_else(|| damaged("en-tête compressé"))?,
+                unpack_size: folder.unpack_size(),
+                coder: folder.coders[0].clone(),
+                crc: folder.crc,
+            }))
+        }
+        _ => Err(damaged("en-tête de fin 7z")),
+    }
+}
+
+/// Lit l'en-tête en clair : flux, puis fichiers.
+pub(super) fn read_header(bytes: &[u8], b: &mut Builder) -> Result<(), ArchiveError> {
+    let mut c = Cursor::new(bytes);
+    if c.u8()? != HEADER {
+        return Err(damaged("en-tête 7z"));
+    }
+    let mut id = c.u8()?;
+    if id == ARCHIVE_PROPERTIES {
+        loop {
+            let t = c.u8()?;
+            if t == END {
+                break;
+            }
+            let n = number(&mut c)?;
+            c.take(n)?;
+        }
+        id = c.u8()?;
+    }
+    if id == ADDITIONAL_STREAMS {
+        read_streams(&mut c)?;
+        id = c.u8()?;
+    }
+    let mut streams = Streams::default();
+    if id == MAIN_STREAMS {
+        streams = read_streams(&mut c)?;
+        id = c.u8()?;
+    }
+    for (i, f) in streams.folders.iter().enumerate() {
+        let packed = streams.pack_sizes.get(i).copied().unwrap_or(0);
+        if f.packed_streams == 1 {
+            b.block_ratio(f.unpack_size(), packed);
+        }
+    }
+    if id == END {
+        return Ok(());
+    }
+    if id != FILES_INFO {
+        return Err(damaged("liste des fichiers 7z attendue"));
+    }
+    let n = to_usize(count(&mut c)?)?;
+    let mut empty_stream = vec![false; n];
+    let mut empty_file: Vec<bool> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut mtimes: Vec<Option<i64>> = vec![None; n];
+    let mut attributes: Vec<Option<u32>> = vec![None; n];
+    loop {
+        let t = c.u8()?;
+        if t == END {
+            break;
+        }
+        let size = number(&mut c)?;
+        let mut p = Cursor::new(c.take(size)?);
+        match t {
+            EMPTY_STREAM => empty_stream = bits(&mut p, n)?,
+            EMPTY_FILE => {
+                let empties = empty_stream.iter().filter(|e| **e).count();
+                empty_file = bits(&mut p, empties)?;
+            }
+            NAME => {
+                if p.u8()? != 0 {
+                    return Err(ArchiveError::Unsupported("noms 7z externes".into()));
+                }
+                let raw = p.take(p.left() as u64)?;
+                let units: Vec<u16> = raw
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&u| u16::from_le_bytes(u))
+                    .collect();
+                names = units
+                    .split(|&u| u == 0)
+                    .take(n)
+                    .map(String::from_utf16_lossy)
+                    .collect();
+            }
+            MTIME => {
+                let present = defined(&mut p, n)?;
+                if p.u8()? != 0 {
+                    return Err(ArchiveError::Unsupported("dates 7z externes".into()));
+                }
+                for (i, here) in present.into_iter().enumerate() {
+                    if here {
+                        mtimes[i] = filetime(p.u64()?);
+                    }
+                }
+            }
+            WIN_ATTRIBUTES => {
+                let present = defined(&mut p, n)?;
+                if p.u8()? != 0 {
+                    return Err(ArchiveError::Unsupported("attributs 7z externes".into()));
+                }
+                for (i, here) in present.into_iter().enumerate() {
+                    if here {
+                        attributes[i] = Some(p.u32()?);
+                    }
+                }
+            }
+            DUMMY => {}
+            _ => {}
+        }
+    }
+    let mut stream = 0usize;
+    let mut empty_index = 0usize;
+    for i in 0..n {
+        let attr = attributes[i];
+        let (dir, size, encrypted) = if empty_stream[i] {
+            let is_file = empty_file.get(empty_index).copied().unwrap_or(false);
+            empty_index += 1;
+            let dir = !is_file || attr.is_some_and(|a| a & 0x10 != 0);
+            (dir, Some(0), false)
+        } else {
+            let size = streams.sizes.get(stream).copied();
+            let encrypted = streams
+                .folder_of
+                .get(stream)
+                .and_then(|&f| streams.folders.get(f))
+                .is_some_and(Folder::encrypted);
+            stream += 1;
+            (attr.is_some_and(|a| a & 0x10 != 0), size, encrypted)
+        };
+        // Attributs Unix dans les 16 bits hauts (bit 0x8000).
+        let link = attr.is_some_and(|a| {
+            (a & 0x8000 != 0 && (a >> 16) & 0o170_000 == 0o120_000) || a & 0x400 != 0
+        });
+        b.push(RawEntry {
+            path: names.get(i).cloned().unwrap_or_default(),
+            dir,
+            size: if dir { None } else { size },
+            packed: None,
+            modified: mtimes[i],
+            encrypted,
+            link,
+            local_time: false,
+        });
+    }
+    Ok(())
+}

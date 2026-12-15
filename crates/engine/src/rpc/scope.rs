@@ -64,6 +64,10 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         | "history.stats"
         // État des outils de la vidéo (SPEC §7.17).
         | "media.tools" => Scope::Read,
+        // Contenu d'une archive (SPEC §7.25) : à une adresse, le moteur lit le réseau comme
+        // pour un ajout ; d'un fichier déjà téléchargé, une lecture.
+        "archive.list" if params.get("url").is_some() => Scope::Add,
+        "archive.list" => Scope::Read,
         "task.add" | "task.addBatch" | "media.probe" | "linkscan.run"
         // Fichiers Metalink (SPEC §7.7) : lus, au besoin à une adresse, puis ajoutés.
         | "metalink.read" | "metalink.add"

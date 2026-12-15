@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/archive.list.json",
+  "title": "archive.list",
+  "description": "Contenu d'une archive sans extraction (SPEC 7.25, depuis le 2026-12-15) : à son adresse avant le téléchargement (ZIP et 7z, par plage ; portée add), ou depuis le fichier d'une tâche terminée ou d'une entrée de la bibliothèque (ZIP, 7z, RAR, TAR et fichiers compressés ; portée read). Une seule source parmi url, taskId et historyId.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "description": "Avec url : Referer, User-Agent et Cookie de la page, gardés en mémoire le temps de la lecture ; un autre en-tête est refusé.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "destination": {
+          "description": "Avec url : dossier où le fichier irait, pour l'alerte de place libre (ignoré pour une connexion à jeton) ; sinon le dossier des téléchargements.",
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "fileIndex": {
+          "description": "Avec taskId : rang du fichier d'un torrent à plusieurs fichiers.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "historyId": {
+          "type": "string"
+        },
+        "limit": {
+          "description": "Entrées rendues au plus (10 000 par défaut, et au plus) ; au-delà, truncated.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "enum": [
+            "zip",
+            "7z",
+            "rar",
+            "tar",
+            "gzip",
+            "xz",
+            "bzip2",
+            "zstd"
+          ]
+        },
+        "archiveSize": {
+          "type": "integer"
+        },
+        "entryCount": {
+          "description": "Nombre d'entrées ; null si la lecture n'est pas allée au bout (temps).",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "totalSize": {
+          "description": "Taille décompressée totale ; null si une taille manque.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "listEncrypted": {
+          "description": "Liste protégée par mot de passe (en-têtes chiffrés) : aucune entrée lisible.",
+          "type": "boolean"
+        },
+        "multiVolume": {
+          "description": "Volume d'une archive en plusieurs volumes : liste incomplète.",
+          "type": "boolean"
+        },
+        "alerts": {
+          "type": "object",
+          "properties": {
+            "executables": {
+              "type": "integer"
+            },
+            "unsafePaths": {
+              "type": "integer"
+            },
+            "encrypted": {
+              "type": "integer"
+            },
+            "bomb": {
+              "description": "Bombe de décompression : ratio (plus de 100 fois l'archive), entryRatio (un fichier à plus de 1 000 fois sa taille compressée), freeSpace (plus que la place libre).",
+              "enum": [
+                "ratio",
+                "entryRatio",
+                "freeSpace",
+                null
+              ]
+            }
+          },
+          "required": [
+            "executables",
+            "unsafePaths",
+            "encrypted",
+            "bomb"
+          ]
+        }
+      },
+      "required": [
+        "format",
+        "archiveSize",
+        "entryCount",
+        "totalSize",
+        "entries",
+        "truncated",
+        "listEncrypted",
+        "multiVolume",
+        "alerts"
+      ]
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "dir": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "packedSize": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "modified": {
+          "description": "Millisecondes depuis 1970.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "encrypted": {
+          "type": "boolean"
+        },
+        "link": {
+          "type": "boolean"
+        },
+        "executable": {
+          "type": "boolean"
+        },
+        "unsafePath": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "dir",
+        "size",
+        "packedSize",
+        "modified",
+        "encrypted",
+        "link",
+        "executable",
+        "unsafePath"
+      ]
+    }
+  }
+}

@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-archive 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-archive \- Contenu d\*(Aqune archive sans l\*(Aqextraire (ZIP, 7z, RAR, TAR, compressée ou non) : à son adresse avant le téléchargement (ZIP et 7z), d\*(Aqun fichier de cette machine (lu sans le moteur), ou du fichier d\*(Aqune tâche terminée ; programmes, chemins dangereux, fichiers chiffrés et bombes de décompression signalés
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro archive\fR [\fB\-\-file\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-all\fR] [\fB\-\-endpoint\fR] [\fB\-\-json\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fICIBLE\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Contenu d\*(Aqune archive sans l\*(Aqextraire (ZIP, 7z, RAR, TAR, compressée ou non) : à son adresse avant le téléchargement (ZIP et 7z), d\*(Aqun fichier de cette machine (lu sans le moteur), ou du fichier d\*(Aqune tâche terminée ; programmes, chemins dangereux, fichiers chiffrés et bombes de décompression signalés
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-file\fR \fI<RANG>\fR
+Rang du fichier d\*(Aqun torrent à plusieurs fichiers (voir auro files)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-all\fR
+Toutes les entrées, sans la coupe de l\*(Aqaffichage à 200 lignes
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-json\fR
+La réponse en JSON, telle quelle
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+<\fICIBLE\fR>
+Adresse, fichier, ou identifiant d\*(Aqune tâche terminée

@@ -58,6 +58,8 @@ auro history --type documents --site exemple.org --min-size 1M --since 2026-01-0
 auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié
 auro history --duplicates   # fichiers de même empreinte téléchargés plusieurs fois
 auro stats ; auro stats site:debian.org depuis:1a   # par mois, type et site ; --json
+auro archive https://exemple.org/lot.zip   # contenu d'un ZIP ou d'un 7z avant le téléchargement
+auro archive lot.rar ; auro archive 4f2a9c1e --all   # fichier, ou tâche terminée ; --json
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

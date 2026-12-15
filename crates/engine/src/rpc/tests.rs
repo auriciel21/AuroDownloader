@@ -6189,3 +6189,107 @@ async fn already_downloaded_files_and_duplicates_through_the_protocol() {
     assert_eq!(copies["items"].as_array().unwrap().len(), 2, "{copies}");
     crate::testing::stop(&engine).await;
 }
+
+/// Contenu d'une archive (SPEC §7.25) : fichier d'une tâche terminée et de son entrée de
+/// la bibliothèque ; à l'adresse, un serveur sans plages renvoie après le téléchargement ;
+/// `limit` ; une connexion `read` lit un fichier, pas une adresse.
+#[tokio::test]
+async fn archive_contents_are_listed_by_task_history_or_address() {
+    use std::io::Write as _;
+    let zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for name in ["lisez-moi.txt", "setup.exe", "../dehors.txt"] {
+            w.start_file(name, options).unwrap();
+            w.write_all(b"contenu").unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    };
+    let len = zip.len().to_string();
+    let server = crate::testing::serve(move |r| {
+        let body: &[u8] = if r.method == "HEAD" { b"" } else { &zip };
+        crate::testing::reply(
+            "200 OK",
+            &[
+                ("Content-Type", "application/zip"),
+                ("Content-Length", len.as_str()),
+            ],
+            body,
+        )
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let url = server.url("/lot.zip");
+    let added = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": url}], "destDir": dir_text(dir.path())}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    c.notification("task.stateChanged", |p| p["to"] == "completed")
+        .await;
+
+    let listed = c.result("archive.list", json!({"taskId": id})).await;
+    assert_eq!(listed["format"], "zip");
+    assert_eq!(listed["entryCount"], 3);
+    assert_eq!(listed["entries"][1]["path"], "setup.exe");
+    assert_eq!(listed["entries"][1]["executable"], true);
+    assert_eq!(listed["alerts"]["executables"], 1);
+    assert_eq!(listed["alerts"]["unsafePaths"], 1);
+    assert_eq!(listed["alerts"]["bomb"], Value::Null);
+    let cut = c
+        .result("archive.list", json!({"taskId": id, "limit": 1}))
+        .await;
+    assert_eq!(cut["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(cut["truncated"], true);
+
+    let history = c.result("history.list", json!({})).await;
+    let entry = history["items"][0]["historyId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let from_library = c.result("archive.list", json!({"historyId": entry})).await;
+    assert_eq!(from_library["entries"], listed["entries"]);
+
+    // Le serveur n'annonce pas les plages : contenu après le téléchargement.
+    assert_eq!(
+        c.error_code("archive.list", json!({"url": url})).await,
+        "ARCHIVE_AFTER_DOWNLOAD"
+    );
+    for bad in [
+        json!({}),
+        json!({"taskId": id, "historyId": entry}),
+        json!({"taskId": id, "limit": 0}),
+        json!({"url": url, "headers": {"Authorization": "x"}}),
+    ] {
+        assert_eq!(c.error_code("archive.list", bad).await, "INVALID_PARAMS");
+    }
+
+    // Fichier effacé du disque.
+    std::fs::remove_file(dir.path().join("lot.zip")).unwrap();
+    assert_eq!(
+        c.error_code("archive.list", json!({"taskId": id})).await,
+        "FILE_MISSING"
+    );
+
+    let mut reader = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("read");
+    reader.result("engine.hello", params).await;
+    assert_eq!(
+        reader.error_code("archive.list", json!({"url": url})).await,
+        "UNAUTHORIZED"
+    );
+    assert_eq!(
+        reader
+            .error_code("archive.list", json!({"taskId": id}))
+            .await,
+        "FILE_MISSING"
+    );
+    crate::testing::stop(&engine).await;
+}

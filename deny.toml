@@ -34,6 +34,10 @@ allow = [
     # Licence de données permissive (attribution seule) : les certificats racines de
     # Mozilla, dans webpki-root-certs.
     "CDLA-Permissive-2.0",
+    # Licence de bzip2 (permissive : notice gardée, origine non travestie, versions
+    # modifiées signalées, nom de l'auteur non utilisé ; compatible avec la GPL-3.0, sa
+    # section 7) : libbz2-rs-sys, contenu des archives (SPEC §7.25, 2026-12-15).
+    "bzip2-1.0.6",
 ]
 
 # Nos propres paquets (publish = false) : GPL-3.0-or-later, non contrôlés.

@@ -123,6 +123,9 @@
     {"method": "events.subscribe", "params": {"topics": ["queues"]}},
     {"method": "media.installTools", "params": {"force": true}, "replay": false},
     {"method": "media.probe", "params": {"pageUrl": "${url:/video.html}"}, "expect": ["TOOLS_MISSING", "EXTRACTOR_FAILED"]},
+    {"method": "archive.list", "params": {"url": "${url:/a.bin}"}, "expect": ["ARCHIVE_UNSUPPORTED"]},
+    {"method": "archive.list", "params": {"taskId": "${site}"}, "expect": ["INVALID_STATE"]},
+    {"method": "archive.list", "params": {"historyId": "inconnu", "limit": 200}, "expect": ["INVALID_PARAMS"]},
     {"method": "engine.shutdown", "params": {"graceful": true}}
   ]
 }

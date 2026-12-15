@@ -140,6 +140,15 @@ téléchargement.
   `docs/protocol/webhook.json` ; CLI `auro notify` (jeton sans écho ou `--token-stdin`) ;
   page : rubrique « Notifications » des Options (`loadNotify`, `openNotify`, boîte
   `notify-dialog`), `notifyParams` et `notifyError` de `model.js`.
+  Contenu des archives (phase 9, étape 9.5, SPEC §7.25, 2026-12-15) : `archive` (lecteurs
+  `zip`, `sevenz`, `rar` (en-têtes seulement), `tar` (gzip, xz, bzip2, zstd en flux), lecture
+  par plage `archive::remote`, ZIP et 7z seulement ; `Builder` juge chaque entrée :
+  `EXECUTABLE` recopiée de `files.rs` du bureau et comparée par un test, chemins dangereux,
+  chiffrées, bombe ; heures MS-DOS converties par SQLite ; fuzzing par proptest),
+  `Engine::list_archive` (2 lectures à la fois), `archive.list` (portée `add` avec `url`,
+  `read` sinon ; `ARCHIVE_UNSUPPORTED`, `ARCHIVE_DAMAGED`, `ARCHIVE_AFTER_DOWNLOAD`),
+  `Listing::to_json` ; CLI `auro archive` (fichier local lu sans moteur). Décompresseurs :
+  `lzma-rust2`, `ruzstd`, `bzip2` (licence `bzip2-1.0.6`, SPEC §8.3).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -596,6 +605,7 @@ cargo run -p auro-cli -- history edit <id> --tags a,b --note "…" ; config hist
 cargo run -p auro-cli -- history --type documents --site exemple.org --min-size 1M --since 2026-01-01 ; history locate <id> <fichier>
 cargo run -p auro-cli -- history 'site:debian.org ext:iso >1G depuis:30j -brouillon "mot à mot"'   # recherche à syntaxe
 cargo run -p auro-cli -- stats ; stats 'site:debian.org depuis:1a' --json   # statistiques de la bibliothèque
+cargo run -p auro-cli -- archive <adresse|fichier|id> [--all] [--json]   # contenu d'une archive
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système

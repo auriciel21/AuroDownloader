@@ -10,7 +10,9 @@
 
 use serde_json::{Value, json};
 
+use crate::archive::ArchiveError;
 use crate::io::checksum::Checksum;
+use crate::net::NetError;
 use crate::scheduler::{EngineError, PendingEnd, ScheduleView};
 use crate::store::StoreError;
 use crate::store::tasks::{QueueRow, TaskRow};
@@ -138,6 +140,22 @@ impl From<EngineError> for RpcError {
             EngineError::PluginChoice(_) => Self::new(-32036, "PLUGIN_CHOICE", message),
             EngineError::CrawlBusy(_) => Self::new(-32038, "CRAWL_BUSY", message),
             EngineError::AlreadyDownloaded(_) => Self::new(-32041, "ALREADY_DOWNLOADED", message),
+            // Contenu des archives (SPEC §7.25).
+            EngineError::Archive(e) => match e {
+                ArchiveError::Unsupported(_) => Self::new(-32043, "ARCHIVE_UNSUPPORTED", message),
+                ArchiveError::Damaged(_) => Self::new(-32044, "ARCHIVE_DAMAGED", message),
+                ArchiveError::AfterDownload(_) => {
+                    Self::new(-32045, "ARCHIVE_AFTER_DOWNLOAD", message)
+                }
+                ArchiveError::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound => {
+                    Self::new(-32025, "FILE_MISSING", message)
+                }
+                ArchiveError::Io(_) => Self::internal(message),
+                ArchiveError::Net(
+                    e @ (NetError::InvalidUrl(_) | NetError::UnsupportedScheme(_)),
+                ) => Self::from(EngineError::Url(e)),
+                ArchiveError::Net(e) => Self::from(EngineError::SourceUnreachable(e)),
+            },
             EngineError::Store(_) | EngineError::DeleteFile { .. } | EngineError::Stopped => {
                 Self::internal(message)
             }

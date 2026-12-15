@@ -492,6 +492,52 @@ Risque résiduel accepté :
   les messages (noms de fichiers). Le guide conseille un sujet long et imprévisible, ou le
   mode « discret ».
 
+## Complément du 2026-12-15 : contenu des archives (phase 9, étape 5, SPEC 7.25)
+
+Le moteur lit des structures d'archives venues d'ailleurs (ZIP, 7z, RAR, TAR, gzip, xz,
+bzip2, zstd), sur le disque et, pour ZIP et 7z, par plage avant le téléchargement. Rien
+n'est extrait ni écrit.
+
+- **Lecteurs.** Les structures sont lues par nos lecteurs, par un curseur qui ne dépasse
+  jamais la fin d'un en-tête ; seuls les décompresseurs viennent de crates en Rust pur
+  (`flate2`, `lzma-rust2`, `bzip2` et `libbz2-rs-sys`, `ruzstd`). Aucun programme externe,
+  aucun code de RARLAB (en-têtes RAR seulement, d'après la description publiée).
+  - Fuzzing (proptest) : octets quelconques derrière chaque signature, archives valides
+    abîmées et coupées, fin de répertoire ZIP abîmée : jamais de panique, liste toujours
+    bornée (`any_bytes_never_panic`, `damaged_archives_never_panic`,
+    `zip_end_never_panics`).
+- **Mémoire et temps.** 10 000 entrées gardées au plus ; répertoire ZIP de 64 Mio au plus
+  sur le disque, 16 Mio par plage ; en-tête 7z de 16 Mio compressé et 64 Mio décompressé au
+  plus, dictionnaire borné par cette taille ; décompresseurs LZMA et xz à 256 Mio de mémoire
+  au plus ; listes d'un en-tête 7z bornées avant toute allocation ; en-tête RAR 5 de 2 Mio,
+  métadonnées TAR (nom long, pax) d'1 Mio ; lecture en flux arrêtée au bout de 2 minutes ;
+  2 lectures à la fois dans le moteur. Un flux qui se décompresse sans fin (bombe) est lu,
+  jamais gardé, et arrêté par le temps.
+- **Ce qui est montré.** Programmes (même liste que celle des fichiers que l'application
+  refuse d'ouvrir, comparée par un test), chemins qui sortiraient du dossier (absolu, lettre
+  de lecteur, UNC, `..`) et liens, fichiers chiffrés, bombe de décompression. Les caractères
+  de contrôle et de sens d'écriture des noms sont remplacés : un nom écrit à l'envers ne
+  cache pas un `.exe` (`hostile_names_programs_and_encryption_are_flagged`).
+- **Réseau.** La lecture par plage passe par `net::Client` (proxy) avec `If-Range` : un
+  fichier changé entre deux lectures n'est pas lu à moitié. 3 requêtes et 16 Mio au plus.
+  À une adresse, `archive.list` demande la portée `add`, comme `media.probe` ; une
+  connexion à jeton ne lit que le réseau public (`Client::restricted`, et l'adresse vérifiée
+  avant), sans les identifiants de sites, et ne sonde pas la place libre d'un dossier de
+  son choix. Les en-têtes de la page (`Referer`, `User-Agent`, `Cookie`) restent en mémoire
+  le temps de la lecture ; tout autre en-tête est refusé.
+  - Test : `archive_contents_are_listed_by_task_history_or_address` (portées).
+- **Fichiers.** Depuis une tâche ou la bibliothèque, seul le fichier que le moteur a
+  enregistré est lu ; aucun chemin n'est reçu du client.
+
+Risque résiduel accepté :
+
+- un décompresseur tiers pourrait avoir un défaut que notre fuzzing n'atteint pas. Les
+  crates choisies sont en Rust pur ; `lzma-rust2` est compilée sans sa fonction
+  `optimization`, et interdit alors tout code `unsafe` (`forbid(unsafe_code)`), comme
+  `miniz_oxide` sous `flate2` ; `ruzstd` et `libbz2-rs-sys` en contiennent (relevé du
+  2026-12-15). Les données décompressées ne sont jamais gardées au-delà d'un en-tête
+  borné.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

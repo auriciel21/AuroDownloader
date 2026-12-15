@@ -289,6 +289,8 @@ auro history --type documents --site example.org --min-size 1M --since 2026-01-0
 auro history locate 4f2a9c1e D:\Storage\manual.pdf   # moved file, checked
 auro history --duplicates   # files with the same checksum downloaded several times
 auro stats ; auro stats site:debian.org since:1y   # by month, type and site; --json
+auro archive https://example.org/set.zip   # contents of a ZIP or 7z before downloading
+auro archive set.rar ; auro archive 4f2a9c1e --all   # a file, or a finished task; --json
 auro config history.keepDays 365 ; auro config history.enabled false   # no history
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip

@@ -64,6 +64,25 @@ pub const DEFAULT_QUEUE: &str = "default";
 
 /// Tailles lues en même temps par `linkscan.probe` (SPEC §7.18).
 pub const LINK_PROBES: usize = 4;
+
+/// Lectures du contenu d'archives à la fois (SPEC §7.25) ; les suivantes attendent.
+pub const ARCHIVE_READS: usize = 2;
+
+/// D'où lire le contenu d'une archive (SPEC §7.25).
+#[derive(Debug, Clone)]
+pub enum ArchiveSource {
+    /// Avant le téléchargement : l'adresse, les en-têtes de la page, et le dossier où le
+    /// fichier irait (place libre).
+    Url {
+        url: String,
+        headers: Vec<(String, String)>,
+        destination: Option<String>,
+    },
+    /// Fichier d'une tâche terminée ; `file_index` : fichier d'un torrent.
+    Task { id: String, file_index: Option<u32> },
+    /// Fichier d'une entrée de la bibliothèque.
+    History(String),
+}
 /// Nouvel essai d'une remise en file refusée (audit P11).
 const REQUEUE_RETRY: Duration = Duration::from_secs(1);
 
@@ -567,6 +586,10 @@ pub enum EngineError {
     /// Trop d'explorations de sites en cours dans le moteur (F-42, SPEC §7.18 bis).
     #[error("déjà {0} explorations de sites en cours : attendre la fin de l'une d'elles")]
     CrawlBusy(usize),
+
+    /// Contenu d'une archive illisible (SPEC §7.25).
+    #[error(transparent)]
+    Archive(#[from] crate::archive::ArchiveError),
 }
 
 /// Tâche à ajouter.
@@ -1225,6 +1248,8 @@ pub struct Engine {
     network_usable: Arc<AtomicBool>,
     /// Explorations de sites en cours (SPEC §7.18 bis), partagé par les copies.
     crawls: Arc<AtomicUsize>,
+    /// Lectures du contenu d'archives (SPEC §7.25) : [`ARCHIVE_READS`] à la fois.
+    archive_reads: Arc<tokio::sync::Semaphore>,
     /// L'hôte ouvre des documents (SPEC §7.5 bis) : capacité `documents`.
     documents: bool,
     /// Change quand les destinations des notifications changent (SPEC §7.24) : l'abonné
@@ -1360,6 +1385,7 @@ impl Engine {
             data_dir,
             network_usable,
             crawls: Arc::default(),
+            archive_reads: Arc::new(tokio::sync::Semaphore::new(ARCHIVE_READS)),
             documents,
             notify_signal: Arc::new(notify_signal),
         };
@@ -2182,6 +2208,156 @@ impl Engine {
             }
             Err(e) => Err(EngineError::SourceUnreachable(e)),
         }
+    }
+
+    /// Contenu d'une archive (SPEC §7.25), sans rien extraire : à son adresse avant le
+    /// téléchargement (ZIP et 7z, par plage), ou depuis le fichier d'une tâche terminée ou
+    /// d'une entrée de la bibliothèque. [`ARCHIVE_READS`] lectures à la fois ; les
+    /// suivantes attendent.
+    pub async fn list_archive(
+        &self,
+        source: ArchiveSource,
+    ) -> Result<crate::archive::Listing, EngineError> {
+        let _slot = self
+            .archive_reads
+            .acquire()
+            .await
+            .map_err(|_| EngineError::Stopped)?;
+        let path = match source {
+            ArchiveSource::Url {
+                url,
+                headers,
+                destination,
+            } => return self.list_remote_archive(&url, &headers, destination).await,
+            ArchiveSource::Task { id, file_index } => {
+                self.archive_path_of_task(&id, file_index).await?
+            }
+            ArchiveSource::History(id) => {
+                let Some(entry) = self.history_entry(&id).await? else {
+                    return Err(EngineError::BadRequest(format!(
+                        "entrée de la bibliothèque inconnue : {id}"
+                    )));
+                };
+                let Some(path) = entry.final_path else {
+                    return Err(EngineError::BadRequest(
+                        "entrée de la bibliothèque sans fichier".into(),
+                    ));
+                };
+                PathBuf::from(path)
+            }
+        };
+        if !path.is_file() {
+            return Err(EngineError::FileMissing(path));
+        }
+        tokio::task::spawn_blocking(move || {
+            let free = path
+                .parent()
+                .and_then(|dir| crate::io::free_space(dir).ok());
+            crate::archive::list_file(&path, free)
+        })
+        .await
+        .map_err(|_| EngineError::Stopped)?
+        .map_err(EngineError::Archive)
+    }
+
+    /// Fichier d'une tâche terminée (ou en partage) : le sien, ou celui de rang
+    /// `file_index` d'un torrent.
+    async fn archive_path_of_task(
+        &self,
+        id: &str,
+        file_index: Option<u32>,
+    ) -> Result<PathBuf, EngineError> {
+        let details = self
+            .details(
+                id,
+                Include {
+                    files: true,
+                    ..Include::default()
+                },
+            )
+            .await?;
+        let task = details.task;
+        if !matches!(task.state, TaskState::Completed | TaskState::Seeding) {
+            return Err(EngineError::InvalidState {
+                task_id: task.id.clone(),
+                state: task.state.as_sql(),
+                action: "contenu de l'archive (tâche non terminée)",
+            });
+        }
+        let Some(name) = task.file_name.as_deref() else {
+            return Err(EngineError::BadRequest("tâche sans fichier".into()));
+        };
+        let top = Path::new(&task.dest_dir).join(name);
+        let files = details.files.unwrap_or_default();
+        match file_index {
+            None if task.kind == TaskKind::Torrent && files.len() > 1 => Err(
+                EngineError::BadRequest("torrent à plusieurs fichiers : fileIndex attendu".into()),
+            ),
+            None => Ok(top),
+            Some(index) => {
+                let file = files
+                    .iter()
+                    .find(|f| f.index == index)
+                    .ok_or_else(|| EngineError::BadRequest(format!("fichier {index} inconnu")))?;
+                if files.len() == 1 {
+                    return Ok(top);
+                }
+                let mut path = top;
+                for part in file.path.split('/') {
+                    path.push(part);
+                }
+                Ok(path)
+            }
+        }
+    }
+
+    /// Contenu d'une archive à son adresse, par plage (SPEC §7.25) : en-têtes de la page
+    /// (`Referer`, `User-Agent`, `Cookie`) gardés en mémoire le temps de la lecture ;
+    /// identifiants du site sur le canal local ; réseau public seulement pour une poignée
+    /// restreinte.
+    async fn list_remote_archive(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        destination: Option<String>,
+    ) -> Result<crate::archive::Listing, EngineError> {
+        if !self.network_usable.load(Ordering::SeqCst) {
+            return Err(EngineError::NetworkUnusable);
+        }
+        if let Some((name, _)) = headers.iter().find(|(n, _)| {
+            !matches!(
+                n.to_ascii_lowercase().as_str(),
+                "referer" | "user-agent" | "cookie"
+            )
+        }) {
+            return Err(EngineError::BadRequest(format!(
+                "en-tête {name} refusé (Referer, User-Agent et Cookie seulement)"
+            )));
+        }
+        net::check_task_headers(headers).map_err(|e| EngineError::BadRequest(e.to_string()))?;
+        let parsed = net::parse_task_url(url)?;
+        if self.public_only {
+            net::reach::check_public(&parsed)
+                .await
+                .map_err(EngineError::SourceUnreachable)?;
+        }
+        let auth = self.crawl_login(url, &mut HashMap::new()).await;
+        let dir = match destination {
+            Some(dir) => Some(dir),
+            None => self.download_dir().await?,
+        };
+        let free = match dir {
+            Some(dir) => {
+                tokio::task::spawn_blocking(move || crate::io::free_space(Path::new(&dir)).ok())
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => None,
+        };
+        crate::archive::list_remote(&self.client, url, headers, auth.as_deref(), free)
+            .await
+            .map_err(EngineError::Archive)
     }
 
     /// Les liens d'une page (analyse de liens, F-29, SPEC §7.18) : la page est lue par le
