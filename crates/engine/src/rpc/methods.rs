@@ -478,6 +478,33 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             ctx.engine.delete_login(&p.required_str("loginId")?).await?;
             Ok(json!({}))
         }
+        // Notifications (SPEC §7.24) : le jeton entre, il ne ressort jamais (`hasToken`).
+        "notify.list" => {
+            let items = ctx.engine.notify_targets().await?;
+            Ok(json!({"items": items.iter().map(notify_json).collect::<Vec<_>>()}))
+        }
+        "notify.set" => {
+            let change = notify_change(&p)?;
+            Ok(notify_json(&ctx.engine.set_notify(change).await?))
+        }
+        "notify.remove" => {
+            ctx.engine
+                .delete_notify(&p.required_str("targetId")?)
+                .await?;
+            Ok(json!({}))
+        }
+        "notify.test" => {
+            let result = ctx.engine.test_notify(&p.required_str("targetId")?).await?;
+            Ok(match result {
+                Ok(()) => json!({"ok": true}),
+                Err(failure) => json!({
+                    "ok": false,
+                    "code": failure.code,
+                    "status": failure.status,
+                    "error": failure.text(),
+                }),
+            })
+        }
         // Clés des serveurs SSH (SFTP, SPEC §7.22).
         "hostkey.list" => {
             let (accepted, pending) = ctx.engine.host_keys().await?;
@@ -1254,6 +1281,70 @@ fn host_and_port(p: &Params) -> Result<(String, u16), RpcError> {
         .filter(|n| *n > 0)
         .ok_or_else(|| Params::wrong("port", "port de 1 à 65535"))?;
     Ok((host, port))
+}
+
+/// Une destination des notifications (SPEC §7.24), sans son jeton.
+fn notify_json(t: &crate::store::notify::TargetRow) -> Value {
+    json!({
+        "targetId": t.id,
+        "name": t.name,
+        "kind": t.kind.as_str(),
+        "url": t.url,
+        "hasToken": t.secret_ref.is_some(),
+        "events": t.events.iter().map(|e| e.as_str()).collect::<Vec<_>>(),
+        "discreet": t.discreet,
+        "enabled": t.enabled,
+        "language": t.language.as_str(),
+        "publicOnly": t.public_only,
+        "lastOkAt": t.last_ok_at,
+        "lastError": t.last_error,
+        "createdAt": t.created_at,
+        "updatedAt": t.updated_at,
+    })
+}
+
+/// Paramètres de `notify.set` ; un champ absent garde sa valeur.
+fn notify_change(p: &Params) -> Result<crate::scheduler::NotifyChange, RpcError> {
+    use crate::store::notify::{Language, NotifyEvent, TargetKind};
+    let kind =
+        match p.str("kind")? {
+            None => None,
+            Some(text) => Some(TargetKind::parse(&text).ok_or_else(|| {
+                RpcError::invalid_params("kind : ntfy, gotify ou webhook attendu")
+            })?),
+        };
+    let events = match p.strings("events")? {
+        None => None,
+        Some(names) => Some(
+            names
+                .iter()
+                .map(|n| {
+                    NotifyEvent::parse(n).ok_or_else(|| {
+                        RpcError::invalid_params(format!("events : événement inconnu : {n}"))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+    };
+    let language = match p.str("language")? {
+        None => None,
+        Some(text) => Some(
+            Language::parse(&text)
+                .ok_or_else(|| RpcError::invalid_params("language : fr ou en attendu"))?,
+        ),
+    };
+    let flag = |name: &str| p.get(name).map(|_| p.bool(name)).transpose();
+    Ok(crate::scheduler::NotifyChange {
+        id: p.str("targetId")?,
+        name: p.str("name")?,
+        kind,
+        url: p.str("url")?,
+        token: p.nullable_str("token")?,
+        events,
+        discreet: flag("discreet")?,
+        enabled: flag("enabled")?,
+        language,
+    })
 }
 
 fn login_json(l: &LoginView) -> Value {

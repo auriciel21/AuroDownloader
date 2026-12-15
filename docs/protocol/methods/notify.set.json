@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/notify.set.json",
+  "title": "notify.set",
+  "description": "Crée (sans targetId) ou change une destination des notifications (SPEC 7.24) ; un champ absent garde sa valeur. Le jeton va au coffre et ne ressort jamais. 10 destinations au plus.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "targetId": {
+          "type": "string"
+        },
+        "name": {
+          "description": "De 1 à 100 caractères, unique.",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "ntfy",
+            "gotify",
+            "webhook"
+          ]
+        },
+        "url": {
+          "description": "ntfy : adresse du sujet ; Gotify : adresse du serveur, sans paramètres ; webhook : adresse quelconque. HTTP(S), sans identifiants. Avec un jeton, https:// hors du réseau local.",
+          "type": "string"
+        },
+        "token": {
+          "description": "Jeton : texte pour le régler, null pour l'effacer, absent pour le garder. Obligatoire pour Gotify.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "completed",
+              "failed",
+              "newItems",
+              "queueDone",
+              "diskFull"
+            ]
+          },
+          "description": "Événements choisis ; absent à la création : failed, newItems, diskFull."
+        },
+        "discreet": {
+          "description": "Nombres seulement, jamais de nom.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "language": {
+          "enum": [
+            "fr",
+            "en"
+          ]
+        }
+      }
+    },
+    "result": {
+      "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/notifyTarget"
+    }
+  }
+}

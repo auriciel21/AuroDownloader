@@ -12,6 +12,7 @@ moteur s'y tiennent (SPEC 9.1, « Contrat du protocole », bloquant pour une ver
 | `methods/<méthode>.json` | Une méthode : `$defs/params` (ce que le client envoie) et `$defs/result` |
 | `notifications/<nom>.json` | Une notification du moteur : `$defs/params` |
 | `corpus/<client>.json` | Requêtes réelles de chaque client (page, CLI, relais de l'extension, Android, bureau) |
+| `webhook.json` | Hors du protocole : corps JSON qu'une destination webhook des notifications reçoit (SPEC 7.24), vérifié par les tests du module `notify` |
 | `v1/` | Les schémas de la version 1 du protocole, figés : ne jamais les modifier |
 
 Chaque schéma a un `$id` sous `https://aurodownloader.org/protocol/`. Cette adresse

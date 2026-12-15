@@ -1034,6 +1034,69 @@
     </form>
   </dialog>
 
+  <dialog id="notify-dialog" aria-labelledby="notify-title">
+    <form method="dialog" id="notify-form">
+      <h2 id="notify-title" data-i18n="Destination des notifications">Destination des notifications</h2>
+      <label class="field">
+        <span data-i18n="Nom">Nom</span>
+        <input id="notify-name" type="text" maxlength="100" autocomplete="off" required>
+      </label>
+      <label class="field">
+        <span data-i18n="Service">Service</span>
+        <select id="notify-kind">
+          <option value="ntfy">ntfy</option>
+          <option value="gotify">Gotify</option>
+          <option value="webhook" data-i18n="Adresse web (webhook)">Adresse web (webhook)</option>
+        </select>
+      </label>
+      <label class="field">
+        <span data-i18n="Adresse">Adresse</span>
+        <input id="notify-url" type="url" spellcheck="false" autocomplete="off" required aria-describedby="notify-url-note">
+      </label>
+      <p class="note flush" id="notify-url-note"></p>
+      <label class="field">
+        <span data-i18n="Jeton">Jeton</span>
+        <input id="notify-token" type="password" spellcheck="false" autocomplete="new-password" aria-describedby="notify-token-note">
+      </label>
+      <p class="note flush" id="notify-token-note"></p>
+      <label class="check" id="notify-drop-row"><input type="checkbox" id="notify-drop-token">
+        <span data-i18n="Retirer le jeton enregistré">Retirer le jeton enregistré</span></label>
+      <fieldset>
+        <legend data-i18n="Prévenir pour">Prévenir pour</legend>
+        <div class="checks" id="notify-events">
+          <label class="check"><input type="checkbox" value="completed">
+            <span data-i18n="Chaque téléchargement terminé">Chaque téléchargement terminé</span></label>
+          <label class="check"><input type="checkbox" value="failed">
+            <span data-i18n="Chaque échec">Chaque échec</span></label>
+          <label class="check"><input type="checkbox" value="newItems">
+            <span data-i18n="Les nouveautés d'un flux ou d'un projet">Les nouveautés d'un flux ou d'un projet</span></label>
+          <label class="check"><input type="checkbox" value="queueDone">
+            <span data-i18n="Plus rien à télécharger">Plus rien à télécharger</span></label>
+          <label class="check"><input type="checkbox" value="diskFull">
+            <span data-i18n="Place manquante sur le disque">Place manquante sur le disque</span></label>
+        </div>
+      </fieldset>
+      <p class="note flush" id="notify-events-note" data-i18n="Les messages rapprochés sont regroupés (30 secondes), et 30 messages par heure au plus.">Les messages rapprochés sont regroupés (30 secondes), et 30 messages par heure au plus.</p>
+      <label class="field">
+        <span data-i18n="Langue des messages">Langue des messages</span>
+        <select id="notify-language">
+          <option value="fr">Français</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="notify-discreet" aria-describedby="notify-discreet-note">
+        <span data-i18n="Discrète">Discrète</span></label>
+      <p class="note flush" id="notify-discreet-note" data-i18n="Les nombres seulement, sans aucun nom de fichier.">Les nombres seulement, sans aucun nom de fichier.</p>
+      <label class="check"><input type="checkbox" id="notify-enabled" checked>
+        <span data-i18n="Activée">Activée</span></label>
+      <p id="notify-form-error" class="form-error" role="alert" hidden></p>
+      <div class="buttons">
+        <button value="cancel" formnovalidate data-i18n="Annuler">Annuler</button>
+        <button value="save" id="notify-save" class="primary" data-i18n="Enregistrer">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="rule-dialog" class="wide" aria-labelledby="rule-title">
     <form method="dialog" id="rule-form">
       <h2 id="rule-title" data-i18n="Règle de rangement">Règle de rangement</h2>
@@ -1224,6 +1287,7 @@
         <button type="button" role="tab" id="tab-torrent" data-needs="admin" aria-controls="panel-torrent" aria-selected="false" tabindex="-1" data-i18n="BitTorrent">BitTorrent</button>
         <button type="button" role="tab" id="tab-media" data-needs="admin" aria-controls="panel-media" aria-selected="false" tabindex="-1" data-i18n="Vidéo">Vidéo</button>
         <button type="button" role="tab" id="tab-logins" data-needs="admin" aria-controls="panel-logins" aria-selected="false" tabindex="-1" data-i18n="Identifiants de sites">Identifiants de sites</button>
+        <button type="button" role="tab" id="tab-notify" data-needs="admin" aria-controls="panel-notify" aria-selected="false" tabindex="-1" data-i18n="Notifications">Notifications</button>
         <button type="button" role="tab" id="tab-plugins" data-needs="admin plugins" aria-controls="panel-plugins" aria-selected="false" tabindex="-1" data-i18n="Plugins">Plugins</button>
         <button type="button" role="tab" id="tab-remote" data-needs="admin qr" aria-controls="panel-remote" aria-selected="false" tabindex="-1" data-i18n="Accès à distance">Accès à distance</button>
         <button type="button" role="tab" id="tab-about" aria-controls="panel-about" aria-selected="false" tabindex="-1" data-i18n="À propos">À propos</button>
@@ -1384,6 +1448,19 @@
           <button type="button" id="hostkey-forget" data-i18n="Oublier la clé">Oublier la clé</button>
         </div>
         <p id="hostkeys-error" class="form-error" role="alert" hidden></p>
+      </div>
+      <div class="tab-panel" role="tabpanel" id="panel-notify" aria-labelledby="tab-notify" hidden>
+        <p class="note flush" id="notify-note" data-i18n="AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.">AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.</p>
+        <select id="notify-targets" size="5" class="logins" aria-labelledby="tab-notify" aria-describedby="notify-note notify-summary"></select>
+        <p id="notify-empty" class="note" data-i18n="Aucune destination : AuroDownloader ne prévient personne.">Aucune destination : AuroDownloader ne prévient personne.</p>
+        <p id="notify-summary" class="note" aria-live="polite"></p>
+        <div class="row">
+          <button type="button" id="notify-new" data-i18n="Nouvelle…">Nouvelle…</button>
+          <button type="button" id="notify-edit" data-i18n="Modifier…">Modifier…</button>
+          <button type="button" id="notify-test" data-i18n="Envoyer un essai">Envoyer un essai</button>
+          <button type="button" id="notify-delete" data-i18n="Supprimer">Supprimer</button>
+        </div>
+        <p id="notify-error" class="form-error" role="alert" hidden></p>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-plugins" aria-labelledby="tab-plugins" hidden>
         <p class="note flush" id="plugins-note" data-i18n="Un plugin lit la page d'un hébergeur de fichiers et en donne les liens directs, qu'AuroDownloader télécharge. Il tourne isolé : ni fichiers ni système, réseau seulement vers les domaines qu'il déclare, et jamais vos cookies ni vos mots de passe.">Un plugin lit la page d'un hébergeur de fichiers et en donne les liens directs, qu'AuroDownloader télécharge. Il tourne isolé : ni fichiers ni système, réseau seulement vers les domaines qu'il déclare, et jamais vos cookies ni vos mots de passe.</p>

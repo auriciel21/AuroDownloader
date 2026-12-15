@@ -79,6 +79,33 @@ The details: [Videos](05-video.md).
   without encryption". Passwords go to the system vault and never come out.
 - Accepted **SSH server keys**, with their fingerprint; "Forget the key".
 
+## Notifications
+
+AuroDownloader can notify your phone or another service when a download finishes or fails,
+even with the application closed: the engine sends the messages.
+
+- **Destination** (New…, Edit…, Delete), in the "Notification destination" box: **Name**,
+  **Service** (ntfy, Gotify or "Web address (webhook)"), **Address**, **Token**.
+  - ntfy: the server and the topic, for example `https://ntfy.sh/a-hard-to-guess-topic`,
+    then subscribe to this topic in the ntfy app. Without a token, anyone who knows the topic
+    reads the messages: make it long and unpredictable.
+  - Gotify: the address of your server, and the token of an application created in Gotify.
+  - Web address: receives each message as JSON, in a POST request (format described in
+    `docs/protocol/webhook.json`).
+- The token goes to the vault and is never shown; when editing a destination, leave the
+  field empty to keep it, or tick "Remove the saved token". A token is only sent over
+  `http://` to the local network.
+- **Notify about**: "Each finished download", "Each failure", "New items of a feed or
+  project", "Nothing left to download", "Not enough disk space". A new destination notifies
+  about failures, new items and missing disk space.
+- Close messages are grouped (30 seconds), and a destination gets 30 messages per hour at
+  most.
+- Messages give the name and size of files, never their address or folder. A failure gives
+  its cause ("timed out") and its detail, with addresses, paths and user name masked.
+  **Discreet**: counts only, without any file name or detail. **Message language**: French or English.
+- "Send a test" sends a message at once; the section shows the last successful send or the
+  last error of the chosen destination.
+
 ## Plugins
 
 A host plugin turns the page of a file host into direct links.

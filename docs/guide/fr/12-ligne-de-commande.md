@@ -49,6 +49,7 @@ auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Nuit
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set <site> -u <nom> ; auro hostkey list
 auro proxy manual socks5://hôte:1080 -u moi ; auro proxy system
+auro notify add ntfy https://ntfy.sh/<sujet> --name Téléphone ; auro notify test Téléphone
 auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque entrée
 auro history site:debian.org ext:iso ">1G" depuis:30j   # syntaxe de la recherche (chapitre 7)
 auro history "rapport -brouillon"   # une exclusion ou une phrase : entre guillemets

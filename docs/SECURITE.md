@@ -449,6 +449,49 @@ Risques résiduels acceptés :
   décision de l'utilisateur). Le port de l'exemple `compose.yaml` est publié sur toutes les
   interfaces de l'hôte, protégé par TLS, les jetons et `Host`.
 
+## Complément du 2026-12-15 : notifications du moteur (phase 9, étape 4, SPEC 7.24)
+
+Le moteur envoie lui-même des messages à un service choisi (ntfy, Gotify, adresse web) : une
+sortie de données nouvelle, vers une adresse réglée par l'utilisateur.
+
+- **Qui règle.** `notify.*` est de portée `admin`, donc du canal local seulement : aucun
+  jeton distant n'a cette portée. Par précaution, une destination écrite par une poignée
+  restreinte serait marquée `publicOnly` (réseau public seulement, adresse locale littérale
+  refusée).
+  - Test : `notify_targets_are_managed_by_admins_and_never_show_their_token`.
+- **Contenu.** Nom et taille des fichiers, nom du projet ; pour un échec, son code, sa
+  cause lisible et son détail. Jamais l'adresse d'un téléchargement, un chemin ni un hôte.
+  Le mode « discret » n'envoie que des nombres.
+  - Le détail d'un échec (décision de l'utilisateur du 2026-12-15) passe par
+    `logs::scrub_text`, comme le diagnostic : adresses réduites à leur protocole, dossiers de
+    la machine, autres chemins absolus, nom de l'utilisateur et jetons masqués ; une ligne,
+    200 caractères au plus.
+  - Tests : `messages_name_files_without_addresses` (tâches aux adresses porteuses d'un
+    jeton ; webhook validé contre `docs/protocol/webhook.json`),
+    `the_detail_of_a_failure_is_cleaned_before_it_leaves`.
+- **Jeton.** Rangé au coffre ; la base n'en garde que la référence, comptée par
+  `all_secret_refs`. Il ne ressort jamais par le protocole (`hasToken`), ni dans un journal.
+  La CLI le demande sans écho ou le lit sur l'entrée standard, jamais en argument. La page
+  efface son champ à la fermeture de la boîte.
+  - Il ne part en `http://` que vers le réseau local (IP privée, de bouclage, de lien
+    local, nom sans point ou en `.local`, `.lan`, `.home.arpa`) ; ailleurs, `https://` est
+    exigé.
+  - Les redirections ne sont jamais suivies : le jeton ne part que vers l'adresse réglée.
+  - Tests : `destinations_are_checked_and_their_token_kept_in_the_vault`,
+    `a_refused_message_is_retried_then_given_up` (302 non suivie).
+- **Abus d'envoi.** 10 destinations au plus, 30 messages par heure et par destination,
+  3 essais puis abandon, délai de 15 secondes. Les envois tournent hors de la boucle du
+  planificateur : un service lent ne retarde aucun téléchargement.
+  - Test : `a_destination_gets_at_most_its_hourly_messages`.
+- **Journal.** Seul l'identifiant de la destination y est écrit, jamais son adresse ni son
+  nom.
+
+Risque résiduel accepté :
+
+- un sujet ntfy public sans jeton fait office de mot de passe : quiconque le connaît lit
+  les messages (noms de fichiers). Le guide conseille un sujet long et imprévisible, ou le
+  mode « discret ».
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

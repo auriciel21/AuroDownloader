@@ -531,6 +531,13 @@ enum Command {
         #[command(subcommand)]
         action: LoginAction,
     },
+    /// Notifications du moteur vers ntfy, Gotify ou un webhook : téléchargement terminé,
+    /// échec, nouveautés d'un projet ou d'un flux, plus rien à télécharger, place manquante.
+    /// Jamais d'adresse ni de chemin dans un message ; le jeton va au coffre du système
+    Notify {
+        #[command(subcommand)]
+        action: Option<NotifyAction>,
+    },
     /// Clés des serveurs SSH (SFTP) : acceptées, en attente ; accepter une clé relance les
     /// tâches qu'elle bloquait
     Hostkey {
@@ -786,6 +793,75 @@ enum LoginAction {
 }
 
 #[derive(Subcommand)]
+enum NotifyAction {
+    /// Liste les destinations : service, adresse, événements, dernier envoi (sans le jeton)
+    List,
+    /// Ajoute une destination : ntfy (adresse du sujet, https://ntfy.sh/mon-sujet), gotify
+    /// (adresse du serveur, jeton d'application obligatoire) ou webhook (POST JSON)
+    Add {
+        #[arg(value_parser = ["ntfy", "gotify", "webhook"])]
+        kind: String,
+        /// Adresse : https://, ou http:// vers le réseau local (avec un jeton)
+        url: String,
+        #[arg(long)]
+        name: String,
+        #[command(flatten)]
+        options: NotifyOptions,
+    },
+    /// Modifie une destination (nom ou identifiant) ; ce qui n'est pas donné ne change pas
+    Edit {
+        target: String,
+        /// Nouvelle adresse
+        #[arg(long)]
+        url: Option<String>,
+        /// Nouveau nom
+        #[arg(long)]
+        rename: Option<String>,
+        /// Effacer le jeton
+        #[arg(long, conflicts_with_all = ["token", "token_stdin"])]
+        no_token: bool,
+        /// Messages avec les noms (contraire de --discreet)
+        #[arg(long, conflicts_with = "discreet")]
+        named: bool,
+        /// Réactiver la destination
+        #[arg(long, conflicts_with = "disabled")]
+        enable: bool,
+        #[command(flatten)]
+        options: NotifyOptions,
+    },
+    /// Retire une destination (nom ou identifiant), et son jeton du coffre
+    Remove { target: String },
+    /// Envoie aussitôt un message d'essai à une destination (nom ou identifiant)
+    Test { target: String },
+}
+
+/// Réglages communs à `auro notify add` et `auro notify edit`.
+#[derive(clap::Args)]
+struct NotifyOptions {
+    /// Événements, séparés par des virgules : done (téléchargement terminé), failed (échec
+    /// définitif), new (nouveautés d'un projet ou d'un flux), queue (plus rien à
+    /// télécharger), disk (place manquante), all, none. Par défaut à l'ajout : failed,new,disk
+    #[arg(long, value_delimiter = ',', value_name = "ÉVÉNEMENTS")]
+    events: Option<Vec<String>>,
+    /// Demander le jeton, sans écho ; il n'est jamais un argument, qui resterait dans
+    /// l'historique du terminal
+    #[arg(long, conflicts_with = "token_stdin")]
+    token: bool,
+    /// Lire le jeton sur l'entrée standard (une ligne), pour un script
+    #[arg(long)]
+    token_stdin: bool,
+    /// Discret : des nombres seulement, jamais un nom de fichier
+    #[arg(long)]
+    discreet: bool,
+    /// Langue des messages
+    #[arg(long, value_parser = ["fr", "en"])]
+    lang: Option<String>,
+    /// Désactiver la destination (gardée, sans envoi)
+    #[arg(long)]
+    disabled: bool,
+}
+
+#[derive(Subcommand)]
 enum ProjectAction {
     /// Liste les projets : page, programme, prochain et dernier lancement
     List,
@@ -917,6 +993,59 @@ struct ProjectArgs {
 
 /// Un intervalle en minutes : « 45m », « 2h », « 1h30 », « 3j » ou « 3d » ; 15 minutes à
 /// 7 jours (F-47).
+/// Événements de `--events` (SPEC §7.24) : noms courts ou du protocole, `all`, `none`.
+fn notify_events(names: &[String]) -> Result<Vec<&'static str>, String> {
+    const ALL: [&str; 5] = ["completed", "failed", "newItems", "queueDone", "diskFull"];
+    let mut found = Vec::new();
+    for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        let event = match name {
+            "all" => {
+                found.extend(ALL);
+                continue;
+            }
+            "none" => continue,
+            "done" | "completed" => "completed",
+            "failed" => "failed",
+            "new" | "newItems" => "newItems",
+            "queue" | "queueDone" => "queueDone",
+            "disk" | "diskFull" => "diskFull",
+            other => {
+                return Err(format!(
+                    "événement inconnu : {other} (done, failed, new, queue, disk, all, none)"
+                ));
+            }
+        };
+        found.push(event);
+    }
+    found.sort_by_key(|e| ALL.iter().position(|a| a == e));
+    found.dedup();
+    Ok(found)
+}
+
+/// Paramètres de `notify.set` tirés des réglages communs ; le jeton est demandé ici.
+fn notify_params(options: &NotifyOptions) -> Result<serde_json::Value> {
+    let mut params = json!({});
+    if let Some(events) = &options.events {
+        params["events"] = json!(notify_events(events).map_err(anyhow::Error::msg)?);
+    }
+    if options.token || options.token_stdin {
+        params["token"] = json!(match options.token_stdin {
+            true => display::read_line_stdin()?,
+            false => rpassword::prompt_password("Jeton : ").context("lecture du jeton")?,
+        });
+    }
+    if options.discreet {
+        params["discreet"] = json!(true);
+    }
+    if let Some(lang) = &options.lang {
+        params["language"] = json!(lang);
+    }
+    if options.disabled {
+        params["enabled"] = json!(false);
+    }
+    Ok(params)
+}
+
 fn parse_every(text: &str) -> Result<u32, String> {
     let wrong = || format!("intervalle attendu : 30m, 2h, 1h30 ou 1j, pas « {text} »");
     let text = text.trim().to_lowercase();
@@ -1906,6 +2035,52 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     }
                     LoginAction::Remove { site } => remote::login_remove(&mut rpc, &site).await,
                 },
+                Command::Notify { action } => match action.unwrap_or(NotifyAction::List) {
+                    NotifyAction::List => remote::notify_targets(&mut rpc).await,
+                    NotifyAction::Add {
+                        kind,
+                        url,
+                        name,
+                        options,
+                    } => {
+                        let mut params = notify_params(&options)?;
+                        params["kind"] = json!(kind);
+                        params["url"] = json!(url);
+                        params["name"] = json!(name);
+                        remote::notify_set(&mut rpc, None, params).await
+                    }
+                    NotifyAction::Edit {
+                        target,
+                        url,
+                        rename,
+                        no_token,
+                        named,
+                        enable,
+                        options,
+                    } => {
+                        let mut params = notify_params(&options)?;
+                        if let Some(url) = url {
+                            params["url"] = json!(url);
+                        }
+                        if let Some(name) = rename {
+                            params["name"] = json!(name);
+                        }
+                        if no_token {
+                            params["token"] = serde_json::Value::Null;
+                        }
+                        if named {
+                            params["discreet"] = json!(false);
+                        }
+                        if enable {
+                            params["enabled"] = json!(true);
+                        }
+                        remote::notify_set(&mut rpc, Some(&target), params).await
+                    }
+                    NotifyAction::Remove { target } => {
+                        remote::notify_remove(&mut rpc, &target).await
+                    }
+                    NotifyAction::Test { target } => remote::notify_test(&mut rpc, &target).await,
+                },
                 Command::Hostkey { action } => match action.unwrap_or(HostkeyAction::List) {
                     HostkeyAction::List => remote::host_keys(&mut rpc).await,
                     HostkeyAction::Accept {
@@ -2147,6 +2322,76 @@ mod tests {
     /// `auro project add --feed --video` (abonnements vidéo, SPEC §7.23) : qualité, langues,
     /// filtre du titre ; les options de vidéo demandent `--video`, qui exclut les filtres de
     /// fichiers et demande `--feed`.
+    #[test]
+    fn notify_events_and_options_are_read_from_the_command_line() {
+        assert_eq!(
+            notify_events(&["disk".into(), "done".into(), "failed".into(), "done".into()]),
+            Ok(vec!["completed", "failed", "diskFull"])
+        );
+        assert_eq!(notify_events(&["all".into()]).unwrap().len(), 5);
+        assert_eq!(notify_events(&["none".into()]), Ok(vec![]));
+        assert!(notify_events(&["started".into()]).is_err());
+        let cli = Cli::try_parse_from([
+            "auro",
+            "notify",
+            "add",
+            "ntfy",
+            "https://ntfy.sh/sujet",
+            "--name",
+            "Téléphone",
+            "--events",
+            "failed,new",
+            "--discreet",
+            "--lang",
+            "en",
+        ])
+        .unwrap();
+        let Command::Notify {
+            action: Some(NotifyAction::Add { kind, options, .. }),
+        } = cli.command
+        else {
+            panic!("notify add attendu");
+        };
+        assert_eq!(kind, "ntfy");
+        let params = notify_params(&options).unwrap();
+        assert_eq!(
+            params,
+            json!({"events": ["failed", "newItems"], "discreet": true, "language": "en"})
+        );
+        // Jamais le jeton en argument ; jamais deux façons de le donner.
+        assert!(
+            Cli::try_parse_from([
+                "auro",
+                "notify",
+                "add",
+                "webhook",
+                "https://h.org",
+                "--name",
+                "h",
+                "--token",
+                "abc"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["auro", "notify", "edit", "h", "--token", "--no-token"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "auro",
+                "notify",
+                "add",
+                "discord",
+                "https://h.org",
+                "--name",
+                "h"
+            ])
+            .is_err()
+        );
+        let cli = Cli::try_parse_from(["auro", "notify"]).unwrap();
+        assert!(matches!(cli.command, Command::Notify { action: None }));
+    }
+
     #[test]
     fn a_video_feed_is_read_from_the_command_line() {
         let parse = |args: &[&str]| {

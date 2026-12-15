@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/notify.list.json",
+  "title": "notify.list",
+  "description": "Destinations des notifications du moteur, sans jeton (SPEC 7.24 ; portée admin).",
+  "$defs": {
+    "params": {
+      "type": "object"
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/notifyTarget"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    }
+  }
+}

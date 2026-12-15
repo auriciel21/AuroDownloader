@@ -1,0 +1,77 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-notify-add 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-notify\-add \- Ajoute une destination : ntfy (adresse du sujet, https://ntfy.sh/mon\-sujet), gotify (adresse du serveur, jeton d\*(Aqapplication obligatoire) ou webhook (POST JSON)
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro notify add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-events\fR] [\fB\-\-endpoint\fR] [\fB\-\-token\fR] [\fB\-\-no\-start\fR] [\fB\-\-token\-stdin\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-discreet\fR] [\fB\-\-lang\fR] [\fB\-\-disabled\fR] <\fB\-\-name\fR> <\fIKIND\fR> <\fIURL\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Ajoute une destination : ntfy (adresse du sujet, https://ntfy.sh/mon\-sujet), gotify (adresse du serveur, jeton d\*(Aqapplication obligatoire) ou webhook (POST JSON)
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-name\fR \fI<NAME>\fR
+
+.TP
+\fB\-\-events\fR \fI<ÉVÉNEMENTS>\fR
+Événements, séparés par des virgules : done (téléchargement terminé), failed (échec définitif), new (nouveautés d\*(Aqun projet ou d\*(Aqun flux), queue (plus rien à télécharger), disk (place manquante), all, none. Par défaut à l\*(Aqajout : failed,new,disk
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-token\fR
+Demander le jeton, sans écho ; il n\*(Aqest jamais un argument, qui resterait dans l\*(Aqhistorique du terminal
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-token\-stdin\fR
+Lire le jeton sur l\*(Aqentrée standard (une ligne), pour un script
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+\fB\-\-discreet\fR
+Discret : des nombres seulement, jamais un nom de fichier
+.TP
+\fB\-\-lang\fR \fI<LANG>\fR
+Langue des messages
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+fr
+.IP \(bu 2
+en
+.RE
+.TP
+\fB\-\-disabled\fR
+Désactiver la destination (gardée, sans envoi)
+.TP
+<\fIKIND\fR>
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+ntfy
+.IP \(bu 2
+gotify
+.IP \(bu 2
+webhook
+.RE
+.TP
+<\fIURL\fR>
+Adresse : https://, ou http:// vers le réseau local (avec un jeton)

@@ -264,6 +264,15 @@ Colonnes :
   focus. L'offre d'installation des outils reprend celle de « Ajouter une vidéo ». Le titre du
   flux lu est un texte de la boîte. Contrôlée par axe et les tests de la page vivante ; pas
   encore essayée avec un lecteur d'écran réel.
+- **Notifications (phase 9, étape 4, 2026-12-15).** Rubrique « Notifications » des Options :
+  liste des destinations nommée par l'onglet et décrite par la note et le résumé de la
+  destination choisie (zone `aria-live` polie, créée d'avance) ; résultat de « Envoyer un
+  essai » annoncé dans la boîte des Options, refus dans l'alerte de la rubrique. Boîte
+  « Destination des notifications » : champs à libellé visible, notes de l'adresse et du jeton
+  liées (`aria-describedby`) et refaites selon le service ; événements en cases dans un groupe
+  titré (« Prévenir pour ») ; une erreur du moteur est liée au champ qu'elle vise (nom,
+  adresse, jeton), qui prend le focus. Contrôlée par axe et les tests de la page vivante ; pas
+  encore essayée avec un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

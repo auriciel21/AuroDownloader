@@ -84,6 +84,36 @@ Le détail : [Vidéos](05-video.md).
   vont au coffre du système et ne ressortent jamais.
 - **Clés des serveurs SSH** acceptées, avec leur empreinte ; « Oublier la clé ».
 
+## Notifications
+
+AuroDownloader peut prévenir votre téléphone ou un autre service quand un téléchargement se
+termine ou échoue, même application fermée : c'est le moteur qui envoie les messages.
+
+- **Destination** (Nouvelle…, Modifier…, Supprimer), dans la boîte « Destination des
+  notifications » : **Nom**, **Service** (ntfy, Gotify ou « Adresse web (webhook) »),
+  **Adresse**, **Jeton**.
+  - ntfy : le serveur et le sujet, par exemple `https://ntfy.sh/un-sujet-difficile-a-deviner`,
+    puis abonnez-vous à ce sujet dans l'application ntfy. Sans jeton, quiconque connaît le
+    sujet lit les messages : choisissez-le long et imprévisible.
+  - Gotify : l'adresse de votre serveur, et le jeton d'une application créée dans Gotify.
+  - Adresse web : reçoit chaque message en JSON, par une requête POST (format décrit dans
+    `docs/protocol/webhook.json`).
+- Le jeton va au coffre et n'est jamais affiché ; en modifiant une destination, laissez le
+  champ vide pour le garder, ou cochez « Retirer le jeton enregistré ». Un jeton ne part en
+  `http://` que vers le réseau local.
+- **Prévenir pour** : « Chaque téléchargement terminé », « Chaque échec », « Les nouveautés
+  d'un flux ou d'un projet », « Plus rien à télécharger », « Place manquante sur le disque ».
+  Une destination nouvelle prévient des échecs, des nouveautés et de la place manquante.
+- Les messages rapprochés sont regroupés (30 secondes), et une destination reçoit 30 messages
+  par heure au plus.
+- Les messages donnent le nom et la taille des fichiers, jamais leur adresse ni leur
+  dossier. Un échec donne sa cause (« délai dépassé ») et son détail, adresses, chemins et
+  nom d'utilisateur masqués. **Discrète** : les nombres seulement, sans aucun nom de
+  fichier ni détail. **Langue des
+  messages** : français ou anglais.
+- « Envoyer un essai » envoie aussitôt un message ; la rubrique montre le dernier envoi
+  réussi ou la dernière erreur de la destination choisie.
+
 ## Plugins
 
 Un plugin d'hébergeur transforme la page d'un hébergeur de fichiers en liens directs.

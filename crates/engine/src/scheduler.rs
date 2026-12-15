@@ -120,6 +120,8 @@ pub struct Planning {
     /// défaut. Faux pour l'application Android : rien ne part avant qu'elle le dise
     /// (`Engine::set_network`), une fois les téléchargements protégés par Android.
     pub network_usable: bool,
+    /// Rythme des notifications (SPEC §7.24) ; plus court dans les tests.
+    pub notify: crate::notify::Timing,
 }
 
 impl Default for Planning {
@@ -130,6 +132,7 @@ impl Default for Planning {
             end_delay: END_ACTION_DELAY,
             power: crate::power::unplugged,
             network_usable: true,
+            notify: crate::notify::Timing::default(),
         }
     }
 }
@@ -523,6 +526,10 @@ pub enum EngineError {
 
     #[error("identifiants inconnus : {0}")]
     LoginNotFound(String),
+
+    /// Destination des notifications inconnue (SPEC §7.24).
+    #[error("destination des notifications inconnue : {0}")]
+    NotifyNotFound(String),
 
     /// Fonction absente de cette plateforme (la vidéo hors de Windows et Linux).
     #[error("{0}")]
@@ -933,6 +940,23 @@ pub struct LoginChange {
 /// Longueur maximale d'un nom d'utilisateur, en octets.
 pub const MAX_USERNAME: usize = 256;
 
+/// Création (`id` absent) ou modification d'une destination des notifications
+/// (`notify.set`, SPEC §7.24) ; un champ absent garde sa valeur (ou prend sa valeur par
+/// défaut à la création).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotifyChange {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub kind: Option<store::notify::TargetKind>,
+    pub url: Option<String>,
+    /// `None` : inchangé ; `Some(None)` : effacé ; `Some(Some(…))` : nouveau jeton.
+    pub token: Option<Option<String>>,
+    pub events: Option<Vec<store::notify::NotifyEvent>>,
+    pub discreet: Option<bool>,
+    pub enabled: Option<bool>,
+    pub language: Option<store::notify::Language>,
+}
+
 /// Ce que la boucle donne pour vérifier une nouvelle adresse (SPEC §7.13).
 #[derive(Debug, Clone)]
 pub struct SourceCheck {
@@ -1135,6 +1159,15 @@ enum Command {
     LoginFor(String, Reply<Option<store::logins::LoginRow>>),
     SetLogin(LoginChange, Reply<LoginView>),
     DeleteLogin(String, Reply<()>),
+    /// Notifications (SPEC §7.24) : destinations, écrites par une poignée réseau public
+    /// seulement ou non ; résultat d'un envoi ; d'une tâche, ce qu'un message en montre ;
+    /// tâches qui ont encore à télécharger.
+    NotifyTargets(Reply<Vec<store::notify::TargetRow>>),
+    SetNotify(NotifyChange, bool, Reply<store::notify::TargetRow>),
+    DeleteNotify(String, Reply<()>),
+    NotifyRecord(String, Option<String>, Reply<()>),
+    NotifyTask(String, Reply<Option<crate::notify::TaskNote>>),
+    PendingCount(Reply<u64>),
     /// Clés SSH acceptées (SFTP).
     HostKeys(Reply<Vec<store::host_keys::HostKeyRow>>),
     /// Accepte la clé en attente d'un serveur, et relance ses tâches bloquées.
@@ -1194,6 +1227,9 @@ pub struct Engine {
     crawls: Arc<AtomicUsize>,
     /// L'hôte ouvre des documents (SPEC §7.5 bis) : capacité `documents`.
     documents: bool,
+    /// Change quand les destinations des notifications changent (SPEC §7.24) : l'abonné
+    /// les relit.
+    notify_signal: Arc<watch::Sender<u64>>,
 }
 
 impl Engine {
@@ -1269,6 +1305,8 @@ impl Engine {
         );
         let config_proxy = config.client.proxy_shared();
         let documents = config.transfer.documents.is_some();
+        let notify_timing = config.planning.notify.clone();
+        let (notify_signal, notify_changes) = watch::channel(0u64);
         let (commands, inbox) = mpsc::channel(64);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (stopped_tx, stopped) = watch::channel(false);
@@ -1323,12 +1361,20 @@ impl Engine {
             network_usable,
             crawls: Arc::default(),
             documents,
+            notify_signal: Arc::new(notify_signal),
         };
         // Liens expirés des tâches venues d'un plugin (SPEC §7.20) : poignée faible, qui
         // n'empêche pas le moteur de s'arrêter quand ses poignées disparaissent.
         tokio::spawn(crate::plugins::watch(
             engine.downgrade(),
             engine.subscribe(),
+        ));
+        // Notifications (SPEC §7.24) : même sorte d'abonné.
+        tokio::spawn(crate::notify::run(
+            engine.downgrade(),
+            engine.subscribe(),
+            notify_timing,
+            notify_changes,
         ));
         Ok(engine)
     }
@@ -2364,6 +2410,91 @@ impl Engine {
     pub async fn delete_login(&self, id: &str) -> Result<(), EngineError> {
         let id = id.to_owned();
         self.ask(|reply| Command::DeleteLogin(id, reply)).await
+    }
+
+    /// Destinations des notifications (SPEC §7.24), par date de création.
+    pub async fn notify_targets(&self) -> Result<Vec<store::notify::TargetRow>, EngineError> {
+        self.ask(Command::NotifyTargets).await
+    }
+
+    /// Crée (`change.id` absent) ou modifie une destination ; son jeton va au coffre.
+    /// Réglée par une poignée réseau public seulement, elle n'envoie qu'au réseau public.
+    pub async fn set_notify(
+        &self,
+        change: NotifyChange,
+    ) -> Result<store::notify::TargetRow, EngineError> {
+        let public_only = self.public_only;
+        let row = self
+            .ask(|reply| Command::SetNotify(change, public_only, reply))
+            .await?;
+        self.notify_signal.send_modify(|n| *n += 1);
+        Ok(row)
+    }
+
+    /// Retire une destination, et son jeton du coffre.
+    pub async fn delete_notify(&self, id: &str) -> Result<(), EngineError> {
+        let id = id.to_owned();
+        self.ask(|reply| Command::DeleteNotify(id, reply)).await?;
+        self.notify_signal.send_modify(|n| *n += 1);
+        Ok(())
+    }
+
+    /// Envoie aussitôt un message d'essai à une destination, sans regroupement ni plafond
+    /// ni nouvel essai, et enregistre le résultat (`notify.test`).
+    pub async fn test_notify(
+        &self,
+        id: &str,
+    ) -> Result<Result<(), crate::notify::SendFailure>, EngineError> {
+        let target = self
+            .notify_targets()
+            .await?
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| EngineError::NotifyNotFound(id.to_owned()))?;
+        // Essayée depuis une connexion réseau public seulement : comme elle.
+        let target = store::notify::TargetRow {
+            public_only: target.public_only || self.public_only,
+            ..target
+        };
+        let rendered = crate::notify::message::test_message(target.language);
+        let timing = crate::notify::Timing::default();
+        let result = crate::notify::deliver(self, &target, &rendered, &timing, false).await;
+        self.notify_record(
+            id,
+            result.as_ref().err().map(crate::notify::SendFailure::text),
+        )
+        .await?;
+        Ok(result)
+    }
+
+    /// Résultat d'un envoi : réussi (`error` absent) ou non.
+    pub(crate) async fn notify_record(
+        &self,
+        id: &str,
+        error: Option<String>,
+    ) -> Result<(), EngineError> {
+        let id = id.to_owned();
+        self.ask(|reply| Command::NotifyRecord(id, error, reply))
+            .await
+    }
+
+    /// D'une tâche, ce qu'une notification en montre ; `None` : tâche inconnue.
+    pub(crate) async fn notify_task(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<crate::notify::TaskNote>, EngineError> {
+        let id = task_id.to_owned();
+        self.ask(|reply| Command::NotifyTask(id, reply)).await
+    }
+
+    /// Tâches qui ont encore à télécharger, toutes files confondues (SPEC §7.11).
+    pub(crate) async fn pending_count(&self) -> Result<u64, EngineError> {
+        self.ask(Command::PendingCount).await
+    }
+
+    /// Client et coffre de cette poignée, pour l'envoi d'une notification.
+    pub(crate) fn notify_kit(&self) -> (Client, Vault) {
+        (self.client.clone(), self.vault.clone())
     }
 
     /// Clés des serveurs SSH (SFTP, SPEC §7.22) : acceptées, et vues en attente d'une
@@ -3740,6 +3871,25 @@ impl Scheduler {
             Command::DeleteLogin(id, reply) => {
                 let _ = reply.send(self.delete_login(&id));
             }
+            Command::NotifyTargets(reply) => {
+                let _ = reply.send(store::notify::list(&self.conn).map_err(Into::into));
+            }
+            Command::SetNotify(change, public_only, reply) => {
+                let _ = reply.send(self.set_notify(change, public_only));
+            }
+            Command::DeleteNotify(id, reply) => {
+                let _ = reply.send(self.delete_notify(&id));
+            }
+            Command::NotifyRecord(id, error, reply) => {
+                let saved = store::notify::record(&self.conn, &id, now_ms(), error.as_deref());
+                let _ = reply.send(saved.map_err(Into::into));
+            }
+            Command::NotifyTask(id, reply) => {
+                let _ = reply.send(self.notify_task(&id));
+            }
+            Command::PendingCount(reply) => {
+                let _ = reply.send(tasks::count_pending_all(&self.conn).map_err(Into::into));
+            }
             Command::HostKeys(reply) => {
                 let _ = reply.send(store::host_keys::list(&self.conn).map_err(Into::into));
             }
@@ -5037,6 +5187,165 @@ impl Scheduler {
             .ok_or_else(|| EngineError::LoginNotFound(id.to_owned()))?;
         self.vault().forget(vec![secret]);
         Ok(())
+    }
+
+    /// Crée ou modifie une destination des notifications (SPEC §7.24) : nom unique,
+    /// adresse vérifiée, jeton au coffre avant sa référence en base.
+    fn set_notify(
+        &mut self,
+        change: NotifyChange,
+        public_only: bool,
+    ) -> Result<store::notify::TargetRow, EngineError> {
+        use crate::notify::{MAX_NAME, check_target, valid_token};
+        use store::notify::{MAX_TARGETS, NotifyEvent, TargetSpec};
+        let existing = match &change.id {
+            Some(id) => Some(
+                store::notify::load(&self.conn, id)?
+                    .ok_or_else(|| EngineError::NotifyNotFound(id.clone()))?,
+            ),
+            None => None,
+        };
+        if existing.is_none() && store::notify::count(&self.conn)? >= MAX_TARGETS {
+            return Err(EngineError::BadRequest(format!(
+                "{MAX_TARGETS} destinations au plus"
+            )));
+        }
+        let name = change
+            .name
+            .as_deref()
+            .or(existing.as_ref().map(|e| e.name.as_str()))
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned();
+        if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control)
+        {
+            return Err(EngineError::BadRequest(format!(
+                "nom de la destination : de 1 à {MAX_NAME} caractères, sans caractère de contrôle"
+            )));
+        }
+        if let Some(other) = store::notify::by_name(&self.conn, &name)?
+            && existing.as_ref().is_none_or(|e| e.id != other.id)
+        {
+            return Err(EngineError::BadRequest(format!(
+                "une destination s'appelle déjà « {name} »"
+            )));
+        }
+        let kind = change
+            .kind
+            .or(existing.as_ref().map(|e| e.kind))
+            .ok_or_else(|| EngineError::BadRequest("service manquant".into()))?;
+        let url = change
+            .url
+            .clone()
+            .or(existing.as_ref().map(|e| e.url.clone()))
+            .ok_or_else(|| EngineError::BadRequest("adresse manquante".into()))?;
+        if let Some(Some(token)) = &change.token
+            && !valid_token(token)
+        {
+            return Err(EngineError::BadRequest(
+                "jeton : de 1 à 1024 caractères ASCII visibles, sans espace".into(),
+            ));
+        }
+        let has_token = match &change.token {
+            None => existing.as_ref().is_some_and(|e| e.secret_ref.is_some()),
+            Some(token) => token.is_some(),
+        };
+        if kind == store::notify::TargetKind::Gotify && !has_token {
+            return Err(EngineError::BadRequest(
+                "Gotify : jeton d'application obligatoire".into(),
+            ));
+        }
+        let url = check_target(kind, &url, has_token).map_err(EngineError::BadRequest)?;
+        if public_only && net::reach::literal_forbidden(&url) {
+            return Err(EngineError::SourceUnreachable(
+                net::NetError::AddressForbidden,
+            ));
+        }
+        let events: Vec<NotifyEvent> = change
+            .events
+            .clone()
+            .or(existing.as_ref().map(|e| e.events.clone()))
+            .unwrap_or_else(|| NotifyEvent::DEFAULT.to_vec());
+        let spec = TargetSpec {
+            name: &name,
+            kind,
+            url: url.as_str(),
+            events: &events,
+            discreet: change
+                .discreet
+                .or(existing.as_ref().map(|e| e.discreet))
+                .unwrap_or(false),
+            enabled: change
+                .enabled
+                .or(existing.as_ref().map(|e| e.enabled))
+                .unwrap_or(true),
+            language: change
+                .language
+                .or(existing.as_ref().map(|e| e.language))
+                .unwrap_or_default(),
+            public_only,
+        };
+        // Le jeton d'abord, sa référence ensuite (SPEC §5.1).
+        let secret = match &change.token {
+            Some(Some(token)) => Some(self.vault().put(token)?),
+            _ => None,
+        };
+        let saved = match &existing {
+            None => {
+                store::notify::insert(&self.conn, &spec, secret.as_deref()).map(|id| (id, None))
+            }
+            Some(row) => {
+                let change_secret = match &change.token {
+                    None => None,
+                    Some(None) => Some(None),
+                    Some(Some(_)) => Some(secret.as_deref()),
+                };
+                store::notify::update(&self.conn, &row.id, &spec, change_secret)
+                    .map(|old| (row.id.clone(), old))
+            }
+        };
+        let (id, replaced) = match saved {
+            Ok(saved) => saved,
+            Err(e) => {
+                self.vault().forget(secret.into_iter().collect());
+                return Err(e.into());
+            }
+        };
+        self.vault().forget(replaced.into_iter().collect());
+        store::notify::load(&self.conn, &id)?.ok_or_else(|| EngineError::NotifyNotFound(id.clone()))
+    }
+
+    /// Retire une destination, puis son jeton du coffre.
+    fn delete_notify(&mut self, id: &str) -> Result<(), EngineError> {
+        let secret = store::notify::delete(&self.conn, id)?
+            .ok_or_else(|| EngineError::NotifyNotFound(id.to_owned()))?;
+        self.vault().forget(secret.into_iter().collect());
+        Ok(())
+    }
+
+    /// Ce qu'une notification montre d'une tâche (SPEC §7.24) ; `None` : tâche inconnue.
+    fn notify_task(&self, task_id: &str) -> Result<Option<crate::notify::TaskNote>, EngineError> {
+        let task = match load_task(&self.conn, task_id) {
+            Ok(task) => task,
+            Err(StoreError::TaskNotFound { .. }) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let internal = tasks::is_internal(&self.conn, task_id)?;
+        let project = match task.kind {
+            TaskKind::Site => match store::projects::name_of_task(&self.conn, task_id)? {
+                Some(name) => Some((name, store::site::counts(&self.conn, task_id)?.files)),
+                None => None,
+            },
+            _ => None,
+        };
+        Ok(Some(crate::notify::TaskNote {
+            internal,
+            name: task.display_name,
+            size: task.total_bytes,
+            error_code: task.error_code,
+            error_detail: task.error_detail,
+            project,
+        }))
     }
 
     /// Retire de la base les secrets d'une tâche terminée, puis les efface du coffre.

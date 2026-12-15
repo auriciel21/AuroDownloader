@@ -105,6 +105,9 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         "project.run" => Scope::Control,
         // Identifiants de sites (SPEC §7.14) : même la liste (noms d'utilisateur).
         "login.list" | "login.set" | "login.delete" => Scope::Admin,
+        // Notifications (SPEC §7.24) : l'adresse d'un sujet ntfy vaut un mot de passe, et
+        // un envoi fait sortir des noms de fichiers.
+        "notify.list" | "notify.set" | "notify.remove" | "notify.test" => Scope::Admin,
         // Clés des serveurs SSH (SFTP, SPEC §7.22) : accepter une clé décide de la confiance.
         "hostkey.list" | "hostkey.accept" | "hostkey.remove" => Scope::Admin,
         // Télécharge et installe des programmes (SPEC §7.17).

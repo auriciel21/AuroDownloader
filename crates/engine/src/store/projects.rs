@@ -320,6 +320,17 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<Project>, StoreError> {
 }
 
 /// Un autre projet porte-t-il déjà ce nom (sans tenir compte de la casse) ?
+/// Nom du projet dont `task_id` est la tâche de copie, s'il y en a un.
+pub fn name_of_task(conn: &Connection, task_id: &str) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT name FROM projects WHERE task_id = ?1",
+            [task_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub fn name_taken(conn: &Connection, name: &str, except: Option<&str>) -> Result<bool, StoreError> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM projects

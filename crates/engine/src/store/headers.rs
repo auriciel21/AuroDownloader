@@ -146,6 +146,8 @@ pub fn all_secret_refs(conn: &Connection) -> Result<HashSet<String>, StoreError>
     if let (_, Some(secret)) = super::settings::proxy(conn)? {
         refs.insert(secret);
     }
+    // Jetons des destinations des notifications (SPEC §7.24).
+    refs.extend(super::notify::secret_refs(conn)?);
     Ok(refs)
 }
 

@@ -1072,6 +1072,12 @@ input.token { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monosp
 #rule-form .row input[type="text"] { flex: 1; min-width: 0; }
 #rule-form textarea { width: 100%; font-family: var(--mono, monospace); }
 
+/* Destination des notifications (SPEC §7.24) : événements encadrés, sur deux colonnes. */
+#notify-form fieldset { border: 1px solid var(--row-line); border-radius: 4px; margin: 8px 0 0; padding: 4px 10px 8px; }
+#notify-form legend { padding: 0 4px; font-weight: 600; }
+#notify-form .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: 2px 14px; }
+#notify-form .checks .check { margin: 0; }
+
 /* Programme d'un projet ou d'un flux (étape 8.5c) : trois choix exclusifs, les champs de
    chacun en retrait sous lui. */
 fieldset.schedule { border: 1px solid var(--row-line); border-radius: 4px; margin: 8px 0 0; padding: 4px 10px 8px; }

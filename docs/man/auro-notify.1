@@ -1,0 +1,48 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-notify 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-notify \- Notifications du moteur vers ntfy, Gotify ou un webhook : téléchargement terminé, échec, nouveautés d\*(Aqun projet ou d\*(Aqun flux, plus rien à télécharger, place manquante. Jamais d\*(Aqadresse ni de chemin dans un message ; le jeton va au coffre du système
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro notify\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fIsubcommands\fR]
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Notifications du moteur vers ntfy, Gotify ou un webhook : téléchargement terminé, échec, nouveautés d\*(Aqun projet ou d\*(Aqun flux, plus rien à télécharger, place manquante. Jamais d\*(Aqadresse ni de chemin dans un message ; le jeton va au coffre du système
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SUBCOMMANDS
+.TP
+auro\-notify\-list(1)
+Liste les destinations : service, adresse, événements, dernier envoi (sans le jeton)
+.TP
+auro\-notify\-add(1)
+Ajoute une destination : ntfy (adresse du sujet, https://ntfy.sh/mon\-sujet), gotify (adresse du serveur, jeton d\*(Aqapplication obligatoire) ou webhook (POST JSON)
+.TP
+auro\-notify\-edit(1)
+Modifie une destination (nom ou identifiant) ; ce qui n\*(Aqest pas donné ne change pas
+.TP
+auro\-notify\-remove(1)
+Retire une destination (nom ou identifiant), et son jeton du coffre
+.TP
+auro\-notify\-test(1)
+Envoie aussitôt un message d\*(Aqessai à une destination (nom ou identifiant)

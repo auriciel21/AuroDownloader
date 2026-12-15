@@ -2501,6 +2501,144 @@ pub async fn logins(rpc: &mut Rpc) -> Result<()> {
     Ok(())
 }
 
+/// Événements d'une destination, en mots.
+fn notify_events_text(events: &Value) -> String {
+    let names: Vec<&str> = events
+        .as_array()
+        .map(|e| {
+            e.iter()
+                .filter_map(Value::as_str)
+                .map(|e| match e {
+                    "completed" => "terminés",
+                    "failed" => "échecs",
+                    "newItems" => "nouveautés",
+                    "queueDone" => "plus rien à télécharger",
+                    "diskFull" => "place manquante",
+                    other => other,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if names.is_empty() {
+        "aucun événement".into()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// Les lignes d'une destination dans `auro notify` (jamais le jeton : seulement s'il y
+/// en a un).
+pub fn notify_lines(t: &Value) -> String {
+    let mut first = format!(
+        "{}  ({}{}{}{}, {})  {}",
+        t["name"].as_str().unwrap_or_default(),
+        t["kind"].as_str().unwrap_or_default(),
+        if t["hasToken"] == true { ", jeton" } else { "" },
+        if t["discreet"] == true {
+            ", discret"
+        } else {
+            ""
+        },
+        if t["enabled"] == false {
+            ", désactivée"
+        } else {
+            ""
+        },
+        t["language"].as_str().unwrap_or("fr"),
+        t["url"].as_str().unwrap_or_default(),
+    );
+    if t["publicOnly"] == true {
+        first.push_str("  (réseau public seulement)");
+    }
+    let mut last = format!(
+        "  {} ; dernier envoi réussi : {}",
+        notify_events_text(&t["events"]),
+        local_time(t["lastOkAt"].as_i64())
+    );
+    if let Some(error) = t["lastError"].as_str() {
+        last.push_str(&format!(" ; dernière erreur : {error}"));
+    }
+    format!("{first}\n{last}")
+}
+
+pub async fn notify_targets(rpc: &mut Rpc) -> Result<()> {
+    let list = rpc.call("notify.list", json!({})).await?;
+    let items = list["items"].as_array().cloned().unwrap_or_default();
+    if items.is_empty() {
+        println!("Aucune destination de notification.");
+    }
+    for item in items {
+        println!("{}", notify_lines(&item));
+    }
+    Ok(())
+}
+
+/// La destination de ce nom ou de cet identifiant.
+async fn notify_target(rpc: &mut Rpc, wanted: &str) -> Result<Value> {
+    let list = rpc.call("notify.list", json!({})).await?;
+    list["items"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|i| i["name"] == wanted)
+                .or_else(|| items.iter().find(|i| i["targetId"] == wanted))
+        })
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("destination inconnue : {wanted}"))
+}
+
+/// Crée (`target` absent) ou modifie une destination ; `params` : ce qui change.
+pub async fn notify_set(rpc: &mut Rpc, target: Option<&str>, mut params: Value) -> Result<()> {
+    if let Some(wanted) = target {
+        params["targetId"] = notify_target(rpc, wanted).await?["targetId"].clone();
+    }
+    let saved = rpc.call("notify.set", params).await?;
+    println!(
+        "Destination {} enregistrée{}.",
+        saved["name"].as_str().unwrap_or_default(),
+        if saved["hasToken"] == true {
+            " ; le jeton est dans le coffre du système"
+        } else {
+            ""
+        }
+    );
+    println!("{}", notify_lines(&saved));
+    println!(
+        "Pour l'essayer : auro notify test {}",
+        saved["name"].as_str().unwrap_or_default()
+    );
+    Ok(())
+}
+
+pub async fn notify_remove(rpc: &mut Rpc, wanted: &str) -> Result<()> {
+    let target = notify_target(rpc, wanted).await?;
+    rpc.call("notify.remove", json!({"targetId": target["targetId"]}))
+        .await?;
+    println!(
+        "Destination {} retirée.",
+        target["name"].as_str().unwrap_or_default()
+    );
+    Ok(())
+}
+
+pub async fn notify_test(rpc: &mut Rpc, wanted: &str) -> Result<()> {
+    let target = notify_target(rpc, wanted).await?;
+    let name = target["name"].as_str().unwrap_or_default();
+    let result = rpc
+        .call("notify.test", json!({"targetId": target["targetId"]}))
+        .await?;
+    if result["ok"] == true {
+        println!("Message d'essai envoyé à {name}.");
+        Ok(())
+    } else {
+        bail!(
+            "message d'essai refusé par {name} : {}",
+            result["error"].as_str().unwrap_or("erreur")
+        )
+    }
+}
+
 /// Identifiants déjà enregistrés pour ce site (même forme normalisée), s'il y en a.
 async fn login_of(rpc: &mut Rpc, site: &str) -> Result<Option<Value>> {
     let wanted = auro_engine::net::auth::Site::parse(site)
@@ -3433,5 +3571,29 @@ Inchangées : 5"
                 .render()
                 .starts_with("14 téléchargée(s), 2 échec(s), 4 en attente")
         );
+    }
+
+    #[test]
+    fn notify_lines_tell_the_destination_without_its_token() {
+        let target = json!({
+            "targetId": "t1", "name": "Téléphone", "kind": "ntfy",
+            "url": "https://ntfy.sh/sujet", "hasToken": true,
+            "events": ["failed", "newItems", "diskFull"], "discreet": true, "enabled": false,
+            "language": "fr", "publicOnly": false, "lastOkAt": null,
+            "lastError": "HTTP 401", "createdAt": 1, "updatedAt": 1,
+        });
+        let lines = notify_lines(&target);
+        assert!(
+            lines.starts_with(
+                "Téléphone  (ntfy, jeton, discret, désactivée, fr)  https://ntfy.sh/sujet\n"
+            ),
+            "{lines}"
+        );
+        assert!(
+            lines.contains("échecs, nouveautés, place manquante"),
+            "{lines}"
+        );
+        assert!(lines.contains("dernier envoi réussi : jamais"), "{lines}");
+        assert!(lines.ends_with("dernière erreur : HTTP 401"), "{lines}");
     }
 }

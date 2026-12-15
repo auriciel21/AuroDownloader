@@ -14,7 +14,7 @@ import {
   splitListen, joinListen, pageLink, isLoopbackUrl, qrUrls, qrPath, remoteSettled, plannedUrls,
   ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
-  feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST,
+  feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -2079,6 +2079,7 @@ function renderDest() {
   syncLoginButtons();
   syncHostKeyButtons();
   syncRuleButtons();
+  syncNotifyButtons();
 }
 
 /// Niveau des journaux du moteur (N-12), appliqué sans redémarrer.
@@ -4721,6 +4722,207 @@ async function deleteLogin() {
   }
 }
 
+// ---------- Notifications du moteur (SPEC §7.24, phase 9, étape 4) ----------
+
+/// Destinations (`notify.list`) : jamais leur jeton, seulement `hasToken`.
+let notifyTargets = [];
+/// Destination en cours de modification ; `null` : nouvelle.
+let editingNotify = null;
+
+const NOTIFY_EVENT_LABELS = {
+  completed: "terminés",
+  failed: "échecs",
+  newItems: "nouveautés",
+  queueDone: "plus rien à télécharger",
+  diskFull: "place manquante",
+};
+
+const NOTIFY_KIND_NAMES = { ntfy: "ntfy", gotify: "Gotify", webhook: "webhook" };
+
+/// Erreur d'un envoi, telle que le moteur la garde (`HTTP 401`, ou un code d'erreur).
+function notifyFailureText(text) {
+  return /^HTTP /.test(text ?? "") ? text : errorText(text, t);
+}
+
+async function loadNotify(select) {
+  $("notify-error").hidden = true;
+  try {
+    notifyTargets = (await host.call("notify.list")).items ?? [];
+  } catch (e) {
+    notifyTargets = [];
+    $("notify-error").textContent = refused(e);
+    $("notify-error").hidden = false;
+  }
+  renderNotify(select);
+}
+
+function renderNotify(select) {
+  const list = $("notify-targets");
+  const keep = select ?? list.value;
+  list.replaceChildren(...notifyTargets.map((target) => {
+    const option = document.createElement("option");
+    option.value = target.targetId;
+    option.textContent = target.enabled ? target.name : t("{0} (désactivée)", target.name);
+    return option;
+  }));
+  if (notifyTargets.some((target) => target.targetId === keep)) list.value = keep;
+  else if (notifyTargets.length) list.selectedIndex = 0;
+  list.hidden = !notifyTargets.length;
+  $("notify-empty").hidden = notifyTargets.length > 0;
+  syncNotifyButtons();
+}
+
+function chosenNotify() {
+  return notifyTargets.find((target) => target.targetId === $("notify-targets").value) ?? null;
+}
+
+/// Résumé de la destination choisie : service, adresse, événements, dernier envoi.
+function notifySummary(target) {
+  if (!target) return "";
+  const events = target.events.length
+    ? target.events.map((e) => t(NOTIFY_EVENT_LABELS[e] ?? e)).join(", ")
+    : t("rien");
+  const parts = [t("{0}, {1} ; prévient pour : {2}.", NOTIFY_KIND_NAMES[target.kind] ?? target.kind, target.url, events)];
+  if (target.discreet) parts.push(t("Discrète."));
+  if (target.publicOnly) parts.push(t("Réseau public seulement."));
+  if (target.lastError) parts.push(t("Dernière erreur : {0}.", notifyFailureText(target.lastError)));
+  else if (target.lastOkAt) parts.push(t("Dernier envoi réussi : {0}.", dateText(target.lastOkAt)));
+  return parts.join(" ");
+}
+
+function syncNotifyButtons() {
+  const target = chosenNotify();
+  $("notify-summary").textContent = notifySummary(target);
+  $("notify-new").disabled = !connected || notifyTargets.length >= 10;
+  for (const id of ["notify-edit", "notify-test", "notify-delete"]) $(id).disabled = !connected || !target;
+}
+
+/// Textes d'aide de l'adresse et du jeton, selon le service.
+function syncNotifyKind() {
+  const kind = $("notify-kind").value;
+  const editing = notifyTargets.find((target) => target.targetId === editingNotify);
+  $("notify-url-note").textContent = {
+    ntfy: t("Le serveur et le sujet : https://ntfy.sh/un-sujet-difficile-a-deviner. Sans jeton, quiconque connaît le sujet lit les messages."),
+    gotify: t("L'adresse du serveur Gotify : https://gotify.exemple.org."),
+    webhook: t("Reçoit chaque message en JSON, par une requête POST."),
+  }[kind];
+  const tokenNote = {
+    ntfy: t("Jeton d'accès, pour un sujet protégé (facultatif)."),
+    gotify: t("Jeton de l'application, donné par Gotify (obligatoire)."),
+    webhook: t("Facultatif : envoyé dans l'en-tête Authorization: Bearer."),
+  }[kind];
+  $("notify-token-note").textContent = editing?.hasToken
+    ? `${tokenNote} ${t("Laisser vide pour garder le jeton enregistré.")}`
+    : tokenNote;
+  $("notify-token").required = kind === "gotify" && !editing?.hasToken;
+  $("notify-drop-row").hidden = !editing?.hasToken;
+}
+
+function openNotify(target) {
+  editingNotify = target?.targetId ?? null;
+  $("notify-name").value = target?.name ?? "";
+  $("notify-kind").value = target?.kind ?? "ntfy";
+  $("notify-url").value = target?.url ?? "";
+  $("notify-token").value = "";
+  $("notify-drop-token").checked = false;
+  const events = target?.events ?? NOTIFY_DEFAULT_EVENTS;
+  for (const box of $("notify-events").querySelectorAll("input")) box.checked = events.includes(box.value);
+  $("notify-language").value = target?.language ?? (lang === "en" ? "en" : "fr");
+  $("notify-discreet").checked = target?.discreet === true;
+  $("notify-enabled").checked = target?.enabled ?? true;
+  syncNotifyKind();
+  clearFieldErrors($("notify-dialog"));
+  $("notify-form-error").hidden = true;
+  const dialog = $("notify-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+  $("notify-name").focus();
+}
+
+async function saveNotify() {
+  const editing = notifyTargets.find((target) => target.targetId === editingNotify) ?? null;
+  const params = notifyParams({
+    name: $("notify-name").value,
+    kind: $("notify-kind").value,
+    url: $("notify-url").value,
+    token: $("notify-token").value,
+    dropToken: $("notify-drop-token").checked,
+    events: [...$("notify-events").querySelectorAll("input:checked")].map((box) => box.value),
+    discreet: $("notify-discreet").checked,
+    enabled: $("notify-enabled").checked,
+    language: $("notify-language").value,
+  }, editing);
+  $("notify-save").disabled = true;
+  try {
+    const saved = await host.call("notify.set", params);
+    $("notify-dialog").close();
+    await loadNotify(saved.targetId);
+    $("notify-targets").focus();
+    announce(t("Destination {0} enregistrée", saved.name));
+  } catch (e) {
+    // Le moteur dit ce qu'il refuse (`adresse : …`) : l'erreur liée à son champ, qui prend
+    // le focus (leçon A15).
+    const { field, text } = notifyError(e?.message ?? String(e), e?.code);
+    if (field) {
+      linkedError(field, "notify-form-error", text);
+    } else {
+      clearFieldErrors($("notify-dialog"));
+      $("notify-form-error").hidden = false;
+      speak($("notify-form-error"), text);
+    }
+  } finally {
+    $("notify-save").disabled = false;
+  }
+}
+
+/// « Envoyer un essai » : un seul envoi, sans nouvelle tentative ; le résultat est dit, et
+/// gardé avec la destination (dernier envoi, dernière erreur).
+async function testNotify() {
+  const target = chosenNotify();
+  if (!target) return;
+  $("notify-error").hidden = true;
+  $("notify-test").disabled = true;
+  let result = null;
+  let error = null;
+  try {
+    result = await host.call("notify.test", { targetId: target.targetId });
+  } catch (e) {
+    error = e;
+  }
+  await loadNotify(target.targetId);
+  $("notify-test").disabled = !connected || !chosenNotify();
+  if (error) {
+    $("notify-error").hidden = false;
+    speak($("notify-error"), refused(error));
+  } else if (result?.ok) {
+    announce(t("Essai envoyé à {0}", target.name));
+  } else {
+    const why = result?.code === "HTTP_STATUS" ? result.error : errorText(result?.code, t);
+    $("notify-error").hidden = false;
+    speak($("notify-error"), t("Essai refusé : {0}", why));
+  }
+}
+
+async function deleteNotify() {
+  const target = chosenNotify();
+  if (!target) return;
+  let error = null;
+  try {
+    await host.call("notify.remove", { targetId: target.targetId });
+  } catch (e) {
+    error = e;
+  }
+  // Liste relue, focus placé, puis le message (comme pour les identifiants).
+  await loadNotify();
+  (notifyTargets.length ? $("notify-targets") : $("notify-new")).focus();
+  if (error) {
+    $("notify-error").hidden = false;
+    speak($("notify-error"), refused(error));
+  } else {
+    announce(t("Destination {0} supprimée", target.name));
+  }
+}
+
 // ---------- Clés des serveurs SSH (SFTP, SPEC §7.22, étape 6d) ----------
 
 /// Clés lues pour les Propriétés (`hostkey.list`) et la tâche (avec sa révision d'état) pour
@@ -5958,6 +6160,30 @@ function wire() {
   $("login-key").addEventListener("input", () => {
     $("login-password").required = !editingLogin && !$("login-key").value.trim();
   });
+  $("notify-targets").addEventListener("change", syncNotifyButtons);
+  $("notify-targets").addEventListener("dblclick", () => {
+    const target = chosenNotify();
+    if (target) openNotify(target);
+  });
+  $("notify-new").addEventListener("click", () => openNotify(null));
+  $("notify-edit").addEventListener("click", () => {
+    const target = chosenNotify();
+    if (target) openNotify(target);
+  });
+  $("notify-test").addEventListener("click", testNotify);
+  $("notify-delete").addEventListener("click", deleteNotify);
+  $("notify-kind").addEventListener("change", syncNotifyKind);
+  $("notify-form").addEventListener("submit", (event) => {
+    if (event.submitter?.value !== "save") return;
+    // Enregistrée d'abord ; la boîte ne se ferme qu'en cas de succès.
+    event.preventDefault();
+    saveNotify();
+  });
+  $("notify-dialog").addEventListener("close", () => {
+    // Le jeton ne reste pas dans la page.
+    $("notify-token").value = "";
+    editingNotify = null;
+  });
   $("hostkeys").addEventListener("change", syncHostKeyButtons);
   $("hostkey-forget").addEventListener("click", forgetHostKey);
   $("d-hostkey-accept").addEventListener("click", offerHostKey);
@@ -6557,6 +6783,7 @@ function openSettings(tab = "tab-general") {
   // n'obtenaient qu'un refus (audit W15).
   if (connected && caps.admin) loadLogins();
   if (connected && caps.admin) loadHostKeys();
+  if (connected && caps.admin) loadNotify();
   if (connected) loadRules();
   if (connected && caps.admin) loadInterfaces();
   if (connected && caps.qr && caps.admin) loadRemote();

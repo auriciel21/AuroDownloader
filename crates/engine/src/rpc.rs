@@ -113,6 +113,7 @@ impl From<EngineError> for RpcError {
             EngineError::ProjectBusy(_) => Self::new(-32011, "INVALID_STATE", message),
             EngineError::ScheduleNotFound(_) => Self::new(-32013, "SCHEDULE_NOT_FOUND", message),
             EngineError::LoginNotFound(_) => Self::new(-32014, "LOGIN_NOT_FOUND", message),
+            EngineError::NotifyNotFound(_) => Self::new(-32042, "NOTIFY_NOT_FOUND", message),
             EngineError::Url(_) => Self::new(-32020, "URL_INVALID", message),
             EngineError::DestDir(_) => Self::new(-32021, "DEST_NOT_WRITABLE", message),
             EngineError::DestForbidden => Self::new(-32029, "DEST_FORBIDDEN", message),

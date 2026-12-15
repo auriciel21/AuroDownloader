@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/notify.remove.json",
+  "title": "notify.remove",
+  "description": "Supprime une destination des notifications, et son jeton du coffre.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "targetId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "targetId"
+      ]
+    },
+    "result": {
+      "type": "object"
+    }
+  }
+}

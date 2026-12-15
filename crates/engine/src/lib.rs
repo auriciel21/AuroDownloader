@@ -23,6 +23,7 @@ pub mod metalink;
 pub mod mirrors;
 pub mod moves;
 pub mod net;
+pub mod notify;
 pub mod paths;
 pub mod pieces;
 pub mod plugins;

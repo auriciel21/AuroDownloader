@@ -1656,3 +1656,41 @@ export function moveRule(rules, index, delta) {
   list.splice(to, 0, rule);
   return list;
 }
+
+// ---------- Notifications du moteur (SPEC §7.24, phase 9, étape 4) ----------
+
+/// Événements d'une destination, dans l'ordre de la boîte, et ceux d'une destination neuve.
+export const NOTIFY_EVENTS = ["completed", "failed", "newItems", "queueDone", "diskFull"];
+export const NOTIFY_DEFAULT_EVENTS = ["failed", "newItems", "diskFull"];
+
+/// Paramètres de `notify.set` depuis les champs de la boîte. `editing` : la destination
+/// modifiée (null : nouvelle). Jeton vide : gardé (rien d'envoyé) ; `dropToken` : retiré
+/// (`token: null`) ; sinon le jeton tapé, sans les blancs des bords (collé).
+export function notifyParams(fields, editing = null) {
+  const params = {
+    name: fields.name.trim(),
+    kind: fields.kind,
+    url: fields.url.trim(),
+    events: NOTIFY_EVENTS.filter((e) => fields.events.includes(e)),
+    discreet: !!fields.discreet,
+    enabled: !!fields.enabled,
+    language: fields.language === "en" ? "en" : "fr",
+  };
+  if (editing) params.targetId = editing.targetId;
+  const token = (fields.token ?? "").trim();
+  if (token) params.token = token;
+  else if (editing?.hasToken && fields.dropToken) params.token = null;
+  return params;
+}
+
+/// Erreur du moteur sur une destination : le champ concerné (identifiant de la boîte), ou
+/// null. Les messages du moteur commencent par ce qu'ils refusent (`adresse : …`, `jeton : …`).
+export function notifyError(message, code = null) {
+  const text = message ?? "";
+  if (code === "ADDRESS_FORBIDDEN") return { field: "notify-url", text };
+  let field = null;
+  if (/^(nom de la destination|une destination s'appelle)/.test(text)) field = "notify-name";
+  else if (/^(adresse|ntfy :|Gotify : adresse|un jeton ne part)/.test(text)) field = "notify-url";
+  else if (/^(jeton|Gotify : jeton)/.test(text)) field = "notify-token";
+  return { field, text };
+}

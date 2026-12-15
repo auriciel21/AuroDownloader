@@ -1584,6 +1584,88 @@ async fn site_logins_are_managed_by_admins_and_never_show_their_password() {
     crate::testing::stop(&engine).await;
 }
 
+/// Notifications (SPEC §7.24) : portée `admin`, jeton jamais rendu (`hasToken`), essai.
+#[tokio::test]
+async fn notify_targets_are_managed_by_admins_and_never_show_their_token() {
+    let service =
+        crate::testing::serve(|_| crate::testing::reply("200 OK", &[("Content-Length", "0")], b""));
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    let saved = c
+        .result(
+            "notify.set",
+            json!({
+                "name": "Maison",
+                "kind": "webhook",
+                "url": service.url("/crochet"),
+                "token": "jeton-tres-secret",
+                "events": ["completed", "queueDone"],
+                "language": "en",
+            }),
+        )
+        .await;
+    assert_eq!(saved["hasToken"], true);
+    assert_eq!(saved["events"], json!(["completed", "queueDone"]));
+    assert_eq!(saved["publicOnly"], false);
+    let id = saved["targetId"].clone();
+    let list = c.result("notify.list", json!({})).await;
+    assert_eq!(list["items"], json!([saved]));
+    assert!(!list.to_string().contains("jeton-tres-secret"));
+
+    let tested = c.result("notify.test", json!({"targetId": id})).await;
+    assert_eq!(tested, json!({"ok": true}));
+    let after = c.result("notify.list", json!({})).await;
+    assert!(after["items"][0]["lastOkAt"].is_i64());
+    let request = &service.requests()[0];
+    assert_eq!(
+        (request.method.as_str(), request.path.as_str()),
+        ("POST", "/crochet")
+    );
+    assert_eq!(
+        request.header("authorization"),
+        Some("Bearer jeton-tres-secret")
+    );
+
+    // Jeton effacé (`null`), événement inconnu, service inconnu, destination inconnue.
+    let cleared = c
+        .result("notify.set", json!({"targetId": id, "token": null}))
+        .await;
+    assert_eq!(cleared["hasToken"], false);
+    assert_eq!(cleared["name"], "Maison");
+    for bad in [
+        json!({"name": "x", "kind": "webhook", "url": "https://h.exemple.org/", "events": ["started"]}),
+        json!({"name": "x", "kind": "discord", "url": "https://h.exemple.org/"}),
+        json!({"name": "x", "kind": "gotify", "url": "https://h.exemple.org/"}),
+    ] {
+        assert_eq!(c.error_code("notify.set", bad).await, "INVALID_PARAMS");
+    }
+    for method in ["notify.test", "notify.remove"] {
+        assert_eq!(
+            c.error_code(method, json!({"targetId": "inconnue"})).await,
+            "NOTIFY_NOT_FOUND",
+            "{method}"
+        );
+    }
+
+    let mut control = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("control");
+    control.result("engine.hello", params).await;
+    for method in ["notify.list", "notify.set", "notify.remove", "notify.test"] {
+        assert_eq!(
+            control.error_code(method, json!({})).await,
+            "UNAUTHORIZED",
+            "{method}"
+        );
+    }
+
+    c.result("notify.remove", json!({"targetId": id})).await;
+    assert_eq!(c.result("notify.list", json!({})).await["items"], json!([]));
+    crate::testing::stop(&engine).await;
+}
+
 /// Empreinte (F-11) : `checksum` de `task.add` et `task.update`, montrée par `task.get`,
 /// annoncée par `task.updated` ; la vérification passe par `verifying` (son avancement,
 /// `verifiedBytes` : test de `session`).

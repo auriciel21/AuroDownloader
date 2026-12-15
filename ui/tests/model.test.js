@@ -1087,3 +1087,35 @@ test("bibliothèque : le filtre des doublons (F-46)", async () => {
   assert.deepEqual(libraryParams({ duplicates: true }, 0), { duplicates: true });
   assert.deepEqual(libraryParams({ duplicates: false }, 0), {});
 });
+
+test("notifications : paramètres de notify.set et erreur liée au champ (SPEC 7.24)", async () => {
+  const { notifyParams, notifyError, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS } = await import("../src/model.js");
+  assert.deepEqual(NOTIFY_DEFAULT_EVENTS.filter((e) => !NOTIFY_EVENTS.includes(e)), []);
+  const fields = {
+    name: " Téléphone ", kind: "ntfy", url: " https://ntfy.sh/auro-essai ", token: "",
+    dropToken: false, events: ["diskFull", "completed"], discreet: true, enabled: true, language: "en",
+  };
+  // Nouvelle : sans jeton, rien d'envoyé pour lui ; événements dans l'ordre du protocole.
+  assert.deepEqual(notifyParams(fields), {
+    name: "Téléphone", kind: "ntfy", url: "https://ntfy.sh/auro-essai",
+    events: ["completed", "diskFull"], discreet: true, enabled: true, language: "en",
+  });
+  // Modifiée : jeton vide gardé, « Retirer » l'efface, un jeton collé perd ses blancs.
+  const editing = { targetId: "t1", hasToken: true };
+  assert.equal("token" in notifyParams(fields, editing), false);
+  assert.equal(notifyParams(fields, editing).targetId, "t1");
+  assert.equal(notifyParams({ ...fields, dropToken: true }, editing).token, null);
+  assert.equal(notifyParams({ ...fields, token: " tk_abc \n" }, editing).token, "tk_abc");
+  assert.equal("token" in notifyParams({ ...fields, dropToken: true }, { targetId: "t2", hasToken: false }), false);
+  assert.equal(notifyParams({ ...fields, language: "de" }).language, "fr");
+  // Messages du moteur : le champ qu'ils visent.
+  assert.equal(notifyError("une destination s'appelle déjà « A »").field, "notify-name");
+  assert.equal(notifyError("nom de la destination : de 1 à 100 caractères").field, "notify-name");
+  assert.equal(notifyError("adresse : http:// ou https:// attendu").field, "notify-url");
+  assert.equal(notifyError("ntfy : adresse du sujet attendue").field, "notify-url");
+  assert.equal(notifyError("un jeton ne part en http:// que vers le réseau local : utiliser https://").field, "notify-url");
+  assert.equal(notifyError("Gotify : jeton d'application obligatoire").field, "notify-token");
+  assert.equal(notifyError("jeton : de 1 à 1024 caractères ASCII visibles, sans espace").field, "notify-token");
+  assert.equal(notifyError("adresse interdite", "ADDRESS_FORBIDDEN").field, "notify-url");
+  assert.deepEqual(notifyError("10 destinations au plus"), { field: null, text: "10 destinations au plus" });
+});

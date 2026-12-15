@@ -1627,6 +1627,18 @@ pub fn count_pending(conn: &Connection, queue_id: &str) -> Result<u64, StoreErro
     Ok(n.unsigned_abs())
 }
 
+/// Tâches qui ont encore à télécharger, toutes files confondues (notifications,
+/// SPEC §7.24) : même règle que [`count_pending`].
+pub fn count_pending_all(conn: &Connection) -> Result<u64, StoreError> {
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tasks WHERE parent_id IS NULL AND state IN
+           ('queued', 'active', 'retry_wait', 'verifying', 'post_processing')",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n.unsigned_abs())
+}
+
 /// Date de la prochaine nouvelle tentative (millisecondes Unix) postérieure à `after`, s'il
 /// y en a une : celles d'avant ont déjà été essayées par le planificateur.
 pub fn next_retry_at(conn: &Connection, after: i64) -> Result<Option<i64>, StoreError> {

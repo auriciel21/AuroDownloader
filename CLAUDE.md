@@ -129,6 +129,17 @@ téléchargement.
   rien de noté vu), `feed::video_title` ; `feedMode`, `video`, `titleFilter`, `feed.title` du
   protocole ; CLI `--video`, `--quality`, `--subs`, `--title` ; page : choix « Prendre » de la
   boîte « Flux » (`renderFeedTake`, `fd-tools`), `subtitleLanguages` de `model.js`.
+  Notifications du moteur (phase 9, étape 9.4, SPEC §7.24, 2026-12-15) : migration 33
+  (`notify_targets`, `store::notify`, jeton au coffre compté par `all_secret_refs`), `notify`
+  (abonné `notify::run` lancé par `Engine::start`, hors de la boucle ; `batch` : fenêtre de
+  30 s et 30 messages par heure ; `message` : textes fr et en, jamais d'adresse ni de chemin,
+  causes des échecs `CAUSES` recopiées de `ERRORS` de `ui/src/i18n.js` et comparées par un
+  test, détail nettoyé par `clean_detail` (`logs::scrub_text`, 200 caractères) ;
+  `deliver` : 3 essais, `net::Client::post_json` sans redirection), `Engine::set_notify`,
+  `delete_notify`, `test_notify` ; `notify.*` (portée `admin`, `NOTIFY_NOT_FOUND`),
+  `docs/protocol/webhook.json` ; CLI `auro notify` (jeton sans écho ou `--token-stdin`) ;
+  page : rubrique « Notifications » des Options (`loadNotify`, `openNotify`, boîte
+  `notify-dialog`), `notifyParams` et `notifyError` de `model.js`.
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -569,6 +580,7 @@ cargo run -p auro-cli -- project add <page> --name Docs -e pdf --at 03:30 --days
 cargo run -p auro-cli -- project add <page> --name Veille -e pdf --every 2h --new-only   # surveiller une page
 cargo run -p auro-cli -- project add <flux|page> --name Podcast --feed --first 3 -e mp3 --every 1h ; project run Podcast --wait
 cargo run -p auro-cli -- project add <chaîne> --name Chaîne --feed --video --quality 720 --subs fr --title épisode   # abonnement vidéo
+cargo run -p auro-cli -- notify add ntfy https://ntfy.sh/<sujet> --name Téléphone --events failed,new,disk --token ; notify ; notify test Téléphone
 cargo run -p auro-cli -- login set <site> -u <nom> ; login list ; login remove <site>
 cargo run -p auro-cli -- token create <nom> --scope control ; token list ; token revoke <nom|id>
 cargo run -p auro-cli -- plugin install <fichier.wasm> [--yes] ; plugin list ; plugin resolve <page>

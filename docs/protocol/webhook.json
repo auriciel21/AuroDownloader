@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/webhook.json",
+  "title": "webhook",
+  "description": "Corps JSON envoyé par POST à une destination webhook des notifications du moteur (SPEC 7.24), version 1. Jamais d'adresse ni de chemin ; en mode discret, items est vide.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "test": {
+      "description": "Message d'essai (notify.test).",
+      "type": "boolean"
+    },
+    "language": {
+      "enum": [
+        "fr",
+        "en"
+      ]
+    },
+    "discreet": {
+      "type": "boolean"
+    },
+    "title": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "newItems": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "queueDone": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diskFull": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "completed",
+        "failed",
+        "newItems",
+        "queueDone",
+        "diskFull"
+      ],
+      "additionalProperties": false
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "enum": [
+              "completed",
+              "failed",
+              "newItems",
+              "queueDone",
+              "diskFull"
+            ]
+          },
+          "name": {
+            "description": "Nom du fichier, de la vidéo, du torrent ou de la copie de site.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "code": {
+            "description": "Code d'erreur d'un échec (SPEC 6.8).",
+            "type": "string"
+          },
+          "cause": {
+            "description": "Cause lisible de ce code, dans la langue des messages.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Détail de l'échec, nettoyé (adresses réduites à leur protocole, chemins, nom de l'utilisateur et jetons masqués), 200 caractères au plus.",
+            "type": "string",
+            "maxLength": 200
+          },
+          "project": {
+            "description": "Nom du projet ou du flux (newItems).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "description": "Éléments nouveaux (newItems).",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "omitted": {
+      "description": "Événements non détaillés (au-delà de 100, ou oubliés en attente de place).",
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "version",
+    "test",
+    "language",
+    "discreet",
+    "title",
+    "message",
+    "counts",
+    "items",
+    "omitted"
+  ],
+  "additionalProperties": false
+}

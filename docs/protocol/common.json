@@ -1010,6 +1010,77 @@
         "username"
       ]
     },
+    "notifyTarget": {
+      "description": "Destination des notifications du moteur (SPEC 7.24) ; le jeton ne ressort jamais.",
+      "type": "object",
+      "properties": {
+        "targetId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": ["ntfy", "gotify", "webhook"]
+        },
+        "url": {
+          "type": "string"
+        },
+        "hasToken": {
+          "type": "boolean"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "enum": ["completed", "failed", "newItems", "queueDone", "diskFull"]
+          }
+        },
+        "discreet": {
+          "description": "Nombres seulement, jamais de nom.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "language": {
+          "enum": ["fr", "en"]
+        },
+        "publicOnly": {
+          "description": "Réglée par une connexion à jeton : réseau public seulement (SPEC 7.19).",
+          "type": "boolean"
+        },
+        "lastOkAt": {
+          "description": "Dernier envoi réussi (millisecondes Unix).",
+          "type": ["integer", "null"]
+        },
+        "lastError": {
+          "description": "Dernière erreur d'envoi, effacée par un succès : « HTTP 401 », ou un code.",
+          "type": ["string", "null"]
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "targetId",
+        "name",
+        "kind",
+        "url",
+        "hasToken",
+        "events",
+        "discreet",
+        "enabled",
+        "language",
+        "publicOnly",
+        "lastOkAt",
+        "lastError",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "token": {
       "type": "object",
       "properties": {

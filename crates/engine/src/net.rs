@@ -520,6 +520,9 @@ struct Built {
     generation: u64,
     normal: Option<reqwest::Client>,
     restricted: Option<reqwest::Client>,
+    /// Sans redirection suivie (notifications, SPEC §7.24) : ordinaire, puis restreint.
+    quiet: Option<reqwest::Client>,
+    quiet_restricted: Option<reqwest::Client>,
 }
 
 impl Client {
@@ -580,6 +583,11 @@ impl Client {
     /// Le client reqwest de ce client (ordinaire ou restreint), refait si le proxy a
     /// changé depuis sa fabrication.
     fn http(&self) -> Result<reqwest::Client, NetError> {
+        self.http_with(true)
+    }
+
+    /// Le client reqwest, qui suit les redirections (`follow`) ou non.
+    fn http_with(&self, follow: bool) -> Result<reqwest::Client, NetError> {
         let generation = self.proxy.generation();
         let mut built = self.built.lock().unwrap_or_else(PoisonError::into_inner);
         if built.generation != generation {
@@ -588,9 +596,11 @@ impl Client {
                 ..Built::default()
             };
         }
-        let slot = match self.public_only {
-            true => &mut built.restricted,
-            false => &mut built.normal,
+        let slot = match (self.public_only, follow) {
+            (true, true) => &mut built.restricted,
+            (false, true) => &mut built.normal,
+            (true, false) => &mut built.quiet_restricted,
+            (false, false) => &mut built.quiet,
         };
         if let Some(http) = slot {
             return Ok(http.clone());
@@ -600,9 +610,39 @@ impl Client {
             &self.roots,
             self.public_only,
             &self.proxy.get(),
+            follow,
         )?;
         *slot = Some(http.clone());
         Ok(http)
+    }
+
+    /// Envoie un corps JSON par `POST`, sans suivre de redirection : un jeton ne part que
+    /// vers l'adresse réglée (notifications, SPEC §7.24). Rend le statut de la réponse et
+    /// son `Retry-After` ; le corps n'est pas lu. `timeout` borne toute la requête.
+    pub(crate) async fn post_json(
+        &self,
+        url: &Url,
+        headers: HeaderMap,
+        body: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<(u16, Option<Duration>), NetError> {
+        if self.public_only && reach::literal_forbidden(url) {
+            return Err(NetError::AddressForbidden);
+        }
+        if url.scheme() == "https" && !tls_available() {
+            return Err(NetError::TlsUnavailable);
+        }
+        let response = self
+            .http_with(false)?
+            .post(url.clone())
+            .headers(headers)
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(NetError::from_reqwest)?;
+        Ok((response.status().as_u16(), retry_after_of(&response)))
     }
 
     /// Change le proxy (F-07) de ce client et de toutes ses copies : leurs prochaines
@@ -610,7 +650,7 @@ impl Client {
     pub fn set_proxy(&self, effective: proxy::Effective) -> Result<(), NetError> {
         proxy::validate(&effective.settings).map_err(NetError::Proxy)?;
         // Le nouveau client se fabrique d'abord : un proxy refusé ne change rien.
-        Self::build_http(self.connect, &self.roots, false, &effective)?;
+        Self::build_http(self.connect, &self.roots, false, &effective, true)?;
         self.proxy.set(effective);
         Ok(())
     }
@@ -655,6 +695,7 @@ impl Client {
         roots: &[reqwest::Certificate],
         public_only: bool,
         proxy: &proxy::Effective,
+        follow: bool,
     ) -> Result<reqwest::Client, NetError> {
         let policy = redirect::Policy::custom(move |attempt| {
             // `previous()` contient aussi l'adresse de départ.
@@ -675,6 +716,11 @@ impl Client {
                 attempt.follow()
             }
         });
+        let policy = if follow {
+            policy
+        } else {
+            redirect::Policy::none()
+        };
         let mut builder = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(connect)

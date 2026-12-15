@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/notify.test.json",
+  "title": "notify.test",
+  "description": "Envoie aussitôt un message d'essai à une destination, un seul essai, et rend le résultat (aussi enregistré : lastOkAt, lastError).",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "targetId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "targetId"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "description": "Code de l'échec (SPEC 6.8), ou SECRET_UNAVAILABLE.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Statut HTTP de la réponse, s'il y en a une.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Texte montré : « HTTP 401 », ou le code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok"
+      ]
+    }
+  }
+}

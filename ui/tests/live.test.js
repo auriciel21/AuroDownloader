@@ -58,6 +58,7 @@ const ENGINE = {
   "rules.list": () => ({ rules: [] }),
   "plugin.list": () => ({ items: [] }),
   "token.list": () => ({ items: [] }),
+  "notify.list": () => ({ items: [{ targetId: "n1", name: "Téléphone", kind: "ntfy", url: "https://ntfy.sh/auro-essai", hasToken: true, events: ["failed", "diskFull"], discreet: false, enabled: true, language: "fr", publicOnly: false, lastOkAt: null, lastError: "HTTP 401", createdAt: NOW, updatedAt: NOW }] }),
   "history.list": () => ({ items: [], next: null }),
   "task.add": ({ sources }) => {
     if (!/^https?:\/\//.test(sources?.[0]?.url ?? "")) throw new Error("adresse invalide");
@@ -331,6 +332,87 @@ test("Options : une adresse de proxy refusée est liée à son champ, qui prend 
   }
 });
 
+// Notifications du moteur (SPEC 7.24) : rubrique, boîte d'une destination, erreur liée à
+// son champ, jeton jamais rendu ni gardé dans la page, essai.
+test("Options › Notifications : destination, erreur liée au champ, jeton gardé, essai", async () => {
+  await closeAll();
+  const { document } = window;
+  const sent = [];
+  ENGINE["notify.set"] = (params) => {
+    sent.push(params);
+    if (params.url.startsWith("ftp:")) throw new Error("adresse : http:// ou https:// attendu");
+    return { targetId: params.targetId ?? "n2", name: params.name };
+  };
+  ENGINE["notify.test"] = () => ({ ok: false, code: "HTTP_STATUS", status: 401, error: "HTTP 401" });
+  try {
+    document.getElementById("tb-settings").click();
+    await settle();
+    document.getElementById("tab-notify").click();
+    await settle();
+    const summary = document.getElementById("notify-summary").textContent;
+    assert.match(summary, /ntfy, https:\/\/ntfy\.sh\/auro-essai ; prévient pour : échecs, place manquante\./);
+    assert.match(summary, /Dernière erreur : HTTP 401\./);
+    // Nouvelle : événements par défaut, pas de case « Retirer le jeton ».
+    document.getElementById("notify-new").click();
+    await settle();
+    const dialog = document.getElementById("notify-dialog");
+    assert.ok(dialog.open, "boîte ouverte");
+    assert.equal(document.activeElement?.id, "notify-name");
+    const checked = () => [...document.querySelectorAll("#notify-events input:checked")].map((b) => b.value);
+    assert.deepEqual(checked(), ["failed", "newItems", "diskFull"]);
+    assert.equal(document.getElementById("notify-drop-row").hidden, true);
+    assert.deepEqual(await audit(dialog), []);
+    // Gotify : le jeton devient obligatoire, et son aide le dit.
+    const kind = document.getElementById("notify-kind");
+    kind.value = "gotify";
+    kind.dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal(document.getElementById("notify-token").required, true);
+    assert.match(document.getElementById("notify-token-note").textContent, /obligatoire/);
+    kind.value = "webhook";
+    kind.dispatchEvent(new window.Event("change", { bubbles: true }));
+    // Adresse refusée : l'erreur liée au champ, qui prend le focus ; la boîte reste ouverte.
+    document.getElementById("notify-name").value = "Maison";
+    const url = document.getElementById("notify-url");
+    url.value = "ftp://exemple.org/hook";
+    document.getElementById("notify-save").click();
+    await settle();
+    assert.ok(dialog.open, "boîte encore ouverte");
+    assert.equal(url.getAttribute("aria-invalid"), "true");
+    assert.ok((url.getAttribute("aria-describedby") ?? "").split(/\s+/).includes("notify-form-error"));
+    assert.equal(document.activeElement?.id, "notify-url");
+    url.value = "https://exemple.org/hook";
+    document.getElementById("notify-token").value = "secret-essai";
+    document.getElementById("notify-save").click();
+    await settle();
+    assert.equal(dialog.open, false, "boîte fermée");
+    assert.equal(document.getElementById("notify-token").value, "", "jeton effacé de la page");
+    assert.deepEqual(sent.at(-1), { name: "Maison", kind: "webhook", url: "https://exemple.org/hook", events: ["failed", "newItems", "diskFull"], discreet: false, enabled: true, language: "fr", token: "secret-essai" });
+    // Modifier : jeton vide gardé (rien d'envoyé pour lui), case « Retirer » montrée.
+    const list = document.getElementById("notify-targets");
+    list.value = "n1";
+    list.dispatchEvent(new window.Event("change", { bubbles: true }));
+    document.getElementById("notify-edit").click();
+    await settle();
+    assert.equal(document.getElementById("notify-name").value, "Téléphone");
+    assert.equal(document.getElementById("notify-token").value, "");
+    assert.equal(document.getElementById("notify-drop-row").hidden, false);
+    assert.match(document.getElementById("notify-token-note").textContent, /garder le jeton/);
+    document.getElementById("notify-save").click();
+    await settle();
+    assert.equal(sent.at(-1).targetId, "n1");
+    assert.equal("token" in sent.at(-1), false, "jeton gardé");
+    // Essai refusé : dit dans la rubrique.
+    document.getElementById("notify-test").click();
+    await settle();
+    assert.equal(document.getElementById("notify-error").hidden, false);
+    assert.match(document.getElementById("notify-error").textContent, /Essai refusé : HTTP 401/);
+  } finally {
+    delete ENGINE["notify.set"];
+    delete ENGINE["notify.test"];
+    await closeAll();
+  }
+});
+
 // Audit W15 : sans la portée `admin`, les Options ne demandent ni les identifiants ni les
 // interfaces réseau (le moteur les refuserait).
 test("Options sans droit d'administration : rien de réservé n'est demandé", async () => {
@@ -344,7 +426,7 @@ test("Options sans droit d'administration : rien de réservé n'est demandé", a
     document.getElementById("tb-settings").click();
     await settle();
     const asked = calls.slice(before);
-    for (const method of ["login.list", "torrent.interfaces", "hostkey.list", "proxy.get"]) {
+    for (const method of ["login.list", "torrent.interfaces", "hostkey.list", "proxy.get", "notify.list"]) {
       assert.ok(!asked.includes(method), `${method} : ${asked.join(" ")}`);
     }
   } finally {

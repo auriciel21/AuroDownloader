@@ -22,6 +22,7 @@ pub mod lock;
 pub mod logins;
 pub mod media;
 pub mod moves;
+pub mod notify;
 pub mod pieces;
 pub mod plugins;
 pub mod projects;
@@ -250,6 +251,12 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 32,
         name: "feed_videos",
         sql: include_str!("../migrations/0032_feed_videos.sql"),
+        rebuild: None,
+    },
+    Migration {
+        version: 33,
+        name: "notify_targets",
+        sql: include_str!("../migrations/0033_notify_targets.sql"),
         rebuild: None,
     },
 ];
@@ -607,7 +614,7 @@ pub fn now_ms() -> i64 {
 pub(crate) mod tests {
     use super::*;
 
-    const EXPECTED_TABLES: [&str; 29] = [
+    const EXPECTED_TABLES: [&str; 30] = [
         "event_log",
         "feed_items",
         "file_moves",
@@ -616,6 +623,7 @@ pub(crate) mod tests {
         "media_jobs",
         "media_streams",
         "name_claims",
+        "notify_targets",
         "plugins",
         "projects",
         "queues",
@@ -681,7 +689,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn migrations_create_the_29_tables_of_the_spec() {
+    fn migrations_create_the_30_tables_of_the_spec() {
         let conn = open_in_memory().unwrap();
         assert_eq!(table_names(&conn), EXPECTED_TABLES);
         assert_eq!(current_version(&conn).unwrap(), latest());
@@ -801,10 +809,12 @@ pub(crate) mod tests {
         assert_eq!(current_version(&conn).unwrap(), latest());
         assert!(dir.path().join("auro.db.bak-v24").exists());
         // Tables venues après la 25 (vides) : `feed_items` (migration 27), `task_exports`
-        // (migration 30).
+        // (migration 30), `notify_targets` (migration 33).
         let after_rows: Vec<_> = rows_of_every_table(&conn)
             .into_iter()
-            .filter(|(t, _)| !matches!(t.as_str(), "feed_items" | "task_exports"))
+            .filter(|(t, _)| {
+                !matches!(t.as_str(), "feed_items" | "task_exports" | "notify_targets")
+            })
             .collect();
         assert_eq!(after_rows, before_rows);
         assert_eq!(task_indexes(&conn), before_indexes);
@@ -1066,6 +1076,7 @@ pub(crate) mod tests {
                         | "history_tags"
                         | "feed_items"
                         | "task_exports"
+                        | "notify_targets"
                 )
             })
             .collect();
