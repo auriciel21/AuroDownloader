@@ -340,7 +340,7 @@ test("Options › Notifications : destination, erreur liée au champ, jeton gard
   const sent = [];
   ENGINE["notify.set"] = (params) => {
     sent.push(params);
-    if (params.url.startsWith("ftp:")) throw new Error("adresse : http:// ou https:// attendu");
+    if (params.url.startsWith("ftp:")) throw new Error("demande invalide : adresse : http:// ou https:// attendu");
     return { targetId: params.targetId ?? "n2", name: params.name };
   };
   ENGINE["notify.test"] = () => ({ ok: false, code: "HTTP_STATUS", status: 401, error: "HTTP 401" });
@@ -380,6 +380,7 @@ test("Options › Notifications : destination, erreur liée au champ, jeton gard
     assert.equal(url.getAttribute("aria-invalid"), "true");
     assert.ok((url.getAttribute("aria-describedby") ?? "").split(/\s+/).includes("notify-form-error"));
     assert.equal(document.activeElement?.id, "notify-url");
+    assert.equal(document.getElementById("notify-form-error").textContent, "adresse : http:// ou https:// attendu");
     url.value = "https://exemple.org/hook";
     document.getElementById("notify-token").value = "secret-essai";
     document.getElementById("notify-save").click();

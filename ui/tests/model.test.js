@@ -1112,6 +1112,12 @@ test("notifications : paramètres de notify.set et erreur liée au champ (SPEC 7
   assert.equal(notifyError("une destination s'appelle déjà « A »").field, "notify-name");
   assert.equal(notifyError("nom de la destination : de 1 à 100 caractères").field, "notify-name");
   assert.equal(notifyError("adresse : http:// ou https:// attendu").field, "notify-url");
+  // Tel que le moteur l'écrit (essai de l'interface du 2026-12-15) : préfixe retiré.
+  assert.deepEqual(
+    notifyError("demande invalide : ntfy : adresse du sujet attendue (https://ntfy.sh/mon-sujet ; lettres, chiffres, - et _)"),
+    { field: "notify-url", text: "ntfy : adresse du sujet attendue (https://ntfy.sh/mon-sujet ; lettres, chiffres, - et _)" },
+  );
+  assert.equal(notifyError("demande invalide : une destination s'appelle déjà « A »").field, "notify-name");
   assert.equal(notifyError("ntfy : adresse du sujet attendue").field, "notify-url");
   assert.equal(notifyError("un jeton ne part en http:// que vers le réseau local : utiliser https://").field, "notify-url");
   assert.equal(notifyError("Gotify : jeton d'application obligatoire").field, "notify-token");

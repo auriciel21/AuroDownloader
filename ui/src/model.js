@@ -1684,9 +1684,10 @@ export function notifyParams(fields, editing = null) {
 }
 
 /// Erreur du moteur sur une destination : le champ concerné (identifiant de la boîte), ou
-/// null. Les messages du moteur commencent par ce qu'ils refusent (`adresse : …`, `jeton : …`).
+/// null, et le texte à montrer. Les messages du moteur commencent par « demande invalide : »
+/// (`EngineError::BadRequest`), retiré, puis par ce qu'ils refusent (`adresse : …`, `jeton : …`).
 export function notifyError(message, code = null) {
-  const text = message ?? "";
+  const text = (message ?? "").replace(/^demande invalide : /, "");
   if (code === "ADDRESS_FORBIDDEN") return { field: "notify-url", text };
   let field = null;
   if (/^(nom de la destination|une destination s'appelle)/.test(text)) field = "notify-name";
