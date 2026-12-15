@@ -43,6 +43,7 @@ auro project add <page> --name Docs -e pdf --at 03:30 --days 1-5   # projet prog
 auro project list ; auro project run Docs --wait ; auro project remove Docs
 auro project add <page> --name Veille -e pdf --every 2h --new-only   # surveiller une page
 auro project add <flux|page> --name Podcast --feed --first 3 -e mp3 --every 1h   # flux
+auro project add <chaîne> --name Chaîne --feed --video --quality 720 --subs fr   # vidéos
 auro video info <page> ; auro video get <page> --subs fr,en
 auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Nuit
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep

@@ -30,6 +30,7 @@ fn spec(name: &str) -> ProjectSpec {
         new_only: false,
         kind: ProjectKind::Site,
         feed_first: DEFAULT_FEED_FIRST,
+        video: None,
     }
 }
 
@@ -150,6 +151,7 @@ fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
     let feed = ProjectSpec {
         kind: ProjectKind::Feed,
         feed_first: 0,
+        video: None,
         copy_site: false,
         ..spec("Podcast")
     };
@@ -165,17 +167,19 @@ fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
         found,
         error,
         at: 9_000,
+        title: None,
     };
     save_feed_pass(
         &conn,
         &id,
         &FeedPass {
             announced: Some("https://exemple.org/rss.xml"),
+            title: Some("Podcast libre"),
             ..pass(Some((Some("\"v1\""), None)), 2, None)
         },
     )
     .unwrap();
-    // Une erreur garde les validateurs d'avant.
+    // Une erreur garde les validateurs d'avant, et le titre lu.
     save_feed_pass(&conn, &id, &pass(None, 0, Some("le serveur a répondu 500"))).unwrap();
     let saved = get(&conn, &id).unwrap().unwrap();
     assert_eq!(saved.spec.page_url, "https://exemple.org/rss.xml");
@@ -187,6 +191,7 @@ fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
             found: Some(0),
             error: Some("le serveur a répondu 500".into()),
             checked_at: Some(9_000),
+            title: Some("Podcast libre".into()),
         }
     );
 
@@ -209,4 +214,64 @@ fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
     forget_feed(&conn, &id).unwrap();
     assert!(!feed_seen_any(&conn, &id).unwrap());
     assert_eq!(get(&conn, &id).unwrap().unwrap().feed, FeedState::default());
+}
+
+/// Un flux en mode vidéos (SPEC §7.23, « Abonnements vidéo », migration 32) : qualité,
+/// sous-titres et filtre du titre gardés, puis remplacés ; de nouveau en fichiers joints.
+#[test]
+fn a_video_feed_keeps_its_settings() {
+    let conn = crate::store::open_in_memory().unwrap();
+    let videos = ProjectSpec {
+        kind: ProjectKind::Feed,
+        copy_site: false,
+        video: Some(VideoFeed {
+            quality: VideoQuality::Max(720),
+            subtitles: vec!["fr".into(), "en".into()],
+            title_filter: Some("(?i)épisode".into()),
+        }),
+        ..spec("Chaîne")
+    };
+    let id = create(&conn, &videos, None, false).unwrap();
+    assert_eq!(get(&conn, &id).unwrap().unwrap().spec, videos);
+    let best = ProjectSpec {
+        video: Some(VideoFeed {
+            quality: VideoQuality::Best,
+            subtitles: Vec::new(),
+            title_filter: None,
+        }),
+        ..videos.clone()
+    };
+    assert!(replace(&conn, &id, &best, None).unwrap());
+    assert_eq!(get(&conn, &id).unwrap().unwrap().spec, best);
+    let row: (String, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT feed_mode, video_quality, video_subtitles FROM projects",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("videos".into(), None, None));
+    let files = ProjectSpec {
+        video: None,
+        ..videos
+    };
+    assert!(replace(&conn, &id, &files, None).unwrap());
+    assert_eq!(get(&conn, &id).unwrap().unwrap().spec, files);
+}
+
+/// Les plafonds de qualité : texte du protocole et sélecteur de yt-dlp.
+#[test]
+fn video_qualities_read_and_select() {
+    for text in ["best", "1080", "720", "480", "audio"] {
+        assert_eq!(VideoQuality::parse(text).unwrap().as_str(), text);
+    }
+    for text in ["", "360", "2160", "Best", "720p"] {
+        assert_eq!(VideoQuality::parse(text), None, "{text}");
+    }
+    assert_eq!(VideoQuality::Best.format(), None);
+    assert_eq!(
+        VideoQuality::Max(480).format().unwrap(),
+        "bv*[height<=480]+ba/b[height<=480]/wv*+ba/w"
+    );
+    assert_eq!(VideoQuality::Audio.format().unwrap(), "ba/w");
 }

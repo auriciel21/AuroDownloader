@@ -10,7 +10,9 @@ use tokio::time::timeout;
 use crate::net::Client;
 use crate::schedule::{LocalNow, Zone};
 use crate::scheduler::{Config, DISK_RECHECK, Engine, EngineError, Planning};
-use crate::store::projects::{DEFAULT_FEED_FIRST, ProjectKind, ProjectSpec, Schedule};
+use crate::store::projects::{
+    DEFAULT_FEED_FIRST, ProjectKind, ProjectSpec, Schedule, VideoFeed, VideoQuality,
+};
 use crate::store::site::{Filters, Settings};
 use crate::store::tasks::TaskState;
 use crate::testing::{Pace, Server, reply, serve_paced};
@@ -126,6 +128,7 @@ fn spec(name: &str, server: &Server, dest: &Path) -> ProjectSpec {
         new_only: false,
         kind: ProjectKind::Site,
         feed_first: DEFAULT_FEED_FIRST,
+        video: None,
     }
 }
 
@@ -560,6 +563,7 @@ async fn a_feed_takes_its_latest_items_then_only_new_ones() {
         },
         kind: ProjectKind::Feed,
         feed_first: first,
+        video: None,
         ..spec("Podcast", &server, dir.path())
     };
     let refused = engine.set_project(None, feed(101)).await;
@@ -739,6 +743,7 @@ async fn a_public_feed_never_makes_the_engine_read_the_local_network() {
         filters: Filters::default(),
         kind: ProjectKind::Feed,
         feed_first: 5,
+        video: None,
         ..spec(name, &server, dir.path())
     };
     let id = engine
@@ -791,5 +796,317 @@ async fn a_public_feed_never_makes_the_engine_read_the_local_network() {
         "flux annoncé lu : {asked:?}"
     );
     assert_eq!(engine.snapshot().await.unwrap().tasks.len(), 1);
+    crate::testing::stop(&engine).await;
+}
+
+static CLOCK_F: AtomicI64 = AtomicI64::new(0);
+static CLOCK_G: AtomicI64 = AtomicI64::new(0);
+
+fn clock_f(_: &Connection) -> LocalNow {
+    fixed(CLOCK_F.load(Ordering::SeqCst))
+}
+
+fn clock_g(_: &Connection) -> LocalNow {
+    fixed(CLOCK_G.load(Ordering::SeqCst))
+}
+
+/// Épisodes de la chaîne de `channel_site` (le n-ième, du jour n de novembre).
+static CHANNEL_EPISODES: AtomicUsize = AtomicUsize::new(3);
+/// La chaîne a aussi un élément sans lien et une deuxième bande-annonce, plus récents que
+/// tous.
+static CHANNEL_LINKLESS: AtomicBool = AtomicBool::new(false);
+
+/// Une chaîne vidéo : `/c/chaine` annonce son flux `/flux.xml`, dont chaque élément mène à
+/// la page de sa vidéo (`/w/<n>`), avec une pièce jointe ignorée en mode vidéos ; une
+/// bande-annonce plus ancienne ; `/v.mp4` est le flux que rend le faux yt-dlp.
+fn channel_site() -> Server {
+    serve_paced(
+        |r| {
+            let (kind, body): (&str, Vec<u8>) = match r.path.as_str() {
+                "/c/chaine" => (
+                    "text/html",
+                    br#"<html><head><link rel="alternate" type="application/rss+xml" title="Chaine" href="/flux.xml"></head></html>"#.to_vec(),
+                ),
+                "/flux.xml" => {
+                    let mut items: String = (1..=CHANNEL_EPISODES.load(Ordering::SeqCst))
+                        .rev()
+                        .map(|n| {
+                            format!(
+                                r#"<item><title>Épisode {n}</title><link>/w/{n}</link><guid>ep-{n}</guid>
+<pubDate>Mon, {n:02} Nov 2026 10:00:00 GMT</pubDate>
+<enclosure url="/ep{n}.mp4" length="100" type="video/mp4"/></item>"#
+                            )
+                        })
+                        .collect();
+                    items.push_str(
+                        r#"<item><title>Bande-annonce</title><link>/w/ba</link><guid>ba</guid>
+<pubDate>Sat, 31 Oct 2026 10:00:00 GMT</pubDate></item>"#,
+                    );
+                    if CHANNEL_LINKLESS.load(Ordering::SeqCst) {
+                        items.insert_str(
+                            0,
+                            r#"<item><title>Épisode sans lien</title><guid>sans-lien</guid>
+<pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate></item>
+<item><title>Bande-annonce 2</title><link>/w/ba2</link><guid>ba2</guid>
+<pubDate>Sun, 29 Nov 2026 10:00:00 GMT</pubDate></item>"#,
+                        );
+                    }
+                    (
+                        "application/rss+xml",
+                        format!(
+                            r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Chaîne libre</title>{items}</channel></rss>"#
+                        )
+                        .into_bytes(),
+                    )
+                }
+                "/v.mp4" => ("video/mp4", vec![b'v'; 2048]),
+                _ => return reply("404 Not Found", &[("Content-Length", "0")], b""),
+            };
+            reply(
+                "200 OK",
+                &[
+                    ("Content-Type", kind),
+                    ("Content-Length", &body.len().to_string()),
+                ],
+                &body,
+            )
+        },
+        None,
+    )
+}
+
+/// Un moteur avec de faux outils de la vidéo (prêts avec `ready`, sinon absents).
+fn video_engine(
+    dir: &Path,
+    clock: fn(&Connection) -> LocalNow,
+    server: &Server,
+    ready: bool,
+) -> Engine {
+    let fake = dir.join("faux");
+    let sources = if ready {
+        let answer = serde_json::json!({
+            "title": "Titre de yt-dlp", "duration": 6.0,
+            "requested_formats": [
+                {"format_id": "f1", "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a",
+                 "protocol": "http", "url": server.url("/v.mp4")}
+            ]
+        })
+        .to_string();
+        crate::media::tools::Sources {
+            local_ytdlp: Some(crate::testing::tools::fake_ytdlp_media(
+                &fake, &answer, b"x", 0,
+            )),
+            local_ffmpeg: Some(crate::testing::tools::fake_ffmpeg(&fake, "6.0")),
+            system_ffmpeg: false,
+            ..Default::default()
+        }
+    } else {
+        crate::media::tools::Sources {
+            system_ffmpeg: false,
+            ..Default::default()
+        }
+    };
+    Engine::start(Config {
+        db_path: dir.join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            media: crate::media::Options {
+                sources,
+                dir: None,
+                fragment_stall: None,
+            },
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning {
+            clock,
+            check_every: Duration::from_millis(20),
+            ..Planning::default()
+        },
+    })
+    .unwrap()
+}
+
+/// Un abonnement vidéo sur la chaîne de `channel_site`.
+fn channel(name: &str, server: &Server, dest: &Path, first: u32) -> ProjectSpec {
+    ProjectSpec {
+        page_url: server.url("/c/chaine"),
+        filters: Filters::default(),
+        kind: ProjectKind::Feed,
+        feed_first: first,
+        video: Some(VideoFeed {
+            quality: VideoQuality::Max(720),
+            subtitles: vec!["fr".into()],
+            title_filter: Some("épisode".into()),
+        }),
+        ..spec(name, server, dest)
+    }
+}
+
+/// Le nombre de tâches de l'instantané, quand il vaut `count`.
+async fn task_count(engine: &Engine, count: usize) {
+    timeout(WAIT, async {
+        loop {
+            let n = engine.snapshot().await.unwrap().tasks.len();
+            if n == count {
+                return;
+            }
+            assert!(n < count, "trop de tâches : {n}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("tâches du flux");
+}
+
+/// Abonnements vidéo (SPEC §7.23, décisions de l'utilisateur du 2026-12-15) : réglages
+/// vérifiés ; la page de la chaîne annonce son flux ; le lien de chaque élément nouveau
+/// devient une tâche vidéo (plafond de qualité, sous-titres, nom « date titre » dans le
+/// sous-dossier du projet, pièces jointes ignorées) ; le filtre du titre écarte la
+/// bande-annonce ; 10 vidéos au plus par passage, le reste au suivant ; un élément sans
+/// lien est noté vu et le passage le dit ; le titre du flux lu est gardé.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_video_feed_hands_each_new_item_to_ytdlp() {
+    let clock = at(0, 12, 0);
+    CLOCK_F.store(clock, Ordering::SeqCst);
+    let server = channel_site();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = video_engine(dir.path(), clock_f, &server, true);
+
+    // Réglages refusés : plus de 10 au premier passage, filtres de fichiers, expression
+    // invalide, langue invalide, vidéos d'une copie de site.
+    let base = channel("Chaîne", &server, dir.path(), 2);
+    let with = |change: &dyn Fn(&mut ProjectSpec)| {
+        let mut spec = base.clone();
+        change(&mut spec);
+        spec
+    };
+    for refused in [
+        with(&|s| s.feed_first = 11),
+        with(&|s| s.filters.extensions = vec!["mp4".into()]),
+        with(&|s| s.video.as_mut().unwrap().title_filter = Some("(".into())),
+        with(&|s| s.video.as_mut().unwrap().subtitles = vec!["f r".into()]),
+        with(&|s| s.kind = ProjectKind::Site),
+    ] {
+        let result = engine.set_project(None, refused).await;
+        assert!(
+            matches!(result, Err(EngineError::BadRequest(_))),
+            "{result:?}"
+        );
+    }
+    let id = engine.set_project(None, base.clone()).await.unwrap();
+
+    // Premier passage : les 2 plus récents ; épisode 1 et bande-annonce notés vus.
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!((p.feed.found, p.feed.error.as_deref()), (Some(2), None));
+    assert_eq!(p.spec.page_url, server.url("/flux.xml"));
+    assert_eq!(p.feed.title.as_deref(), Some("Chaîne libre"));
+    assert_eq!(p.spec.video, base.video, "réglages gardés");
+    let tasks = feed_files(&engine, 2).await;
+    let names: Vec<&str> = tasks
+        .iter()
+        .filter_map(|t| t.file_name.as_deref())
+        .collect();
+    assert_eq!(
+        names,
+        ["2026-11-02 Épisode 2.mp4", "2026-11-03 Épisode 3.mp4"]
+    );
+    let folder = dir.path().join("Chaîne");
+    assert!(folder.join("2026-11-03 Épisode 3.mp4").exists());
+    {
+        let conn = Connection::open(dir.path().join("auro.db")).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT page_url, format_selector, subtitles_json FROM media_jobs ORDER BY page_url")
+            .unwrap();
+        let jobs: Vec<(String, String, Option<String>)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0].0, server.url("/w/2"));
+        assert_eq!(jobs[1].0, server.url("/w/3"));
+        for (_, format, subtitles) in &jobs {
+            assert_eq!(format, "bv*[height<=720]+ba/b[height<=720]/wv*+ba/w");
+            assert!(subtitles.as_deref().unwrap_or_default().contains("fr"));
+        }
+    }
+    let asked: Vec<String> = server.requests().into_iter().map(|r| r.path).collect();
+    assert!(
+        !asked.iter().any(|p| p.starts_with("/ep")),
+        "pièce jointe demandée : {asked:?}"
+    );
+
+    // Douze nouveaux épisodes, un élément sans lien et une bande-annonce écartée par le
+    // filtre du titre : 10 vidéos, puis les 2 autres.
+    CHANNEL_EPISODES.store(15, Ordering::SeqCst);
+    CHANNEL_LINKLESS.store(true, Ordering::SeqCst);
+    let clock = at(0, 13, 0);
+    CLOCK_F.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(p.feed.found, Some(10));
+    assert_eq!(
+        p.feed.error.as_deref(),
+        Some("élément sans lien vers sa page : ignoré")
+    );
+    task_count(&engine, 12).await;
+    let clock = at(0, 14, 0);
+    CLOCK_F.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!((p.feed.found, p.feed.error.as_deref()), (Some(2), None));
+    task_count(&engine, 14).await;
+    let clock = at(0, 15, 0);
+    CLOCK_F.store(clock, Ordering::SeqCst);
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!((p.feed.found, p.feed.error.as_deref()), (Some(0), None));
+    let conn = Connection::open(dir.path().join("auro.db")).unwrap();
+    let mut stmt = conn.prepare("SELECT page_url FROM media_jobs").unwrap();
+    let mut pages: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    drop(stmt);
+    drop(conn);
+    pages.sort();
+    pages.dedup();
+    assert_eq!(pages.len(), 14, "chaque vidéo une fois");
+    for never in ["/w/1", "/w/ba", "/w/ba2"] {
+        assert!(!pages.iter().any(|u| u.ends_with(never)), "{never} pris");
+    }
+    crate::testing::stop(&engine).await;
+}
+
+/// Abonnement vidéo sans les outils (décision du 2026-12-15) : le passage s'arrête sur
+/// « outils vidéo manquants » sans rien noter vu ; un flux en fichiers joints n'en a pas
+/// besoin.
+#[tokio::test]
+async fn a_video_feed_waits_for_the_tools() {
+    let clock = at(0, 12, 0);
+    CLOCK_G.store(clock, Ordering::SeqCst);
+    let server = channel_site();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = video_engine(dir.path(), clock_g, &server, false);
+    let id = engine
+        .set_project(None, channel("Chaîne", &server, dir.path(), 2))
+        .await
+        .unwrap();
+    engine.run_project(&id).await.unwrap();
+    let p = feed_pass(&engine, &id, clock).await;
+    assert_eq!(p.feed.found, Some(0));
+    assert_eq!(
+        p.feed.error.as_deref(),
+        Some("outils vidéo manquants : yt-dlp, ffmpeg ou ffprobe n'est pas installé")
+    );
+    let seen: i64 = Connection::open(dir.path().join("auro.db"))
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM feed_items", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(seen, 0, "les éléments reviendront après l'installation");
+    assert!(engine.snapshot().await.unwrap().tasks.is_empty());
     crate::testing::stop(&engine).await;
 }

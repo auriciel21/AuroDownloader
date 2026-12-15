@@ -14,7 +14,7 @@ import {
   splitListen, joinListen, pageLink, isLoopbackUrl, qrUrls, qrPath, remoteSettled, plannedUrls,
   ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
-  feedPass,
+  feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -2770,12 +2770,15 @@ function renderTools() {
   $("m-state").classList.toggle("warn", Boolean(tools?.error));
   $("m-install").hidden = ready;
   $("m-reinstall").hidden = !ready;
-  for (const id of ["m-install", "m-reinstall", "v-tools-install"]) $(id).disabled = !connected || installing;
+  for (const id of ["m-install", "m-reinstall", "v-tools-install", "fd-tools-install"]) $(id).disabled = !connected || installing;
   $("pref-ytdlp-update").checked = store.settings["media.autoUpdate"] !== false;
   $("pref-ytdlp-update").disabled = !connected;
   // Dans la boîte « Vidéo » : l'offre d'installation, tant que les outils manquent.
   $("v-tools").hidden = ready || tools === null;
   $("v-tools-install").textContent = installing ? t("Installation en cours…") : t("Installer yt-dlp et ffmpeg");
+  // Dans la boîte « Flux », en mode vidéos (abonnements vidéo, SPEC §7.23).
+  $("fd-tools").hidden = !$("fd-take-videos").checked || ready || tools === null;
+  $("fd-tools-install").textContent = $("v-tools-install").textContent;
 }
 
 async function loadTools() {
@@ -3778,7 +3781,10 @@ function feedPassText(p) {
   if (!pass) return null;
   if (pass.reading) return t("lecture en cours");
   if (pass.error) return t("lecture en échec : {0}", pass.error);
-  return pass.found ? t("{0} élément(s) nouveau(x)", pass.found) : t("rien de nouveau");
+  if (!pass.found) return t("rien de nouveau");
+  return p.feedMode === "videos"
+    ? t("{0} vidéo(s) nouvelle(s)", pass.found)
+    : t("{0} élément(s) nouveau(x)", pass.found);
 }
 
 /// Dernier lancement : sa date, l'état de sa copie et ses nombres ; un lancement sauté. Un
@@ -3789,6 +3795,8 @@ function projectLastText(p) {
   if (p.kind === "feed") {
     const pass = feedPassText(p);
     if (pass) parts.push(pass);
+    // Le titre du flux réellement lu : celui de toute une instance se voit (SPEC §7.23).
+    if (p.feed?.title) parts.push(t("flux lu : « {0} »", p.feed.title));
     return parts.join(" — ");
   }
   const task = p.taskId ? store.tasks.get(p.taskId) : null;
@@ -3836,7 +3844,8 @@ function renderProjects() {
       return td;
     };
     cell(p.name);
-    cell(p.kind === "feed" ? t("Flux : {0}", p.pageUrl) : p.pageUrl, "path");
+    cell(p.kind !== "feed" ? p.pageUrl
+      : p.feedMode === "videos" ? t("Vidéos : {0}", p.pageUrl) : t("Flux : {0}", p.pageUrl), "path");
     cell(projectScheduleText(p.schedule));
     cell(p.nextRunAt ? dateText(p.nextRunAt) : "—");
     cell(projectLastText(p));
@@ -3936,6 +3945,13 @@ function openFeed(project) {
   $("fd-url").value = f.url;
   $("fd-first").value = f.first;
   $("fd-ext").value = f.extensions;
+  $(f.take === "videos" ? "fd-take-videos" : "fd-take-files").checked = true;
+  $("fd-take-videos-label").hidden = !mediaCapable && f.take !== "videos";
+  $("fd-quality").value = f.quality;
+  $("fd-subs").value = f.subtitles;
+  $("fd-title").value = f.title;
+  $("fd-read").textContent = project?.feed?.title ? t("Flux lu à la dernière lecture : « {0} »", project.feed.title) : "";
+  $("fd-read").hidden = !project?.feed?.title;
   fillRunSchedule("fd", f);
   $("fd-subdir").value = "";
   $("fd-run").checked = !project;
@@ -3945,8 +3961,20 @@ function openFeed(project) {
   $("fd-save").disabled = !connected;
   const dialog = $("feed-dialog");
   dialog.returnValue = "";
+  renderFeedTake();
+  loadTools();
   dialog.showModal();
   $(project ? "fd-name" : "fd-url").focus();
+}
+
+/// Fichiers joints ou vidéos : les champs de l'un ou de l'autre, l'offre d'installation des
+/// outils tant qu'ils manquent (SPEC §7.23, « Abonnements vidéo »).
+function renderFeedTake() {
+  const videos = $("fd-take-videos").checked;
+  $("fd-video").hidden = !videos;
+  $("fd-ext-field").hidden = videos;
+  $("fd-first").max = String(videos ? MAX_VIDEO_FIRST : MAX_FEED_FIRST);
+  $("fd-tools").hidden = !videos || store.tools?.ready === true || store.tools == null;
 }
 
 /// Champ et texte d'une erreur de `feedParams`.
@@ -3954,6 +3982,8 @@ const FEED_ERRORS = {
   name: ["fd-name", () => t("Nom du flux : de 1 à 100 caractères.")],
   url: ["fd-url", () => t("Adresse refusée : celle d'un flux ou d'une page web, en http ou https.")],
   first: ["fd-first", () => t("Éléments de la première lecture : de 0 à 100.")],
+  videoFirst: ["fd-first", () => t("Vidéos de la première lecture : de 0 à 10.")],
+  subtitles: ["fd-subs", () => t("Sous-titres : des codes de langue (fr, en, pt-BR), 20 au plus.")],
   time: ["fd-time", () => t("Heure du lancement illisible.")],
   every: ["fd-every", () => t("Intervalle refusé : de 15 minutes à 7 jours.")],
   subDir: ["fd-subdir", () => t("Sous-dossier refusé : « . » et « .. » ne sont pas permis.")],
@@ -3970,6 +4000,10 @@ async function saveFeed() {
     url: $("fd-url").value,
     first: $("fd-first").value,
     extensions: $("fd-ext").value,
+    take: $("fd-take-videos").checked ? "videos" : "files",
+    quality: $("fd-quality").value,
+    subtitles: $("fd-subs").value,
+    title: $("fd-title").value,
     ...readRunSchedule("fd"),
     subDir: caps.remote ? $("fd-subdir").value : undefined,
   }, project
@@ -5679,6 +5713,8 @@ function wire() {
   $("pj-new").addEventListener("click", () => editProject(null));
   $("pj-feed").addEventListener("click", () => openFeed(null));
   $("fd-save").addEventListener("click", saveFeed);
+  $("fd-take").addEventListener("change", renderFeedTake);
+  $("fd-tools-install").addEventListener("click", () => installTools(false));
   // Entrée dans un champ enregistre (sinon le premier bouton du formulaire, « Annuler »).
   $("feed-form").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;

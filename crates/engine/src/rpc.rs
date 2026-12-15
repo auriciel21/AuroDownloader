@@ -198,7 +198,17 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
             "found": p.feed.found,
             "error": p.feed.error,
             "checkedAt": p.feed.checked_at,
+            // Titre du flux lu (abonnements vidéo, SPEC §7.23, depuis le 2026-12-15).
+            "title": p.feed.title,
         })),
+        // Abonnements vidéo (SPEC §7.23, depuis le 2026-12-15).
+        "feedMode": (s.kind == ProjectKind::Feed)
+            .then_some(if s.video.is_some() { "videos" } else { "files" }),
+        "video": s.video.as_ref().map(|v| json!({
+            "quality": v.quality.as_str(),
+            "subtitles": v.subtitles,
+        })),
+        "titleFilter": s.video.as_ref().and_then(|v| v.title_filter.as_ref()),
         "nextRunAt": p.next_run_at,
         "taskId": p.task_id,
         "lastRunAt": p.last_run_at,

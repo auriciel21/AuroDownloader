@@ -1478,6 +1478,117 @@ test("flux et surveillance : « Nouveau flux… », « Modifier » un flux, inte
   }
 });
 
+test("abonnement vidéo : « Les vidéos, par yt-dlp », qualité, sous-titres, titre, outils à installer, flux lu", async () => {
+  await closeAll();
+  const document = window.document;
+  const $ = (id) => document.getElementById(id);
+  listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl", "site", "projects"], scope: "admin" } } });
+  await settle();
+  rev = 1;
+  const sent = [];
+  ENGINE["project.set"] = (params) => {
+    sent.push(["project.set", params]);
+    return { projectId: params.projectId ?? "neuf" };
+  };
+  ENGINE["project.run"] = (params) => {
+    sent.push(["project.run", params]);
+    return {};
+  };
+  ENGINE["media.tools"] = () => ({ ready: false, installing: false, ytdlp: null, ffmpeg: null, error: null });
+  ENGINE["media.installTools"] = (params) => {
+    sent.push(["media.installTools", params]);
+    return { ready: false, installing: true, ytdlp: null, ffmpeg: null, error: null };
+  };
+  const chaine = {
+    projectId: "v1", name: "Chaîne", kind: "feed", firstItems: 2, pageUrl: "https://exemple.org/feeds/videos.xml",
+    depth: 1, maxPages: 200, maxBytes: 1024 * MIB, exclude: null, sameFolder: false, ignoreRobots: false,
+    filters: { extensions: [], regex: null, minSize: null, maxSize: null },
+    copySite: false, keepTree: false, newOnly: false, destDir: "/home/essai/Vidéos", queueId: null,
+    schedule: { every: 60 }, nextRunAt: NOW + 3600_000, taskId: null, lastRunAt: NOW - 60_000, lastSkippedAt: null,
+    publicOnly: false, feed: { found: 2, error: null, checkedAt: NOW - 30_000, title: "Blender Video" },
+    feedMode: "videos", video: { quality: "720", subtitles: ["fr"] }, titleFilter: "épisode",
+  };
+  try {
+    // Le tableau : « Vidéos : … », vidéos nouvelles et titre du flux lu.
+    notify("project.updated", { projectId: "v1", project: chaine });
+    await settle();
+    $("tb-projects").click();
+    await settle();
+    const cells = [...$("pj-table").tBodies[0].rows[0].cells].map((c) => c.textContent);
+    assert.equal(cells[1], "Vidéos : https://exemple.org/feeds/videos.xml");
+    assert.match(cells[4], / — 2 vidéo\(s\) nouvelle\(s\) — flux lu : « Blender Video »$/);
+
+    // « Modifier » : mode vidéos, ses réglages, les extensions masquées, le flux lu.
+    $("pj-table").querySelector('button[data-action="edit"]').click();
+    await settle();
+    assert.ok($("feed-dialog").open);
+    assert.equal($("fd-take-videos").checked, true);
+    assert.equal($("fd-video").hidden, false);
+    assert.equal($("fd-ext-field").hidden, true);
+    assert.equal($("fd-quality").value, "720");
+    assert.equal($("fd-subs").value, "fr");
+    assert.equal($("fd-title").value, "épisode");
+    assert.equal($("fd-read").hidden, false);
+    assert.equal($("fd-read").textContent, "Flux lu à la dernière lecture : « Blender Video »");
+    assert.equal($("fd-first").max, "10");
+    // Outils absents : l'offre d'installation, dans la boîte.
+    assert.equal($("fd-tools").hidden, false);
+    assert.deepEqual(await audit($("feed-dialog")), []);
+    $("fd-tools-install").click();
+    await settle();
+    assert.deepEqual(sent.shift(), ["media.installTools", { force: false }]);
+
+    // Trop de vidéos au premier passage, puis une langue illisible : refusés, liés au champ.
+    $("fd-first").value = "11";
+    $("fd-save").click();
+    await settle();
+    assert.equal(sent.length, 0);
+    assert.equal(document.activeElement, $("fd-first"));
+    assertAlertIn($("feed-dialog"), /Vidéos de la première lecture : de 0 à 10/);
+    $("fd-first").value = "3";
+    $("fd-subs").value = "fr/en";
+    $("fd-save").click();
+    await settle();
+    assert.equal(document.activeElement, $("fd-subs"));
+    assertAlertIn($("feed-dialog"), /Sous-titres : des codes de langue/);
+
+    // Enregistré : mode, qualité, langues, titre ; les filtres de fichiers vides.
+    $("fd-subs").value = "fr, en";
+    $("fd-quality").value = "audio";
+    $("fd-save").click();
+    await settle();
+    assert.deepEqual(sent.pop(), ["project.set", {
+      name: "Chaîne", kind: "feed", pageUrl: "https://exemple.org/feeds/videos.xml", firstItems: 3,
+      filters: { extensions: [], regex: null, minSize: null, maxSize: null },
+      copySite: false, schedule: { every: 60 }, feedMode: "videos",
+      video: { quality: "audio", subtitles: ["fr", "en"] }, titleFilter: "épisode",
+      projectId: "v1", destDir: "/home/essai/Vidéos",
+    }]);
+
+    // « Nouveau flux… » : fichiers joints d'abord ; « Les vidéos » montre leurs champs.
+    $("pj-feed").click();
+    await settle();
+    assert.equal($("fd-take-files").checked, true);
+    assert.equal($("fd-video").hidden, true);
+    assert.equal($("fd-tools").hidden, true);
+    assert.equal($("fd-read").hidden, true);
+    $("fd-take-videos").checked = true;
+    $("fd-take").dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal($("fd-video").hidden, false);
+    assert.equal($("fd-ext-field").hidden, true);
+    assert.equal($("fd-tools").hidden, false);
+    assert.deepEqual(await audit($("feed-dialog")), []);
+  } finally {
+    for (const m of ["project.set", "project.run", "media.tools", "media.installTools"]) delete ENGINE[m];
+    // Fermer « Flux » rouvre « Projets » : deux fois.
+    await closeAll();
+    await settle();
+    await closeAll();
+    notify("project.updated", { projectId: "v1", project: null });
+    await settle();
+  }
+});
+
 test("bibliothèque : choisir une entrée, tags et note, filtres, page source, retélécharger, retrouver", async () => {
   const { document } = window;
   const entry = (over) => ({

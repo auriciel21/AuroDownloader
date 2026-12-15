@@ -255,6 +255,15 @@ Colonnes :
   (`th scope="col"`) ; la barre de chaque volume est décorative (`aria-hidden`), le volume
   est écrit ; une vitesse inconnue s'écrit « — ». Contrôlée par axe et les tests de la page
   vivante ; pas encore essayée avec un lecteur d'écran réel.
+- **Abonnements vidéo (phase 9, étape 3, 2026-12-15).** Boîte « Flux » : le choix
+  « Prendre » est un groupe de boutons radio titré (`fieldset`, `legend`), décrit par sa note ;
+  les champs des vidéos (« Qualité », « Sous-titres (facultatif) », « Titre contient
+  (facultatif) ») ont leur libellé visible et leur note liée (`aria-describedby`), et sont
+  masqués (`hidden`) en mode fichiers, comme le champ des extensions en mode vidéos ; une
+  erreur (vidéos du premier passage, langue illisible) est liée à son champ, qui prend le
+  focus. L'offre d'installation des outils reprend celle de « Ajouter une vidéo ». Le titre du
+  flux lu est un texte de la boîte. Contrôlée par axe et les tests de la page vivante ; pas
+  encore essayée avec un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

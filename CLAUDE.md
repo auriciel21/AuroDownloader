@@ -122,6 +122,13 @@ téléchargement.
   arrêt brutal : `store::tasks::forget_interrupted_activity` au démarrage), `store::history::stats`
   (filtres communs `filter_sql`), méthode `history.stats` ; CLI `auro stats` ; page : bouton
   `h-stats` et boîte `stats-dialog` (`openStats`, `renderStats`).
+  Abonnements vidéo (phase 9, étape 9.3, SPEC §7.23, 2026-12-15) : mode `videos` d'un projet de
+  flux (migration 32 : `projects.feed_mode`, `video_quality`, `video_subtitles`, `title_filter`,
+  `feed_title`), `store::projects::VideoFeed` et `VideoQuality` (sélecteurs de yt-dlp),
+  `Scheduler::take_feed_videos` (lien de l'élément en tâche vidéo, 10 par passage, outils absents :
+  rien de noté vu), `feed::video_title` ; `feedMode`, `video`, `titleFilter`, `feed.title` du
+  protocole ; CLI `--video`, `--quality`, `--subs`, `--title` ; page : choix « Prendre » de la
+  boîte « Flux » (`renderFeedTake`, `fd-tools`), `subtitleLanguages` de `model.js`.
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -561,6 +568,7 @@ cargo run -p auro-cli -- site <page> -o . --depth 2 --max-volume 500M ; site <pa
 cargo run -p auro-cli -- project add <page> --name Docs -e pdf --at 03:30 --days 1-5 ; project list ; project run Docs --wait ; project remove Docs
 cargo run -p auro-cli -- project add <page> --name Veille -e pdf --every 2h --new-only   # surveiller une page
 cargo run -p auro-cli -- project add <flux|page> --name Podcast --feed --first 3 -e mp3 --every 1h ; project run Podcast --wait
+cargo run -p auro-cli -- project add <chaîne> --name Chaîne --feed --video --quality 720 --subs fr --title épisode   # abonnement vidéo
 cargo run -p auro-cli -- login set <site> -u <nom> ; login list ; login remove <site>
 cargo run -p auro-cli -- token create <nom> --scope control ; token list ; token revoke <nom|id>
 cargo run -p auro-cli -- plugin install <fichier.wasm> [--yes] ; plugin list ; plugin resolve <page>

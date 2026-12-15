@@ -442,7 +442,17 @@ pub struct ProjectOptions<'a> {
     pub feed: bool,
     /// Flux : éléments pris au premier passage ; `None` : 5, la valeur du moteur.
     pub first: Option<u32>,
+    /// Flux de vidéos (abonnements vidéo, SPEC §7.23) ; `None` : ses fichiers joints.
+    pub video: Option<FeedVideoOptions>,
     pub replace: bool,
+}
+
+/// Un flux de vidéos : plafond de qualité, sous-titres, filtre du titre.
+pub struct FeedVideoOptions {
+    /// `best`, `1080`, `720`, `480` ou `audio`.
+    pub quality: String,
+    pub subtitles: Vec<String>,
+    pub title: Option<String>,
 }
 
 /// Un intervalle en clair : « 45 min », « 2 h », « 1 h 30 », « 1 j », « 1 j 2 h ».
@@ -499,14 +509,17 @@ fn project_days_text(days: &[Value]) -> String {
 
 /// Un projet, sur trois lignes.
 fn project_lines(p: &Value) -> String {
-    let mode = if p["kind"] == "feed" {
-        "flux"
+    let videos = p["kind"] == "feed" && p["feedMode"] == "videos";
+    let mode = if videos {
+        video_mode_text(p)
+    } else if p["kind"] == "feed" {
+        "flux".to_owned()
     } else if p["copySite"] == true {
-        "copie du site"
+        "copie du site".to_owned()
     } else if p["newOnly"] == true {
-        "nouveaux fichiers seulement"
+        "nouveaux fichiers seulement".to_owned()
     } else {
-        "fichiers seuls"
+        "fichiers seuls".to_owned()
     };
     let schedule = match p["schedule"].as_object() {
         Some(s) if s.contains_key("every") => format!(
@@ -540,7 +553,12 @@ fn project_lines(p: &Value) -> String {
         ));
     }
     if p["kind"] == "feed" {
-        last.push_str(&format!(" ; {}", feed_text(&p["feed"])));
+        last.push_str(&format!(" ; {}", feed_text(&p["feed"], videos)));
+        // Le titre du flux réellement lu : celui de toute une instance se voit (garde des
+        // abonnements vidéo, SPEC §7.23).
+        if let Some(title) = p["feed"]["title"].as_str() {
+            last.push_str(&format!(" ; flux lu : « {title} »"));
+        }
     }
     format!(
         "{}  ({mode})  {}\n  {schedule}\n  {last}",
@@ -549,13 +567,39 @@ fn project_lines(p: &Value) -> String {
     )
 }
 
-/// Le dernier passage d'un flux, en clair.
-fn feed_text(feed: &Value) -> String {
+/// Le mode d'un flux de vidéos, en clair : « vidéos, 720 lignes au plus, sous-titres fr,
+/// titre : épisode ».
+fn video_mode_text(p: &Value) -> String {
+    let mut text = match p["video"]["quality"].as_str().unwrap_or("best") {
+        "best" => "vidéos, meilleure qualité".to_owned(),
+        "audio" => "vidéos, son seul".to_owned(),
+        height => format!("vidéos, {height} lignes au plus"),
+    };
+    let languages: Vec<&str> = p["video"]["subtitles"]
+        .as_array()
+        .map(|l| l.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if !languages.is_empty() {
+        text.push_str(&format!(", sous-titres {}", languages.join(",")));
+    }
+    if let Some(filter) = p["titleFilter"].as_str() {
+        text.push_str(&format!(", titre : {filter}"));
+    }
+    text
+}
+
+/// Le dernier passage d'un flux, en clair ; `videos` : il compte des vidéos.
+fn feed_text(feed: &Value, videos: bool) -> String {
+    let (one, many) = if videos {
+        ("vidéo nouvelle", "vidéos nouvelles")
+    } else {
+        ("élément nouveau", "éléments nouveaux")
+    };
     match (feed["found"].as_u64(), feed["error"].as_str()) {
         (_, Some(error)) => format!("dernier passage en erreur : {error}"),
         (Some(0), None) => "rien de nouveau au dernier passage".to_owned(),
-        (Some(1), None) => "1 élément nouveau au dernier passage".to_owned(),
-        (Some(n), None) => format!("{n} éléments nouveaux au dernier passage"),
+        (Some(1), None) => format!("1 {one} au dernier passage"),
+        (Some(n), None) => format!("{n} {many} au dernier passage"),
         (None, None) => "jamais lu".to_owned(),
     }
 }
@@ -608,6 +652,11 @@ pub async fn project_add(rpc: &mut Rpc, opts: &ProjectOptions<'_>) -> Result<()>
         params["kind"] = json!("feed");
         if let Some(first) = opts.first {
             params["firstItems"] = json!(first);
+        }
+        if let Some(video) = &opts.video {
+            params["feedMode"] = json!("videos");
+            params["video"] = json!({"quality": video.quality, "subtitles": video.subtitles});
+            params["titleFilter"] = json!(video.title);
         }
     }
     if let Some(pages) = opts.crawl.max_pages {
@@ -669,7 +718,7 @@ pub async fn project_run(rpc: &mut Rpc, which: &str, wait: bool) -> Result<Optio
             }
             println!(
                 "{} ; pour suivre les fichiers : auro watch",
-                feed_text(&p["feed"])
+                feed_text(&p["feed"], p["feedMode"] == "videos")
             );
             return Ok(None);
         }
@@ -3333,6 +3382,23 @@ Inchangées : 5"
             feed(json!(0), json!("le serveur a répondu 500"))
                 .contains("dernier passage en erreur : le serveur a répondu 500")
         );
+        // Abonnement vidéo (SPEC §7.23) : mode, qualité, sous-titres, filtre, titre lu.
+        let videos = project_lines(&json!({"name": "Chaîne", "pageUrl": "u", "kind": "feed",
+            "feedMode": "videos", "video": {"quality": "720", "subtitles": ["fr", "en"]},
+            "titleFilter": "épisode", "copySite": false, "schedule": null,
+            "feed": {"found": 2, "error": null, "checkedAt": 1, "title": "Blender Video"}}));
+        assert!(
+            videos.contains("(vidéos, 720 lignes au plus, sous-titres fr,en, titre : épisode)"),
+            "{videos}"
+        );
+        assert!(
+            videos.contains("2 vidéos nouvelles au dernier passage ; flux lu : « Blender Video »"),
+            "{videos}"
+        );
+        let audio = json!({"kind": "feed", "feedMode": "videos", "video": {"quality": "audio"}});
+        assert_eq!(video_mode_text(&audio), "vidéos, son seul");
+        let best = json!({"kind": "feed", "feedMode": "videos", "video": {"quality": "best"}});
+        assert_eq!(video_mode_text(&best), "vidéos, meilleure qualité");
     }
 
     #[test]

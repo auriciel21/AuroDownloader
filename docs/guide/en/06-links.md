@@ -156,8 +156,10 @@ A feed is a project that follows an RSS, Atom or podcast feed. **New feed…** (
 - **Name**: the feed's, and that of the subfolder its files go into;
 - **Address of the feed or of its page**: the address of the feed, or that of a page that
   announces it (the announced feed is followed, and its address kept);
-- **Items taken at the first read**: the most recent ones, from 0 to 100 (5 by default);
-  the others are marked as seen. After that, only the new ones;
+- **Take**: **The attached files** (by default), or **The videos, through yt-dlp** for a
+  video channel (see below);
+- **Items taken at the first read**: the most recent ones, from 0 to 100 (5 by default; 0
+  to 10 for videos); the others are marked as seen. After that, only the new ones;
 - **Extensions (optional)**: with no extension, all the attachments of an item (the
   episodes of a podcast); an item without an attachment brings its link only if it has one
   of these extensions;
@@ -173,6 +175,33 @@ server almost nothing.
 A feed taken from the Internet never makes AuroDownloader download a file from your local
 network (router, printer, NAS): such a file is not taken, and the read says so ("adresse du
 réseau local refusée"). The feed of a device on your local network keeps access to it.
+
+### Video channels
+
+With **The videos, through yt-dlp**, each new item of the feed is a video: its link, the
+page of the video, is handed to yt-dlp, as with **Add a video** (Windows and Linux). The
+attachments are then ignored, and the dialog shows other fields:
+
+- **Quality**: **The best**, **1080 lines at most**, **720 lines at most**, **480 lines at
+  most** or **Audio only**. If a video does not exist under the cap, the smallest one is
+  taken;
+- **Subtitles (optional)**: languages separated by commas ("fr, en"); the subtitles are
+  kept next to each video;
+- **Title contains (optional)**: an expression searched for in the title of each item,
+  ignoring case ("episode" takes only the episodes); empty: all the videos.
+
+Each video is named by its date and the item's title ("2026-12-09 Episode 12.mp4"), in the
+feed's subfolder. A read takes 10 videos at most; the next ones come at the following read.
+If yt-dlp and ffmpeg are missing, the dialog offers to install them; otherwise the read says
+"outils vidéo manquants", and the videos are taken at the first read after they are
+installed. In the **Projects** dialog, the address reads "Videos: …", and the last run gives
+the number of new videos.
+
+Give the address of the channel itself, or that of its feed (RSS icon of its page). On
+PeerTube, the page of a channel (`/c/…`) announces its feed, but that of an account
+(`/a/…`) only announces the feed of all the videos of the site: the feed's dialog and the
+**Projects** dialog show the title of the feed actually read ("feed read: …"), so that you
+notice.
 
 ## Copied links
 

@@ -1295,6 +1295,33 @@
         }
       }
     },
+    "projectVideo": {
+      "description": "Vidéos d'un abonnement (SPEC 7.23, « Abonnements vidéo », depuis le 2026-12-15).",
+      "type": "object",
+      "properties": {
+        "quality": {
+          "description": "Plafond : la meilleure, 1080, 720 ou 480 lignes au plus, ou le son seul ; « best » par défaut.",
+          "enum": [
+            "best",
+            "1080",
+            "720",
+            "480",
+            "audio"
+          ]
+        },
+        "subtitles": {
+          "description": "Langues des sous-titres gardés à côté de chaque vidéo.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "maxItems": 20
+        }
+      },
+      "additionalProperties": false
+    },
     "projectFilters": {
       "description": "Filtres des fichiers d'un projet (SPEC 7.18 quater) : extensions (toutes si vide), expression trouvée dans l'adresse, tailles ; avec un filtre de taille, une taille inconnue n'est pas prise.",
       "type": "object",
@@ -1498,6 +1525,13 @@
                     "integer",
                     "null"
                   ]
+                },
+                "title": {
+                  "description": "Titre du flux à la dernière lecture réussie (abonnements vidéo, SPEC 7.23, depuis le 2026-12-15).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -1509,6 +1543,32 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "feedMode": {
+          "description": "Flux : « files » (fichiers joints) ou « videos » (lien de chaque élément confié à yt-dlp) ; null pour une copie (SPEC 7.23, depuis le 2026-12-15).",
+          "enum": [
+            "files",
+            "videos",
+            null
+          ]
+        },
+        "video": {
+          "description": "Flux en mode vidéos : qualité et sous-titres ; null sinon (depuis le 2026-12-15).",
+          "oneOf": [
+            {
+              "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/projectVideo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titleFilter": {
+          "description": "Flux en mode vidéos : expression cherchée dans le titre de chaque élément, sans casse ; null : toutes les vidéos (depuis le 2026-12-15).",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "nextRunAt": {

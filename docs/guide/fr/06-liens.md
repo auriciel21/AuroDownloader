@@ -165,8 +165,11 @@ Un flux est un projet qui suit un flux RSS, Atom ou de podcast. **Nouveau flux�
 - **Nom** : celui du flux, et du sous-dossier où vont ses fichiers ;
 - **Adresse du flux ou de sa page** : l'adresse du flux, ou celle d'une page qui l'annonce
   (le flux annoncé est suivi, et son adresse gardée) ;
-- **Éléments pris à la première lecture** : les plus récents, de 0 à 100 (5 par défaut) ;
-  les autres sont notés comme vus. Ensuite, seulement les nouveaux ;
+- **Prendre** : **Les fichiers joints** (par défaut), ou **Les vidéos, par yt-dlp** pour une
+  chaîne vidéo (voir plus bas) ;
+- **Éléments pris à la première lecture** : les plus récents, de 0 à 100 (5 par défaut ;
+  de 0 à 10 pour des vidéos) ; les autres sont notés comme vus. Ensuite, seulement les
+  nouveaux ;
 - **Extensions (facultatif)** : sans extension, toutes les pièces jointes d'un élément (les
   épisodes d'un podcast) ; un élément sans pièce jointe n'apporte son lien que s'il a l'une
   de ces extensions ;
@@ -182,6 +185,33 @@ Une lecture qui ne trouve rien de changé ne coûte presque rien au serveur.
 Un flux pris sur Internet ne fait jamais télécharger un fichier de votre réseau local (box,
 imprimante, NAS) : un tel fichier n'est pas pris, et la lecture le dit (« adresse du réseau
 local refusée »). Le flux d'un appareil de votre réseau local, lui, y garde l'accès.
+
+### Chaînes vidéo
+
+Avec **Les vidéos, par yt-dlp**, chaque élément nouveau du flux est une vidéo : son lien, la
+page de la vidéo, est confié à yt-dlp, comme avec **Ajouter une vidéo** (Windows et Linux).
+Les pièces jointes sont alors ignorées, et la boîte montre d'autres champs :
+
+- **Qualité** : **La meilleure**, **1080 lignes au plus**, **720 lignes au plus**, **480
+  lignes au plus** ou **Son seul**. Si une vidéo n'existe pas sous le plafond, la plus
+  petite est prise ;
+- **Sous-titres (facultatif)** : des langues séparées par des virgules (« fr, en ») ; les
+  sous-titres sont gardés à côté de chaque vidéo ;
+- **Titre contient (facultatif)** : une expression cherchée dans le titre de chaque
+  élément, sans tenir compte de la casse (« épisode » ne prend que les épisodes) ; vide :
+  toutes les vidéos.
+
+Chaque vidéo est nommée par sa date et le titre de l'élément (« 2026-12-09 Épisode
+12.mp4 »), dans le sous-dossier du flux. Une lecture prend 10 vidéos au plus ; les
+suivantes viennent à la lecture d'après. Si yt-dlp et ffmpeg manquent, la boîte propose de
+les installer ; sinon la lecture dit « outils vidéo manquants », et les vidéos sont prises à
+la première lecture après leur installation. Dans la boîte **Projets**, l'adresse s'écrit
+« Vidéos : … », et le dernier lancement dit le nombre de vidéos nouvelles.
+
+Donnez l'adresse de la chaîne elle-même, ou celle de son flux (icône RSS de sa page). Sur
+PeerTube, la page d'une chaîne (`/c/…`) annonce son flux, mais celle d'un compte (`/a/…`)
+n'annonce que le flux de toutes les vidéos du site : la boîte du flux et la boîte
+**Projets** montrent le titre du flux réellement lu (« flux lu : … »), pour s'en apercevoir.
 
 ## Liens copiés
 

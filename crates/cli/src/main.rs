@@ -888,6 +888,28 @@ struct ProjectArgs {
     #[arg(long, value_name = "N", requires = "feed",
           value_parser = clap::value_parser!(u32).range(0..=100))]
     first: Option<u32>,
+    /// Flux de vidéos : le lien de chaque élément nouveau (la page de la vidéo) est confié à
+    /// yt-dlp, « date titre », 10 vidéos au plus par passage et --first de 0 à 10 (Windows et
+    /// Linux) ; la page d'une chaîne qui annonce son flux est suivie
+    #[arg(long, requires = "feed",
+          conflicts_with_all = ["extensions", "regex", "min_size", "max_size"])]
+    video: bool,
+    /// Vidéos : plafond de qualité, best (par défaut), 1080, 720, 480 ou audio (son seul)
+    #[arg(long, value_name = "QUALITÉ", requires = "video",
+          value_parser = ["best", "1080", "720", "480", "audio"])]
+    quality: Option<String>,
+    /// Vidéos : langues des sous-titres gardés à côté de chaque vidéo : « fr,en »
+    #[arg(
+        long,
+        value_name = "LANGUES",
+        requires = "video",
+        value_delimiter = ','
+    )]
+    subs: Vec<String>,
+    /// Vidéos : expression cherchée dans le titre de chaque élément, sans casse ; les autres
+    /// sont ignorés
+    #[arg(long, value_name = "EXPRESSION", requires = "video")]
+    title: Option<String>,
     /// Remplacer le projet de ce nom (sa tâche et ses lancements restent)
     #[arg(long)]
     replace: bool,
@@ -1783,6 +1805,10 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             new_only,
                             feed,
                             first,
+                            video,
+                            quality,
+                            subs,
+                            title,
                             replace,
                         } = *args;
                         let opts = remote::ProjectOptions {
@@ -1813,6 +1839,11 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             new_only,
                             feed,
                             first,
+                            video: video.then(|| remote::FeedVideoOptions {
+                                quality: quality.unwrap_or_else(|| "best".into()),
+                                subtitles: subs,
+                                title,
+                            }),
                             replace,
                         };
                         remote::project_add(&mut rpc, &opts).await
@@ -2112,6 +2143,58 @@ mod man_pages;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `auro project add --feed --video` (abonnements vidéo, SPEC §7.23) : qualité, langues,
+    /// filtre du titre ; les options de vidéo demandent `--video`, qui exclut les filtres de
+    /// fichiers et demande `--feed`.
+    #[test]
+    fn a_video_feed_is_read_from_the_command_line() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                [
+                    "auro",
+                    "project",
+                    "add",
+                    "https://exemple.org/c/chaine",
+                    "--name",
+                    "C",
+                ]
+                .iter()
+                .chain(args)
+                .copied(),
+            )
+        };
+        let cli = parse(&[
+            "--feed",
+            "--video",
+            "--quality",
+            "720",
+            "--subs",
+            "fr,en",
+            "--title",
+            "épisode",
+        ])
+        .unwrap();
+        let Command::Project {
+            action: ProjectAction::Add(args),
+        } = cli.command
+        else {
+            panic!("pas project add");
+        };
+        assert!(args.video);
+        assert_eq!(args.quality.as_deref(), Some("720"));
+        assert_eq!(args.subs, ["fr", "en"]);
+        assert_eq!(args.title.as_deref(), Some("épisode"));
+        for refused in [
+            &["--video"][..],
+            &["--feed", "--quality", "720"],
+            &["--feed", "--video", "--quality", "360"],
+            &["--feed", "--video", "-e", "mp4"],
+            &["--feed", "--video", "--regex", "x"],
+        ] {
+            assert!(parse(refused).is_err(), "{refused:?}");
+        }
+    }
 
     /// `auro history` : mots et options mêlés, joints en un texte à syntaxe (SPEC §7.23).
     #[test]

@@ -246,6 +246,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0031_active_time.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 32,
+        name: "feed_videos",
+        sql: include_str!("../migrations/0032_feed_videos.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).
@@ -873,6 +879,49 @@ pub(crate) mod tests {
             })
             .unwrap();
         assert_eq!(new, Some(0));
+    }
+
+    /// Migration 32 (SPEC §7.23, « Abonnements vidéo ») : un flux d'avant prend toujours ses
+    /// fichiers joints, sans titre lu ; la qualité n'accepte que ses valeurs.
+    #[test]
+    fn migration_32_keeps_feeds_on_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auro.db");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            configure(&conn).unwrap();
+            migrate(&mut conn, &MIGRATIONS[..31]).unwrap();
+            conn.execute(
+                "INSERT INTO projects (id, name, page_url, depth, max_pages, max_bytes, kind,
+                                       feed_first, created_at, updated_at)
+                 VALUES ('p1', 'Podcast', 'https://exemple.org/flux.xml', 1, 200, 1000, 'feed',
+                         3, 0, 0)",
+                [],
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        assert_eq!(current_version(&conn).unwrap(), latest());
+        let project = projects::get(&conn, "p1").unwrap().unwrap();
+        assert_eq!(project.spec.video, None);
+        assert_eq!(project.feed.title, None);
+        assert_eq!(project.spec.feed_first, 3);
+        for (quality, ok) in [
+            ("720", true),
+            ("audio", true),
+            ("best", false),
+            ("360", false),
+        ] {
+            let set = conn.execute(
+                "UPDATE projects SET feed_mode = 'videos', video_quality = ?1",
+                [quality],
+            );
+            assert_eq!(set.is_ok(), ok, "{quality}");
+        }
+        assert!(
+            conn.execute("UPDATE projects SET feed_mode = 'pages'", [])
+                .is_err()
+        );
     }
 
     /// Migration 26 (F-47, SPEC §7.23) : un projet et une copie d'avant gardent leur

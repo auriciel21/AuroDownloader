@@ -9,18 +9,24 @@
 //! Un flux (F-47, SPEC §7.23) n'a pas de tâche à lui : il est lu hors de la boucle, puis
 //! chaque fichier de ses éléments nouveaux devient une tâche ordinaire, dans un sous-dossier
 //! au nom du projet. Au premier passage, seuls ses `feed_first` éléments les plus récents
-//! sont pris ; les autres sont notés vus.
+//! sont pris ; les autres sont notés vus. En mode vidéos (phase 9, étape 3), le lien de chaque
+//! élément nouveau devient une tâche vidéo (yt-dlp), 10 au plus par passage.
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{AddTask, Command, EngineError, Event, Scheduler, SiteRequest, check_site};
+use super::{
+    AddTask, Command, EngineError, Event, MediaRequest, Scheduler, SiteRequest, check_site,
+    valid_languages,
+};
 use crate::feed;
 use crate::net::filename::{NameRules, sanitize};
 use crate::net::reach::LocalGuard;
-use crate::store::projects::{self, FeedPass, Project, ProjectKind, ProjectSpec, Schedule};
+use crate::store::projects::{
+    self, FeedPass, Project, ProjectKind, ProjectSpec, Schedule, VideoFeed,
+};
 use crate::store::tasks::{self, TaskState, load_task};
 
 /// Nom d'un projet au plus, en caractères.
@@ -30,6 +36,18 @@ pub const MAX_PROJECT_NAME: usize = 100;
 /// passage suivant (un flux dont les clés changent à chaque lecture ne télécharge pas tout
 /// d'un coup).
 pub const MAX_FEED_ITEMS_PER_PASS: usize = 100;
+
+/// Vidéos d'un abonnement prises en un passage, au plus (garde contre un flux trop large :
+/// celui de toute une instance, SPEC §7.23, « Abonnements vidéo », décision du 2026-12-15).
+pub const MAX_VIDEOS_PER_PASS: u32 = 10;
+
+/// Expression du titre d'un abonnement vidéo, au plus, en caractères.
+const MAX_TITLE_FILTER: usize = 500;
+
+/// Le filtre du titre d'un abonnement vidéo : sans casse.
+fn title_regex(pattern: &str) -> Result<regex::Regex, regex::Error> {
+    crate::rules::compile(&format!("(?i){pattern}"))
+}
 
 /// La copie que lance un projet. Une copie sans aucun filtre ne prend pas de fichier ; des
 /// fichiers seuls sans filtre les prennent tous (comme `auro links` sans option).
@@ -133,6 +151,46 @@ impl Scheduler {
             // Chaque élément n'est pris qu'une fois : « nouveaux seulement » n'a pas de sens.
             spec.new_only = false;
             spec.keep_tree = false;
+            if let Some(video) = &mut spec.video {
+                if self.tools.is_none() {
+                    return Err(EngineError::BadRequest(
+                        "projet : vidéos seulement sous Windows et Linux (SPEC §7.17)".into(),
+                    ));
+                }
+                if !spec.filters.is_empty() {
+                    return Err(EngineError::BadRequest(
+                        "projet : un flux de vidéos n'a que le filtre du titre".into(),
+                    ));
+                }
+                if spec.feed_first > projects::MAX_VIDEO_FIRST {
+                    return Err(EngineError::BadRequest(format!(
+                        "projet : de 0 à {} vidéos au premier passage",
+                        projects::MAX_VIDEO_FIRST
+                    )));
+                }
+                if !valid_languages(&video.subtitles) {
+                    return Err(EngineError::BadRequest(
+                        "projet : au plus 20 codes de langue de sous-titres".into(),
+                    ));
+                }
+                video.title_filter = video
+                    .title_filter
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned);
+                if let Some(pattern) = &video.title_filter
+                    && (pattern.chars().count() > MAX_TITLE_FILTER || title_regex(pattern).is_err())
+                {
+                    return Err(EngineError::BadRequest(
+                        "projet : expression du titre invalide".into(),
+                    ));
+                }
+            }
+        } else if spec.video.is_some() {
+            return Err(EngineError::BadRequest(
+                "projet : seul un flux prend des vidéos".into(),
+            ));
         }
         let checked = check_site(&site_request(&spec))?;
         spec.page_url = checked.page.to_string();
@@ -358,6 +416,7 @@ impl Scheduler {
                         found: 0,
                         error: Some(&error),
                         at,
+                        title: None,
                     },
                 )
             }
@@ -370,6 +429,7 @@ impl Scheduler {
                     found: 0,
                     error: None,
                     at,
+                    title: None,
                 },
             ),
             Ok(feed::Read::Feed {
@@ -379,7 +439,10 @@ impl Scheduler {
                 announced,
                 refused,
             }) => {
-                let (found, error) = self.take_feed_items(&project, &feed, &refused);
+                let (found, error) = match &project.spec.video {
+                    Some(video) => self.take_feed_videos(&project, video, &feed, &refused),
+                    None => self.take_feed_items(&project, &feed, &refused),
+                };
                 let announced = announced.map(|u| u.to_string());
                 projects::save_feed_pass(
                     &self.conn,
@@ -390,6 +453,7 @@ impl Scheduler {
                         found,
                         error: error.as_deref(),
                         at,
+                        title: feed.title.as_deref(),
                     },
                 )
             }
@@ -424,10 +488,7 @@ impl Scheduler {
             .as_deref()
             .and_then(|r| crate::rules::compile(r).ok());
         let today = self.today();
-        let folder = match sanitize(&project.spec.name, NameRules::native()) {
-            name if name.is_empty() || name == "." || name == ".." => "Flux".to_owned(),
-            name => name,
-        };
+        let folder = feed_folder(project);
         let mut handled = std::collections::HashSet::new();
         let fresh = items
             .into_iter()
@@ -480,6 +541,115 @@ impl Scheduler {
                 found += 1;
             }
             marks.push((&item.key, added > 0));
+        }
+        let at = self.now_local().utc_ms;
+        if let Err(e) = projects::mark_feed_items(&mut self.conn, &project.id, &marks, at) {
+            error.get_or_insert_with(|| e.to_string());
+        }
+        (found, error)
+    }
+
+    /// Les éléments nouveaux d'un abonnement vidéo en tâches vidéo, puis notés vus (SPEC
+    /// §7.23, « Abonnements vidéo ») : même premier passage et même reprise que
+    /// [`Self::take_feed_items`], le lien de l'élément confié à yt-dlp, [`MAX_VIDEOS_PER_PASS`]
+    /// au plus. Sans les outils, rien n'est noté vu : les éléments reviennent au premier
+    /// passage après leur installation.
+    fn take_feed_videos(
+        &mut self,
+        project: &Project,
+        video: &VideoFeed,
+        read: &feed::Feed,
+        refused: &HashMap<String, feed::Refusal>,
+    ) -> (u32, Option<String>) {
+        let items = feed::newest_first(&read.items);
+        let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
+        let seen = projects::feed_seen_any(&self.conn, &project.id)
+            .and_then(|any| Ok((any, projects::feed_seen(&self.conn, &project.id, &keys)?)));
+        let (first, seen) = match seen {
+            Ok(found) => (!found.0, found.1),
+            Err(e) => return (0, Some(e.to_string())),
+        };
+        let mut handled = std::collections::HashSet::new();
+        let fresh: Vec<&feed::Item> = items
+            .into_iter()
+            .filter(|i| !seen.contains(&i.key) && handled.insert(i.key.as_str()))
+            .collect();
+        if fresh.is_empty() {
+            return (0, None);
+        }
+        if !self.tools.as_ref().is_some_and(|t| t.status().ready()) {
+            return (
+                0,
+                Some(
+                    "outils vidéo manquants : yt-dlp, ffmpeg ou ffprobe n'est pas installé".into(),
+                ),
+            );
+        }
+        let regex = video
+            .title_filter
+            .as_deref()
+            .and_then(|r| title_regex(r).ok());
+        let today = self.today();
+        let folder = feed_folder(project);
+        let mut marks: Vec<(&str, bool)> = Vec::new();
+        let (mut found, mut error) = (0u32, None);
+        for (n, item) in fresh.into_iter().enumerate() {
+            if first && n >= project.spec.feed_first as usize {
+                marks.push((&item.key, false));
+                continue;
+            }
+            // Au premier passage, `feed_first` (10 au plus) borne déjà les vidéos prises.
+            if n >= MAX_FEED_ITEMS_PER_PASS || (!first && found >= MAX_VIDEOS_PER_PASS) {
+                break;
+            }
+            let title = item.title.as_deref().unwrap_or_default();
+            if regex.as_ref().is_some_and(|r| !r.is_match(title)) {
+                marks.push((&item.key, false));
+                continue;
+            }
+            let Some(link) = item
+                .link
+                .as_ref()
+                .filter(|u| matches!(u.scheme(), "http" | "https"))
+            else {
+                error.get_or_insert_with(|| "élément sans lien vers sa page : ignoré".into());
+                marks.push((&item.key, false));
+                continue;
+            };
+            // Hôte refusé par la garde du réseau local (audit S1) : noté vu, comme un fichier.
+            if let Some(refusal) = link.host_str().and_then(|h| refused.get(h)) {
+                tracing::warn!(projet = %project.id, erreur = %refusal, "vidéo d'un flux non prise");
+                error.get_or_insert_with(|| refusal.to_string());
+                marks.push((&item.key, false));
+                continue;
+            }
+            let task = AddTask {
+                url: link.to_string(),
+                media: Some(MediaRequest {
+                    page_url: link.to_string(),
+                    format: video.quality.format(),
+                    container: None,
+                    subtitles: video.subtitles.clone(),
+                    title: Some(feed::video_title(item, today)),
+                }),
+                dest_dir: project.spec.dest_dir.clone(),
+                queue_id: project.spec.queue_id.clone(),
+                sub_dir: vec![folder.clone()],
+                idempotency_key: Some(feed_task_key(&project.id, &item.key, 0)),
+                remote: project.public_only,
+                public_only: project.public_only,
+                ..AddTask::default()
+            };
+            match self.add(task) {
+                Ok(_) => {
+                    found += 1;
+                    marks.push((&item.key, true));
+                }
+                Err(e) => {
+                    tracing::warn!(projet = %project.id, erreur = %e, "vidéo d'un flux non ajoutée");
+                    error.get_or_insert_with(|| e.to_string());
+                }
+            }
         }
         let at = self.now_local().utc_ms;
         if let Err(e) = projects::mark_feed_items(&mut self.conn, &project.id, &marks, at) {
@@ -572,6 +742,14 @@ impl Scheduler {
                 Duration::from_millis(u64::try_from(at.saturating_sub(now)).unwrap_or(0))
             }
         }
+    }
+}
+
+/// Sous-dossier des tâches d'un flux : le nom du projet, nettoyé.
+fn feed_folder(project: &Project) -> String {
+    match sanitize(&project.spec.name, NameRules::native()) {
+        name if name.is_empty() || name == "." || name == ".." => "Flux".to_owned(),
+        name => name,
     }
 }
 

@@ -754,18 +754,45 @@
   <dialog id="feed-dialog" aria-labelledby="feed-title" aria-describedby="fd-note">
     <form method="dialog" id="feed-form">
       <h2 id="feed-title" data-i18n="Nouveau flux">Nouveau flux</h2>
-      <p class="note flush" id="fd-note" data-i18n="Flux RSS, Atom ou de podcast : à chaque lecture, chaque fichier de ses éléments nouveaux devient un téléchargement, nommé par sa date et son titre, dans un sous-dossier au nom du flux.">Flux RSS, Atom ou de podcast : à chaque lecture, chaque fichier de ses éléments nouveaux devient un téléchargement, nommé par sa date et son titre, dans un sous-dossier au nom du flux.</p>
+      <p class="note flush" id="fd-note" data-i18n="Flux RSS, Atom ou de podcast, ou chaîne vidéo : à chaque lecture, chaque fichier ou chaque vidéo de ses éléments nouveaux devient un téléchargement, nommé par sa date et son titre, dans un sous-dossier au nom du flux.">Flux RSS, Atom ou de podcast, ou chaîne vidéo : à chaque lecture, chaque fichier ou chaque vidéo de ses éléments nouveaux devient un téléchargement, nommé par sa date et son titre, dans un sous-dossier au nom du flux.</p>
       <label class="field"><span data-i18n="Nom">Nom</span>
         <input id="fd-name" type="text" maxlength="100" spellcheck="false" autocomplete="off"></label>
       <label class="field"><span data-i18n="Adresse du flux ou de sa page">Adresse du flux ou de sa page</span>
         <input id="fd-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://" aria-describedby="fd-url-note">
         <span class="note" id="fd-url-note" data-i18n="Une page qui annonce son flux convient : le flux annoncé est suivi.">Une page qui annonce son flux convient : le flux annoncé est suivi.</span></label>
+      <p id="fd-read" class="note flush" hidden></p>
+      <fieldset id="fd-take" class="choice">
+        <legend data-i18n="Prendre">Prendre</legend>
+        <label class="check"><input type="radio" name="fd-take" id="fd-take-files" value="files" checked><span data-i18n="Les fichiers joints">Les fichiers joints</span></label>
+        <label class="check" id="fd-take-videos-label"><input type="radio" name="fd-take" id="fd-take-videos" value="videos" aria-describedby="fd-take-note"><span data-i18n="Les vidéos, par yt-dlp">Les vidéos, par yt-dlp</span></label>
+        <span class="note sub" id="fd-take-note" data-i18n="Le lien de chaque élément, la page de sa vidéo, est confié à yt-dlp ; 10 vidéos au plus par lecture.">Le lien de chaque élément, la page de sa vidéo, est confié à yt-dlp ; 10 vidéos au plus par lecture.</span>
+      </fieldset>
       <label class="field"><span data-i18n="Éléments pris à la première lecture">Éléments pris à la première lecture</span>
         <input id="fd-first" type="number" min="0" max="100" step="1" value="5" aria-describedby="fd-first-note">
-        <span class="note" id="fd-first-note" data-i18n="Les plus récents, de 0 à 100 ; les autres sont notés comme vus. Ensuite, seulement les nouveaux.">Les plus récents, de 0 à 100 ; les autres sont notés comme vus. Ensuite, seulement les nouveaux.</span></label>
-      <label class="field"><span data-i18n="Extensions (facultatif)">Extensions (facultatif)</span>
+        <span class="note" id="fd-first-note" data-i18n="Les plus récents, de 0 à 100 (de 0 à 10 pour des vidéos) ; les autres sont notés comme vus. Ensuite, seulement les nouveaux.">Les plus récents, de 0 à 100 (de 0 à 10 pour des vidéos) ; les autres sont notés comme vus. Ensuite, seulement les nouveaux.</span></label>
+      <label class="field" id="fd-ext-field"><span data-i18n="Extensions (facultatif)">Extensions (facultatif)</span>
         <input id="fd-ext" type="text" spellcheck="false" autocomplete="off" placeholder="mp3, ogg" aria-describedby="fd-ext-note">
         <span class="note" id="fd-ext-note" data-i18n="Sans extension : toutes les pièces jointes. Un élément sans pièce jointe n'apporte son lien que s'il a l'une de ces extensions.">Sans extension : toutes les pièces jointes. Un élément sans pièce jointe n'apporte son lien que s'il a l'une de ces extensions.</span></label>
+      <div id="fd-video" hidden>
+        <label class="field"><span data-i18n="Qualité">Qualité</span>
+          <select id="fd-quality">
+            <option value="best" data-i18n="La meilleure">La meilleure</option>
+            <option value="1080" data-i18n="1080 lignes au plus">1080 lignes au plus</option>
+            <option value="720" data-i18n="720 lignes au plus">720 lignes au plus</option>
+            <option value="480" data-i18n="480 lignes au plus">480 lignes au plus</option>
+            <option value="audio" data-i18n="Son seul">Son seul</option>
+          </select></label>
+        <label class="field"><span data-i18n="Sous-titres (facultatif)">Sous-titres (facultatif)</span>
+          <input id="fd-subs" type="text" spellcheck="false" autocomplete="off" placeholder="fr, en" aria-describedby="fd-subs-note">
+          <span class="note" id="fd-subs-note" data-i18n="Langues, séparées par des virgules ; les sous-titres sont gardés à côté de chaque vidéo.">Langues, séparées par des virgules ; les sous-titres sont gardés à côté de chaque vidéo.</span></label>
+        <label class="field"><span data-i18n="Titre contient (facultatif)">Titre contient (facultatif)</span>
+          <input id="fd-title" type="text" spellcheck="false" autocomplete="off" aria-describedby="fd-title-note">
+          <span class="note" id="fd-title-note" data-i18n="Expression cherchée dans le titre de chaque élément, sans tenir compte de la casse ; vide : toutes les vidéos.">Expression cherchée dans le titre de chaque élément, sans tenir compte de la casse ; vide : toutes les vidéos.</span></label>
+        <div id="fd-tools" class="tools-box" hidden>
+          <p data-i18n="Les vidéos demandent yt-dlp et ffmpeg, absents. AuroDownloader peut les télécharger depuis leurs publications officielles (yt-dlp sur GitHub, ffmpeg des builds BtbN), en vérifiant leur signature et leurs empreintes : près de 400 Mo une fois installés.">Les vidéos demandent yt-dlp et ffmpeg, absents. AuroDownloader peut les télécharger depuis leurs publications officielles (yt-dlp sur GitHub, ffmpeg des builds BtbN), en vérifiant leur signature et leurs empreintes : près de 400 Mo une fois installés.</p>
+          <button type="button" id="fd-tools-install" data-needs="admin" data-i18n="Installer yt-dlp et ffmpeg">Installer yt-dlp et ffmpeg</button>
+        </div>
+      </div>
       <fieldset id="fd-schedule" class="schedule">
           <legend data-i18n="Programme">Programme</legend>
           <label class="check"><input type="radio" name="fd-mode" id="fd-manual" value="manual"><span data-i18n="À la main">À la main</span></label>

@@ -50,6 +50,73 @@ pub const DEFAULT_FEED_FIRST: u32 = 5;
 /// Éléments pris au premier passage d'un flux, au plus.
 pub const MAX_FEED_FIRST: u32 = 100;
 
+/// Vidéos d'un flux prises au premier passage, au plus (garde contre un flux trop large,
+/// SPEC §7.23, « Abonnements vidéo », décision du 2026-12-15).
+pub const MAX_VIDEO_FIRST: u32 = 10;
+
+/// Plafond de qualité des vidéos d'un abonnement (SPEC §7.23, « Abonnements vidéo »).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoQuality {
+    /// La meilleure : le sélecteur par défaut du moteur.
+    Best,
+    /// Au plus tant de lignes d'image ([`VideoQuality::HEIGHTS`]).
+    Max(u16),
+    /// Le son seul.
+    Audio,
+}
+
+impl VideoQuality {
+    /// Plafonds proposés, en lignes d'image.
+    pub const HEIGHTS: [u16; 3] = [1080, 720, 480];
+
+    /// `best`, `1080`, `720`, `480` ou `audio` (protocole, CLI).
+    pub fn as_str(self) -> String {
+        match self {
+            VideoQuality::Best => "best".into(),
+            VideoQuality::Max(height) => height.to_string(),
+            VideoQuality::Audio => "audio".into(),
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "best" => Some(VideoQuality::Best),
+            "audio" => Some(VideoQuality::Audio),
+            other => other
+                .parse::<u16>()
+                .ok()
+                .filter(|h| Self::HEIGHTS.contains(h))
+                .map(VideoQuality::Max),
+        }
+    }
+
+    /// Sélecteur de yt-dlp ; `None` : celui du moteur (la meilleure). Ceux de la boîte
+    /// « Ajouter une vidéo », complétés d'un repli : sans format sous le plafond, le plus
+    /// petit ; sans son seul, le plus petit format complet (choix par défaut du 2026-12-15).
+    pub fn format(self) -> Option<String> {
+        match self {
+            VideoQuality::Best => None,
+            VideoQuality::Max(h) => Some(format!("bv*[height<={h}]+ba/b[height<={h}]/wv*+ba/w")),
+            VideoQuality::Audio => Some("ba/w".into()),
+        }
+    }
+
+    fn to_sql(self) -> Option<String> {
+        (self != VideoQuality::Best).then(|| self.as_str())
+    }
+}
+
+/// Un flux en mode vidéos : le lien de chaque élément nouveau confié à yt-dlp (SPEC §7.23,
+/// « Abonnements vidéo »).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoFeed {
+    pub quality: VideoQuality,
+    /// Langues des sous-titres gardés à côté de chaque vidéo.
+    pub subtitles: Vec<String>,
+    /// Expression cherchée dans le titre de l'élément ; `None` : toutes les vidéos.
+    pub title_filter: Option<String>,
+}
+
 /// Intervalle le plus court d'un programme, en minutes (décision du 2026-12-04).
 pub const MIN_EVERY: u32 = 15;
 /// Intervalle le plus long : 7 jours.
@@ -77,6 +144,8 @@ pub struct ProjectSpec {
     /// Flux : éléments pris au premier passage (0 à [`MAX_FEED_FIRST`]) ; sans effet pour
     /// une copie.
     pub feed_first: u32,
+    /// Flux en mode vidéos (migration 32) ; `None` : ses fichiers joints.
+    pub video: Option<VideoFeed>,
 }
 
 /// Lectures d'un flux : validateurs et dernier passage fini.
@@ -90,6 +159,8 @@ pub struct FeedState {
     pub error: Option<String>,
     /// Fin du dernier passage (millisecondes Unix).
     pub checked_at: Option<i64>,
+    /// Titre du flux à la dernière lecture réussie (migration 32).
+    pub title: Option<String>,
 }
 
 /// Fin d'un passage d'un flux.
@@ -102,6 +173,8 @@ pub struct FeedPass<'a> {
     pub found: u32,
     pub error: Option<&'a str>,
     pub at: i64,
+    /// Titre du flux lu ; gardé seulement avec des validateurs (une lecture réussie).
+    pub title: Option<&'a str>,
 }
 
 /// Un projet enregistré.
@@ -128,7 +201,8 @@ const COLUMNS: &str = "id, name, page_url, depth, max_pages, max_bytes, exclude,
                        copy_site, keep_tree, dest_dir, queue_id, schedule_time, schedule_days, \
                        next_run_at, task_id, last_run_at, last_skipped_at, public_only, \
                        created_at, updated_at, schedule_every, new_only, kind, feed_first, \
-                       feed_etag, feed_modified, feed_found, feed_error, feed_checked_at";
+                       feed_etag, feed_modified, feed_found, feed_error, feed_checked_at, \
+                       feed_mode, video_quality, video_subtitles, title_filter, feed_title";
 
 fn bad(what: &str) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -142,6 +216,26 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
     let size = |v: Option<i64>| v.map(|v| u64::try_from(v).unwrap_or(0));
     let time: Option<String> = r.get(17)?;
     let every: Option<i64> = r.get(26)?;
+    let video = match r.get::<_, String>(35)?.as_str() {
+        "files" => None,
+        "videos" => Some(VideoFeed {
+            quality: match r.get::<_, Option<String>>(36)? {
+                None => VideoQuality::Best,
+                Some(text) => VideoQuality::parse(&text).ok_or_else(|| bad("qualité"))?,
+            },
+            subtitles: r
+                .get::<_, Option<String>>(37)?
+                .map(|l| {
+                    l.split(',')
+                        .filter(|l| !l.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            title_filter: r.get(38)?,
+        }),
+        _ => return Err(bad("mode du flux")),
+    };
     let schedule = match (time, every) {
         (Some(text), _) => Some(Schedule::At {
             minute: crate::schedule::parse_hhmm(&text).ok_or_else(|| bad("heure"))?,
@@ -182,6 +276,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
                 .get::<_, Option<i64>>(29)?
                 .map_or(Ok(DEFAULT_FEED_FIRST), u32::try_from)
                 .map_err(|_| bad("premiers éléments"))?,
+            video,
         },
         next_run_at: r.get(19)?,
         task_id: r.get(20)?,
@@ -200,6 +295,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
                 .map_err(|_| bad("éléments trouvés"))?,
             error: r.get(33)?,
             checked_at: r.get(34)?,
+            title: r.get(39)?,
         },
     })
 }
@@ -233,7 +329,7 @@ pub fn name_taken(conn: &Connection, name: &str, except: Option<&str>) -> Result
     )?)
 }
 
-fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 22], StoreError> {
+fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 26], StoreError> {
     use rusqlite::types::Value;
     let int = |v: Option<u64>, what| -> Result<Value, StoreError> {
         Ok(match v {
@@ -244,6 +340,7 @@ fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 22], Store
     let text = |v: Option<&String>| v.map_or(Value::Null, |t| Value::Text(t.clone()));
     let s = &spec.settings;
     let f = &spec.filters;
+    let video = spec.video.as_ref();
     Ok([
         Value::Text(spec.name.clone()),
         Value::Text(spec.page_url.clone()),
@@ -279,6 +376,21 @@ fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 22], Store
             ProjectKind::Feed => Value::Integer(i64::from(spec.feed_first)),
             ProjectKind::Site => Value::Null,
         },
+        Value::Text(
+            if spec.video.is_some() {
+                "videos"
+            } else {
+                "files"
+            }
+            .into(),
+        ),
+        video
+            .and_then(|v| v.quality.to_sql())
+            .map_or(Value::Null, Value::Text),
+        video
+            .filter(|v| !v.subtitles.is_empty())
+            .map_or(Value::Null, |v| Value::Text(v.subtitles.join(","))),
+        text(video.and_then(|v| v.title_filter.as_ref())),
     ])
 }
 
@@ -296,7 +408,7 @@ pub fn create(
             "INSERT INTO projects ({COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                      ?17, ?18, ?19, ?20, NULL, NULL, NULL, ?21, ?22, ?22, ?23, ?24, ?25, ?26,
-                     NULL, NULL, NULL, NULL, NULL)"
+                     NULL, NULL, NULL, NULL, NULL, ?27, ?28, ?29, ?30, NULL)"
         ),
         params![
             id,
@@ -324,7 +436,11 @@ pub fn create(
             p[18],
             p[19],
             p[20],
-            p[21]
+            p[21],
+            p[22],
+            p[23],
+            p[24],
+            p[25]
         ],
     )?;
     Ok(id)
@@ -346,7 +462,8 @@ pub fn replace(
                              filter_max = ?13, copy_site = ?14, keep_tree = ?15, dest_dir = ?16,
                              queue_id = ?17, schedule_time = ?18, schedule_days = ?19,
                              next_run_at = ?20, updated_at = ?21, schedule_every = ?22,
-                             new_only = ?23, kind = ?24, feed_first = ?25
+                             new_only = ?23, kind = ?24, feed_first = ?25, feed_mode = ?26,
+                             video_quality = ?27, video_subtitles = ?28, title_filter = ?29
          WHERE id = ?1",
         params![
             id,
@@ -373,7 +490,11 @@ pub fn replace(
             p[18],
             p[19],
             p[20],
-            p[21]
+            p[21],
+            p[22],
+            p[23],
+            p[24],
+            p[25]
         ],
     )?;
     Ok(changed == 1)
@@ -409,7 +530,8 @@ pub fn save_feed_pass(conn: &Connection, id: &str, pass: &FeedPass<'_>) -> Resul
         "UPDATE projects SET page_url = COALESCE(?2, page_url),
                             feed_etag = CASE WHEN ?3 THEN feed_etag ELSE ?4 END,
                             feed_modified = CASE WHEN ?3 THEN feed_modified ELSE ?5 END,
-                            feed_found = ?6, feed_error = ?7, feed_checked_at = ?8
+                            feed_found = ?6, feed_error = ?7, feed_checked_at = ?8,
+                            feed_title = CASE WHEN ?3 THEN feed_title ELSE ?9 END
          WHERE id = ?1",
         params![
             id,
@@ -419,7 +541,8 @@ pub fn save_feed_pass(conn: &Connection, id: &str, pass: &FeedPass<'_>) -> Resul
             modified,
             pass.found,
             pass.error,
-            pass.at
+            pass.at,
+            pass.title
         ],
     )?;
     Ok(())
@@ -430,7 +553,7 @@ pub fn save_feed_pass(conn: &Connection, id: &str, pass: &FeedPass<'_>) -> Resul
 pub fn forget_feed(conn: &Connection, id: &str) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE projects SET feed_etag = NULL, feed_modified = NULL, feed_found = NULL,
-                            feed_error = NULL, feed_checked_at = NULL
+                            feed_error = NULL, feed_checked_at = NULL, feed_title = NULL
          WHERE id = ?1",
         [id],
     )?;

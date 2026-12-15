@@ -8,7 +8,7 @@ auro\-project\-add \- Enregistre un projet : fichiers seuls (ceux que gardent \-
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro project add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-copy\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tree\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-depth\fR] [\fB\-\-max\-pages\fR] [\fB\-\-exclude\fR] [\fB\-\-same\-folder\fR] [\fB\-\-ignore\-robots\fR] [\fB\-\-max\-volume\fR] [\fB\-e\fR|\fB\-\-ext\fR] [\fB\-\-regex\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-at\fR] [\fB\-\-days\fR] [\fB\-\-every\fR] [\fB\-\-new\-only\fR] [\fB\-\-feed\fR] [\fB\-\-first\fR] [\fB\-\-replace\fR] <\fB\-\-name\fR> <\fIPAGE\fR> 
+\fBauro project add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-copy\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tree\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-depth\fR] [\fB\-\-max\-pages\fR] [\fB\-\-exclude\fR] [\fB\-\-same\-folder\fR] [\fB\-\-ignore\-robots\fR] [\fB\-\-max\-volume\fR] [\fB\-e\fR|\fB\-\-ext\fR] [\fB\-\-regex\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-\-at\fR] [\fB\-\-days\fR] [\fB\-\-every\fR] [\fB\-\-new\-only\fR] [\fB\-\-feed\fR] [\fB\-\-first\fR] [\fB\-\-video\fR] [\fB\-\-quality\fR] [\fB\-\-subs\fR] [\fB\-\-title\fR] [\fB\-\-replace\fR] <\fB\-\-name\fR> <\fIPAGE\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -91,6 +91,34 @@ Flux RSS, Atom ou podcast : chaque fichier de ses éléments nouveaux (pièces j
 .TP
 \fB\-\-first\fR \fI<N>\fR
 Flux : éléments pris au premier passage, les plus récents (0 à 100, 5 par défaut) ; ensuite, seulement les nouveaux
+.TP
+\fB\-\-video\fR
+Flux de vidéos : le lien de chaque élément nouveau (la page de la vidéo) est confié à yt\-dlp, « date titre », 10 vidéos au plus par passage et \-\-first de 0 à 10 (Windows et Linux) ; la page d\*(Aqune chaîne qui annonce son flux est suivie
+.TP
+\fB\-\-quality\fR \fI<QUALITÉ>\fR
+Vidéos : plafond de qualité, best (par défaut), 1080, 720, 480 ou audio (son seul)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+best
+.IP \(bu 2
+1080
+.IP \(bu 2
+720
+.IP \(bu 2
+480
+.IP \(bu 2
+audio
+.RE
+.TP
+\fB\-\-subs\fR \fI<LANGUES>\fR
+Vidéos : langues des sous\-titres gardés à côté de chaque vidéo : « fr,en »
+.TP
+\fB\-\-title\fR \fI<EXPRESSION>\fR
+Vidéos : expression cherchée dans le titre de chaque élément, sans casse ; les autres sont ignorés
 .TP
 \fB\-\-replace\fR
 Remplacer le projet de ce nom (sa tâche et ses lancements restent)

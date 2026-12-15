@@ -1317,9 +1317,24 @@ export function projectFields(p) {
 /// (`store::projects`).
 export const MAX_FEED_FIRST = 100;
 export const DEFAULT_FEED_FIRST = 5;
+/// Vidéos d'un abonnement prises à sa première lecture, au plus (`MAX_VIDEO_FIRST`).
+export const MAX_VIDEO_FIRST = 10;
+/// Plafonds de qualité d'un abonnement vidéo (`VideoQuality` du moteur).
+export const VIDEO_QUALITIES = ["best", "1080", "720", "480", "audio"];
+
+/// Langues de sous-titres écrites dans un champ : séparées par des virgules ou des espaces,
+/// casse gardée (« pt-BR ») ; `null` si l'une n'est pas un code (lettres, chiffres, `-`,
+/// `_`, 20 au plus), ou s'il y en a plus de 20 (`valid_languages` du moteur).
+export function subtitleLanguages(text) {
+  const items = [...new Set((text ?? "").split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean))];
+  if (items.length > 20 || items.some((l) => !/^[A-Za-z0-9_-]{1,20}$/.test(l))) return null;
+  return items;
+}
 
 /// Paramètres de `project.set` d'un flux (F-47, étape 8.5c), lus de la boîte « Flux » :
-/// `{params}`, ou `{error}` (`name`, `url`, `first`, `time`, `every`, `subDir`). `keep` :
+/// `{params}`, ou `{error}` (`name`, `url`, `first`, `videoFirst`, `subtitles`, `time`,
+/// `every`, `subDir`). `take` : `files` (fichiers joints) ou `videos` (abonnement vidéo,
+/// SPEC §7.23 : `quality`, `subtitles`, `title`, sans les filtres de fichiers). `keep` :
 /// ce que la boîte ne montre pas et qu'un flux modifié garde (`projectId`, `destDir`,
 /// `queueId`, `filters` : expression et tailles écrites par la ligne de commande).
 export function feedParams(f, keep = {}) {
@@ -1335,6 +1350,10 @@ export function feedParams(f, keep = {}) {
   if (!parsed || !/^https?:$/.test(parsed.protocol) || !parsed.hostname) return { error: "url" };
   const first = String(f.first ?? "").trim();
   if (!/^\d{1,3}$/.test(first) || Number(first) > MAX_FEED_FIRST) return { error: "first" };
+  const videos = f.take === "videos";
+  if (videos && Number(first) > MAX_VIDEO_FIRST) return { error: "videoFirst" };
+  const languages = videos ? subtitleLanguages(f.subtitles) : [];
+  if (!languages) return { error: "subtitles" };
   const { schedule, error } = scheduleParams(f);
   if (error) return { error };
   const params = {
@@ -1351,6 +1370,16 @@ export function feedParams(f, keep = {}) {
     copySite: false,
     schedule,
   };
+  if (videos) {
+    // Les vidéos n'ont que le filtre du titre : ceux des fichiers partent.
+    params.filters = { extensions: [], regex: null, minSize: null, maxSize: null };
+    params.feedMode = "videos";
+    params.video = {
+      quality: VIDEO_QUALITIES.includes(f.quality) ? f.quality : "best",
+      subtitles: languages,
+    };
+    params.titleFilter = (f.title ?? "").trim() || null;
+  }
   for (const key of ["projectId", "destDir", "queueId"]) {
     if (keep[key] != null) params[key] = keep[key];
   }
@@ -1370,6 +1399,10 @@ export function feedFields(p) {
     url: p?.pageUrl ?? "",
     first: String(p?.firstItems ?? DEFAULT_FEED_FIRST),
     extensions: (p?.filters?.extensions ?? []).join(", "),
+    take: p?.feedMode === "videos" ? "videos" : "files",
+    quality: p?.video?.quality ?? "best",
+    subtitles: (p?.video?.subtitles ?? []).join(", "),
+    title: p?.titleFilter ?? "",
     ...scheduleFields(p ? p.schedule : { every: 60 }),
   };
 }

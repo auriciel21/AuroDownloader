@@ -753,6 +753,18 @@ pub(crate) struct CheckedSite {
     pub filters: Option<store::site::Filters>,
 }
 
+/// Langues des sous-titres d'une vidéo (SPEC §7.17) : au plus 20 codes de 1 à 20
+/// caractères, lettres, chiffres, `-` et `_` (« Ajouter une vidéo », abonnements).
+pub(crate) fn valid_languages(languages: &[String]) -> bool {
+    languages.len() <= 20
+        && languages.iter().all(|l| {
+            !l.is_empty()
+                && l.len() <= 20
+                && l.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+}
+
 /// Vérifie une copie demandée (SPEC §7.18 ter et quater) : celle de `task.add`, ou celle
 /// qu'un projet lancera.
 pub(crate) fn check_site(request: &SiteRequest) -> Result<CheckedSite, EngineError> {
@@ -4585,15 +4597,7 @@ impl Scheduler {
                 "media.container : mp4, mkv ou webm".into(),
             ));
         }
-        if request.subtitles.len() > 20
-            || request.subtitles.iter().any(|l| {
-                l.is_empty()
-                    || l.len() > 20
-                    || !l
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            })
-        {
+        if !valid_languages(&request.subtitles) {
             return Err(EngineError::BadRequest(
                 "media.subtitles : au plus 20 codes de langue".into(),
             ));

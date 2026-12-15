@@ -2023,11 +2023,48 @@ fn media_request(m: &serde_json::Map<String, Value>) -> Result<MediaRequest, Rpc
 /// l'exploration, `filters`, `copySite` (vrai par défaut), `keepTree`, `destDir`, `queueId`,
 /// `schedule` (`{time: "HH:MM", days: [1..7]}`, jours vides : une seule fois ; ou
 /// `{every: minutes}`, à intervalle, F-47 ; absent ou `null` : à la main), `newOnly`
-/// (nouveaux fichiers seulement, F-47). Bornes vérifiées par le moteur.
+/// (nouveaux fichiers seulement, F-47) ; flux : `feedMode` (`files` ou `videos`), `video`
+/// (`{quality, subtitles}`) et `titleFilter` (abonnements vidéo, SPEC §7.23, depuis le
+/// 2026-12-15). Bornes vérifiées par le moteur.
 fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcError> {
     use crate::linkscan::crawl::DEFAULT_PAGES;
     use crate::site::run::DEFAULT_BYTES;
-    use crate::store::projects::{ProjectKind, ProjectSpec, Schedule};
+    use crate::store::projects::{ProjectKind, ProjectSpec, Schedule, VideoFeed, VideoQuality};
+    let video = match p.str("feedMode")?.as_deref() {
+        None | Some("files") => None,
+        Some("videos") => {
+            let (quality, subtitles) = match p.get("video") {
+                None | Some(Value::Null) => (VideoQuality::Best, Vec::new()),
+                Some(Value::Object(v)) => (
+                    match v.get("quality") {
+                        None | Some(Value::Null) => VideoQuality::Best,
+                        Some(Value::String(q)) => VideoQuality::parse(q).ok_or_else(|| {
+                            Params::wrong("video.quality", "best, 1080, 720, 480 ou audio")
+                        })?,
+                        Some(_) => return Err(Params::wrong("video.quality", "texte")),
+                    },
+                    match v.get("subtitles") {
+                        None | Some(Value::Null) => Vec::new(),
+                        Some(Value::Array(items)) => items
+                            .iter()
+                            .map(|i| i.as_str().map(str::to_owned))
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or_else(|| Params::wrong("video.subtitles", "tableau de textes"))?,
+                        Some(_) => {
+                            return Err(Params::wrong("video.subtitles", "tableau de textes"));
+                        }
+                    },
+                ),
+                Some(_) => return Err(Params::wrong("video", "objet")),
+            };
+            Some(VideoFeed {
+                quality,
+                subtitles,
+                title_filter: p.str("titleFilter")?,
+            })
+        }
+        Some(_) => return Err(Params::wrong("feedMode", "« files » ou « videos »")),
+    };
     let kind = match p.str("kind")?.as_deref() {
         None | Some("site") => ProjectKind::Site,
         Some("feed") => ProjectKind::Feed,
@@ -2143,6 +2180,7 @@ fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcEr
         feed_first: p
             .u32("firstItems")?
             .unwrap_or(crate::store::projects::DEFAULT_FEED_FIRST),
+        video,
     })
 }
 

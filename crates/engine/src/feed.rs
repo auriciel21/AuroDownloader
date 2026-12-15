@@ -378,6 +378,20 @@ pub fn picks(
         .collect()
 }
 
+/// Titre d'une vidéo d'un abonnement (SPEC §7.23, « Abonnements vidéo ») : « AAAA-MM-JJ
+/// titre », sans extension (celle du conteneur s'y ajoute à la résolution) ; le jour écrit
+/// dans le flux, sinon `today` ; sans titre, « vidéo ».
+pub fn video_title(item: &Item, today: Day) -> String {
+    let day = item.published.map_or(today, |p| p.day);
+    let title = item
+        .title
+        .as_deref()
+        .map(clean_title)
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| "vidéo".into());
+    sanitize(&format!("{} {title}", day.iso()), NameRules::native())
+}
+
 /// Titre d'un nom de fichier : espaces rassemblés, [`MAX_TITLE`] caractères au plus.
 fn clean_title(title: &str) -> String {
     let joined = title.split_whitespace().collect::<Vec<_>>().join(" ");

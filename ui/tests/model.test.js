@@ -11,7 +11,7 @@ import {
   splitListen, joinListen, pageLink, isLoopbackUrl, qrUrls, qrPath, remoteSettled, plannedUrls,
   splitList, splitArgs, ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   isFileTransferUrl, sshServer, pendingKeyFor, blockedByHostKey, projectParams, projectFields, sizeField,
-  scheduleParams, scheduleFields, feedParams, feedFields, feedPass,
+  scheduleParams, scheduleFields, feedParams, feedFields, feedPass, subtitleLanguages,
 } from "../src/model.js";
 
 const task = (id, state = "queued", extra = {}) => ({
@@ -993,7 +993,8 @@ test("flux : les champs de la boîte « Flux » font les paramètres de project.
 
 test("flux : un nouveau flux est lu toutes les heures ; un flux enregistré remplit la boîte", () => {
   assert.deepEqual(feedFields(null), {
-    name: "", url: "", first: "5", extensions: "", mode: "every", time: "03:00", days: [1, 2, 3, 4, 5, 6, 7], every: "1", unit: "hours",
+    name: "", url: "", first: "5", extensions: "", take: "files", quality: "best", subtitles: "", title: "",
+    mode: "every", time: "03:00", days: [1, 2, 3, 4, 5, 6, 7], every: "1", unit: "hours",
   });
   const feed = { name: "Podcast", kind: "feed", pageUrl: "https://exemple.org/flux.xml", firstItems: 0, filters: { extensions: ["mp3"] }, schedule: null };
   const fields = feedFields(feed);
@@ -1001,6 +1002,39 @@ test("flux : un nouveau flux est lu toutes les heures ; un flux enregistré remp
   assert.equal(fields.extensions, "mp3");
   assert.equal(fields.mode, "manual");
   assert.deepEqual(feedParams(fields).params.schedule, null);
+});
+
+test("abonnement vidéo : qualité, sous-titres et titre font les paramètres ; les filtres de fichiers partent", () => {
+  const fields = {
+    name: "Chaîne", url: "https://exemple.org/c/chaine", first: "3", extensions: "mp3", take: "videos",
+    quality: "720", subtitles: "fr, pt-BR fr", title: " épisode ", mode: "manual",
+  };
+  const { params } = feedParams(fields, { filters: { extensions: ["mp3"], regex: "ep", minSize: 5, maxSize: null } });
+  assert.equal(params.feedMode, "videos");
+  assert.deepEqual(params.video, { quality: "720", subtitles: ["fr", "pt-BR"] });
+  assert.equal(params.titleFilter, "épisode");
+  assert.deepEqual(params.filters, { extensions: [], regex: null, minSize: null, maxSize: null });
+  assert.equal(feedParams({ ...fields, title: "  " }).params.titleFilter, null);
+  assert.equal(feedParams({ ...fields, quality: "360" }).params.video.quality, "best");
+  const error = (extra) => feedParams({ ...fields, ...extra }).error;
+  assert.equal(error({ first: "11" }), "videoFirst");
+  assert.equal(error({ first: "10" }), undefined);
+  assert.equal(error({ subtitles: "fr, f r" }), undefined, "espace : deux langues");
+  assert.equal(error({ subtitles: "fr/en" }), "subtitles");
+  assert.equal(error({ subtitles: Array.from({ length: 21 }, (_, i) => `l${i}`).join(",") }), "subtitles");
+  // Fichiers joints : ni mode ni réglages de vidéo envoyés.
+  const files = feedParams({ ...fields, take: "files", first: "50" }).params;
+  assert.ok(!("feedMode" in files) && !("video" in files) && !("titleFilter" in files));
+  assert.deepEqual(files.filters.extensions, ["mp3"]);
+  // Un abonnement enregistré remplit la boîte, et revient tel quel.
+  const saved = { name: "Chaîne", kind: "feed", pageUrl: "https://exemple.org/flux.xml", firstItems: 2, filters: {},
+    feedMode: "videos", video: { quality: "audio", subtitles: ["fr", "en"] }, titleFilter: "ép", schedule: null };
+  const back = feedFields(saved);
+  assert.deepEqual([back.take, back.quality, back.subtitles, back.title], ["videos", "audio", "fr, en", "ép"]);
+  assert.deepEqual(feedParams(back).params.video, saved.video);
+  assert.equal(feedFields({ ...saved, feedMode: "files" }).take, "files");
+  assert.deepEqual(subtitleLanguages(""), []);
+  assert.equal(subtitleLanguages("x".repeat(21)), null);
 });
 
 test("flux : dernière lecture, en cours, en échec ou ses éléments nouveaux", () => {

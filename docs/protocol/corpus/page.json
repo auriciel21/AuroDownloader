@@ -29,6 +29,8 @@
     {"method": "project.set", "params": {"projectId": "${project}", "name": "Docs page", "pageUrl": "${url:/page.html}", "depth": 1, "maxPages": 200, "exclude": "", "sameFolder": false, "ignoreRobots": false, "filters": {"extensions": [], "regex": null, "minSize": null, "maxSize": null}, "copySite": true, "keepTree": false, "schedule": null, "destDir": "${dir}", "maxBytes": 1073741824}},
     {"method": "project.run", "params": {"projectId": "${project}"}},
     {"method": "project.delete", "params": {"projectId": "${project}"}},
+    {"method": "project.set", "params": {"name": "Chaîne page", "pageUrl": "${url:/page.html}", "kind": "feed", "copySite": false, "firstItems": 5, "filters": {"extensions": [], "regex": null, "minSize": null, "maxSize": null}, "feedMode": "videos", "video": {"quality": "best", "subtitles": []}, "titleFilter": null, "schedule": {"every": 60}, "subDir": "Abonnements"}, "save": {"videos": "/projectId"}},
+    {"method": "project.delete", "params": {"projectId": "${videos}"}},
     {"method": "task.setFiles", "params": {"taskId": "${torrent}", "selected": [0]}, "expect": ["INVALID_PARAMS"]},
     {"method": "task.update", "params": {"taskId": "${task}", "speedLimitBps": 500000}},
     {"method": "task.update", "params": {"taskId": "${task}", "speedLimitBps": null}},

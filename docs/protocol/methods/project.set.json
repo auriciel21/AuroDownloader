@@ -84,6 +84,24 @@
           "minimum": 0,
           "maximum": 100
         },
+        "feedMode": {
+          "description": "Flux : « files » (fichiers joints, par défaut) ou « videos » : le lien de chaque élément nouveau confié à yt-dlp, 10 vidéos au plus par passage, firstItems de 0 à 10 ; Windows et Linux seulement (SPEC 7.23, « Abonnements vidéo », depuis le 2026-12-15).",
+          "enum": [
+            "files",
+            "videos"
+          ]
+        },
+        "video": {
+          "description": "Mode vidéos : qualité et sous-titres.",
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/projectVideo"
+        },
+        "titleFilter": {
+          "description": "Mode vidéos : expression cherchée dans le titre de chaque élément, sans casse ; absente ou vide : toutes les vidéos.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "schedule": {
           "oneOf": [
             {

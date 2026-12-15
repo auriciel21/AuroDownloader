@@ -1077,3 +1077,6 @@ input.token { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monosp
 fieldset.schedule { border: 1px solid var(--row-line); border-radius: 4px; margin: 8px 0 0; padding: 4px 10px 8px; }
 fieldset.schedule .sub { margin-left: 26px; }
 fieldset.schedule .days { border: none; margin: 0; padding: 0; }
+/* Boîte « Flux » : fichiers joints ou vidéos (abonnements vidéo, SPEC §7.23). */
+fieldset.choice { border: 1px solid var(--row-line); border-radius: 4px; margin: 8px 0 0; padding: 4px 10px 8px; }
+fieldset.choice .sub { display: block; margin-left: 26px; }
