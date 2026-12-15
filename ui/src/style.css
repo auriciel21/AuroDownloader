@@ -776,6 +776,28 @@ html[data-platform="linux"] .map .part.receiving .fill::after { animation: none;
 .stats td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stats th.num { text-align: right; }
 .stats .bar { display: block; height: 4px; margin-top: 2px; border-radius: 2px; background: var(--accent); min-width: 1px; }
+/* Contenu d'une archive (phase 9, SPEC §7.25, étape 5b) : alertes en tête, tableau qui défile
+   sous un en-tête fixe, colonnes triables comme la liste, marques dans la cellule du nom. */
+.archive-alerts { margin: 0 0 8px; padding: 6px 10px 6px 28px; background: var(--warn-bg); color: var(--warn-text); border-radius: 4px; }
+.archive-alerts li + li { margin-top: 2px; }
+#ar-summary.warn { color: var(--fail); }
+.archive-box { max-height: min(420px, 55vh); overflow: auto; border: 1px solid var(--row-line); border-radius: 4px; }
+#ar-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+#ar-table th { position: sticky; top: 0; background: var(--bg); padding: 0; font-weight: 600; text-align: left; }
+#ar-table th.name { width: 62%; }
+#ar-table th.num { width: 14%; }
+#ar-table th button {
+  width: 100%; border: none; border-radius: 0; background: transparent; padding: 2px 8px;
+  text-align: inherit; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#ar-table th.num button { text-align: right; }
+#ar-table th button:hover { background: var(--hover); }
+#ar-table th button[data-arrow]::after { content: " " attr(data-arrow); font-size: 10px; color: var(--muted); }
+#ar-table td { padding: 2px 8px; border-top: 1px solid var(--row-line); vertical-align: top; }
+#ar-table td.path { overflow-wrap: anywhere; }
+#ar-table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mark { display: inline-block; padding: 0 4px; border: 1px solid var(--control-border); border-radius: 3px; font-size: 11px; color: var(--muted); }
+.mark.warn { border-color: var(--fail); color: var(--fail); }
 /* Bibliothèque (SPEC §7.23, étape 8.3b) : plus large, filtres sur une ligne qui se replie,
    nom en bouton (choisit l'entrée), ligne choisie, volet des détails. */
 dialog.wide.library { width: min(860px, calc(100vw - 32px)); }

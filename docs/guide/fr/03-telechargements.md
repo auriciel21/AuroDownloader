@@ -23,7 +23,8 @@ Champs facultatifs :
   l'[interface distante](11-acces-distant.md), qui ne choisit pas de dossier.
 
 « Démarrer » lance aussitôt les téléchargements ; « Télécharger plus tard » les ajoute en
-pause.
+pause. **Voir le contenu de l'archive**, avec une seule adresse dans le champ, montre ce
+qu'elle contient avant de la télécharger (voir [Contenu d'une archive](#contenu-dune-archive)).
 
 Si l'adresse est refusée, la boîte reste ouverte et dit pourquoi, le curseur dans le champ en
 cause.
@@ -78,9 +79,11 @@ téléchargement.
   Écartée) et leur Débit moyen. « Ajouter un miroir », puis
   « Ajouter » : une autre adresse du même fichier, vérifiée avant de servir ; un
   téléchargement en cours repart aussitôt avec elle.
-- **Fichiers du torrent** : Télécharger (case), Fichier, Taille, Reçu ; décochez ce que vous
-  ne voulez pas, puis « Appliquer le choix ». La liste arrive avec les métadonnées du torrent,
-  une fois qu'il a démarré.
+- **Fichiers du torrent** : Télécharger (case), Fichier, Taille, Reçu, Contenu ; décochez ce
+  que vous ne voulez pas, puis « Appliquer le choix ». La liste arrive avec les métadonnées du
+  torrent, une fois qu'il a démarré. Le bouton « Contenu » d'une archive reçue en entier
+  montre ce qu'elle contient.
+- **Contenu de l'archive** (archive terminée) : « Afficher le contenu ».
 - **Débit maximal de ce téléchargement**, puis « Appliquer » : la limite globale s'applique
   aussi, la plus basse l'emporte. Pour un torrent, une nouvelle limite vaut à sa prochaine
   reprise.
@@ -90,6 +93,40 @@ téléchargement.
 - **En bas** : « Pause » (ou « Reprendre », « Relancer » après un échec, « Arrêter le
   partage » pour un torrent), « Annuler le téléchargement », et, une fois terminé, « Ouvrir »
   et « Afficher dans le dossier ».
+
+## Contenu d'une archive
+
+AuroDownloader montre ce que contient une archive sans rien extraire ni écrire :
+
+- **avant le téléchargement**, à partir de son adresse (bouton « Voir le contenu de
+  l'archive » d'« Ajouter ») : ZIP et 7z seulement, par quelques lectures de la fin du
+  fichier. Pour un RAR, un TAR, un fichier compressé, un serveur qui ne permet pas de lire un
+  morceau du fichier ou un répertoire trop grand, la boîte dit « Le contenu sera visible après
+  le téléchargement » ;
+- **après**, pour un fichier terminé en `.zip`, `.7z`, `.rar`, `.tar` (`.tar.gz`, `.tgz`,
+  `.tar.xz`, `.tar.bz2`, `.tar.zst`…), `.gz`, `.xz`, `.bz2`, `.zst`, `.jar`, `.apk`, `.cbz` ou
+  `.cbr` : « Contenu de l'archive… » du menu, « Afficher le contenu » des Propriétés, le
+  bouton « Contenu » de chaque fichier d'un torrent, « Voir le contenu » de la
+  [bibliothèque](07-organisation.md#bibliothèque).
+
+La boîte **Contenu de l'archive** donne le format, le nombre d'entrées, la taille une fois
+décompressée et celle de l'archive, puis les **alertes** :
+
+- programmes ou scripts (`.exe`, `.msi`, `.bat`, `.sh`…) : ne les ouvrez que si la source est
+  sûre ;
+- chemins qui sortiraient du dossier à l'extraction (`../`, chemin absolu, lettre de
+  lecteur) et liens ;
+- bombe de décompression possible (plus de 100 fois la taille de l'archive, un fichier plus
+  de 1 000 fois plus grand une fois décompressé) ou plus grande que la place libre du dossier ;
+- fichiers protégés par mot de passe, liste protégée par mot de passe (noms illisibles),
+  volume d'une archive en plusieurs volumes (liste de ce volume seulement), liste coupée
+  (10 000 entrées au plus).
+
+Puis le tableau Nom, Taille, Date : cliquez sur un titre de colonne pour trier (une seconde
+fois pour l'ordre inverse) ; **Filtrer par nom** garde les entrées dont le chemin contient le
+texte, sans tenir compte des majuscules ni des accents ; les marques « programme », « chemin
+dangereux », « lien » et « chiffré » suivent le nom. Les 500 premières lignes s'affichent,
+puis **Afficher plus**.
 
 ## FTP, FTPS et SFTP
 

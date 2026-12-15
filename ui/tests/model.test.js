@@ -1125,3 +1125,76 @@ test("notifications : paramètres de notify.set et erreur liée au champ (SPEC 7
   assert.equal(notifyError("adresse interdite", "ADDRESS_FORBIDDEN").field, "notify-url");
   assert.deepEqual(notifyError("10 destinations au plus"), { field: null, text: "10 destinations au plus" });
 });
+
+// Contenu d'une archive (phase 9, SPEC §7.25, étape 5b).
+test("contenu d'une archive : noms proposés, adresse d'« Ajouter », filtre, tri et pages de 500", async () => {
+  const {
+    isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure, ARCHIVE_PAGE, ARCHIVE_EXTENSIONS,
+  } = await import("../src/model.js");
+  const { EN } = await import("../src/i18n.js");
+  // Extensions décidées le 2026-12-15, sans casse, sur le dernier composant d'un chemin.
+  for (const name of ["a.zip", "B.7Z", "c.tar.gz", "d.tgz", "e.tar.zst", "f.part1.rar", "g.jar", "h.apk", "i.cbz", "j.cbr", "k.txz", "l.tbz2"]) {
+    assert.ok(isArchiveName(name), name);
+  }
+  for (const name of ["a.iso", "b.docx", "c.exe", ".zip", "zip", "", null, undefined, "dossier.zip/fichier.txt", "x.7z.001"]) {
+    assert.equal(isArchiveName(name), false, String(name));
+  }
+  assert.ok(isArchiveName("/home/moi/Téléchargements/a.ZIP"));
+  assert.ok(isArchiveName("C:\\Users\\moi\\a.rar"));
+  assert.equal(ARCHIVE_EXTENSIONS.length, 17);
+  // « Ajouter » : une seule adresse lisible par le moteur.
+  assert.equal(archiveAddress("  https://exemple.org/a.zip \n"), "https://exemple.org/a.zip");
+  assert.equal(archiveAddress("sftp://hote/a.7z"), "sftp://hote/a.7z");
+  assert.equal(archiveAddress("FTPS://hote/a.7z"), "FTPS://hote/a.7z");
+  assert.equal(archiveAddress("https://a.org/x.zip\nhttps://b.org/y.zip"), null);
+  assert.equal(archiveAddress("magnet:?xt=urn:btih:abc"), null);
+  assert.equal(archiveAddress("fichier.zip"), null);
+  assert.equal(archiveAddress(""), null);
+  assert.equal(archiveAddress("https://"), null);
+  // Un dossier finit par « / ».
+  assert.equal(archivePath({ path: "docs", dir: true }), "docs/");
+  assert.equal(archivePath({ path: "docs/", dir: true }), "docs/");
+  assert.equal(archivePath({ path: "a.txt", dir: false }), "a.txt");
+  const entries = [
+    { path: "Zèbre.txt", dir: false, size: 10, modified: 3000 },
+    { path: "docs", dir: true, size: null, modified: null },
+    { path: "docs/Été 2.pdf", dir: false, size: 500, modified: 1000 },
+    { path: "docs/été 10.pdf", dir: false, size: 50, modified: 2000 },
+    { path: "lien", dir: false, size: null, modified: 4000 },
+  ];
+  const paths = (r) => r.rows.map((e) => e.path);
+  // Sans tri : l'ordre de l'archive.
+  assert.deepEqual(paths(archiveRows(entries)), entries.map((e) => e.path));
+  // Filtre sans casse ni accents.
+  const ete = archiveRows(entries, { filter: "  ETE " });
+  assert.deepEqual(paths(ete), ["docs/Été 2.pdf", "docs/été 10.pdf"]);
+  assert.equal(ete.matched, 2);
+  // Nom : ordre naturel des nombres ; sens inverse.
+  assert.deepEqual(paths(archiveRows(entries, { column: "name" })), ["docs", "docs/Été 2.pdf", "docs/été 10.pdf", "lien", "Zèbre.txt"]);
+  assert.deepEqual(paths(archiveRows(entries, { column: "name", descending: true })), ["Zèbre.txt", "lien", "docs/été 10.pdf", "docs/Été 2.pdf", "docs"]);
+  // Taille et date : inconnues toujours en bas, dans les deux sens.
+  assert.deepEqual(paths(archiveRows(entries, { column: "size", descending: true })), ["docs/Été 2.pdf", "docs/été 10.pdf", "Zèbre.txt", "docs", "lien"]);
+  assert.deepEqual(paths(archiveRows(entries, { column: "size" })), ["Zèbre.txt", "docs/été 10.pdf", "docs/Été 2.pdf", "docs", "lien"]);
+  assert.deepEqual(paths(archiveRows(entries, { column: "date", descending: true })), ["lien", "Zèbre.txt", "docs/été 10.pdf", "docs/Été 2.pdf", "docs"]);
+  // L'entrée reçue n'est pas réordonnée.
+  assert.equal(entries[0].path, "Zèbre.txt");
+  // Par 500, après le filtre ; `matched` compte tout.
+  const many = Array.from({ length: 1234 }, (_, i) => ({ path: `f${i}.txt`, dir: false, size: i, modified: null }));
+  assert.equal(ARCHIVE_PAGE, 500);
+  const first = archiveRows(many);
+  assert.equal(first.rows.length, 500);
+  assert.equal(first.matched, 1234);
+  assert.equal(archiveRows(many, {}, 1500).rows.length, 1234);
+  // f12, f120 à f129, f1200 à f1233.
+  assert.equal(archiveRows(many, { filter: "f12" }).matched, 1 + 10 + 34);
+  // Refus montrés dans la boîte, traduits ; « après le téléchargement » n'est pas une erreur.
+  assert.equal(archiveFailure("ARCHIVE_AFTER_DOWNLOAD").info, true);
+  for (const code of ["ARCHIVE_UNSUPPORTED", "ARCHIVE_DAMAGED", "FILE_MISSING"]) {
+    assert.equal(archiveFailure(code).info, false, code);
+  }
+  for (const code of ["ARCHIVE_AFTER_DOWNLOAD", "ARCHIVE_UNSUPPORTED", "ARCHIVE_DAMAGED", "FILE_MISSING"]) {
+    assert.ok(archiveFailure(code).text in EN, code);
+  }
+  assert.equal(archiveFailure("SOURCE_UNREACHABLE"), null);
+  assert.equal(archiveFailure(undefined), null);
+});

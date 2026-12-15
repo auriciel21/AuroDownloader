@@ -22,7 +22,9 @@ Optional fields:
 - **Subfolder**: created in the folder above, for example `Music/Album`; handy from the
   [remote interface](11-remote-access.md), which does not choose a folder.
 
-"Start" starts the downloads at once; "Download later" adds them paused.
+"Start" starts the downloads at once; "Download later" adds them paused. **Show the archive
+contents**, with a single address in the field, shows what it holds before downloading it (see
+[Archive contents](#archive-contents)).
 
 If the address is refused, the box stays open and says why, with the cursor in the field
 concerned.
@@ -72,8 +74,10 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
 - **Sources**: the Main one and each Mirror, with their state (To be checked, Good, Slow, Set
   aside) and their Average speed. "Add a mirror", then "Add": another address of the same
   file, checked before use; a running download restarts with it at once.
-- **Torrent files**: Download (box), File, Size, Received; untick what you do not want, then
-  "Apply the choice". The list arrives with the torrent's metadata, once it has started.
+- **Torrent files**: Download (box), File, Size, Received, Content; untick what you do not
+  want, then "Apply the choice". The list arrives with the torrent's metadata, once it has
+  started. The "Content" button of an archive received in full shows what it holds.
+- **Archive contents** (finished archive): "Show the contents".
 - **Maximum speed of this download**, then "Apply": the global limit also applies, the lower
   one wins. For a torrent, a new limit applies when it next resumes.
 - **Expected checksum**, then "Save": SHA-256, SHA-1 or MD5; empty to check none. It can be
@@ -81,6 +85,37 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   received file again, without downloading it again.
 - **At the bottom**: "Pause" (or "Resume", "Retry" after a failure, "Stop seeding" for a
   torrent), "Cancel the download", and, once finished, "Open" and "Show in folder".
+
+## Archive contents
+
+AuroDownloader shows what an archive holds without extracting or writing anything:
+
+- **before the download**, from its address ("Show the archive contents" button of "Add"):
+  ZIP and 7z only, through a few reads of the end of the file. For a RAR, a TAR, a compressed
+  file, a server that does not allow reading part of the file or a directory too large, the
+  box says "The contents will be visible after the download";
+- **after**, for a finished file in `.zip`, `.7z`, `.rar`, `.tar` (`.tar.gz`, `.tgz`,
+  `.tar.xz`, `.tar.bz2`, `.tar.zst`…), `.gz`, `.xz`, `.bz2`, `.zst`, `.jar`, `.apk`, `.cbz` or
+  `.cbr`: "Archive contents…" in the menu, "Show the contents" in the Properties, the
+  "Content" button of each file of a torrent, "Show contents" in the
+  [library](07-organising.md#library).
+
+The **Archive contents** box gives the format, the number of entries, the unpacked size and
+the size of the archive, then the **warnings**:
+
+- programs or scripts (`.exe`, `.msi`, `.bat`, `.sh`…): only open them if the source is
+  trusted;
+- paths that would leave the folder on extraction (`../`, absolute path, drive letter) and
+  links;
+- possible decompression bomb (more than 100 times the size of the archive, a file more than
+  1,000 times larger once unpacked) or larger than the free space of the folder;
+- files protected by a password, list protected by a password (names unreadable), volume of a
+  multi-volume archive (list of this volume only), list cut (10,000 entries at most).
+
+Then the Name, Size, Date table: click a column title to sort (a second time for the reverse
+order); **Filter by name** keeps the entries whose path contains the text, ignoring case and
+accents; the "program", "dangerous path", "link" and "encrypted" marks follow the name. The
+first 500 rows are shown, then **Show more**.
 
 ## FTP, FTPS and SFTP
 

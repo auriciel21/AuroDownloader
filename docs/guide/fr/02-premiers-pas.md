@@ -41,8 +41,9 @@ puis une fois par jour ; « Ne pas rechercher » coupe cette recherche, « D'acc
 ## Ce que l'on peut faire d'un téléchargement
 
 Sélectionnez une ligne (plusieurs avec Ctrl ou Maj), puis la barre d'outils, ou un clic droit
-pour le menu : Ouvrir, Afficher dans le dossier, Retélécharger…, Déplacer/Renommer…,
-Actualiser l'adresse…, Reprendre, Arrêter, Limiter le débit…, Supprimer…, Propriétés.
+pour le menu : Ouvrir, Afficher dans le dossier, Contenu de l'archive…, Retélécharger…,
+Déplacer/Renommer…, Actualiser l'adresse…, Reprendre, Arrêter, Limiter le débit…, Supprimer…,
+Propriétés.
 
 - **Arrêter** met en pause ; **Reprendre** repart là où il s'était arrêté.
 - **Supprimer…** retire de la liste ; pour un téléchargement terminé, la case « Supprimer

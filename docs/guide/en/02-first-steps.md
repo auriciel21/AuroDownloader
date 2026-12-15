@@ -36,8 +36,8 @@ day; "Don't check" turns that off, "OK" keeps it.
 ## What you can do with a download
 
 Select a row (several with Ctrl or Shift), then use the toolbar, or right-click for the menu:
-Open, Show in folder, Download again…, Move/Rename…, Refresh address…, Resume, Stop, Limit
-speed…, Delete…, Properties.
+Open, Show in folder, Archive contents…, Download again…, Move/Rename…, Refresh address…,
+Resume, Stop, Limit speed…, Delete…, Properties.
 
 - **Stop** pauses; **Resume** carries on where it stopped.
 - **Delete…** removes it from the list; for a finished download, the "Also delete finished

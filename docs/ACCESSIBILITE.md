@@ -273,6 +273,19 @@ Colonnes :
   titré (« Prévenir pour ») ; une erreur du moteur est liée au champ qu'elle vise (nom,
   adresse, jeton), qui prend le focus. Contrôlée par axe et les tests de la page vivante ; pas
   encore essayée avec un lecteur d'écran réel.
+- **Contenu d'une archive (phase 9, étape 5b, 2026-12-15).** Boîte « Contenu de l'archive »,
+  ouverte par-dessus ce qui l'a appelée (« Ajouter », menu contextuel, Propriétés, fichiers
+  d'un torrent, Bibliothèque) ; décrite par le nom du fichier (`aria-describedby`). Le focus va
+  au champ « Filtrer par nom » ; la lecture puis le résumé (format, entrées, tailles, nombre
+  d'alertes) sont annoncés par une zone d'état créée d'avance dans la boîte ; un refus (« Le
+  contenu sera visible après le téléchargement », archive abîmée) y est écrit, et le focus va
+  à « Fermer ». Alertes en liste nommée ; tableau nommé dans une zone qui défile au clavier,
+  en-têtes de colonnes en boutons « Trier par … » avec `aria-sort` ; marques « programme »,
+  « chemin dangereux », « lien », « chiffré » écrites dans la cellule du nom ; nombre
+  d'entrées montrées dans une zone polie ; « Afficher plus » rend le focus au tableau quand
+  il disparaît. Entrée ne ferme pas la boîte depuis le filtre. À la fermeture, le focus
+  revient à ce qui l'a ouverte (la ligne, pour le menu contextuel). Contrôlée par axe et les
+  tests de la page vivante ; pas encore essayée avec un lecteur d'écran réel.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

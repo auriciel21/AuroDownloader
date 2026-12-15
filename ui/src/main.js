@@ -15,6 +15,7 @@ import {
   ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
+  ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -821,6 +822,7 @@ function openMenu(x, y) {
   const enable = {
     open: done && (one.kind === "site" || !isExecutable(one.fileName)),
     reveal: done,
+    archive: canListArchive(one),
     restart: chosen.some((task) => canRestart(task.state)),
     move: one && canRelocate(one),
     refresh: one && canRelocate(one),
@@ -876,10 +878,13 @@ function onMenuKey(event) {
 function runCommand(command) {
   const chosen = selectedTasks();
   const one = chosen.length === 1 ? chosen[0] : null;
-  closeMenu(!["properties", "limit", "remove", "restart", "move", "refresh"].includes(command));
+  closeMenu(!["properties", "limit", "remove", "restart", "move", "refresh", "archive"].includes(command));
   switch (command) {
     case "open": if (one) withFile(one.taskId, openTask); break;
     case "reveal": if (one) withFile(one.taskId, host.revealFile); break;
+    case "archive":
+      if (one) openArchive({ taskId: one.taskId }, taskName(one), rows.get(one.taskId));
+      break;
     case "resume": resume(chosen); break;
     case "pause": pause(chosen); break;
     case "limit": if (one) openDetails(one.taskId, { focusLimit: true }); break;
@@ -1307,6 +1312,7 @@ function renderDetails() {
   renderTorrentFiles(task);
   renderHostKey(task);
   renderDuplicate(task);
+  renderArchiveSection(task);
   renderSite(task);
 }
 
@@ -1480,7 +1486,19 @@ function renderTorrentFiles(task) {
       box.dataset.index = String(f.index);
       const check = document.createElement("td");
       check.append(box);
-      row.append(check, ...[0, 1, 2].map(() => document.createElement("td")));
+      // Contenu d'un fichier d'archive reçu en entier (SPEC 7.25, étape 5b).
+      const show = document.createElement("button");
+      show.type = "button";
+      show.dataset.needs = "read";
+      show.textContent = t("Contenu");
+      show.addEventListener("click", () => {
+        const file = (detailsFull?.files ?? []).find((f) => String(f.index) === show.dataset.index);
+        if (file) openArchive({ taskId: detailsTask, fileIndex: file.index }, file.path, show);
+      });
+      markNeeds(show);
+      const content = document.createElement("td");
+      content.append(show);
+      row.append(check, ...[0, 1, 2].map(() => document.createElement("td")), content);
       return row;
     }));
   }
@@ -1497,6 +1515,12 @@ function renderTorrentFiles(task) {
     const part = f.length > 0 ? Math.floor((100 * Math.min(f.doneBytes, f.length)) / f.length) : 100;
     row.cells[3].textContent = f.selected || f.doneBytes > 0 ? t("{0} %", part) : "";
     row.classList.toggle("skipped", !box.checked);
+    const show = row.cells[4].firstElementChild;
+    show.dataset.index = String(f.index);
+    show.hidden = !(["completed", "seeding"].includes(task.state) && f.selected && f.doneBytes >= f.length
+      && isArchiveName(f.path));
+    show.disabled = !connected;
+    show.setAttribute("aria-label", t("Contenu de {0}", f.path));
   });
 }
 
@@ -2465,6 +2489,7 @@ function openAdd() {
   renderAddPluginPages();
   renderPluginMatch();
   renderAddAlready();
+  syncAddArchive();
   const dialog = $("add-dialog");
   dialog.returnValue = "";
   dialog.showModal();
@@ -4190,6 +4215,9 @@ function renderHistoryDetails() {
   const present = entry.present === true;
   $("hd-open").disabled = !present || entry.kind === "site";
   $("hd-reveal").disabled = !present;
+  // Contenu d'une archive (SPEC 7.25) : nom d'archive, fichier pas marqué introuvable.
+  $("hd-archive").hidden = entry.kind === "site" || !isArchiveName(entry.finalPath ?? entry.displayName);
+  $("hd-archive").disabled = entry.present === false || !connected;
   $("hd-open-page").disabled = !sourcePage(entry);
   $("hd-copy").disabled = !entry.url;
   $("hd-redo").disabled = !redoParams(entry, "");
@@ -4406,6 +4434,191 @@ function renderStats(stats) {
   fill("st-months", stats.months, (m) => (m.month ? monthText(m.month) : t("Avant")), true);
   fill("st-types", stats.types, (g) => t(CATEGORY_LABELS[g.type] ?? "Autres"), false);
   fill("st-sites", stats.sites, (g) => g.host ?? (g.other ? t("Autres sites") : t("Sans site")), true);
+}
+
+// ---------- Contenu d'une archive (phase 9, SPEC §7.25, étape 5b) ----------
+
+/// Raison d'une bombe de décompression possible (`alerts.bomb`).
+const BOMB_LABELS = {
+  ratio: "Bombe de décompression possible : plus de 100 fois la taille de l'archive une fois décompressée.",
+  entryRatio: "Bombe de décompression possible : un fichier plus de 1 000 fois plus grand une fois décompressé.",
+  freeSpace: "Plus grande, une fois décompressée, que la place libre du dossier.",
+};
+
+/// Marques d'une entrée, dans la cellule de son nom.
+const MARK_LABELS = {
+  executable: "programme",
+  unsafePath: "chemin dangereux",
+  link: "lien",
+  encrypted: "chiffré",
+};
+
+/// Liste reçue, filtre, tri et lignes montrées de la boîte ouverte ; l'élément qui reprend
+/// le focus à sa fermeture.
+let archiveView = { entries: [], filter: "", column: null, descending: false, shown: ARCHIVE_PAGE, returnTo: null };
+let archiveSeq = 0;
+
+/// Le menu contextuel propose le contenu d'une tâche terminée au nom d'archive.
+function canListArchive(task) {
+  return !!task && ["completed", "seeding"].includes(task.state) && task.kind !== "site"
+    && isArchiveName(task.fileName);
+}
+
+/// Bouton de « Ajouter » : une seule adresse lisible avant le téléchargement.
+function syncAddArchive() {
+  $("add-archive").disabled = !connected || !archiveAddress($("urls").value);
+}
+
+/// Section « Contenu de l'archive » des Propriétés : tâche terminée au nom d'archive (un
+/// torrent : bouton par fichier, dans « Fichiers du torrent »).
+function renderArchiveSection(task) {
+  $("d-archive").hidden = task.kind === "torrent" || !canListArchive(task);
+  $("d-archive-show").disabled = !connected;
+}
+
+/// Ouvre la boîte par-dessus ce qui est ouvert et lit le contenu (`archive.list`) : d'une
+/// adresse (`url`), d'une tâche (`taskId`, `fileIndex`) ou d'une entrée de la bibliothèque.
+async function openArchive(params, label, returnTo = document.activeElement) {
+  const dialog = $("archive-dialog");
+  if (!connected || dialog.open) return;
+  const seq = ++archiveSeq;
+  archiveView = { entries: [], filter: "", column: null, descending: false, shown: ARCHIVE_PAGE, returnTo };
+  $("ar-name").textContent = label;
+  $("ar-filter").value = "";
+  $("ar-alerts").replaceChildren();
+  $("ar-alerts").hidden = true;
+  $("ar-body").hidden = false;
+  $("ar-table").tBodies[0].replaceChildren();
+  $("ar-count").textContent = "";
+  $("ar-more").hidden = true;
+  $("ar-summary").classList.remove("warn");
+  renderArchiveHead();
+  dialog.returnValue = "";
+  dialog.showModal();
+  $("ar-filter").focus();
+  speak($("ar-summary"), t("Lecture du contenu…"));
+  let listing;
+  try {
+    listing = await host.call("archive.list", params);
+  } catch (e) {
+    if (seq !== archiveSeq || !dialog.open) return;
+    const failure = archiveFailure(e?.code);
+    $("ar-body").hidden = true;
+    $("ar-summary").classList.toggle("warn", !failure?.info);
+    speak($("ar-summary"), failure ? t(failure.text) : refused(e));
+    $("ar-close").focus();
+    return;
+  }
+  if (seq !== archiveSeq || !dialog.open) return;
+  renderArchive(listing);
+}
+
+function closeArchive() {
+  archiveSeq++;
+  const back = archiveView.returnTo;
+  archiveView = { ...archiveView, entries: [], returnTo: null };
+  // Le menu contextuel est refermé : sa ligne reprend le focus.
+  if (back?.isConnected && !back.closest("[hidden], .lacks") && !back.disabled) back.focus();
+  else (cursor ? rows.get(cursor) : null)?.focus();
+}
+
+/// En-tête : format, nombre d'entrées, tailles ; puis les alertes, et le tableau.
+function renderArchive(listing) {
+  const parts = [
+    t("Archive {0}", ARCHIVE_FORMATS[listing.format] ?? listing.format),
+    listing.entryCount == null ? t("nombre d'entrées inconnu") : t("{0} entrée(s)", listing.entryCount),
+    listing.totalSize == null ? t("taille décompressée inconnue") : t("{0} décompressés", bytes(listing.totalSize, lang, t)),
+    t("archive de {0}", bytes(listing.archiveSize, lang, t)),
+  ];
+  const alerts = archiveAlerts(listing);
+  let summary = `${parts.join(", ")}.`;
+  if (alerts.length) summary = t("{0} {1} alerte(s) ci-dessous.", summary, alerts.length);
+  $("ar-alerts").replaceChildren(...alerts.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  $("ar-alerts").hidden = !alerts.length;
+  archiveView.entries = listing.entries ?? [];
+  $("ar-body").hidden = !archiveView.entries.length;
+  if ($("ar-body").hidden) $("ar-close").focus();
+  speak($("ar-summary"), summary);
+  renderArchiveRows();
+}
+
+/// Alertes de la liste, dans l'ordre de gravité.
+function archiveAlerts(listing) {
+  const a = listing.alerts ?? {};
+  const out = [];
+  if (listing.listEncrypted) out.push(t("Liste protégée par mot de passe : noms des fichiers illisibles."));
+  if (a.executables) out.push(t("{0} programme(s) ou script(s) : à n'ouvrir que si la source est sûre.", a.executables));
+  if (a.unsafePaths) out.push(t("{0} chemin(s) qui sortirai(en)t du dossier à l'extraction, ou lien(s).", a.unsafePaths));
+  if (a.bomb) out.push(t(BOMB_LABELS[a.bomb] ?? BOMB_LABELS.ratio));
+  if (a.encrypted) out.push(t("{0} fichier(s) protégé(s) par mot de passe.", a.encrypted));
+  if (listing.multiVolume) out.push(t("Volume d'une archive en plusieurs volumes : liste incomplète."));
+  const got = listing.entries?.length ?? 0;
+  if (listing.truncated) {
+    out.push(listing.entryCount != null && listing.entryCount > got
+      ? t("Liste coupée : {0} entrées reçues sur {1}.", got, listing.entryCount)
+      : t("Liste incomplète : {0} entrées lues.", got));
+  }
+  return out;
+}
+
+/// Flèche et `aria-sort` de la colonne triée ; ordre de l'archive tant qu'aucune ne l'est.
+function renderArchiveHead() {
+  for (const th of $("ar-table").tHead.rows[0].cells) {
+    const button = th.firstElementChild;
+    const label = button.textContent;
+    if (th.dataset.sort === archiveView.column) {
+      th.setAttribute("aria-sort", archiveView.descending ? "descending" : "ascending");
+      button.dataset.arrow = archiveView.descending ? "▼" : "▲";
+    } else {
+      th.removeAttribute("aria-sort");
+      delete button.dataset.arrow;
+    }
+    button.setAttribute("aria-label", t("Trier par {0}", label));
+  }
+}
+
+/// Lignes après le filtre et le tri, par 500 (« Afficher plus »).
+function renderArchiveRows() {
+  const view = archiveView;
+  const { rows: shown, matched } = archiveRows(view.entries, view, view.shown);
+  $("ar-table").tBodies[0].replaceChildren(...shown.map((entry) => {
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.className = "path";
+    name.append(archivePath(entry));
+    // Un lien compte parmi les chemins dangereux : la marque « lien » suffit.
+    const marks = {
+      executable: entry.executable,
+      unsafePath: entry.unsafePath && !entry.link,
+      link: entry.link,
+      encrypted: entry.encrypted,
+    };
+    for (const [key, on] of Object.entries(marks)) {
+      if (!on) continue;
+      const mark = document.createElement("span");
+      mark.className = key === "encrypted" ? "mark" : "mark warn";
+      mark.textContent = t(MARK_LABELS[key]);
+      name.append(" ", mark);
+    }
+    const size = document.createElement("td");
+    size.className = "num";
+    size.textContent = entry.dir || entry.size == null ? t("—") : bytes(entry.size, lang, t);
+    const date = document.createElement("td");
+    date.textContent = entry.modified ? dateText(entry.modified) : t("—");
+    row.append(name, size, date);
+    return row;
+  }));
+  const total = view.entries.length;
+  let count = view.filter.trim()
+    ? t("{0} entrée(s) sur {1} correspondent au filtre.", matched, total)
+    : t("{0} entrée(s).", total);
+  if (shown.length < matched) count = t("{0} {1} montrées.", count, shown.length);
+  $("ar-count").textContent = total ? count : "";
+  $("ar-more").hidden = shown.length >= matched;
 }
 
 async function exportHistory() {
@@ -6273,6 +6486,44 @@ function wire() {
   $("add-dialog").addEventListener("close", () => $("tb-add").focus());
   // Plugins des adresses saisies (étape 4c) : `plugin.match` seulement, sans requête aux sites.
   $("urls").addEventListener("input", schedulePluginMatch);
+  $("urls").addEventListener("input", syncAddArchive);
+  // Contenu d'une archive (SPEC 7.25, étape 5b) : avant le téléchargement, par-dessus « Ajouter ».
+  $("add-archive").addEventListener("click", () => {
+    const url = archiveAddress($("urls").value);
+    if (url) openArchive({ url }, url, $("add-archive"));
+  });
+  $("d-archive-show").addEventListener("click", () => {
+    const task = store.tasks.get(detailsTask);
+    if (task) openArchive({ taskId: task.taskId }, taskName(task), $("d-archive-show"));
+  });
+  $("hd-archive").addEventListener("click", () => {
+    const entry = chosenEntry();
+    if (entry) openArchive({ historyId: entry.historyId }, entry.finalPath ?? entry.displayName, $("hd-archive"));
+  });
+  $("ar-filter").addEventListener("input", () => {
+    archiveView.filter = $("ar-filter").value;
+    archiveView.shown = ARCHIVE_PAGE;
+    renderArchiveRows();
+  });
+  $("ar-filter").addEventListener("keydown", (event) => {
+    // Entrée fermerait la boîte (envoi implicite du formulaire).
+    if (event.key === "Enter") event.preventDefault();
+  });
+  for (const th of $("ar-table").tHead.rows[0].cells) {
+    th.firstElementChild.addEventListener("click", () => {
+      const column = th.dataset.sort;
+      archiveView.descending = archiveView.column === column ? !archiveView.descending : column !== "name";
+      archiveView.column = column;
+      renderArchiveHead();
+      renderArchiveRows();
+    });
+  }
+  $("ar-more").addEventListener("click", () => {
+    archiveView.shown += ARCHIVE_PAGE;
+    renderArchiveRows();
+    if ($("ar-more").hidden) $("ar-box").focus();
+  });
+  $("archive-dialog").addEventListener("close", closeArchive);
   $("urls").addEventListener("keydown", (event) => {
     // Entrée démarre ; Maj+Entrée passe à la ligne.
     if (event.key === "Enter" && !event.shiftKey) {

@@ -2109,3 +2109,218 @@ test("bibliothèque : doublons seulement, autres copies, mise à la corbeille co
     await closeAll();
   }
 });
+
+test("contenu d'une archive : menu, Propriétés, torrent, bibliothèque et « Ajouter » ; alertes, tri, filtre, par 500 (SPEC 7.25)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const asked = [];
+  const entry = (path, over = {}) => ({
+    path, dir: false, size: 1, packedSize: 1, modified: NOW, encrypted: false, link: false, executable: false,
+    unsafePath: false, ...over,
+  });
+  const entries = [
+    entry("docs", { dir: true, size: null, packedSize: null, modified: null }),
+    entry("outil.exe", { executable: true, size: 2048 }),
+    entry("../evil.txt", { unsafePath: true }),
+    entry("raccourci", { link: true, unsafePath: true, size: null }),
+    entry("secret.doc", { encrypted: true, size: 10 }),
+    ...Array.from({ length: 620 }, (_, i) => entry(`docs/f${String(i).padStart(3, "0")}.txt`, { size: i })),
+  ];
+  const listing = {
+    format: "zip", archiveSize: 4096, entryCount: entries.length, totalSize: 999_999, truncated: false, entries,
+    listEncrypted: false, multiVolume: false, alerts: { executables: 1, unsafePaths: 2, encrypted: 1, bomb: "ratio" },
+  };
+  let reply = () => listing;
+  ENGINE["archive.list"] = (params) => { asked.push(params); return reply(params); };
+  const original = { get: ENGINE["task.get"], list: ENGINE["history.list"] };
+  notify("task.added", { task: task("paquet", "completed", { fileName: "paquet.zip", displayName: "paquet.zip", doneBytes: 100 * MIB, finishedAt: NOW }) });
+  await settle();
+  const body = () => [...$("ar-table").tBodies[0].rows];
+  const dialog = $("archive-dialog");
+  try {
+    // Menu contextuel d'une tâche terminée au nom d'archive, choisie d'un clic.
+    row("paquet").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("paquet").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    const item = document.querySelector('#menu [data-command="archive"]');
+    assert.equal(item.textContent, "Contenu de l'archive…");
+    assert.equal(item.disabled, false);
+    item.click();
+    await settle();
+    assert.ok(dialog.open);
+    assert.deepEqual(asked.at(-1), { taskId: "paquet" });
+    assert.equal($("ar-name").textContent, "paquet.zip");
+    assert.match($("ar-summary").textContent, /^Archive ZIP, 625 entrée\(s\), .+ décompressés, archive de 4[,.]0 Kio\. 4 alerte\(s\) ci-dessous\.$/);
+    const alerts = [...$("ar-alerts").children].map((li) => li.textContent);
+    assert.deepEqual(alerts.map((a) => a.slice(0, 12)), ["1 programme(", "2 chemin(s) ", "Bombe de déc", "1 fichier(s)"]);
+    assert.equal(body().length, 500, "500 lignes d'abord");
+    assert.deepEqual(body().slice(0, 5).map((r) => r.cells[0].textContent), [
+      "docs/", "outil.exe programme", "../evil.txt chemin dangereux", "raccourci lien", "secret.doc chiffré",
+    ]);
+    assert.equal(body()[0].cells[1].textContent, "—", "un dossier n'a pas de taille");
+    assert.equal($("ar-count").textContent, "625 entrée(s). 500 montrées.");
+    assert.equal(document.activeElement?.id, "ar-filter");
+    assert.deepEqual(await audit(dialog), []);
+    // « Afficher plus » : tout, puis le focus va au tableau.
+    $("ar-more").focus();
+    $("ar-more").click();
+    await settle();
+    assert.equal(body().length, 625);
+    assert.equal($("ar-more").hidden, true);
+    assert.equal(document.activeElement?.id, "ar-box");
+    // Tri par taille : décroissant d'abord, inconnues en bas ; puis croissant.
+    const sizeHead = $("ar-table").tHead.rows[0].cells[1];
+    sizeHead.firstElementChild.click();
+    await settle();
+    assert.equal(sizeHead.getAttribute("aria-sort"), "descending");
+    assert.equal(body()[0].cells[0].textContent, "outil.exe programme");
+    assert.equal(body().at(-1).cells[0].textContent, "raccourci lien");
+    sizeHead.firstElementChild.click();
+    await settle();
+    assert.equal(sizeHead.getAttribute("aria-sort"), "ascending");
+    assert.equal($("ar-table").tHead.rows[0].cells[0].hasAttribute("aria-sort"), false);
+    // Filtre sans casse ; Entrée ne ferme pas la boîte.
+    $("ar-filter").value = "F01";
+    $("ar-filter").dispatchEvent(new window.Event("input"));
+    await settle();
+    assert.equal(body().length, 10);
+    assert.equal($("ar-count").textContent, "10 entrée(s) sur 625 correspondent au filtre.");
+    key($("ar-filter"), "Enter");
+    assert.ok(dialog.open);
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, row("paquet"), "focus rendu à la ligne");
+
+    // Propriétés : section et bouton ; focus rendu au bouton.
+    row("paquet").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-archive").hidden, false);
+    assert.deepEqual(await audit($("details")), []);
+    $("d-archive-show").focus();
+    $("d-archive-show").click();
+    await settle();
+    assert.ok(dialog.open && $("details").open);
+    assert.deepEqual(asked.at(-1), { taskId: "paquet" });
+    assert.equal($("ar-filter").value, "", "filtre remis à zéro");
+    assert.equal(body().length, 500);
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement?.id, "d-archive-show");
+    await closeAll();
+    // Une tâche finie qui n'est pas une archive : ni section, ni entrée du menu.
+    row("fini").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-archive").hidden, true);
+    await closeAll();
+    row("fini").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("fini").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    assert.equal(document.querySelector('#menu [data-command="archive"]').disabled, true);
+    await closeAll();
+
+    // Torrent : bouton « Contenu » sur chaque fichier d'archive reçu en entier.
+    const torrent = task("torrentarc", "seeding", { kind: "torrent", fileName: "Lot", displayName: "Lot", doneBytes: 100 * MIB });
+    ENGINE["task.get"] = (params) => params.taskId === "torrentarc"
+      ? { ...torrent, sources: [], files: [
+        { index: 0, path: "Lot/lisez-moi.txt", length: 10, doneBytes: 10, selected: true },
+        { index: 1, path: "Lot/sources.tar.xz", length: 50, doneBytes: 50, selected: true },
+        { index: 2, path: "Lot/extra.zip", length: 50, doneBytes: 0, selected: false },
+      ] }
+      : original.get(params);
+    notify("task.added", { task: torrent });
+    await settle();
+    row("torrentarc").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-archive").hidden, true, "un torrent : par fichier");
+    const shown = [...$("d-files").tBodies[0].rows].map((r) => !r.cells[4].firstElementChild.hidden);
+    assert.deepEqual(shown, [false, true, false]);
+    assert.deepEqual(await audit($("details")), []);
+    const button = $("d-files").tBodies[0].rows[1].cells[4].firstElementChild;
+    assert.equal(button.getAttribute("aria-label"), "Contenu de Lot/sources.tar.xz");
+    button.click();
+    await settle();
+    assert.deepEqual(asked.at(-1), { taskId: "torrentarc", fileIndex: 1 });
+    assert.equal($("ar-name").textContent, "Lot/sources.tar.xz");
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, button);
+    await closeAll();
+
+    // Refus montrés dans la boîte : lisible après le téléchargement (pas une erreur), abîmée.
+    reply = () => { throw { code: "ARCHIVE_AFTER_DOWNLOAD", message: "le contenu sera visible après le téléchargement" }; };
+    $("tb-add").click();
+    await settle();
+    const urls = $("urls");
+    const add = $("add-archive");
+    urls.value = "https://exemple.org/a.zip\nhttps://exemple.org/b.zip";
+    urls.dispatchEvent(new window.Event("input"));
+    assert.equal(add.disabled, true, "une seule adresse");
+    urls.value = "https://exemple.org/sources.tar.xz";
+    urls.dispatchEvent(new window.Event("input"));
+    assert.equal(add.disabled, false);
+    add.focus();
+    add.click();
+    await settle();
+    assert.deepEqual(asked.at(-1), { url: "https://exemple.org/sources.tar.xz" });
+    assert.ok(dialog.open && $("add-dialog").open);
+    assert.match($("ar-summary").textContent, /^Le contenu sera visible après le téléchargement/);
+    assert.equal($("ar-summary").classList.contains("warn"), false);
+    assert.equal($("ar-body").hidden, true);
+    assert.equal(document.activeElement?.id, "ar-close");
+    assert.deepEqual(await audit(dialog), []);
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, add);
+    reply = () => { throw { code: "ARCHIVE_DAMAGED", message: "archive abîmée : en-tête" }; };
+    add.click();
+    await settle();
+    assert.equal($("ar-summary").textContent, "Archive abîmée : sa structure est illisible.");
+    assert.equal($("ar-summary").classList.contains("warn"), true);
+    await closeAll();
+    urls.value = "";
+
+    // Bibliothèque : « Voir le contenu » d'une archive présente ; pas pour un autre fichier.
+    reply = () => ({ ...listing, format: "7z", entries: entries.slice(0, 3), entryCount: 3, alerts: { executables: 1, unsafePaths: 1, encrypted: 0, bomb: null } });
+    const items = [
+      libraryEntry({ displayName: "paquet.7z", finalPath: "/dl/paquet.7z" }),
+      libraryEntry({ historyId: "h2", displayName: "notice.pdf" }),
+      libraryEntry({ historyId: "h3", displayName: "vieux.zip", finalPath: "/dl/vieux.zip", present: false }),
+    ];
+    ENGINE["history.list"] = () => ({ items, nextCursor: null });
+    $("tb-history").click();
+    await settle();
+    const picks = () => [...document.querySelectorAll("#h-table button.pick")];
+    picks()[0].click();
+    await settle();
+    const show = $("hd-archive");
+    assert.equal(show.hidden, false);
+    assert.equal(show.disabled, false);
+    show.focus();
+    show.click();
+    await settle();
+    assert.deepEqual(asked.at(-1), { historyId: "h1" });
+    assert.match($("ar-summary").textContent, /^Archive 7z, 3 entrée\(s\)/);
+    assert.equal($("ar-more").hidden, true);
+    assert.equal($("ar-count").textContent, "3 entrée(s).");
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, show);
+    picks()[1].click();
+    await settle();
+    assert.equal($("hd-archive").hidden, true, "pas une archive");
+    picks()[2].click();
+    await settle();
+    assert.equal($("hd-archive").hidden, false);
+    assert.equal($("hd-archive").disabled, true, "introuvable");
+  } finally {
+    delete ENGINE["archive.list"];
+    ENGINE["task.get"] = original.get;
+    ENGINE["history.list"] = original.list;
+    await closeAll();
+    notify("task.removed", { taskIds: ["paquet", "torrentarc"] });
+    await settle();
+  }
+});

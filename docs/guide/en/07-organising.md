@@ -109,6 +109,8 @@ address, the page where the link was found, its location and its SHA-256 checksu
 - Clicking a name (or Enter) shows its **Details**: Address, Source page, Location, SHA-256,
   and the buttons:
   - **Open**, **Show in folder**;
+  - **Show contents** (archive): the list of its files, with its warnings (see [Archive
+    contents](03-downloads.md#archive-contents));
   - **Open the source page** in the browser;
   - **Copy the address**;
   - **Download again**: adds it to the list again, in its folder (a video, through its page);

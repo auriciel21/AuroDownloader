@@ -1695,3 +1695,79 @@ export function notifyError(message, code = null) {
   else if (/^(jeton|Gotify : jeton)/.test(text)) field = "notify-token";
   return { field, text };
 }
+
+// ---------- Contenu d'une archive (phase 9, SPEC §7.25, étape 5b) ----------
+
+/// Extensions pour lesquelles la page propose « Contenu de l'archive » (décision du
+/// 2026-12-15) ; le moteur juge ensuite le format à ses octets.
+export const ARCHIVE_EXTENSIONS = [
+  "zip", "7z", "rar", "tar", "tgz", "txz", "tbz2", "tbz", "tzst", "gz", "xz", "bz2", "zst",
+  "jar", "apk", "cbz", "cbr",
+];
+
+/// Lignes montrées d'un coup, puis à chaque « Afficher plus » (décision du 2026-12-15).
+export const ARCHIVE_PAGE = 500;
+
+/// Nom de format montré, pour `format` d'`archive.list`.
+export const ARCHIVE_FORMATS = {
+  zip: "ZIP", "7z": "7z", rar: "RAR", tar: "TAR", gzip: "gzip", xz: "xz", bzip2: "bzip2", zstd: "zstd",
+};
+
+/// Le nom (ou le chemin) porte une extension d'archive.
+export function isArchiveName(name) {
+  const base = String(name ?? "").split(/[/\\]/).pop();
+  const dot = base.lastIndexOf(".");
+  return dot > 0 && ARCHIVE_EXTENSIONS.includes(base.slice(dot + 1).toLowerCase());
+}
+
+/// Une seule adresse lisible par le moteur avant le téléchargement (HTTP(S), FTP(S), SFTP)
+/// dans le champ « Ajouter » : elle, sinon null.
+export function archiveAddress(text) {
+  const lines = String(text ?? "").split(/\s+/).filter(Boolean);
+  return lines.length === 1 && /^(https?|ftps?|sftp):\/\/\S/i.test(lines[0]) ? lines[0] : null;
+}
+
+/// Chemin montré d'une entrée : un dossier finit par `/`.
+export function archivePath(entry) {
+  const path = entry.path ?? "";
+  return entry.dir && !/[/\\]$/.test(path) ? `${path}/` : path;
+}
+
+/// Entrées filtrées (chemin, sans casse ni accents), triées (`name`, `size`, `date` ; null :
+/// ordre de l'archive), puis coupées à `shown`. `matched` : nombre après le filtre.
+export function archiveRows(entries, { filter = "", column = null, descending = false } = {}, shown = ARCHIVE_PAGE) {
+  const wanted = fold(filter.trim());
+  let rows = wanted ? entries.filter((e) => fold(archivePath(e)).includes(wanted)) : [...entries];
+  if (column) {
+    const byName = (a, b) => archivePath(a).localeCompare(archivePath(b), undefined, { numeric: true, sensitivity: "base" });
+    const key = column === "size" ? (e) => e.size : column === "date" ? (e) => e.modified : null;
+    const compare = key
+      // Inconnu (dossier, date absente) : toujours en bas, quel que soit le sens.
+      ? (a, b) => {
+        const x = key(a);
+        const y = key(b);
+        if (x == null || y == null) return x == null && y == null ? byName(a, b) : x == null ? 1 : -1;
+        return (descending ? y - x : x - y) || byName(a, b);
+      }
+      : (a, b) => (descending ? -byName(a, b) : byName(a, b));
+    rows.sort(compare);
+  }
+  return { rows: rows.slice(0, shown), matched: rows.length };
+}
+
+/// Refus d'`archive.list` montré comme un texte de la boîte (clé à traduire), ou null pour
+/// le message du moteur. `info` : ce n'est pas une erreur (lisible après le téléchargement).
+export function archiveFailure(code) {
+  switch (code) {
+    case "ARCHIVE_AFTER_DOWNLOAD":
+      return { info: true, text: "Le contenu sera visible après le téléchargement : ce format, ce serveur ou cette taille ne permet pas de le lire avant." };
+    case "ARCHIVE_UNSUPPORTED":
+      return { info: false, text: "Ce fichier n'est pas une archive reconnue (ZIP, 7z, RAR, TAR), ou sa forme n'est pas prise en charge." };
+    case "ARCHIVE_DAMAGED":
+      return { info: false, text: "Archive abîmée : sa structure est illisible." };
+    case "FILE_MISSING":
+      return { info: false, text: "Fichier introuvable sur le disque." };
+    default:
+      return null;
+  }
+}

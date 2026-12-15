@@ -160,6 +160,7 @@
   <div id="menu" class="popup-menu" role="menu" hidden tabindex="-1">
     <button type="button" role="menuitem" data-command="open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
     <button type="button" role="menuitem" data-command="reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
+    <button type="button" role="menuitem" data-command="archive" data-needs="read" data-i18n="Contenu de l'archive…">Contenu de l'archive…</button>
     <button type="button" role="menuitem" data-command="restart" data-needs="control" data-i18n="Retélécharger…">Retélécharger…</button>
     <button type="button" role="menuitem" data-command="move" data-needs="control" data-i18n="Déplacer/Renommer…">Déplacer/Renommer…</button>
     <button type="button" role="menuitem" data-command="refresh" data-needs="control" data-i18n="Actualiser l'adresse…">Actualiser l'adresse…</button>
@@ -180,6 +181,8 @@
         <span data-i18n="Adresses ou liens magnet, un par ligne">Adresses ou liens magnet, un par ligne</span>
         <textarea id="urls" rows="4" spellcheck="false" autocomplete="off"></textarea>
       </label>
+      <!-- Contenu d'une archive avant son téléchargement (SPEC 7.25) : une seule adresse. -->
+      <span class="row"><button type="button" id="add-archive" data-needs="add" disabled data-i18n="Voir le contenu de l'archive">Voir le contenu de l'archive</button></span>
       <div id="add-plugin-row" hidden>
         <p id="add-plugin-note" class="note flush" role="status"></p>
         <label class="check"><input type="checkbox" id="add-no-plugin" aria-describedby="add-plugin-note">
@@ -513,6 +516,7 @@
         <p class="row hd-actions">
           <button type="button" id="hd-open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
           <button type="button" id="hd-reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
+          <button type="button" id="hd-archive" data-needs="read" data-i18n="Voir le contenu">Voir le contenu</button>
           <button type="button" id="hd-open-page" data-needs="pages" data-i18n="Ouvrir la page source">Ouvrir la page source</button>
           <button type="button" id="hd-copy" data-i18n="Copier l'adresse">Copier l'adresse</button>
           <button type="button" id="hd-redo" data-needs="add" data-i18n="Retélécharger">Retélécharger</button>
@@ -588,6 +592,40 @@
       </div>
       <div class="buttons end">
         <button value="close" data-i18n="Fermer">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Contenu d'une archive (phase 9, SPEC §7.25, étape 5b) : ouverte par « Ajouter », le menu
+       contextuel, les Propriétés ou la Bibliothèque, par-dessus. Zones d'annonce présentes dès
+       le chargement (docs/ACCESSIBILITE.md). -->
+  <dialog id="archive-dialog" class="wide library" aria-labelledby="ar-title" aria-describedby="ar-name">
+    <form method="dialog">
+      <h2 id="ar-title" data-i18n="Contenu de l'archive">Contenu de l'archive</h2>
+      <p id="ar-name" class="path flush"></p>
+      <p id="ar-summary" role="status"></p>
+      <ul id="ar-alerts" class="archive-alerts" aria-label="Alertes" data-i18n-label="Alertes" hidden></ul>
+      <div id="ar-body">
+        <label class="field">
+          <span data-i18n="Filtrer par nom">Filtrer par nom</span>
+          <input id="ar-filter" type="search" spellcheck="false" autocomplete="off">
+        </label>
+        <div id="ar-box" class="archive-box" role="region" tabindex="0"
+          data-i18n-label="Entrées de l'archive" aria-label="Entrées de l'archive">
+          <table id="ar-table" aria-label="Entrées de l'archive" data-i18n-label="Entrées de l'archive">
+            <thead><tr>
+              <th scope="col" class="name" data-sort="name"><button type="button" data-i18n="Nom">Nom</button></th>
+              <th scope="col" class="num" data-sort="size"><button type="button" data-i18n="Taille">Taille</button></th>
+              <th scope="col" class="date" data-sort="date"><button type="button" data-i18n="Date">Date</button></th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p id="ar-count" class="note flush" aria-live="polite"></p>
+        <span class="row"><button type="button" id="ar-more" data-i18n="Afficher plus" hidden>Afficher plus</button></span>
+      </div>
+      <div class="buttons end">
+        <button value="close" id="ar-close" data-i18n="Fermer">Fermer</button>
       </div>
     </form>
   </dialog>
@@ -862,6 +900,12 @@
           <button type="button" id="d-duplicate-show" data-needs="read" data-i18n="Voir dans la bibliothèque">Voir dans la bibliothèque</button>
         </div>
       </section>
+      <!-- Contenu d'une archive terminée (SPEC 7.25, étape 5b). -->
+      <section id="d-archive" class="hostkey-section" aria-labelledby="d-archive-title" data-needs="read" hidden>
+        <h3 id="d-archive-title" data-i18n="Contenu de l'archive">Contenu de l'archive</h3>
+        <p class="note flush" data-i18n="La liste des fichiers qu'elle contient, sans rien extraire, avec les programmes, les chemins dangereux et les fichiers chiffrés signalés.">La liste des fichiers qu'elle contient, sans rien extraire, avec les programmes, les chemins dangereux et les fichiers chiffrés signalés.</p>
+        <div class="row"><button type="button" id="d-archive-show" data-i18n="Afficher le contenu">Afficher le contenu</button></div>
+      </section>
       <section id="d-hostkey" class="hostkey-section" aria-labelledby="d-hostkey-title" data-needs="admin" hidden>
         <h3 id="d-hostkey-title" data-i18n="Clé du serveur SSH">Clé du serveur SSH</h3>
         <p id="d-hostkey-text" class="note flush"></p>
@@ -913,6 +957,7 @@
               <th scope="col" data-i18n="Fichier">Fichier</th>
               <th scope="col" data-i18n="Taille">Taille</th>
               <th scope="col" data-i18n="Reçu">Reçu</th>
+              <th scope="col" data-i18n="Contenu">Contenu</th>
             </tr></thead>
             <tbody></tbody>
           </table>

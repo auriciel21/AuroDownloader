@@ -117,6 +117,8 @@ SHA-256.
 - Cliquer sur un nom (ou Entrée) montre ses **Détails** : Adresse, Page source, Emplacement,
   SHA-256, et les boutons :
   - **Ouvrir**, **Afficher dans le dossier** ;
+  - **Voir le contenu** (archive) : la liste de ses fichiers, avec ses alertes (voir [Contenu
+    d'une archive](03-telechargements.md#contenu-dune-archive)) ;
   - **Ouvrir la page source** dans le navigateur ;
   - **Copier l'adresse** ;
   - **Retélécharger** : l'ajoute de nouveau à la liste, dans son dossier (une vidéo, par sa

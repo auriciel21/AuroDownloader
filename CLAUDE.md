@@ -148,7 +148,11 @@ téléchargement.
   `Engine::list_archive` (2 lectures à la fois), `archive.list` (portée `add` avec `url`,
   `read` sinon ; `ARCHIVE_UNSUPPORTED`, `ARCHIVE_DAMAGED`, `ARCHIVE_AFTER_DOWNLOAD`),
   `Listing::to_json` ; CLI `auro archive` (fichier local lu sans moteur). Décompresseurs :
-  `lzma-rust2`, `ruzstd`, `bzip2` (licence `bzip2-1.0.6`, SPEC §8.3).
+  `lzma-rust2`, `ruzstd`, `bzip2` (licence `bzip2-1.0.6`, SPEC §8.3). Page (étape 9.5b) :
+  boîte `archive-dialog` (`openArchive`, `renderArchive`, `renderArchiveRows`, préfixe `ar-`),
+  accès `add-archive`, entrée `archive` du menu, section `d-archive`, colonne « Contenu » de
+  `d-files`, `hd-archive` ; aides pures de `model.js` (`isArchiveName`, `archiveAddress`,
+  `archiveRows`, `archiveFailure`, `ARCHIVE_PAGE`).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
