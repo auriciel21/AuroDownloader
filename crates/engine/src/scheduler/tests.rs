@@ -1389,7 +1389,10 @@ mod planning {
     async fn a_scheduled_queue_downloads_only_inside_its_window() {
         WINDOW_CLOCK.store(monday(12, 0), Ordering::SeqCst);
         let dir = tempfile::tempdir().unwrap();
-        let len = 8 << 20;
+        // Une connexion à 1,6 Mo/s : 12 Mio prennent 8 s, bien plus que l'attente du premier
+        // point de contrôle, même sous la charge de la CI (à 8 Mio et plusieurs connexions,
+        // la tâche a fini avant la fermeture sous Windows, CI de d3e161f, 2026-12-16).
+        let len = 12 << 20;
         let server = slow_site(len);
         let engine = Engine::start(planning_config(
             dir.path(),
@@ -1413,7 +1416,10 @@ mod planning {
 
         // Fermée : la tâche attend.
         let id = engine
-            .add(add(&server.url("/plage.bin"), dir.path()))
+            .add(AddTask {
+                max_connections: Some(1),
+                ..add(&server.url("/plage.bin"), dir.path())
+            })
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
