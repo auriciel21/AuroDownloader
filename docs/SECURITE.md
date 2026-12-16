@@ -527,7 +527,15 @@ n'est extrait ni écrit.
   le temps de la lecture ; tout autre en-tête est refusé.
   - Test : `archive_contents_are_listed_by_task_history_or_address` (portées).
 - **Fichiers.** Depuis une tâche ou la bibliothèque, seul le fichier que le moteur a
-  enregistré est lu ; aucun chemin n'est reçu du client.
+  enregistré est lu ; aucun chemin n'est reçu du client. Sous Android, une tâche copiée vers
+  un document (SPEC 7.5 bis) se lit par le document que le moteur a enregistré
+  (`DocumentHost::open_read`), sur le stockage de l'appareil seulement, comme la relecture
+  du SHA-256 ; l'adresse du document n'entre pas dans les journaux (étape 5c, 2026-12-16).
+- **Relais de l'extension** (étape 5c, 2026-12-16). Le message `archive` passe par la
+  session du relais, à la portée `add`, comme `probe` ; mêmes en-têtes de la page, gardés en
+  mémoire le temps de la lecture. La réponse est bornée : 2 000 entrées demandées au moteur,
+  puis coupée sous la limite de 1 Mio du navigateur (`fit_listing`), jamais refusée en
+  entier. Test : `the_relay_lists_an_archive_at_its_address`.
 
 Risque résiduel accepté :
 

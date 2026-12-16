@@ -24,6 +24,10 @@
 //! - `{"type": "video", "pageUrl": …, "format", "subtitles", "title", "requestId",
 //!   "headers"}` : ajoute la vidéo de la page (`task.add` avec `media`), avec ses en-têtes.
 //!   Réponse `{"ok": true, "taskId"}`.
+//! - `{"type": "archive", "url": …, "headers": {…}}` : contenu d'une archive à son adresse,
+//!   avant le téléchargement (`archive.list`, SPEC §7.25) : la réponse du moteur avec
+//!   `"ok": true`, [`ARCHIVE_ENTRIES`] entrées au plus, moins si de longs noms dépassaient
+//!   la limite du navigateur (`truncated` vrai) ; `headers` comme pour `probe`.
 //!
 //! Un refus répond `{"ok": false, "code": …, "message": …}` : `code` est celui du moteur
 //! (SPEC §6.7), ou `ENGINE_UNAVAILABLE`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `REPLY_TOO_LARGE`
@@ -50,6 +54,13 @@ const _: () = assert!(MAX_INCOMING >= (16 << 20) * 4 / 3 + 4096);
 
 /// Plus long message que le navigateur accepte de l'hôte (Chrome, Firefox).
 pub const MAX_OUTGOING: usize = 1 << 20;
+
+/// Entrées demandées au moteur pour le contenu d'une archive (SPEC §7.25, décision du
+/// 2026-12-16) : la page de l'extension montre le nombre total.
+pub const ARCHIVE_ENTRIES: u64 = 2_000;
+
+/// Place gardée dans une réponse pour `ok`, `id` et le reste de l'objet.
+const REPLY_MARGIN: usize = 4 << 10;
 
 /// Session du relais : la portée `add` seulement.
 const SESSION: Session = Session {
@@ -156,6 +167,7 @@ impl Relay {
             Some("add") => self.add(message).await,
             Some("probe") => self.probe(message).await,
             Some("video") => self.video(message).await,
+            Some("archive") => self.archive(message).await,
             Some(other) => refusal("UNKNOWN_TYPE", format!("type de message inconnu : {other}")),
             None => refusal("BAD_MESSAGE", "type manquant"),
         };
@@ -277,6 +289,52 @@ impl Relay {
         }
         self.added(params).await
     }
+
+    /// Contenu d'une archive à son adresse (SPEC §7.25), avec les en-têtes de la page.
+    async fn archive(&mut self, message: &Value) -> Value {
+        let Some(url) = message.get("url").and_then(Value::as_str) else {
+            return refusal("BAD_MESSAGE", "url manquante");
+        };
+        let mut params = json!({"url": url, "limit": ARCHIVE_ENTRIES});
+        if let Err(refused) = page_headers(message, &mut params) {
+            return refused;
+        }
+        match self.call("archive.list", params).await {
+            Ok(listing) => fit_listing(listing, MAX_OUTGOING - REPLY_MARGIN),
+            Err(e) => engine_refusal(e),
+        }
+    }
+}
+
+/// Réponse `{"ok": true, …}` du contenu d'une archive, en `budget` octets au plus une fois
+/// écrite : les entrées qui ne tiennent pas sont retirées à la fin, et `truncated` devient
+/// vrai. Le nombre total (`entryCount`) reste celui du moteur.
+pub fn fit_listing(listing: Value, budget: usize) -> Value {
+    let mut reply = listing;
+    reply["ok"] = json!(true);
+    let entries = match reply.get_mut("entries").and_then(Value::as_array_mut) {
+        Some(entries) => std::mem::take(entries),
+        None => return reply,
+    };
+    // Le reste de l'objet, avec `"entries":[]`.
+    let mut used = reply.to_string().len();
+    let mut kept = Vec::with_capacity(entries.len());
+    let mut cut = false;
+    for entry in entries {
+        // L'entrée et sa virgule.
+        let len = entry.to_string().len() + 1;
+        if used + len > budget {
+            cut = true;
+            break;
+        }
+        used += len;
+        kept.push(entry);
+    }
+    reply["entries"] = Value::Array(kept);
+    if cut {
+        reply["truncated"] = json!(true);
+    }
+    reply
 }
 
 /// En-têtes de la page d'une vidéo (`Referer`, `User-Agent`, `Cookie`), recopiés dans

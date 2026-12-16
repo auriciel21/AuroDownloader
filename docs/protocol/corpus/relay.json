@@ -11,6 +11,7 @@
     {"method": "task.add", "params": {"media": {"pageUrl": "${url:/video.html}", "format": "bv*+ba/b"}, "idempotencyKey": "extension-3"}, "expect": ["ok", "TOOLS_MISSING"]},
     {"method": "media.probe", "params": {"pageUrl": "${url:/flux/index.m3u8}", "headers": {"Referer": "https://exemple.org/lecon", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}, "expect": ["TOOLS_MISSING", "EXTRACTOR_FAILED"]},
     {"method": "task.add", "params": {"media": {"pageUrl": "${url:/flux/index.m3u8}", "format": "bv*+ba/b", "title": "Leçon"}, "headers": {"Referer": "https://exemple.org/lecon", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}, "idempotencyKey": "extension-4"}, "expect": ["ok", "TOOLS_MISSING"]},
+    {"method": "archive.list", "params": {"url": "${url:/a.bin}", "limit": 2000, "headers": {"Referer": "https://exemple.org/page", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}, "expect": ["ARCHIVE_UNSUPPORTED"]},
     {"method": "task.list", "params": {}, "expect": ["UNAUTHORIZED"]}
   ]
 }

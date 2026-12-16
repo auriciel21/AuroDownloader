@@ -3,13 +3,12 @@
 //! depuis un serveur local, et passées au fuzzing.
 
 use std::io::{Cursor as IoCursor, Write};
-use std::sync::{Arc, Mutex};
 
 use proptest::prelude::*;
 
 use super::*;
 use crate::net::Client;
-use crate::testing::{reply, serve};
+use crate::testing::serve_bytes;
 
 // --- Fabrication des archives ---------------------------------------------------------
 
@@ -878,55 +877,6 @@ fn dates_are_converted() {
 }
 
 // --- Avant le téléchargement -----------------------------------------------------------
-
-/// Plages demandées au serveur d'essai, bornes comprises.
-type Seen = Arc<Mutex<Vec<(u64, u64)>>>;
-
-/// Sert `bytes` avec ou sans plages ; note les plages demandées.
-fn serve_bytes(bytes: Vec<u8>, ranges: bool) -> (crate::testing::Server, Seen) {
-    let served = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&served);
-    let server = serve(move |r| {
-        let total = bytes.len() as u64;
-        let mut headers = vec![("ETag".to_owned(), "\"v1\"".to_owned())];
-        if ranges {
-            headers.push(("Accept-Ranges".into(), "bytes".into()));
-        }
-        headers.push(("Content-Type".into(), "application/octet-stream".into()));
-        let range = r
-            .header("range")
-            .and_then(|v| v.strip_prefix("bytes="))
-            .and_then(|v| v.split_once('-'))
-            .and_then(|(a, b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)))
-            .filter(|_| ranges);
-        let (status, body) = match range {
-            Some((first, last)) => {
-                let last = last.min(total - 1);
-                seen.lock().unwrap().push((first, last));
-                headers.push((
-                    "Content-Range".into(),
-                    format!("bytes {first}-{last}/{total}"),
-                ));
-                (
-                    "206 Partial Content",
-                    bytes[first as usize..=last as usize].to_vec(),
-                )
-            }
-            None => ("200 OK", bytes.clone()),
-        };
-        headers.push(("Content-Length".into(), body.len().to_string()));
-        let refs: Vec<(&str, &str)> = headers
-            .iter()
-            .map(|(n, v)| (n.as_str(), v.as_str()))
-            .collect();
-        if r.method == "HEAD" {
-            reply(status, &refs, b"")
-        } else {
-            reply(status, &refs, &body)
-        }
-    });
-    (server, served)
-}
 
 /// Gros ZIP : beaucoup de données, un petit répertoire à la fin.
 fn big_zip() -> Vec<u8> {

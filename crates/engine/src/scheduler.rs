@@ -83,6 +83,13 @@ pub enum ArchiveSource {
     /// Fichier d'une entrée de la bibliothèque.
     History(String),
 }
+
+/// Où se trouve le fichier d'une archive à lire : sur le disque, ou dans un document de
+/// l'hôte (SPEC §7.5 bis).
+enum ArchiveFile {
+    Path(PathBuf),
+    Document { uri: String, name: String },
+}
 /// Nouvel essai d'une remise en file refusée (audit P11).
 const REQUEUE_RETRY: Duration = Duration::from_secs(1);
 
@@ -1250,8 +1257,9 @@ pub struct Engine {
     crawls: Arc<AtomicUsize>,
     /// Lectures du contenu d'archives (SPEC §7.25) : [`ARCHIVE_READS`] à la fois.
     archive_reads: Arc<tokio::sync::Semaphore>,
-    /// L'hôte ouvre des documents (SPEC §7.5 bis) : capacité `documents`.
-    documents: bool,
+    /// Les documents de l'hôte (SPEC §7.5 bis) : capacité `documents`, et lecture du contenu
+    /// d'une archive copiée vers un document (SPEC §7.25).
+    documents: Option<crate::export::Documents>,
     /// Change quand les destinations des notifications changent (SPEC §7.24) : l'abonné
     /// les relit.
     notify_signal: Arc<watch::Sender<u64>>,
@@ -1329,7 +1337,7 @@ impl Engine {
                 .map(|k| (k.host, k.port, k.fingerprint)),
         );
         let config_proxy = config.client.proxy_shared();
-        let documents = config.transfer.documents.is_some();
+        let documents = config.transfer.documents.clone();
         let notify_timing = config.planning.notify.clone();
         let (notify_signal, notify_changes) = watch::channel(0u64);
         let (commands, inbox) = mpsc::channel(64);
@@ -1454,7 +1462,7 @@ impl Engine {
     /// L'hôte ouvre des documents : `destTree` de `task.add` est accepté (capacité
     /// `documents`, SPEC §7.5 bis).
     pub fn documents(&self) -> bool {
-        self.documents
+        self.documents.is_some()
     }
 
     /// Revient quand la boucle du moteur s'est arrêtée (`shutdown`, ou plus de poignée).
@@ -2223,14 +2231,14 @@ impl Engine {
             .acquire()
             .await
             .map_err(|_| EngineError::Stopped)?;
-        let path = match source {
+        let file = match source {
             ArchiveSource::Url {
                 url,
                 headers,
                 destination,
             } => return self.list_remote_archive(&url, &headers, destination).await,
             ArchiveSource::Task { id, file_index } => {
-                self.archive_path_of_task(&id, file_index).await?
+                self.archive_file_of_task(&id, file_index).await?
             }
             ArchiveSource::History(id) => {
                 let Some(entry) = self.history_entry(&id).await? else {
@@ -2243,30 +2251,75 @@ impl Engine {
                         "entrée de la bibliothèque sans fichier".into(),
                     ));
                 };
-                PathBuf::from(path)
+                // Une tâche copiée vers un document garde l'adresse du document.
+                if path.starts_with("content://") {
+                    ArchiveFile::Document {
+                        uri: path,
+                        name: entry.display_name,
+                    }
+                } else {
+                    ArchiveFile::Path(PathBuf::from(path))
+                }
             }
         };
-        if !path.is_file() {
-            return Err(EngineError::FileMissing(path));
+        match file {
+            ArchiveFile::Path(path) => {
+                if !path.is_file() {
+                    return Err(EngineError::FileMissing(path));
+                }
+                tokio::task::spawn_blocking(move || {
+                    let free = path
+                        .parent()
+                        .and_then(|dir| crate::io::free_space(dir).ok());
+                    crate::archive::list_file(&path, free)
+                })
+                .await
+                .map_err(|_| EngineError::Stopped)?
+                .map_err(EngineError::Archive)
+            }
+            ArchiveFile::Document { uri, name } => self.list_document_archive(uri, name).await,
         }
-        tokio::task::spawn_blocking(move || {
-            let free = path
-                .parent()
-                .and_then(|dir| crate::io::free_space(dir).ok());
-            crate::archive::list_file(&path, free)
+    }
+
+    /// Contenu d'une archive copiée vers un document (SPEC §7.25, décisions du 2026-12-16) :
+    /// lu par l'hôte, sans copie, sur le stockage de l'appareil seulement (un fournisseur en
+    /// ligne retéléchargerait tout le fichier). Document disparu : `FILE_MISSING`.
+    async fn list_document_archive(
+        &self,
+        uri: String,
+        name: String,
+    ) -> Result<crate::archive::Listing, EngineError> {
+        let missing = EngineError::FileMissing(PathBuf::from(&name));
+        let Some(documents) = self.documents.clone() else {
+            return Err(missing);
+        };
+        let opened = tokio::task::spawn_blocking(move || match documents.host.open_read(&uri) {
+            Ok(Some(file)) => Some(crate::archive::list_open_file(file, &name, None)),
+            Ok(None) => Some(Err(crate::archive::ArchiveError::Unsupported(
+                "document en ligne : contenu lisible seulement pour un fichier sur \
+                     l'appareil"
+                    .into(),
+            ))),
+            Err(e) => {
+                tracing::info!(erreur = %e.kind(), "document de l'archive illisible");
+                None
+            }
         })
         .await
-        .map_err(|_| EngineError::Stopped)?
-        .map_err(EngineError::Archive)
+        .map_err(|_| EngineError::Stopped)?;
+        match opened {
+            Some(listing) => listing.map_err(EngineError::Archive),
+            None => Err(missing),
+        }
     }
 
     /// Fichier d'une tâche terminée (ou en partage) : le sien, ou celui de rang
     /// `file_index` d'un torrent.
-    async fn archive_path_of_task(
+    async fn archive_file_of_task(
         &self,
         id: &str,
         file_index: Option<u32>,
-    ) -> Result<PathBuf, EngineError> {
+    ) -> Result<ArchiveFile, EngineError> {
         let details = self
             .details(
                 id,
@@ -2287,26 +2340,39 @@ impl Engine {
         let Some(name) = task.file_name.as_deref() else {
             return Err(EngineError::BadRequest("tâche sans fichier".into()));
         };
+        // Copiée vers un document (SPEC §7.5 bis) : le fichier d'attente n'est plus là.
+        if let Some(export) = &task.export
+            && export.state == crate::store::exports::ExportState::Done
+            && let Some(uri) = &export.document_uri
+        {
+            return Ok(ArchiveFile::Document {
+                uri: uri.clone(),
+                name: export
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| name.to_owned()),
+            });
+        }
         let top = Path::new(&task.dest_dir).join(name);
         let files = details.files.unwrap_or_default();
         match file_index {
             None if task.kind == TaskKind::Torrent && files.len() > 1 => Err(
                 EngineError::BadRequest("torrent à plusieurs fichiers : fileIndex attendu".into()),
             ),
-            None => Ok(top),
+            None => Ok(ArchiveFile::Path(top)),
             Some(index) => {
                 let file = files
                     .iter()
                     .find(|f| f.index == index)
                     .ok_or_else(|| EngineError::BadRequest(format!("fichier {index} inconnu")))?;
                 if files.len() == 1 {
-                    return Ok(top);
+                    return Ok(ArchiveFile::Path(top));
                 }
                 let mut path = top;
                 for part in file.path.split('/') {
                     path.push(part);
                 }
-                Ok(path)
+                Ok(ArchiveFile::Path(path))
             }
         }
     }

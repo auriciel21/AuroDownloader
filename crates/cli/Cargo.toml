@@ -39,6 +39,8 @@ tokio = { version = "1.53.3", features = ["io-std", "io-util", "macros", "rt", "
 auro-engine = { path = "../engine", features = ["testing"] }
 clap_mangen = "0.3.4"
 tempfile = "3.27.0"
+# Archives servies au relais (contenu des archives, SPEC §7.25) ; déjà tirée par le moteur.
+zip = { version = "9.8.2", default-features = false }
 
 # Temps processeur des outils comparés par le banc de performance.
 [target.'cfg(windows)'.dev-dependencies]

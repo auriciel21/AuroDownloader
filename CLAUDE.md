@@ -152,7 +152,11 @@ téléchargement.
   boîte `archive-dialog` (`openArchive`, `renderArchive`, `renderArchiveRows`, préfixe `ar-`),
   accès `add-archive`, entrée `archive` du menu, section `d-archive`, colonne « Contenu » de
   `d-files`, `hd-archive` ; aides pures de `model.js` (`isArchiveName`, `archiveAddress`,
-  `archiveRows`, `archiveFailure`, `ARCHIVE_PAGE`).
+  `archiveRows`, `archiveFailure`, `ARCHIVE_PAGE`). Extension et Android (étape 9.5c) : archive
+  copiée vers un document lue par `DocumentHost::open_read` et `archive::list_open_file`
+  (`Engine::list_document_archive`, `ArchiveFile` ; fournisseur en ligne :
+  `ARCHIVE_UNSUPPORTED`) ; message `archive` du relais (2 000 entrées, réponse coupée sous
+  1 Mio par `relay::fit_listing`) ; serveur d'octets des tests `testing::serve_bytes`.
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,

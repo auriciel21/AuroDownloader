@@ -13,10 +13,12 @@ use auro_engine::transfer::Options;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, duplex};
 
-/// Point d'accès propre à ce test.
+/// Point d'accès propre à ce test : sous Windows, le nom de son dossier temporaire distingue
+/// les tests du même processus, qui tournent en même temps.
 fn endpoint(dir: &std::path::Path) -> String {
     if cfg!(windows) {
-        format!(r"\\.\pipe\auro-relay-test-{}", std::process::id())
+        let tag = dir.file_name().unwrap_or_default().to_string_lossy();
+        format!(r"\\.\pipe\auro-relay-test-{}-{tag}", std::process::id())
     } else {
         dir.join("relay.sock").to_string_lossy().into_owned()
     }
@@ -359,4 +361,129 @@ async fn the_relay_adds_torrents_and_page_videos() {
     drop(browser);
     serving.await.unwrap().unwrap();
     auro_engine::testing::stop(&engine).await;
+}
+
+/// Contenu d'une archive avant le téléchargement (SPEC §7.25, étape 9.5c) : 2 000 entrées
+/// au plus, le nombre total gardé, les en-têtes de la page envoyés au serveur ; refus du
+/// moteur transmis.
+#[tokio::test]
+async fn the_relay_lists_an_archive_at_its_address() {
+    use std::io::Write as _;
+    let zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for i in 0..2_500 {
+            w.start_file(format!("dossier/fichier-{i:04}.txt"), options)
+                .unwrap();
+            w.write_all(b"x").unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    };
+    let (ranged, _) = auro_engine::testing::serve_bytes(zip.clone(), true);
+    let (plain, _) = auro_engine::testing::serve_bytes(zip, false);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options::default(),
+        disk_recheck: DISK_RECHECK,
+        planning: Planning::default(),
+    })
+    .unwrap();
+    let endpoint = endpoint(dir.path());
+    tokio::spawn({
+        let (engine, endpoint) = (engine.clone(), endpoint.clone());
+        async move { local::listen(engine, &endpoint).await }
+    });
+    for _ in 0..100 {
+        if local::connect(&endpoint).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (mut browser, relay_side) = duplex(1 << 16);
+    let (relay_in, relay_out) = tokio::io::split(relay_side);
+    let serving = tokio::spawn({
+        let endpoint = endpoint.clone();
+        async move { relay::serve(relay_in, relay_out, &endpoint).await }
+    });
+    let mut ask = async |message: Value| -> Value {
+        write_message(&mut browser, &message).await.unwrap();
+        read_message(&mut browser).await.unwrap().unwrap()
+    };
+
+    let listed = ask(json!({
+        "type": "archive",
+        "id": 3,
+        "url": ranged.url("/lot.zip"),
+        "headers": {"Referer": "https://exemple.org/page", "User-Agent": "Navigateur/1"},
+    }))
+    .await;
+    assert_eq!(listed["ok"], true, "{listed}");
+    assert_eq!(listed["id"], 3);
+    assert_eq!(listed["format"], "zip");
+    assert_eq!(listed["entryCount"], 2_500);
+    assert_eq!(listed["truncated"], true);
+    let entries = listed["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), relay::ARCHIVE_ENTRIES as usize);
+    assert_eq!(entries[0]["path"], "dossier/fichier-0000.txt");
+    assert!(
+        ranged
+            .requests()
+            .iter()
+            .all(|r| r.header("referer") == Some("https://exemple.org/page")),
+        "en-têtes de la page"
+    );
+
+    for (message, code) in [
+        (json!({"type": "archive"}), "BAD_MESSAGE"),
+        (
+            json!({"type": "archive", "url": ranged.url("/lot.zip"), "headers": "Cookie: a"}),
+            "BAD_MESSAGE",
+        ),
+        (
+            json!({"type": "archive", "url": plain.url("/lot.zip")}),
+            "ARCHIVE_AFTER_DOWNLOAD",
+        ),
+    ] {
+        let reply = ask(message.clone()).await;
+        assert_eq!(reply["ok"], false, "{message}");
+        assert_eq!(reply["code"], code, "{message} : {reply}");
+    }
+
+    drop(browser);
+    serving.await.unwrap().unwrap();
+    auro_engine::testing::stop(&engine).await;
+}
+
+/// Une réponse qui dépasserait la limite du navigateur perd ses dernières entrées, pas sa
+/// forme : le reste de l'objet est gardé, `truncated` devient vrai.
+#[test]
+fn a_long_listing_is_cut_to_fit_the_browser() {
+    let long = "n".repeat(1_000);
+    let entries: Vec<Value> = (0..100)
+        .map(|i| json!({"path": format!("{long}{i}"), "dir": false}))
+        .collect();
+    let listing = json!({
+        "format": "zip",
+        "entryCount": 100,
+        "entries": entries,
+        "truncated": false,
+        "alerts": {"executables": 0},
+    });
+    let whole = relay::fit_listing(listing.clone(), usize::MAX);
+    assert_eq!(whole["ok"], true);
+    assert_eq!(whole["truncated"], false);
+    assert_eq!(whole["entries"].as_array().unwrap().len(), 100);
+
+    let budget = 20_000;
+    let cut = relay::fit_listing(listing, budget);
+    assert!(cut.to_string().len() <= budget, "{}", cut.to_string().len());
+    let kept = cut["entries"].as_array().unwrap();
+    assert!((15..20).contains(&kept.len()), "{}", kept.len());
+    assert_eq!(kept[0]["path"], format!("{long}0"));
+    assert_eq!(cut["truncated"], true);
+    assert_eq!(cut["entryCount"], 100);
+    assert_eq!(cut["alerts"]["executables"], 0);
 }

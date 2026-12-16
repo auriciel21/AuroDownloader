@@ -505,3 +505,81 @@ async fn wait_for(mut done: impl FnMut() -> bool) {
     .await
     .expect("effacement du document jamais fait");
 }
+
+/// Contenu d'une archive copiée vers un document (SPEC §7.25, décisions du 2026-12-16) : lu
+/// par l'hôte, depuis la tâche et depuis la bibliothèque (qui garde l'adresse du document) ;
+/// un fournisseur en ligne n'est pas lu ; un document disparu donne `FILE_MISSING`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_contents_of_an_archive_are_read_from_its_document() {
+    use std::io::Write as _;
+
+    use crate::archive::{ArchiveError, Format};
+    use crate::scheduler::ArchiveSource;
+
+    let zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for name in ["lisez-moi.txt", "outil.exe"] {
+            w.start_file(name, options).unwrap();
+            w.write_all(b"contenu").unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    };
+    let len = zip.len().to_string();
+    let server = crate::testing::serve(move |r| {
+        let body: &[u8] = if r.method == "HEAD" { b"" } else { &zip };
+        crate::testing::reply(
+            "200 OK",
+            &[
+                ("Content-Type", "application/zip"),
+                ("Content-Length", len.as_str()),
+            ],
+            body,
+        )
+    });
+    let setup = Setup::new();
+    let engine = setup.engine();
+    let mut events = engine.subscribe();
+    let id = engine.add(add(&server, "/lot.zip")).await.unwrap();
+    let (states, _) = states_until(&mut events, &id, END).await;
+    assert_eq!(states.last(), Some(&TaskState::Completed));
+    assert!(setup.staged().is_empty(), "{:?}", setup.staged());
+
+    let task = ArchiveSource::Task {
+        id: id.clone(),
+        file_index: None,
+    };
+    let listed = engine.list_archive(task.clone()).await.unwrap();
+    assert_eq!(listed.format, Format::Zip);
+    let paths: Vec<&str> = listed.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(paths, ["lisez-moi.txt", "outil.exe"]);
+    assert_eq!(listed.alerts.executables, 1);
+
+    let history = engine.history(HistoryFilter::default()).await.unwrap();
+    let from_library = engine
+        .list_archive(ArchiveSource::History(history[0].id.clone()))
+        .await
+        .unwrap();
+    assert_eq!(from_library.entries.len(), 2);
+
+    // Fournisseur en ligne : pas de lecture, qui retéléchargerait tout le fichier.
+    setup.faults(|f| f.online = true);
+    let online = engine.list_archive(task.clone()).await;
+    assert!(
+        matches!(
+            online,
+            Err(EngineError::Archive(ArchiveError::Unsupported(_)))
+        ),
+        "{online:?}"
+    );
+    setup.faults(|f| f.online = false);
+
+    // Document effacé par l'utilisateur.
+    std::fs::remove_file(setup.music().join("lot.zip")).unwrap();
+    let missing = engine.list_archive(task).await;
+    assert!(
+        matches!(missing, Err(EngineError::FileMissing(_))),
+        "{missing:?}"
+    );
+    crate::testing::stop(&engine).await;
+}

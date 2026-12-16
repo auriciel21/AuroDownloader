@@ -359,6 +359,56 @@ pub fn reply(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Reply {
     }
 }
 
+/// Plages demandées au serveur d'essai, bornes comprises.
+pub type Seen = Arc<Mutex<Vec<(u64, u64)>>>;
+
+/// Sert `bytes` avec ou sans plages (`ETag` constant) ; note les plages demandées. Contenu
+/// des archives (SPEC §7.25) : tests du moteur et du relais.
+pub fn serve_bytes(bytes: Vec<u8>, ranges: bool) -> (Server, Seen) {
+    let served = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&served);
+    let server = serve(move |r| {
+        let total = bytes.len() as u64;
+        let mut headers = vec![("ETag".to_owned(), "\"v1\"".to_owned())];
+        if ranges {
+            headers.push(("Accept-Ranges".into(), "bytes".into()));
+        }
+        headers.push(("Content-Type".into(), "application/octet-stream".into()));
+        let range = r
+            .header("range")
+            .and_then(|v| v.strip_prefix("bytes="))
+            .and_then(|v| v.split_once('-'))
+            .and_then(|(a, b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)))
+            .filter(|_| ranges);
+        let (status, body) = match range {
+            Some((first, last)) => {
+                let last = last.min(total - 1);
+                seen.lock().unwrap().push((first, last));
+                headers.push((
+                    "Content-Range".into(),
+                    format!("bytes {first}-{last}/{total}"),
+                ));
+                (
+                    "206 Partial Content",
+                    bytes[first as usize..=last as usize].to_vec(),
+                )
+            }
+            None => ("200 OK", bytes.clone()),
+        };
+        headers.push(("Content-Length".into(), body.len().to_string()));
+        let refs: Vec<(&str, &str)> = headers
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        if r.method == "HEAD" {
+            reply(status, &refs, b"")
+        } else {
+            reply(status, &refs, &body)
+        }
+    });
+    (server, served)
+}
+
 /// Octet de rang `i` des fichiers de test.
 pub fn byte_at(i: u64) -> u8 {
     (i.wrapping_mul(31) ^ (i >> 9)) as u8

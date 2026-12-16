@@ -532,19 +532,28 @@ fn read_at<R: Read + Seek>(r: &mut R, at: u64, len: u64) -> Result<Vec<u8>, Arch
 /// Contenu d'un fichier sur le disque. `name` sert au nom d'un fichier compressé seul ;
 /// `free_space` à l'alerte de place libre. Bloquant : à lancer hors de la boucle.
 pub fn list_file(path: &Path, free_space: Option<u64>) -> Result<Listing, ArchiveError> {
-    let file = File::open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(ArchiveError::Unsupported("ce n'est pas un fichier".into()));
-    }
-    let len = file.metadata()?.len();
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    list_open_file(File::open(path)?, &name, free_space)
+}
+
+/// Contenu d'un fichier déjà ouvert : un fichier du disque, ou un document que l'hôte a
+/// ouvert (SPEC §7.25, destinations documents d'Android). Bloquant, comme [`list_file`].
+pub fn list_open_file(
+    file: File,
+    name: &str,
+    free_space: Option<u64>,
+) -> Result<Listing, ArchiveError> {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(ArchiveError::Unsupported("ce n'est pas un fichier".into()));
+    }
     list_seekable(
         BufReader::new(file),
-        len,
-        &name,
+        metadata.len(),
+        name,
         free_space,
         MAX_LOCAL_DIRECTORY,
     )
