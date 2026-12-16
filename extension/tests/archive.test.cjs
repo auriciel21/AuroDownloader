@@ -64,6 +64,16 @@ test("extensions, format et taille des pages identiques à ceux de l'application
   for (const text of ["Été", "ÉCOLE", "ﬁ", "Ångström", "İ", "日本"]) assert.equal(archive.fold(text), model.fold(text), text);
 });
 
+// Android (étape 5c) : même liste, écrite en Kotlin.
+test("extensions d'Android identiques à celles de l'application", async () => {
+  const model = await ui("model.js");
+  const kotlin = fs.readFileSync(
+    path.join(__dirname, "../../apps/android/app/src/main/java/org/aurodownloader/ui/Archive.kt"), "utf8");
+  const list = kotlin.match(/val ARCHIVE_EXTENSIONS = listOf\(([^)]*)\)/);
+  assert.ok(list, "ARCHIVE_EXTENSIONS introuvable dans Archive.kt");
+  assert.deepEqual([...list[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]), model.ARCHIVE_EXTENSIONS);
+});
+
 test("filtre et tri identiques à ceux de l'application", async () => {
   const model = await ui("model.js");
   const entries = [

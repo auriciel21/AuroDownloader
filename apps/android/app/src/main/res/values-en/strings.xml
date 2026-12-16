@@ -167,4 +167,37 @@
     <string name="error_TORRENT_FAILED">torrent error</string>
     <string name="error_ADDRESS_FORBIDDEN">address on the internal network refused</string>
     <string name="error_SECRET_UNAVAILABLE">system keychain unavailable</string>
+    <!-- Archive contents (phase 9, SPEC §7.25, step 5c). -->
+    <string name="archive_view">View contents</string>
+    <string name="archive_view_of">View the contents of %1$s</string>
+    <string name="archive_title">Archive contents</string>
+    <string name="archive_reading">Reading the contents…</string>
+    <string name="archive_format">%1$s archive</string>
+    <string name="archive_count">%1$d entries</string>
+    <string name="archive_count_unknown">unknown number of entries</string>
+    <string name="archive_size">%1$s unpacked</string>
+    <string name="archive_size_unknown">unknown unpacked size</string>
+    <string name="archive_of">archive of %1$s</string>
+    <string name="archive_alerts_below">%1$s %2$d warning(s) below.</string>
+    <string name="archive_alerts">Warnings</string>
+    <string name="archive_list_encrypted">List protected by a password: file names unreadable.</string>
+    <string name="archive_executables">%1$d program(s) or script(s): only open them if the source is trusted.</string>
+    <string name="archive_unsafe_paths">%1$d path(s) that would leave the folder on extraction, or link(s).</string>
+    <string name="archive_bomb_ratio">Possible decompression bomb: more than 100 times the size of the archive once unpacked.</string>
+    <string name="archive_bomb_entry">Possible decompression bomb: a file more than 1,000 times larger once unpacked.</string>
+    <string name="archive_bomb_space">Larger, once unpacked, than the free space of the folder.</string>
+    <string name="archive_encrypted">%1$d file(s) protected by a password.</string>
+    <string name="archive_multi_volume">Volume of a multi-volume archive: incomplete list.</string>
+    <string name="archive_cut">List cut: %1$d entries received out of %2$d.</string>
+    <string name="archive_incomplete">Incomplete list: %1$d entries read.</string>
+    <string name="archive_mark_executable">program</string>
+    <string name="archive_mark_unsafe_path">dangerous path</string>
+    <string name="archive_mark_link">link</string>
+    <string name="archive_mark_encrypted">encrypted</string>
+    <string name="archive_unknown">—</string>
+    <string name="archive_after_download">The contents will be visible after the download: this format, this server or this size does not allow reading them before.</string>
+    <string name="archive_unsupported">This file is not a recognized archive (ZIP, 7z, RAR, TAR), or its form is not supported.</string>
+    <string name="archive_damaged">Damaged archive: its structure is unreadable.</string>
+    <string name="archive_file_missing">File not found on the disk.</string>
+    <string name="archive_online">Online document: the contents can only be read for a file saved on the device.</string>
 </resources>

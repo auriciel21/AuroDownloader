@@ -300,6 +300,16 @@ Colonnes :
   dans les deux thèmes. Contrôlée par axe en français et en anglais (liste, tri et filtre,
   lisible après le téléchargement, relais absent) ; essai réel avec NVDA prévu (essai 42 de
   `docs/ESSAI-EXTENSION.md`).
+- **Android, contenu d'une archive (phase 9, étape 5c, 2026-12-16).** Boutons « Voir le
+  contenu » nommés par leur texte ; sous les fichiers d'un torrent, chacun porte le nom du
+  fichier (« Voir le contenu de sources.zip »). Écran « Contenu de l'archive » : flèche de
+  retour nommée (et geste du système), nom du fichier, zone annoncée (`liveRegion` polie)
+  présente d'avance pour la lecture puis le résumé ou le refus, titre « Alertes » marqué
+  comme titre, chaque entrée lue d'un seul tenant (chemin, marques, taille et date) dans une
+  liste paresseuse. Retour depuis la boîte d'ajout : la boîte revient avec son adresse.
+  Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.contenuDUneArchive`, avant
+  et après le téléchargement, noms vérifiés dans l'arbre réel d'Android) ; essai réel avec
+  TalkBack sur la tablette à faire.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

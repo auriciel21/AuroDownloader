@@ -65,14 +65,17 @@ class DocumentsTest {
     }
 
     /** Appel au moteur depuis le fil du test ; les réponses arrivent sur le fil principal. */
-    private fun call(method: String, params: JSONObject): JSONObject {
+    private fun call(method: String, params: JSONObject): JSONObject = reply(method, params).getOrThrow()
+
+    /** Réponse du moteur, refus compris. */
+    private fun reply(method: String, params: JSONObject): Result<JSONObject> {
         val done = CountDownLatch(1)
         var reply: Result<JSONObject>? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             app.engine.call(method, params) { reply = it; done.countDown() }
         }
         if (!done.await(30, TimeUnit.SECONDS)) fail("$method : pas de réponse du moteur")
-        return reply!!.getOrThrow()
+        return reply!!
     }
 
     /** Ajoute [url] vers l'arbre d'essai, comme un ajout de l'utilisateur ; rend la tâche. */
@@ -190,6 +193,31 @@ class DocumentsTest {
             call("task.resume", JSONObject().put("taskIds", JSONArray().put(id)))
             assertCopied(settle(id), body, name)
             assertEquals("pas de nouveau téléchargement", requests, server.requests)
+        }
+    }
+
+    /**
+     * Contenu d'une archive copiée vers un document (SPEC §7.25, étape 5c) : le moteur ne lit
+     * que les documents du stockage de l'appareil (`NativeEngine.openDocument`) ; le
+     * fournisseur d'essai, comme Drive ou Nextcloud, en est un autre : refus
+     * `ARCHIVE_UNSUPPORTED`, « document en ligne », sans rien retélécharger.
+     */
+    @Test
+    fun lArchiveDUnDocumentEnLigneNEstPasLue() {
+        val zip = essaiZip()
+        val name = "essai-archive-${System.currentTimeMillis()}.zip"
+        Server(Bytes(zip)).use { server ->
+            val id = add("http://127.0.0.1:${server.port}/$name", name)
+            val task = settle(id)
+            assertEquals("${task.optString("errorCode")} ${task.optString("errorDetail")}", "completed", task.optString("state"))
+            assertEquals("document copié", zip.size.toLong(), File(folder, name).length())
+            val requests = server.requests
+            val refused = reply("archive.list", JSONObject().put("taskId", id)).exceptionOrNull()
+            val error = refused as? org.aurodownloader.engine.EngineError
+            assertNotNull("Android ${Build.VERSION.SDK_INT} : lu alors que le fournisseur est en ligne", error)
+            assertEquals("ARCHIVE_UNSUPPORTED", error!!.code)
+            assertTrue(error.message ?: "", error.message?.contains("document en ligne") == true)
+            assertEquals("rien de retéléchargé", requests, server.requests)
         }
     }
 }

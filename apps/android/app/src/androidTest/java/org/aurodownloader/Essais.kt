@@ -9,8 +9,23 @@ import java.net.Socket
 
 // Outils communs des tests instrumentés : serveur HTTP local et contenu calculé.
 
+/** Ce que sert [Server] : [size] octets, écrits par morceaux. */
+internal interface Body {
+    val size: Long
+
+    /** Écrit les octets de `from` (compris) à `to` (exclu). */
+    fun writeTo(out: OutputStream, from: Long, to: Long)
+}
+
+/** Octets donnés tels quels (une archive fabriquée par le test). */
+internal class Bytes(private val bytes: ByteArray) : Body {
+    override val size get() = bytes.size.toLong()
+
+    override fun writeTo(out: OutputStream, from: Long, to: Long) = out.write(bytes, from.toInt(), (to - from).toInt())
+}
+
 /** Serveur HTTP/1.1 minimal : `HEAD`, `GET`, plages `bytes=a-b` ; une connexion par requête. */
-internal class Server(private val body: Content) : AutoCloseable {
+internal class Server(private val body: Body) : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val port get() = socket.localPort
 
@@ -75,7 +90,7 @@ internal class Server(private val body: Content) : AutoCloseable {
 }
 
 /** Contenu de [size] octets, chacun calculé depuis sa position et [seed]. */
-internal class Content(val size: Long, private val seed: Int) {
+internal class Content(override val size: Long, private val seed: Int) : Body {
     fun at(position: Long): Byte {
         var x = position * -0x61c8864680b583ebL + seed
         x = (x xor (x ushr 29)) * -0x4b47d5b1a5b5f9a7L
@@ -83,7 +98,7 @@ internal class Content(val size: Long, private val seed: Int) {
     }
 
     /** Écrit les octets de `from` (compris) à `to` (exclu), par morceaux de 64 Kio. */
-    fun writeTo(out: OutputStream, from: Long, to: Long) {
+    override fun writeTo(out: OutputStream, from: Long, to: Long) {
         val chunk = ByteArray(64 * 1024)
         var position = from
         while (position < to) {
@@ -108,4 +123,19 @@ internal class Content(val size: Long, private val seed: Int) {
             position += n
         }
     }
+}
+
+/** Archive ZIP d'essai : un texte, un programme (alerte « programme ») et un dossier. */
+internal fun essaiZip(): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(out).use { zip ->
+        zip.putNextEntry(java.util.zip.ZipEntry("doc/"))
+        zip.closeEntry()
+        for ((name, text) in listOf("doc/lisez-moi.txt" to "Bonjour", "outil.exe" to "MZ")) {
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(text.toByteArray())
+            zip.closeEntry()
+        }
+    }
+    return out.toByteArray()
 }

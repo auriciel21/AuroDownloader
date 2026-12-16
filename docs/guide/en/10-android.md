@@ -20,6 +20,23 @@ Tap a download for its details: status, size, speed, time left, checksum; Pause,
 Cancel the download, Remove from the list, Open; for a torrent, the choice of its files; for an
 unknown SFTP server, its key fingerprint and "Accept the key…".
 
+## Archive contents
+
+**View contents** shows the files of an archive (`.zip`, `.7z`, `.rar`, `.tar.gz`…) without
+extracting it, like the desktop version's [Archive contents](03-downloads.md#archive-contents)
+box: format, number of entries, sizes, warnings (programs, dangerous paths, decompression bomb,
+password-protected files), then each entry with its size, date and marks. The button is:
+
+- in the add dialog, for a single address typed, before downloading it (ZIP and 7z from a
+  server that allows reading in pieces; otherwise "The contents will be visible after the
+  download"); the back arrow brings the dialog back, with its address;
+- in the details of a finished download whose name has an archive extension;
+- under each archive file received from a torrent.
+
+The list shows 10,000 entries at most, without sorting or filter. A file saved in a folder
+chosen with the system picker is read if it is on the device (internal storage, SD card); on
+online storage (Drive, Nextcloud…), the screen says so and nothing is downloaded again.
+
 ## In the background
 
 A download goes on when the application is closed: a notification shows the progress, with

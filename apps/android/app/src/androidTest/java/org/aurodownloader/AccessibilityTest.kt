@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
@@ -17,10 +18,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -155,5 +159,50 @@ class AccessibilityTest {
         root().tryPerformAccessibilityChecks()
         assertButtonsNamed("détails")
         rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+    }
+
+    /** Attend l'écran « Contenu de l'archive » lu (résumé « Archive ZIP, … »), puis le contrôle. */
+    private fun assertArchiveRead(where: String) {
+        val format = text(R.string.archive_format).replace("%1\$s", "ZIP")
+        rule.waitUntil(30_000) {
+            rule.onAllNodes(hasText(format, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNode(hasText("outil.exe")).assertExists()
+        rule.onNode(hasText(text(R.string.archive_mark_executable))).assertExists()
+        root().tryPerformAccessibilityChecks()
+        assertButtonsNamed(where)
+    }
+
+    /** Contenu d'une archive (SPEC §7.25, étape 5c) : avant le téléchargement, depuis la boîte
+     * d'ajout, qui revient avec son adresse ; puis depuis les détails de la tâche terminée. */
+    @Test
+    fun contenuDUneArchive() {
+        val app = rule.activity.application as AuroApp
+        Server(Bytes(essaiZip())).use { server ->
+            val name = "essai-archive-${System.currentTimeMillis()}.zip"
+            val url = "http://127.0.0.1:${server.port}/$name"
+            rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
+            rule.onNode(hasSetTextAction()).performTextInput(url)
+            rule.onNode(hasText(text(R.string.archive_view)) and hasClickAction()).performClick()
+            assertArchiveRead("contenu d'une archive, avant le téléchargement")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            rule.onNode(isDialog()).assertExists()
+            rule.onNode(hasText(url)).assertExists()
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+
+            rule.runOnUiThread { app.add(url) }
+            val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+            rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(done).performClick()
+            rule.onNode(hasText(text(R.string.archive_view)) and hasClickAction()).performScrollTo().performClick()
+            assertArchiveRead("contenu d'une archive, après le téléchargement")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            rule.onNode(hasText(text(R.string.details))).assertExists()
+            rule.runOnUiThread {
+                app.downloads.list().filter { it.fileName == name }.forEach {
+                    app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
+                }
+            }
+        }
     }
 }

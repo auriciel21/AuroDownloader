@@ -254,6 +254,13 @@ class AuroApp : Application() {
         }
     }
 
+    /** Contenu d'une archive sans extraction (`archive.list`, SPEC §7.25, étape 5c) : à une
+     * adresse avant le téléchargement, ou depuis le fichier d'une tâche terminée (`taskId`,
+     * `fileIndex` d'un torrent) ; [done] reçoit la liste, ou le refus du moteur. */
+    fun listArchive(params: JSONObject, done: (Result<JSONObject>) -> Unit) {
+        engine.call("archive.list", params, done)
+    }
+
     /** Choisit les fichiers d'un torrent à télécharger (`task.setFiles`, rangs). */
     fun setFiles(taskId: String, selected: List<Int>, done: (Throwable?) -> Unit = {}) {
         val ranks = JSONArray()

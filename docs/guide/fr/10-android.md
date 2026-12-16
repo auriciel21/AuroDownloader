@@ -21,6 +21,26 @@ Pause, Reprendre, Relancer, Annuler le téléchargement, Retirer de la liste, Ou
 pour un torrent, le choix de ses fichiers ; pour un serveur SFTP inconnu, l'empreinte de sa
 clé et « Accepter la clé… ».
 
+## Contenu d'une archive
+
+**Voir le contenu** montre les fichiers d'une archive (`.zip`, `.7z`, `.rar`, `.tar.gz`…)
+sans l'extraire, comme la boîte [Contenu de
+l'archive](03-telechargements.md#contenu-dune-archive) de la version de bureau : format,
+nombre d'entrées, tailles, alertes (programmes, chemins dangereux, bombe de décompression,
+fichiers protégés par mot de passe), puis chaque entrée avec sa taille, sa date et ses
+marques. Le bouton est :
+
+- dans la boîte d'ajout, pour une seule adresse écrite, avant de la télécharger (ZIP et 7z
+  d'un serveur qui accepte la lecture par morceaux ; sinon « Le contenu sera visible après le
+  téléchargement ») ; la flèche de retour ramène la boîte, avec son adresse ;
+- dans les détails d'un téléchargement terminé dont le nom porte une extension d'archive ;
+- sous chaque fichier d'archive reçu d'un torrent.
+
+La liste montre 10 000 entrées au plus, sans tri ni filtre. Un fichier enregistré dans un
+dossier choisi par le sélecteur du système se lit s'il est sur l'appareil (mémoire interne,
+carte SD) ; sur un stockage en ligne (Drive, Nextcloud…), l'écran le dit et rien n'est
+retéléchargé.
+
 ## En arrière-plan
 
 Un téléchargement continue quand l'application est fermée : une notification montre

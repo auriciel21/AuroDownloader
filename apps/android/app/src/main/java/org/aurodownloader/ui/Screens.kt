@@ -132,6 +132,27 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
     }
     var screen by rememberSaveable { mutableStateOf("list") }
     var adding by rememberSaveable { mutableStateOf(false) }
+    // Adresse écrite dans la boîte d'ajout : gardée quand « Voir le contenu » la ferme, puis
+    // la boîte revient avec elle.
+    var addUrl by rememberSaveable { mutableStateOf("") }
+    // Contenu d'une archive (SPEC §7.25, étape 5c) : ce qui est lu (`ArchiveSource.save`) et
+    // où revenir (« add » : la boîte d'ajout ; sinon un écran).
+    var archive by rememberSaveable { mutableStateOf<String?>(null) }
+    var archiveBack by rememberSaveable { mutableStateOf("list") }
+    val showArchive: (ArchiveSource, String) -> Unit = { source, from ->
+        archive = source.save()
+        archiveBack = from
+        screen = "archive"
+    }
+    val closeArchive = {
+        archive = null
+        if (archiveBack == "add") {
+            screen = "list"
+            adding = true
+        } else {
+            screen = archiveBack
+        }
+    }
     // Dossier de ce téléchargement-là, choisi dans la boîte d'ajout (`null` : celui des
     // réglages) : un chemin, ou une destination document (adresse de l'arbre et nom lisible,
     // SPEC §7.5 bis) ; et la raison d'un dossier refusé, montrée dans la boîte.
@@ -155,15 +176,22 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             scope.launch { snackbar.showSnackbar(context.getString(R.string.refused, error.message ?: "")) }
         }
     }
-    BackHandler(enabled = screen != "list") { screen = "list" }
+    BackHandler(enabled = screen != "list") { if (screen == "archive") closeArchive() else screen = "list" }
 
     when {
         // Chaque écran montre les refus dans sa propre zone de messages (`snackbar`) : sans
         // elle, un refus dans les détails ou les réglages restait invisible (essai du
         // 2026-11-10).
         screen == "settings" -> SettingsScreen(app, snackbar, back = { screen = "list" }, report = report)
+        screen == "archive" && archive != null -> ArchiveScreen(app, ArchiveSource.load(archive!!), back = closeArchive)
         screen.startsWith("details:") -> DetailsScreen(
-            app, snackbar, screen.removePrefix("details:"), back = { screen = "list" }, open = open, report = report,
+            app,
+            snackbar,
+            screen.removePrefix("details:"),
+            back = { screen = "list" },
+            open = open,
+            report = report,
+            viewArchive = { showArchive(it, screen) },
         )
         else -> ListScreen(
             app,
@@ -175,6 +203,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
                 addTree = null
                 addLabel = null
                 addFolderError = ""
+                addUrl = ""
                 adding = true
             },
             report = report,
@@ -210,6 +239,8 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
     if (adding) {
         val folder = addDest?.label ?: app.folderLabel()
         AddDialog(
+            url = addUrl,
+            changeUrl = { addUrl = it },
             dismiss = { adding = false },
             confirm = { url ->
                 adding = false
@@ -218,6 +249,10 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             chooseTorrent = {
                 adding = false
                 pickTorrent.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+            },
+            viewArchive = { address ->
+                adding = false
+                showArchive(ArchiveSource.ofUrl(address), "add")
             },
             folder = folder,
             folderError = addFolderError,
@@ -382,6 +417,7 @@ private fun DetailsScreen(
     back: () -> Unit,
     open: (Task) -> Unit,
     report: (Throwable?) -> Unit,
+    viewArchive: (ArchiveSource) -> Unit,
 ) {
     val task = app.downloads.tasks[id]
     if (task == null) {
@@ -452,7 +488,7 @@ private fun DetailsScreen(
             if (task.state == "failed" && task.errorCode in setOf("HOST_KEY_UNKNOWN", "HOST_KEY_CHANGED")) {
                 HostKey(app, task, report)
             }
-            if (task.isTorrent) TorrentFiles(app, task, report)
+            if (task.isTorrent) TorrentFiles(app, task, report, viewArchive)
             Spacer(Modifier.height(8.dp))
             val wide = Modifier.fillMaxWidth()
             if (task.canPause) {
@@ -471,6 +507,14 @@ private fun DetailsScreen(
             val document = task.exportLabel != null && task.state == "completed"
             if (task.isFinished && (single || document)) {
                 Button(onClick = { open(task) }, modifier = wide) { Text(stringResource(R.string.open)) }
+            }
+            // Contenu d'une archive terminée (SPEC §7.25) : lu sur le disque, ou par le
+            // document d'une destination document.
+            if (task.isFinished && !task.isTorrent && isArchiveName(name) && (single || document)) {
+                OutlinedButton(
+                    onClick = { viewArchive(ArchiveSource.ofTask(task.id, name ?: task.name, document = task.exportLabel != null)) },
+                    modifier = wide,
+                ) { Text(stringResource(R.string.archive_view)) }
             }
             // Annuler abandonne le téléchargement : son `.part` part avec lui, comme sur le
             // bureau. Un torrent qui partage s'arrête par « Arrêter le partage ».
@@ -548,7 +592,7 @@ private fun HostKey(app: AuroApp, task: Task, report: (Throwable?) -> Unit) {
  * ni annulé (`task.setFiles`, au moins un fichier), comme sur le bureau.
  */
 @Composable
-private fun TorrentFiles(app: AuroApp, task: Task, report: (Throwable?) -> Unit) {
+private fun TorrentFiles(app: AuroApp, task: Task, report: (Throwable?) -> Unit, viewArchive: (ArchiveSource) -> Unit) {
     val context = LocalContext.current
     var files by remember(task.id) { mutableStateOf<List<TorrentFile>?>(null) }
     var chosen by remember(task.id) { mutableStateOf<Set<Int>>(emptySet()) }
@@ -591,6 +635,15 @@ private fun TorrentFiles(app: AuroApp, task: Task, report: (Throwable?) -> Unit)
             Checkbox(checked = on, onCheckedChange = null, enabled = editable)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.torrent_file_row, file.path, context.bytes(file.length)))
+        }
+        // Fichier d'archive reçu (torrent terminé ou en partage, fichier choisi) : son contenu.
+        if (task.isFinished && file.selected && isArchiveName(file.path)) {
+            val name = file.path.substringAfterLast('/')
+            val label = stringResource(R.string.archive_view_of, name)
+            TextButton(
+                onClick = { viewArchive(ArchiveSource.ofTask(task.id, name, document = false, fileIndex = file.index)) },
+                modifier = Modifier.padding(start = 32.dp).semantics { contentDescription = label },
+            ) { Text(stringResource(R.string.archive_view)) }
         }
     }
     if (editable && dirty) {
@@ -803,20 +856,23 @@ private fun Toggle(label: String, note: String, on: Boolean, change: (Boolean) -
 }
 
 /**
- * Boîte « Ajouter » : une adresse http(s), ftp(s) ou sftp, un lien magnet, ou un fichier
- * `.torrent` choisi ; [folder] : où il s'enregistrera, que [changeFolder] change pour ce
+ * Boîte « Ajouter » : une adresse http(s), ftp(s) ou sftp ([url], tenue par l'appelant), un
+ * lien magnet, ou un fichier `.torrent` choisi ; [viewArchive] : le contenu de l'archive à
+ * l'adresse écrite ; [folder] : où il s'enregistrera, que [changeFolder] change pour ce
  * téléchargement seul ; [folderError] : pourquoi le dossier choisi a été refusé.
  */
 @Composable
 private fun AddDialog(
+    url: String,
+    changeUrl: (String) -> Unit,
     dismiss: () -> Unit,
     confirm: (String) -> Unit,
     chooseTorrent: () -> Unit,
+    viewArchive: (String) -> Unit,
     folder: String,
     folderError: String,
     changeFolder: () -> Unit,
 ) {
-    var url by rememberSaveable { mutableStateOf("") }
     var wrong by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = dismiss,
@@ -826,7 +882,7 @@ private fun AddDialog(
                 OutlinedTextField(
                     value = url,
                     onValueChange = {
-                        url = it
+                        changeUrl(it)
                         wrong = false
                     },
                     label = { Text(stringResource(R.string.address)) },
@@ -841,6 +897,13 @@ private fun AddDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // Contenu de l'archive avant de la télécharger (une seule adresse, SPEC §7.25).
+                val address = archiveAddress(url)
+                OutlinedButton(
+                    onClick = { address?.let(viewArchive) },
+                    enabled = address != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.archive_view)) }
                 Spacer(Modifier.height(8.dp))
                 Fact(R.string.save_in, folder)
                 OutlinedButton(onClick = changeFolder, modifier = Modifier.fillMaxWidth()) {

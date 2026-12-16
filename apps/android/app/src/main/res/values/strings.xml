@@ -183,4 +183,37 @@
     <string name="error_TORRENT_FAILED">erreur du torrent</string>
     <string name="error_ADDRESS_FORBIDDEN">adresse du réseau interne refusée</string>
     <string name="error_SECRET_UNAVAILABLE">coffre du système indisponible</string>
+    <!-- Contenu d'une archive (phase 9, SPEC §7.25, étape 5c) ; textes de la page. -->
+    <string name="archive_view">Voir le contenu</string>
+    <string name="archive_view_of">Voir le contenu de %1$s</string>
+    <string name="archive_title">Contenu de l\'archive</string>
+    <string name="archive_reading">Lecture du contenu…</string>
+    <string name="archive_format">Archive %1$s</string>
+    <string name="archive_count">%1$d entrée(s)</string>
+    <string name="archive_count_unknown">nombre d\'entrées inconnu</string>
+    <string name="archive_size">%1$s décompressés</string>
+    <string name="archive_size_unknown">taille décompressée inconnue</string>
+    <string name="archive_of">archive de %1$s</string>
+    <string name="archive_alerts_below">%1$s %2$d alerte(s) ci-dessous.</string>
+    <string name="archive_alerts">Alertes</string>
+    <string name="archive_list_encrypted">Liste protégée par mot de passe : noms des fichiers illisibles.</string>
+    <string name="archive_executables">%1$d programme(s) ou script(s) : à n\'ouvrir que si la source est sûre.</string>
+    <string name="archive_unsafe_paths">%1$d chemin(s) qui sortirai(en)t du dossier à l\'extraction, ou lien(s).</string>
+    <string name="archive_bomb_ratio">Bombe de décompression possible : plus de 100 fois la taille de l\'archive une fois décompressée.</string>
+    <string name="archive_bomb_entry">Bombe de décompression possible : un fichier plus de 1 000 fois plus grand une fois décompressé.</string>
+    <string name="archive_bomb_space">Plus grande, une fois décompressée, que la place libre du dossier.</string>
+    <string name="archive_encrypted">%1$d fichier(s) protégé(s) par mot de passe.</string>
+    <string name="archive_multi_volume">Volume d\'une archive en plusieurs volumes : liste incomplète.</string>
+    <string name="archive_cut">Liste coupée : %1$d entrées reçues sur %2$d.</string>
+    <string name="archive_incomplete">Liste incomplète : %1$d entrées lues.</string>
+    <string name="archive_mark_executable">programme</string>
+    <string name="archive_mark_unsafe_path">chemin dangereux</string>
+    <string name="archive_mark_link">lien</string>
+    <string name="archive_mark_encrypted">chiffré</string>
+    <string name="archive_unknown">—</string>
+    <string name="archive_after_download">Le contenu sera visible après le téléchargement : ce format, ce serveur ou cette taille ne permet pas de le lire avant.</string>
+    <string name="archive_unsupported">Ce fichier n\'est pas une archive reconnue (ZIP, 7z, RAR, TAR), ou sa forme n\'est pas prise en charge.</string>
+    <string name="archive_damaged">Archive abîmée : sa structure est illisible.</string>
+    <string name="archive_file_missing">Fichier introuvable sur le disque.</string>
+    <string name="archive_online">Document en ligne : le contenu n\'est lisible que pour un fichier enregistré sur l\'appareil.</string>
 </resources>
