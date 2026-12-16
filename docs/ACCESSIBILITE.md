@@ -285,7 +285,9 @@ Colonnes :
   d'entrées montrées dans une zone polie ; « Afficher plus » rend le focus au tableau quand
   il disparaît. Entrée ne ferme pas la boîte depuis le filtre. À la fermeture, le focus
   revient à ce qui l'a ouverte (la ligne, pour le menu contextuel). Contrôlée par axe et les
-  tests de la page vivante ; pas encore essayée avec un lecteur d'écran réel.
+  tests de la page vivante. Essai réel avec NVDA le 2026-12-16 sur la variante d'essai,
+  conforme : boîte et nom du fichier à l'ouverture, puis le résumé ; « Trier par Taille » et
+  le sens du tri ; nombre d'entrées après la saisie du filtre ; retour sur la ligne par Échap.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.
