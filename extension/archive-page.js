@@ -148,7 +148,16 @@ function renderRows() {
     return row;
   }));
   const total = view.entries.length;
-  let count = view.filter.trim() ? t("archiveMatched", matched, total) : t("archiveTotal", total);
+  // Le sens du tri se dit dans cette ligne polie : NVDA ne relit pas l'`aria-sort` de l'en-tête
+  // quand le focus reste sur son bouton (essai réel du 2026-12-16).
+  const sorted = view.column
+    ? $("table").tHead.querySelector(`th[data-sort="${view.column}"] button`).textContent
+    : null;
+  const filtered = view.filter.trim();
+  const way = view.descending ? "Down" : "Up";
+  let count;
+  if (!sorted) count = filtered ? t("archiveMatched", matched, total) : t("archiveTotal", total);
+  else count = filtered ? t(`archiveMatched${way}`, matched, total, sorted) : t(`archiveTotal${way}`, total, sorted);
   if (shown.length < matched) count = t("archiveShown", count, shown.length);
   $("count").textContent = total ? count : "";
   $("more").hidden = shown.length >= matched;

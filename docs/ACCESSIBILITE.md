@@ -286,8 +286,12 @@ Colonnes :
   il disparaît. Entrée ne ferme pas la boîte depuis le filtre. À la fermeture, le focus
   revient à ce qui l'a ouverte (la ligne, pour le menu contextuel). Contrôlée par axe et les
   tests de la page vivante. Essai réel avec NVDA le 2026-12-16 sur la variante d'essai,
-  conforme : boîte et nom du fichier à l'ouverture, puis le résumé ; « Trier par Taille » et
-  le sens du tri ; nombre d'entrées après la saisie du filtre ; retour sur la ligne par Échap.
+  conforme : boîte et nom du fichier à l'ouverture, puis le résumé ; « Trier par Taille » ;
+  nombre d'entrées après la saisie du filtre ; retour sur la ligne par Échap. Le sens du tri,
+  cru annoncé ce jour-là, ne l'était pas (essai de l'extension, même jour) : NVDA ne relit pas
+  l'`aria-sort` de l'en-tête quand le focus reste sur son bouton. La ligne du compte, zone
+  polie, le dit depuis (« 315 entrée(s), triées par Taille, ordre décroissant. ») ; vérifié
+  avec NVDA, lu après une courte attente (une zone polie attend la fin de la parole en cours).
 - **Extension, contenu d'une archive (phase 9, étape 5c, 2026-12-16).** Page `archive.html`
   dans un nouvel onglet, titré du nom du fichier puis « Contenu de l'archive », langue de
   l'interface sur `html` ; mêmes éléments que la boîte de la page (zone d'état du résumé,
@@ -298,8 +302,11 @@ Colonnes :
   dans une seconde zone d'état. Navigation privée sous Chrome et Edge : boîte d'alerte du
   navigateur, lue par les lecteurs d'écran. Couleur des alertes `--warn` à 4,5:1 au moins
   dans les deux thèmes. Contrôlée par axe en français et en anglais (liste, tri et filtre,
-  lisible après le téléchargement, relais absent) ; essai réel avec NVDA prévu (essai 42 de
-  `docs/ESSAI-EXTENSION.md`).
+  lisible après le téléchargement, relais absent) ; essai réel avec NVDA le 2026-12-16 sous
+  Edge (essai 42 de `docs/ESSAI-EXTENSION.md`), conforme après la même correction que la boîte
+  de l'application : titre de l'onglet puis résumé, « Trier par Taille », sens du tri dit par
+  la ligne du compte, nombre d'entrées après la saisie du filtre ; boîte d'alerte de la
+  navigation privée lue.
 - **Android, contenu d'une archive (phase 9, étape 5c, 2026-12-16).** Boutons « Voir le
   contenu » nommés par leur texte ; sous les fichiers d'un torrent, chacun porte le nom du
   fichier (« Voir le contenu de sources.zip »). Écran « Contenu de l'archive » : flèche de

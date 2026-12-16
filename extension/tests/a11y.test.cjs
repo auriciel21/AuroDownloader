@@ -217,7 +217,9 @@ for (const lang of ["fr", "en"]) {
     filter.value = "ete";
     filter.dispatchEvent(new window.Event("input"));
     assert.equal(doc.querySelectorAll("#table tbody tr").length, 1);
-    assert.equal(doc.getElementById("count").textContent, m.archiveMatched.message.replace("$1", "1").replace("$2", "604"));
+    // Sens du tri dit par la ligne polie (NVDA ne relit pas l'en-tête sous le focus).
+    assert.equal(doc.getElementById("count").textContent,
+      m.archiveMatchedDown.message.replace("$1", "1").replace("$2", "604").replace("$3", m.archiveSizeColumn.message));
     assert.equal(doc.getElementById("more").hidden, true);
     assert.deepEqual(await audit(window), []);
   });

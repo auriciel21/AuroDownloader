@@ -247,3 +247,24 @@ source de GNU hello de Debian (`https://deb.debian.org/debian/pool/main/h/hello/
 
 Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée ni
 de capture d'un onglet privé).
+
+### Résultat (2026-12-16)
+
+Essais 34 à 42 faits par l'utilisateur sous Edge, sur la variante d'essai (moteur, relais, base
+et application d'essai ; Edge lancé avec `AURO_ENDPOINT`), conformes :
+
+- 34 à 38 : entrée du menu sur les seules archives, liste coupée (3 149 entrées, 1 404
+  programmes ou scripts), tri, filtre, « Afficher plus » jusqu'à 2 000 lignes, 7z, `.tar.gz`
+  « visible après le téléchargement » ;
+- 39 : ajout, puis « Déjà dans la bibliothèque » et l'entrée de la fenêtre de l'icône ; le
+  `.tar.gz` téléchargé se lit ensuite en entier dans l'application (315 entrées) ;
+- 40 : boîte d'alerte dans l'onglet InPrivate, aucun onglet ouvert ; le « ! » de l'icône ne
+  reste que 4 secondes, comme pour les autres erreurs ;
+- 41 : `ENGINE_UNAVAILABLE` et « Réessayer », puis la liste une fois le moteur relancé ;
+- 42 : NVDA n'annonçait pas le sens du tri, ni ici ni dans la boîte de l'application
+  (`aria-sort` de l'en-tête non relu quand le focus reste sur le bouton). Corrigé le même jour
+  (décision de l'utilisateur) : la ligne du compte le dit (« … triées par Taille, ordre
+  décroissant. ») ; vérifié avec NVDA dans l'extension et dans l'application, lu après une
+  courte attente.
+
+Reste : l'essai 40 sous Firefox (page ouverte dans la fenêtre privée).

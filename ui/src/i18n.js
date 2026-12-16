@@ -1153,6 +1153,12 @@ export const EN = {
   "chiffré": "encrypted",
   "{0} entrée(s) sur {1} correspondent au filtre.": "{0} of {1} entries match the filter.",
   "{0} entrée(s).": "{0} entries.",
+  "{0} entrée(s), triées par {1}, ordre croissant.": "{0} entries, sorted by {1}, ascending.",
+  "{0} entrée(s), triées par {1}, ordre décroissant.": "{0} entries, sorted by {1}, descending.",
+  "{0} entrée(s) sur {1} correspondent au filtre, triées par {2}, ordre croissant.":
+    "{0} of {1} entries match the filter, sorted by {2}, ascending.",
+  "{0} entrée(s) sur {1} correspondent au filtre, triées par {2}, ordre décroissant.":
+    "{0} of {1} entries match the filter, sorted by {2}, descending.",
   "{0} {1} montrées.": "{0} {1} shown.",
   "Le contenu sera visible après le téléchargement : ce format, ce serveur ou cette taille ne permet pas de le lire avant.":
     "The contents will be visible after the download: this format, this server or this size does not allow reading them before.",

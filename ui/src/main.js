@@ -4613,9 +4613,26 @@ function renderArchiveRows() {
     return row;
   }));
   const total = view.entries.length;
-  let count = view.filter.trim()
-    ? t("{0} entrée(s) sur {1} correspondent au filtre.", matched, total)
-    : t("{0} entrée(s).", total);
+  // Le sens du tri se dit dans cette ligne polie : NVDA ne relit pas l'`aria-sort` de l'en-tête
+  // quand le focus reste sur son bouton (essai réel du 2026-12-16).
+  const sorted = view.column
+    ? $("ar-table").tHead.querySelector(`th[data-sort="${view.column}"] button`).textContent
+    : null;
+  const filtered = view.filter.trim();
+  let count;
+  if (!sorted) {
+    count = filtered
+      ? t("{0} entrée(s) sur {1} correspondent au filtre.", matched, total)
+      : t("{0} entrée(s).", total);
+  } else if (view.descending) {
+    count = filtered
+      ? t("{0} entrée(s) sur {1} correspondent au filtre, triées par {2}, ordre décroissant.", matched, total, sorted)
+      : t("{0} entrée(s), triées par {1}, ordre décroissant.", total, sorted);
+  } else {
+    count = filtered
+      ? t("{0} entrée(s) sur {1} correspondent au filtre, triées par {2}, ordre croissant.", matched, total, sorted)
+      : t("{0} entrée(s), triées par {1}, ordre croissant.", total, sorted);
+  }
   if (shown.length < matched) count = t("{0} {1} montrées.", count, shown.length);
   $("ar-count").textContent = total ? count : "";
   $("ar-more").hidden = shown.length >= matched;

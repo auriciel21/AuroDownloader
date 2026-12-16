@@ -2175,6 +2175,8 @@ test("contenu d'une archive : menu, Propriétés, torrent, bibliothèque et « A
     sizeHead.firstElementChild.click();
     await settle();
     assert.equal(sizeHead.getAttribute("aria-sort"), "descending");
+    // Sens du tri dit par la ligne polie (NVDA ne relit pas l'en-tête sous le focus).
+    assert.equal($("ar-count").textContent, "625 entrée(s), triées par Taille, ordre décroissant.");
     assert.equal(body()[0].cells[0].textContent, "outil.exe programme");
     assert.equal(body().at(-1).cells[0].textContent, "raccourci lien");
     sizeHead.firstElementChild.click();
@@ -2186,7 +2188,8 @@ test("contenu d'une archive : menu, Propriétés, torrent, bibliothèque et « A
     $("ar-filter").dispatchEvent(new window.Event("input"));
     await settle();
     assert.equal(body().length, 10);
-    assert.equal($("ar-count").textContent, "10 entrée(s) sur 625 correspondent au filtre.");
+    assert.equal($("ar-count").textContent,
+      "10 entrée(s) sur 625 correspondent au filtre, triées par Taille, ordre croissant.");
     key($("ar-filter"), "Enter");
     assert.ok(dialog.open);
     dialog.close();
