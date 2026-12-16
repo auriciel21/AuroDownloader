@@ -48,23 +48,27 @@ pub enum NotifyEvent {
     QueueDone,
     /// Pause faute de place (SPEC §7.6 bis).
     DiskFull,
+    /// Fichier jugé suspect par l'antivirus (SPEC §7.26).
+    Suspect,
 }
 
 impl NotifyEvent {
-    pub const ALL: [NotifyEvent; 5] = [
+    pub const ALL: [NotifyEvent; 6] = [
         NotifyEvent::Completed,
         NotifyEvent::Failed,
         NotifyEvent::NewItems,
         NotifyEvent::QueueDone,
         NotifyEvent::DiskFull,
+        NotifyEvent::Suspect,
     ];
 
     /// Ceux d'une nouvelle destination, sans choix (décision de l'utilisateur du
-    /// 2026-12-15).
-    pub const DEFAULT: [NotifyEvent; 3] = [
+    /// 2026-12-15 ; `suspect` ajouté par la SPEC §7.26).
+    pub const DEFAULT: [NotifyEvent; 4] = [
         NotifyEvent::Failed,
         NotifyEvent::NewItems,
         NotifyEvent::DiskFull,
+        NotifyEvent::Suspect,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -74,6 +78,7 @@ impl NotifyEvent {
             NotifyEvent::NewItems => "newItems",
             NotifyEvent::QueueDone => "queueDone",
             NotifyEvent::DiskFull => "diskFull",
+            NotifyEvent::Suspect => "suspect",
         }
     }
 

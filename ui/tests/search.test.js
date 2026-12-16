@@ -37,11 +37,11 @@ test("recherche de la liste : chaque mot-clé sur les tâches", () => {
       totalBytes: 700 * 1024 ** 2, state: "active", createdAt: now - 3_600_000 },
     pdf: { taskId: "pdf", fileName: "Rapport annuel.pdf", destDir: "/home/moi", host: "exemple.org",
       totalBytes: 2 * 1024 ** 2, state: "completed", createdAt: new Date(2026, 0, 3).getTime(),
-      finishedAt: new Date(2026, 0, 4).getTime() },
+      finishedAt: new Date(2026, 0, 4).getTime(), scan: { state: "suspect", detail: "Eicar", at: 1, antivirus: "clamav" } },
     dup: { taskId: "dup", fileName: "copie.mkv", destDir: "/v", host: "video.exemple.net", totalBytes: null,
       state: "paused", pauseReason: "duplicate", createdAt: now - 40 * 86_400_000 },
     mag: { taskId: "mag", displayName: "ubuntu", destDir: "/t", host: null, totalBytes: 5 * 1024 ** 3,
-      state: "seeding", createdAt: now - 86_400_000 },
+      state: "seeding", createdAt: now - 86_400_000, scan: { state: "clean", detail: null, at: 1, antivirus: "defender" } },
   };
   const find = (text) => Object.values(tasks).filter((t) => matchesSearch(t, text, now)).map((t) => t.taskId);
   assert.deepEqual(find(""), ["iso", "pdf", "dup", "mag"]);
@@ -65,6 +65,14 @@ test("recherche de la liste : chaque mot-clé sur les tâches", () => {
   assert.deepEqual(find("etat:termine"), ["pdf"]);
   assert.deepEqual(find("doublon"), ["dup"]);
   assert.deepEqual(find("-doublon ext:mkv"), []);
+  // Analyse antivirus (SPEC 7.26) : une analyse en cours n'a pas encore de verdict.
+  assert.deepEqual(find("analyse:suspect"), ["pdf"]);
+  assert.deepEqual(find("analyse:sain,suspect"), ["pdf", "mag"]);
+  assert.deepEqual(find("analyse:aucune"), ["iso", "dup"]);
+  assert.deepEqual(find("-scan:none"), ["pdf", "mag"]);
+  tasks.iso.scan = { state: "pending", detail: null, at: null, antivirus: "clamav" };
+  assert.deepEqual(find("analyse:aucune"), ["iso", "dup"], "en cours");
+  delete tasks.iso.scan;
   assert.deepEqual(find("foo:bar"), [], "mot-clé inconnu : du texte");
   assert.deepEqual(find("ubuntu"), ["mag"], "nom provisoire avant la préparation");
 });

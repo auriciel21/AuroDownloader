@@ -245,6 +245,30 @@ async fn scan(
     if !crate::store::scan::due(conn, task_id)? {
         return Ok(true);
     }
+    analyse(conn, task_id, stop).await
+}
+
+/// Analyse le fichier coché d'une copie de site qui vient de finir, s'il est à analyser
+/// (SPEC §7.26), avant que la copie ne le compte. `Ok(true)` : rien à faire ou verdict
+/// enregistré (la tâche n'en change pas d'état) ; `Ok(false)` : arrêt du moteur pendant
+/// l'analyse, refaite au prochain lancement de la copie.
+pub async fn scan_site_file(
+    conn: &mut Connection,
+    task_id: &str,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<bool, TransferError> {
+    if !crate::store::scan::site_file_due(conn, task_id)? {
+        return Ok(true);
+    }
+    analyse(conn, task_id, stop).await
+}
+
+/// L'analyse du fichier d'une tâche : `pending` d'abord (durable), puis le verdict.
+async fn analyse(
+    conn: &mut Connection,
+    task_id: &str,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<bool, TransferError> {
     let settings = crate::store::scan::settings(conn)?;
     let Some(antivirus) = settings.antivirus else {
         return Ok(true);

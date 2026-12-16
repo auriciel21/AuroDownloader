@@ -602,6 +602,41 @@ Risques résiduels acceptés :
   qui devient introuvable dans la bibliothèque (voulu, SPEC 7.26) ;
 - un verdict « sain » ne vaut que pour l'antivirus et ses définitions du moment.
 
+### Lot 2 : VirusTotal et fichiers cochés d'une copie de site
+
+- **Ce qui part.** « Chercher sur VirusTotal » (`scan.virustotal`) envoie le SHA-256 déjà
+  enregistré du fichier, seul : jamais le fichier, son nom, son chemin ni son adresse. Rien
+  ne part sans un geste de l'utilisateur (aucune télémétrie).
+  - Test : `virustotal_gets_the_hash_only_with_the_key_from_the_vault` (une seule requête,
+    au chemin de l'empreinte, sans le nom du fichier).
+- **La clé.** Clé de l'utilisateur, au coffre du système ; la base ne garde que sa
+  référence (réglage `scan.virustotalKey`), comptée par `store::headers::all_secret_refs`
+  (sinon le ramassage du démarrage l'effacerait). Écrite au coffre avant sa référence,
+  l'ancienne oubliée après. Elle ne ressort jamais par le protocole (`hasVirustotalKey`
+  seulement) ni dans un journal (sa présence seule). Elle ne s'écrit que par `scan.set`,
+  portée `admin`. Caractères ASCII imprimables seulement (pas de retour à la ligne glissé
+  dans l'en-tête), 256 au plus.
+  - Même test : clé absente de la base et de son journal WAL ; clé invalide refusée ;
+    `null` la retire.
+- **La requête.** Par `net::Client` (proxy, F-07), vers une adresse fixe en HTTPS
+  (`www.virustotal.com`), redirections jamais suivies : la clé (`x-apikey`, en-tête marqué
+  sensible) ne part que là. Délai de 30 s, réponse lue jusqu'à 8 Mio ; JSON illisible ou
+  sans résultats : erreur, nombres manquants : zéro.
+- **Qui cherche.** `scan.virustotal` est de portée `control` (la SPEC prévoyait `read`) : un
+  jeton en lecture seule ne doit pas dépenser le quota de la clé ni faire sortir une
+  empreinte.
+  - Test : `each_method_has_its_scope`.
+- **Fichiers cochés d'une copie de site.** Analysés comme les autres fichiers, par
+  l'antivirus réglé et sur le chemin que le moteur a enregistré ; les pages ne le sont pas.
+  Leur verdict n'est rendu qu'à qui peut lire la tâche (`task.get` avec `items`).
+  - Test : `checked_files_are_scanned_but_not_the_pages`.
+- **Notification `suspect`.** Nom du fichier et nom de la menace nettoyé (`clean_detail` :
+  adresses, chemins, nom de l'utilisateur masqués ; 200 caractères) ; rien en mode discret.
+  - Tests : `a_suspect_file_is_told`, `a_suspect_file_names_its_threat`.
+
+Risque résiduel accepté : l'empreinte d'un fichier dit à VirusTotal qu'on le possède (un
+fichier rare ou personnel peut ainsi être reconnu) ; la recherche reste un geste explicite.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

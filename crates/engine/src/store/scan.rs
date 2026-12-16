@@ -12,6 +12,23 @@ pub const ANTIVIRUS: &str = "scan.antivirus";
 pub const PROGRAM: &str = "scan.program";
 pub const ARGS: &str = "scan.args";
 pub const TIMEOUT: &str = "scan.timeoutSeconds";
+/// Référence au coffre de la clé d'API VirusTotal (jamais la clé).
+pub const VIRUSTOTAL_KEY: &str = "scan.virustotalKey";
+
+/// Référence au coffre de la clé VirusTotal, s'il y en a une.
+pub fn virustotal_ref(conn: &Connection) -> Result<Option<String>, StoreError> {
+    Ok(match get(conn, VIRUSTOTAL_KEY)? {
+        Some(Value::String(id)) => Some(id),
+        _ => None,
+    })
+}
+
+/// Enregistre (ou retire, `None`) la référence de la clé VirusTotal ; le secret est déjà
+/// au coffre.
+pub fn set_virustotal_ref(conn: &Connection, id: Option<&str>) -> Result<(), StoreError> {
+    set(conn, VIRUSTOTAL_KEY, &id.map_or(Value::Null, Value::from))?;
+    Ok(())
+}
 
 /// Réglages enregistrés ; ceux par défaut s'il n'y en a pas (analyse désactivée).
 pub fn settings(conn: &Connection) -> Result<Settings, StoreError> {
@@ -116,6 +133,29 @@ pub fn task_scan(conn: &Connection, task_id: &str) -> Result<Option<ScanView>, S
     ScanView::from_column(column.as_deref())
 }
 
+/// Verdicts des tâches internes d'une tâche (fichiers cochés d'une copie de site), par
+/// identifiant.
+pub fn children_scans(
+    conn: &Connection,
+    task_id: &str,
+) -> Result<std::collections::HashMap<String, ScanView>, StoreError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, {COLUMN} FROM tasks WHERE parent_id = ?1 AND scan_state IS NOT NULL"
+    ))?;
+    let rows = stmt
+        .query_map([task_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut out = std::collections::HashMap::new();
+    for (id, column) in rows {
+        if let Some(view) = ScanView::from_column(column.as_deref())? {
+            out.insert(id, view);
+        }
+    }
+    Ok(out)
+}
+
 /// L'analyse de chaque fichier fini concerne-t-elle cette tâche ? Réglage actif, et ni une
 /// copie de site, ni une tâche interne (flux d'une vidéo, fichiers cochés d'un site).
 pub fn wanted(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
@@ -139,6 +179,24 @@ pub fn due(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
         return Ok(false);
     }
     Ok(task_scan(conn, task_id)?.is_none_or(|v| v.state == "pending"))
+}
+
+/// Analyse à faire pour un fichier coché d'une copie de site, à sa fin (SPEC §7.26) :
+/// réglage actif, tâche interne d'une copie de site, pas encore de verdict (ou `pending`).
+pub fn site_file_due(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
+    if !settings(conn)?.active() {
+        return Ok(false);
+    }
+    let child = conn
+        .query_row(
+            "SELECT 1 FROM tasks c JOIN tasks p ON p.id = c.parent_id
+             WHERE c.id = ?1 AND p.kind = 'site'",
+            [task_id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    Ok(child && task_scan(conn, task_id)?.is_none_or(|v| v.state == "pending"))
 }
 
 /// Analyse commencée : `pending`, verdict d'avant effacé.

@@ -943,11 +943,34 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         // Analyse antivirus (SPEC §7.26).
         "scan.get" => Ok(ctx.engine.scan_settings().await?.to_json()),
         "scan.set" => {
-            let current = ctx.engine.scan_settings().await?;
+            let current = ctx.engine.scan_settings().await?.settings;
+            // Clé VirusTotal (SPEC §7.26) : absente, gardée ; `null`, retirée ; texte, au
+            // coffre. Jamais rendue.
+            let mut fields = p.0.clone();
+            let key = match fields.remove("virustotalKey") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(Value::String(k)) => Some(Some(k.trim().to_owned())),
+                Some(_) => return Err(Params::wrong("virustotalKey", "texte ou null")),
+            };
             // Les champs à `null` comptent ici (aucun antivirus, aucun programme).
-            let settings = crate::scan::Settings::from_json(&Value::Object(p.0.clone()), &current)
+            let settings = crate::scan::Settings::from_json(&Value::Object(fields), &current)
                 .map_err(|e| RpcError::invalid_params(format!("scan.set : {e}")))?;
-            Ok(ctx.engine.set_scan_settings(settings).await?.to_json())
+            Ok(ctx.engine.set_scan(settings, key).await?.to_json())
+        }
+        // « Chercher sur VirusTotal » (SPEC §7.26) : l'empreinte seule.
+        "scan.virustotal" => {
+            let target = match (p.str("taskId")?, p.str("historyId")?) {
+                (Some(id), None) => crate::scheduler::ScanTarget::Task(id),
+                (None, Some(id)) => crate::scheduler::ScanTarget::History(id),
+                _ => {
+                    return Err(RpcError::invalid_params(
+                        "scan.virustotal : taskId ou historyId, un seul",
+                    ));
+                }
+            };
+            let (sha256, report) = ctx.engine.virustotal(target).await?;
+            Ok(report.to_json(&sha256))
         }
         "scan.run" => {
             let target = match (p.str("taskId")?, p.str("historyId")?) {
@@ -2496,6 +2519,10 @@ fn details_json(d: &TaskDetails) -> Value {
                         "path": i.path,
                         "size": i.size,
                         "error": i.error,
+                        // Analyse antivirus d'un fichier coché (SPEC §7.26, depuis le
+                        // 2026-12-16).
+                        "scan": i.child_id.as_ref().and_then(|c| s.scans.get(c))
+                            .map(crate::store::scan::ScanView::to_json),
                     })
                 })
                 .collect();

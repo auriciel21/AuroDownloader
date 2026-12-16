@@ -761,14 +761,15 @@
       "additionalProperties": false
     },
     "scanSettings": {
-      "description": "Réglages de l'analyse antivirus (SPEC 7.26) : enabled (analyser chaque fichier fini), antivirus (defender, clamav, custom ou null), program et args (antivirus custom : chemin absolu, sans shell ; variables {chemin} {dossier} {nom}, ou path, dir, name), timeoutSeconds (60 à 7200).",
+      "description": "Réglages de l'analyse antivirus (SPEC 7.26) : enabled (analyser chaque fichier fini), antivirus (defender, clamav, custom ou null), program et args (antivirus custom : chemin absolu, sans shell ; variables {chemin} {dossier} {nom}, ou path, dir, name), timeoutSeconds (60 à 7200). hasVirustotalKey : une clé VirusTotal est au coffre (jamais rendue ; depuis le 2026-12-16).",
       "type": "object",
       "properties": {
         "enabled": {"type": "boolean"},
         "antivirus": {"enum": ["defender", "clamav", "custom", null]},
         "program": {"type": ["string", "null"]},
         "args": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
-        "timeoutSeconds": {"type": "integer", "minimum": 60, "maximum": 7200}
+        "timeoutSeconds": {"type": "integer", "minimum": 60, "maximum": 7200},
+        "hasVirustotalKey": {"type": "boolean"}
       },
       "required": ["enabled", "antivirus", "program", "args", "timeoutSeconds"],
       "additionalProperties": false
@@ -1063,7 +1064,7 @@
         "events": {
           "type": "array",
           "items": {
-            "enum": ["completed", "failed", "newItems", "queueDone", "diskFull"]
+            "enum": ["completed", "failed", "newItems", "queueDone", "diskFull", "suspect"]
           }
         },
         "discreet": {

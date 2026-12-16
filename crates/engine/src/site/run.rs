@@ -66,6 +66,9 @@ const UPDATE_DIR: &str = ".auro-maj";
 pub struct Context<'a> {
     pub client: &'a Client,
     pub opts: &'a transfer::Options,
+    /// Verdict de l'analyse antivirus d'un fichier coché enregistré (SPEC §7.26) : à
+    /// annoncer (notifications).
+    pub scanned: &'a (dyn Fn(&str) + Send + Sync),
 }
 
 /// Fin d'une exécution, avant son enregistrement.
@@ -1588,6 +1591,9 @@ async fn file(
         let child = load_task(conn, &child_id)?;
         match child.state {
             TaskState::Completed => {
+                if !scan_file(conn, ctx, &child_id, stop).await? {
+                    return Ok(Some(End::Stopped));
+                }
                 return finish(conn, place, item, &child, base);
             }
             TaskState::Paused | TaskState::Failed => {
@@ -1609,6 +1615,9 @@ async fn file(
         .await?;
         return match outcome {
             Outcome::Completed(_) => {
+                if !scan_file(conn, ctx, &child_id, stop).await? {
+                    return Ok(Some(End::Stopped));
+                }
                 let child = load_task(conn, &child_id)?;
                 finish(conn, place, item, &child, base)
             }
@@ -1647,6 +1656,23 @@ async fn file(
             ))),
         };
     }
+}
+
+/// Analyse antivirus d'un fichier coché qui vient de finir (SPEC §7.26), avant qu'il ne
+/// soit compté : faux si le moteur s'arrête pendant l'analyse (refaite au lancement
+/// suivant). Un verdict nouveau est annoncé.
+async fn scan_file(
+    conn: &mut Connection,
+    ctx: &Context<'_>,
+    child_id: &str,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<bool, TransferError> {
+    let before = crate::store::scan::task_scan(conn, child_id)?;
+    let done = crate::postproc::scan_site_file(conn, child_id, stop).await?;
+    if crate::store::scan::task_scan(conn, child_id)? != before {
+        (ctx.scanned)(child_id);
+    }
+    Ok(done)
 }
 
 /// Un fichier terminé à sa place : son chemin dans la copie, ses validateurs.

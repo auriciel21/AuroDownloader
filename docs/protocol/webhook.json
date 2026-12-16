@@ -49,6 +49,11 @@
         "diskFull": {
           "type": "integer",
           "minimum": 0
+        },
+        "suspect": {
+          "description": "Fichiers jugés suspects par l'antivirus (SPEC 7.26) ; ajouté après la version 1, toujours envoyé par le moteur.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -72,7 +77,8 @@
               "failed",
               "newItems",
               "queueDone",
-              "diskFull"
+              "diskFull",
+              "suspect"
             ]
           },
           "name": {
@@ -110,6 +116,11 @@
             "description": "Éléments nouveaux (newItems).",
             "type": "integer",
             "minimum": 0
+          },
+          "threat": {
+            "description": "Nom de la menace donné par l'antivirus (suspect), nettoyé comme detail, 200 caractères au plus.",
+            "type": "string",
+            "maxLength": 200
           }
         },
         "required": [

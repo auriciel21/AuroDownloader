@@ -164,7 +164,7 @@ pub fn cause(code: &str, language: Language) -> String {
 pub struct Rendered {
     pub title: String,
     pub message: String,
-    /// Un échec ou une place manquante : priorité haute.
+    /// Un échec, une place manquante ou un fichier suspect : priorité haute.
     pub problem: bool,
     /// Corps d'un webhook (`docs/protocol/webhook.json`).
     pub webhook: Value,
@@ -178,6 +178,7 @@ struct Counts {
     new_items: u64,
     queue_done: u64,
     disk_full: u64,
+    suspect: u64,
 }
 
 impl Counts {
@@ -190,6 +191,7 @@ impl Counts {
                 NotifyEvent::NewItems => counts.new_items += u64::from(item.count),
                 NotifyEvent::QueueDone => counts.queue_done = 1,
                 NotifyEvent::DiskFull => counts.disk_full += 1,
+                NotifyEvent::Suspect => counts.suspect += 1,
             }
         }
         counts
@@ -251,6 +253,8 @@ fn label(event: NotifyEvent, language: Language) -> &'static str {
         (NotifyEvent::DiskFull, Language::En) => "Out of disk space",
         (NotifyEvent::QueueDone, Language::Fr) => "Plus rien à télécharger.",
         (NotifyEvent::QueueDone, Language::En) => "Nothing left to download.",
+        (NotifyEvent::Suspect, Language::Fr) => "Suspects (antivirus)",
+        (NotifyEvent::Suspect, Language::En) => "Suspect (antivirus)",
     }
 }
 
@@ -268,6 +272,8 @@ fn single_title(item: &Happening, language: Language) -> String {
         (NotifyEvent::QueueDone, Language::En) => "Downloads finished".into(),
         (NotifyEvent::DiskFull, Language::Fr) => "Place manquante".into(),
         (NotifyEvent::DiskFull, Language::En) => "Out of disk space".into(),
+        (NotifyEvent::Suspect, Language::Fr) => "Fichier suspect".into(),
+        (NotifyEvent::Suspect, Language::En) => "Suspect file".into(),
     }
 }
 
@@ -303,6 +309,13 @@ fn summary_title(counts: Counts, language: Language) -> String {
             format!("{} out of space", counts.disk_full)
         });
     }
+    if counts.suspect > 0 {
+        parts.push(if fr {
+            plural(counts.suspect, "suspect", "suspects")
+        } else {
+            format!("{} suspect", counts.suspect)
+        });
+    }
     if counts.queue_done > 0 {
         parts.push(if fr { "tout est terminé" } else { "all done" }.to_owned());
     }
@@ -323,6 +336,11 @@ fn item_text(item: &Happening, language: Language) -> String {
             None => name,
         },
         NotifyEvent::NewItems => format!("{name} ({})", item.count),
+        // Nom de la menace, quand l'antivirus le donne.
+        NotifyEvent::Suspect => match &item.detail {
+            Some(threat) => format!("{name} ({threat})"),
+            None => name,
+        },
         NotifyEvent::DiskFull | NotifyEvent::QueueDone => name,
     }
 }
@@ -331,7 +349,7 @@ fn item_text(item: &Happening, language: Language) -> String {
 /// `dropped` : événements oubliés au-delà de la file d'attente, comptés comme « autres ».
 pub fn render(items: &[Happening], dropped: u32, language: Language, discreet: bool) -> Rendered {
     let counts = Counts::of(items);
-    let problem = counts.failed > 0 || counts.disk_full > 0;
+    let problem = counts.failed > 0 || counts.disk_full > 0 || counts.suspect > 0;
     let title = match items {
         [one] if !discreet && dropped == 0 => single_title(one, language),
         _ => summary_title(counts, language),
@@ -347,6 +365,7 @@ pub fn render(items: &[Happening], dropped: u32, language: Language, discreet: b
         NotifyEvent::Failed,
         NotifyEvent::NewItems,
         NotifyEvent::DiskFull,
+        NotifyEvent::Suspect,
     ] {
         let mine: Vec<&Happening> = items.iter().filter(|i| i.event == event).collect();
         if mine.is_empty() {
@@ -408,6 +427,7 @@ pub fn render(items: &[Happening], dropped: u32, language: Language, discreet: b
             "newItems": counts.new_items,
             "queueDone": counts.queue_done,
             "diskFull": counts.disk_full,
+            "suspect": counts.suspect,
         },
         "items": detailed,
         "omitted": omitted,
@@ -428,6 +448,12 @@ fn item_json(item: &Happening, language: Language) -> Value {
             json["count"] = json!(item.count);
         }
         NotifyEvent::QueueDone => {}
+        NotifyEvent::Suspect => {
+            json["name"] = json!(item.name);
+            if let Some(threat) = &item.detail {
+                json["threat"] = json!(threat);
+            }
+        }
         _ => {
             json["name"] = json!(item.name);
             if let Some(size) = item.size {
@@ -468,7 +494,10 @@ pub fn test_message(language: Language) -> Rendered {
             "discreet": false,
             "title": title,
             "message": message,
-            "counts": {"completed": 0, "failed": 0, "newItems": 0, "queueDone": 0, "diskFull": 0},
+            "counts": {
+                "completed": 0, "failed": 0, "newItems": 0, "queueDone": 0, "diskFull": 0,
+                "suspect": 0,
+            },
             "items": [],
             "omitted": 0,
         }),

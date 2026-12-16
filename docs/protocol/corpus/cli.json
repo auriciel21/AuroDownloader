@@ -133,6 +133,10 @@
     {"method": "scan.set", "params": {"enabled": true}},
     {"method": "scan.set", "params": {"enabled": false}},
     {"method": "scan.run", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"virustotalKey": "cle-du-corpus"}},
+    {"method": "scan.virustotal", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.virustotal", "params": {"taskId": "${site}"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"virustotalKey": null}},
     {"method": "scan.set", "params": {"antivirus": null, "enabled": false}},
     {"method": "engine.shutdown", "params": {"graceful": true}}
   ]

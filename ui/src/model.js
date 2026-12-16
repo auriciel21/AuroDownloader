@@ -85,11 +85,19 @@ const SEARCH_STATES = new Map(Object.entries({
   seeding: "seeding", partage: "seeding",
 }));
 
+const SEARCH_SCANS = new Map(Object.entries({
+  clean: "clean", sain: "clean", saine: "clean", sains: "clean", saines: "clean",
+  suspect: "suspect", suspects: "suspect", suspecte: "suspect", suspectes: "suspect",
+  error: "error", errors: "error", erreur: "error", erreurs: "error",
+  none: "none", aucune: "none", aucun: "none",
+}));
+
 const DUPLICATE_WORDS = ["doublon", "doublons", "duplicate", "duplicates"];
 
 /// Termes du texte saisi, `MAX_SEARCH_TERMS` au plus : `{text}`, `{site: []}`, `{tag: []}`,
 /// `{type: []}`, `{ext: []}`, `{size, bytes}`, `{since: {date | days}}`,
-/// `{before: {date | days}}`, `{state: []}`, `{duplicate: true}` ; `not: true` : exclu.
+/// `{before: {date | days}}`, `{state: []}`, `{scan: []}`, `{duplicate: true}` ;
+/// `not: true` : exclu.
 export function parseSearch(text) {
   const chars = [...(text ?? "")];
   const terms = [];
@@ -156,6 +164,7 @@ function readSearchWord(word, colon, quoted) {
       case "depuis": case "since": return when("since");
       case "avant": case "before": return when("before");
       case "etat": case "state": return list("state", (v) => SEARCH_STATES.get(v));
+      case "analyse": case "scan": return list("scan", (v) => SEARCH_SCANS.get(v));
       default: return null;
     }
   }
@@ -273,6 +282,11 @@ function taskMeets(task, term, now) {
   }
   if (term.state) return term.state.includes(STATE_GROUP[task.state]);
   if (term.duplicate) return task.state === "paused" && task.pauseReason === "duplicate";
+  // Verdict de l'analyse antivirus (SPEC §7.26) ; une analyse en cours n'en a pas encore.
+  if (term.scan) {
+    const state = task.scan?.state;
+    return term.scan.includes(state && state !== "pending" ? state : "none");
+  }
   return false;
 }
 

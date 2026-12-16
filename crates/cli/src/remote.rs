@@ -2310,6 +2310,12 @@ fn print_scan_settings(view: &Value) {
         "Délai d'une analyse : {} s",
         view["timeoutSeconds"].as_u64().unwrap_or_default()
     );
+    let key = if view["hasVirustotalKey"].as_bool() == Some(true) {
+        "au coffre"
+    } else {
+        "aucune"
+    };
+    println!("Clé VirusTotal : {key}");
 }
 
 /// Verdict d'une analyse, lisible.
@@ -2351,6 +2357,43 @@ pub async fn scan_run(rpc: &mut Rpc, id: &str, history: bool) -> Result<()> {
     let verdict = rpc.call("scan.run", params).await?;
     println!("Verdict : {}", scan_text(&verdict));
     Ok(())
+}
+
+/// `auro scan virustotal` : le rapport de VirusTotal sur l'empreinte du fichier.
+pub async fn scan_virustotal(rpc: &mut Rpc, id: &str, history: bool) -> Result<()> {
+    let params = if history {
+        json!({"historyId": id})
+    } else {
+        json!({"taskId": id})
+    };
+    let report = rpc.call("scan.virustotal", params).await?;
+    print!("{}", virustotal_text(&report));
+    Ok(())
+}
+
+/// Rapport de VirusTotal, lisible.
+fn virustotal_text(report: &Value) -> String {
+    let sha = report["sha256"].as_str().unwrap_or_default();
+    let mut out = format!("SHA-256 : {sha}\n");
+    if report["found"].as_bool() != Some(true) {
+        out.push_str("Fichier inconnu de VirusTotal.\n");
+        return out;
+    }
+    let count = |k: &str| report[k].as_u64().unwrap_or_default();
+    out.push_str(&format!(
+        "Malveillant : {}, suspect : {}, sain : {}, non détecté : {}\n",
+        count("malicious"),
+        count("suspicious"),
+        count("harmless"),
+        count("undetected")
+    ));
+    if let Some(at) = report["lastAnalysis"].as_i64() {
+        out.push_str(&format!("Dernière analyse : {}\n", local_time(Some(at))));
+    }
+    if let Some(link) = report["link"].as_str() {
+        out.push_str(&format!("Rapport : {link}\n"));
+    }
+    out
 }
 
 /// Types de fichier des règles (ceux de la page) ; une autre valeur de `--type` est une
@@ -2735,6 +2778,7 @@ fn notify_events_text(events: &Value) -> String {
                     "newItems" => "nouveautés",
                     "queueDone" => "plus rien à télécharger",
                     "diskFull" => "place manquante",
+                    "suspect" => "suspects",
                     other => other,
                 })
                 .collect()
@@ -3858,5 +3902,33 @@ Inchangées : 5"
         );
         assert!(lines.contains("dernier envoi réussi : jamais"), "{lines}");
         assert!(lines.ends_with("dernière erreur : HTTP 401"), "{lines}");
+    }
+
+    /// `auro scan virustotal` (SPEC §7.26) : les nombres et le lien, ou « inconnu ».
+    #[test]
+    fn a_virustotal_report_is_read() {
+        let sha = "a".repeat(64);
+        let found = virustotal_text(&json!({
+            "sha256": sha, "found": true, "malicious": 2, "suspicious": 1, "harmless": 0,
+            "undetected": 60, "lastAnalysis": null,
+            "link": format!("https://www.virustotal.com/gui/file/{sha}"),
+        }));
+        assert_eq!(
+            found,
+            format!(
+                "SHA-256 : {sha}\n\
+                 Malveillant : 2, suspect : 1, sain : 0, non détecté : 60\n\
+                 Rapport : https://www.virustotal.com/gui/file/{sha}\n"
+            )
+        );
+        let unknown = virustotal_text(&json!({"sha256": sha, "found": false}));
+        assert!(
+            unknown.ends_with("Fichier inconnu de VirusTotal.\n"),
+            "{unknown}"
+        );
+        assert_eq!(
+            notify_events_text(&json!(["failed", "suspect"])),
+            "échecs, suspects"
+        );
     }
 }

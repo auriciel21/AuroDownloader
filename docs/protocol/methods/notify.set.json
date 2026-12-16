@@ -40,10 +40,11 @@
               "failed",
               "newItems",
               "queueDone",
-              "diskFull"
+              "diskFull",
+              "suspect"
             ]
           },
-          "description": "Événements choisis ; absent à la création : failed, newItems, diskFull."
+          "description": "Événements choisis ; absent à la création : failed, newItems, diskFull, suspect (fichier jugé suspect par l'antivirus, depuis le 2026-12-16)."
         },
         "discreet": {
           "description": "Nombres seulement, jamais de nom.",

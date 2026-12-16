@@ -711,6 +711,25 @@ fn search_sql(terms: &[crate::search::Term], now: i64, values: &mut Vec<Value>) 
                 format!("final_state IN (SELECT value FROM json_each({p}))")
             }
             What::Duplicate => DUPLICATE.to_owned(),
+            // Verdict de l'analyse antivirus (SPEC §7.26) ; `none` : jamais analysé.
+            What::Scan(states) => {
+                let mut parts = Vec::new();
+                let verdicts: Vec<String> = states
+                    .iter()
+                    .filter(|s| **s != "none")
+                    .map(|s| (*s).to_owned())
+                    .collect();
+                if !verdicts.is_empty() {
+                    let p = bind(values, json_list(verdicts));
+                    parts.push(format!(
+                        "COALESCE(scan_state, '') IN (SELECT value FROM json_each({p}))"
+                    ));
+                }
+                if states.contains(&"none") {
+                    parts.push("scan_state IS NULL".to_owned());
+                }
+                format!("({})", parts.join(" OR "))
+            }
         };
         if term.not {
             sql.push_str(&format!("\n           AND NOT ({condition})"));
@@ -1127,7 +1146,10 @@ mod tests {
         conn.execute_batch(
             "INSERT INTO history_tags (history_id, tag) VALUES ('a', 'Astronomie'), ('a', 'Été');
              UPDATE history SET note = 'Conférence de juin' WHERE id = 'a';
-             UPDATE history SET sha256 = 'aa' WHERE id IN ('b', 'c');",
+             UPDATE history SET sha256 = 'aa' WHERE id IN ('b', 'c');
+             UPDATE history SET scan_state = 'clean' WHERE id IN ('a', 'b');
+             UPDATE history SET scan_state = 'suspect' WHERE id = 'e';
+             UPDATE history SET scan_state = 'error' WHERE id = 'd';",
         )
         .unwrap();
         let find = |text: &str| {
@@ -1173,6 +1195,17 @@ mod tests {
         assert_eq!(find("état:pause"), none);
         assert_eq!(find("doublon"), ["c", "b"]);
         assert_eq!(find("-doublon"), ["e", "d", "a"]);
+        // Analyse antivirus (SPEC §7.26).
+        assert_eq!(find("analyse:suspect"), ["e"]);
+        assert_eq!(find("analyse:sain"), ["b", "a"]);
+        assert_eq!(find("analyse:aucune"), ["c"]);
+        assert_eq!(find("scan:error,none"), ["c", "d"]);
+        assert_eq!(
+            find("-analyse:sain"),
+            ["e", "c", "d"],
+            "jamais analysé compris"
+        );
+        assert_eq!(find("-analyse:aucune"), ["e", "b", "d", "a"]);
         assert_eq!(find("type:video >1G deja"), ["b"]);
         assert_eq!(find("foo:bar"), none, "mot-clé inconnu : du texte");
         assert_eq!(find("100%"), none, "% n'est pas un joker");

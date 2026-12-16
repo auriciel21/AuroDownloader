@@ -356,6 +356,117 @@ async fn a_files_only_copy_takes_the_files_of_its_filters_and_nothing_else() {
     crate::testing::stop(&engine).await;
 }
 
+/// Analyse antivirus (SPEC §7.26) : les fichiers cochés d'une copie, chacun à sa fin, pas
+/// ses pages ni la copie elle-même ; un verdict suspect est gardé avec l'élément et annoncé
+/// sans nouvelle révision (les clients ne voient pas ces tâches).
+#[tokio::test]
+async fn checked_files_are_scanned_but_not_the_pages() {
+    use crate::scheduler::{Event, Include};
+    let site = full_site();
+    site.set(
+        "/files/doc.pdf",
+        Some(("application/pdf", b"%PDF-1.7 EVIL")),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let log = dir.path().join("analyses.txt");
+    let log_text = log.to_str().unwrap().to_owned();
+    let (program, args) = if cfg!(windows) {
+        (
+            r"C:\Windows\System32\cmd.exe".to_owned(),
+            vec![
+                "/c".to_owned(),
+                format!("echo x>>{log_text}& findstr /c:EVIL {{chemin}} >nul && exit 1 || exit 0"),
+            ],
+        )
+    } else {
+        (
+            "/bin/sh".to_owned(),
+            vec![
+                "-c".to_owned(),
+                format!(r#"echo x >> "{log_text}"; grep -q EVIL "$1" && exit 1; exit 0"#),
+                "sh".to_owned(),
+                "{chemin}".to_owned(),
+            ],
+        )
+    };
+    engine
+        .set_scan_settings(crate::scan::Settings {
+            enabled: true,
+            antivirus: Some(crate::scan::Antivirus::Custom),
+            program: Some(program),
+            args,
+            timeout_s: crate::scan::DEFAULT_TIMEOUT_S,
+        })
+        .await
+        .unwrap();
+    let mut events = engine.subscribe();
+    let id = add(
+        &engine,
+        dir.path(),
+        request(&site, 1, &["/files/doc.pdf", "/files/autre.zip"]),
+    )
+    .await;
+    let task = finished(&engine, &id).await;
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    assert!(task.scan.is_none(), "la copie elle-même n'est pas analysée");
+    assert_eq!(
+        read(&log).lines().count(),
+        2,
+        "deux fichiers cochés, aucune page"
+    );
+    let details = engine
+        .details(
+            &id,
+            Include {
+                items: true,
+                ..Include::default()
+            },
+        )
+        .await
+        .unwrap();
+    let site_details = details.site.unwrap();
+    let verdict = |end: &str| {
+        let item = site_details
+            .items
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|i| i.url.ends_with(end))
+            .unwrap();
+        site_details
+            .scans
+            .get(item.child_id.as_deref().unwrap())
+            .map(|v| v.state.clone())
+    };
+    assert_eq!(verdict("doc.pdf").as_deref(), Some("suspect"));
+    assert_eq!(verdict("autre.zip").as_deref(), Some("clean"));
+    // Le fichier suspect reste à sa place dans la copie.
+    let (main, _) = site.hosts();
+    assert!(
+        dir.path()
+            .join(&main)
+            .join(&main)
+            .join("files/doc.pdf")
+            .is_file()
+    );
+    // Annoncé pour les notifications, sans révision nouvelle pour les clients.
+    let mut internal = None;
+    while let Ok(event) = events.try_recv() {
+        if let Event::Scanned {
+            scan: Some(scan),
+            internal: true,
+            ..
+        } = event
+            && scan.state == "suspect"
+        {
+            internal = Some(scan);
+        }
+    }
+    assert!(internal.is_some(), "verdict suspect annoncé");
+    crate::testing::stop(&engine).await;
+}
+
 /// Un filtre de taille : la taille lue avant le téléchargement ; hors des bornes, le
 /// fichier est ignoré.
 #[tokio::test]

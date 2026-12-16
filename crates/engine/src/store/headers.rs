@@ -148,6 +148,8 @@ pub fn all_secret_refs(conn: &Connection) -> Result<HashSet<String>, StoreError>
     }
     // Jetons des destinations des notifications (SPEC §7.24).
     refs.extend(super::notify::secret_refs(conn)?);
+    // Clé d'API VirusTotal (SPEC §7.26).
+    refs.extend(super::scan::virustotal_ref(conn)?);
     Ok(refs)
 }
 

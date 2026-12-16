@@ -1085,3 +1085,114 @@ async fn an_internal_task_is_never_told() {
     assert_eq!(engine.notify_task("inconnue").await.unwrap(), None);
     crate::testing::stop(&engine).await;
 }
+
+/// Un fichier jugé suspect par l'antivirus (SPEC §7.26) se notifie, en priorité haute,
+/// avec son nom et sa taille, jamais son chemin ; il ne compte pas pour « terminés » s'il
+/// n'est pas choisi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_suspect_file_is_told() {
+    let service = Service::start().await;
+    let site = Arc::new(Mutex::new(FileSite::new(4096)));
+    let server = serve_file(site);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let (program, args) = if cfg!(windows) {
+        (
+            r"C:\Windows\System32\cmd.exe".to_owned(),
+            vec!["/c".to_owned(), "exit 1".to_owned()],
+        )
+    } else {
+        (
+            "/bin/sh".to_owned(),
+            vec!["-c".to_owned(), "exit 1".to_owned()],
+        )
+    };
+    engine
+        .set_scan_settings(crate::scan::Settings {
+            enabled: true,
+            antivirus: Some(crate::scan::Antivirus::Custom),
+            program: Some(program),
+            args,
+            timeout_s: crate::scan::DEFAULT_TIMEOUT_S,
+        })
+        .await
+        .unwrap();
+    engine
+        .set_notify(target(
+            "Maison",
+            TargetKind::Webhook,
+            &service.url("/crochet"),
+            &[NotifyEvent::Suspect],
+        ))
+        .await
+        .unwrap();
+    engine
+        .add(add(&server.url("/prive/outil.bin"), dir.path()))
+        .await
+        .unwrap();
+    let got = service.wait(1).await;
+    let body = got[0].json();
+    assert_webhook(&body);
+    assert_eq!(body["counts"]["suspect"], 1);
+    assert_eq!(body["counts"]["completed"], 0);
+    assert_eq!(body["items"][0]["event"], "suspect");
+    assert_eq!(body["items"][0]["name"], "outil.bin");
+    assert!(
+        body["title"].as_str().unwrap().contains("suspect"),
+        "{body}"
+    );
+    let text = String::from_utf8_lossy(&got[0].body);
+    for private in ["/prive/", "127.0.0.1", &*dir.path().to_string_lossy()] {
+        assert!(!text.contains(private), "{private} dans {text}");
+    }
+    crate::testing::stop(&engine).await;
+}
+
+/// Un fichier suspect (SPEC §7.26) : son nom et celui de la menace, jamais un chemin ;
+/// c'est un problème (priorité haute de ntfy et Gotify).
+#[test]
+fn a_suspect_file_names_its_threat() {
+    let suspect = Happening {
+        event: NotifyEvent::Suspect,
+        name: Some("outil.exe".into()),
+        size: Some(2048),
+        count: 0,
+        error: None,
+        detail: Some("Win.Test.EICAR_HDB-1".into()),
+    };
+    let one = render(std::slice::from_ref(&suspect), 0, Language::Fr, false);
+    assert_eq!(one.title, "Fichier suspect");
+    assert_eq!(
+        one.message,
+        "Suspects (antivirus) : outil.exe (Win.Test.EICAR_HDB-1)"
+    );
+    assert!(one.problem);
+    assert_webhook(&one.webhook);
+    assert_eq!(one.webhook["counts"]["suspect"], 1);
+    assert_eq!(one.webhook["items"][0]["event"], "suspect");
+    assert_eq!(one.webhook["items"][0]["threat"], "Win.Test.EICAR_HDB-1");
+
+    let both = render(
+        &[done("a.iso", 10), suspect.clone()],
+        0,
+        Language::En,
+        false,
+    );
+    assert_eq!(both.title, "AuroDownloader: 1 completed, 1 suspect");
+    assert!(
+        both.message
+            .lines()
+            .any(|l| l == "Suspect (antivirus): outil.exe (Win.Test.EICAR_HDB-1)"),
+        "{}",
+        both.message
+    );
+    assert!(both.problem);
+    assert_webhook(&both.webhook);
+
+    // Discret : ni nom ni menace.
+    let quiet = render(&[suspect], 0, Language::Fr, true);
+    assert_webhook(&quiet.webhook);
+    let text = format!("{} {} {}", quiet.title, quiet.message, quiet.webhook);
+    assert!(!text.contains("outil") && !text.contains("EICAR"), "{text}");
+    assert_eq!(quiet.webhook["counts"]["suspect"], 1);
+}

@@ -865,7 +865,8 @@ enum NotifyAction {
 struct NotifyOptions {
     /// Événements, séparés par des virgules : done (téléchargement terminé), failed (échec
     /// définitif), new (nouveautés d'un projet ou d'un flux), queue (plus rien à
-    /// télécharger), disk (place manquante), all, none. Par défaut à l'ajout : failed,new,disk
+    /// télécharger), disk (place manquante), suspect (fichier jugé suspect par l'antivirus),
+    /// all, none. Par défaut à l'ajout : failed,new,disk,suspect
     #[arg(long, value_delimiter = ',', value_name = "ÉVÉNEMENTS")]
     events: Option<Vec<String>>,
     /// Demander le jeton, sans écho ; il n'est jamais un argument, qui resterait dans
@@ -1020,7 +1021,14 @@ struct ProjectArgs {
 /// 7 jours (F-47).
 /// Événements de `--events` (SPEC §7.24) : noms courts ou du protocole, `all`, `none`.
 fn notify_events(names: &[String]) -> Result<Vec<&'static str>, String> {
-    const ALL: [&str; 5] = ["completed", "failed", "newItems", "queueDone", "diskFull"];
+    const ALL: [&str; 6] = [
+        "completed",
+        "failed",
+        "newItems",
+        "queueDone",
+        "diskFull",
+        "suspect",
+    ];
     let mut found = Vec::new();
     for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
         let event = match name {
@@ -1034,9 +1042,11 @@ fn notify_events(names: &[String]) -> Result<Vec<&'static str>, String> {
             "new" | "newItems" => "newItems",
             "queue" | "queueDone" => "queueDone",
             "disk" | "diskFull" => "diskFull",
+            "suspect" => "suspect",
             other => {
                 return Err(format!(
-                    "événement inconnu : {other} (done, failed, new, queue, disk, all, none)"
+                    "événement inconnu : {other} (done, failed, new, queue, disk, suspect, all, \
+                     none)"
                 ));
             }
         };
@@ -1217,6 +1227,25 @@ enum ScanAction {
     /// Analyse maintenant le fichier d'une tâche terminée, ou d'une entrée de la
     /// bibliothèque (--history)
     Run {
+        /// Identifiant de la tâche, ou de l'entrée avec --history
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(long)]
+        history: bool,
+    },
+    /// Range au coffre du système la clé de l'interface de VirusTotal (compte de
+    /// l'utilisateur), demandée sans écho ; --clear la retire
+    Key {
+        /// Lire la clé sur l'entrée standard (une ligne), pour un script
+        #[arg(long, conflicts_with = "clear")]
+        key_stdin: bool,
+        /// Retirer la clé du coffre
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Cherche sur VirusTotal l'empreinte SHA-256 du fichier d'une tâche terminée, ou d'une
+    /// entrée de la bibliothèque (--history) ; seule l'empreinte part, jamais le fichier
+    Virustotal {
         /// Identifiant de la tâche, ou de l'entrée avec --history
         #[arg(value_name = "ID")]
         id: String,
@@ -2001,6 +2030,22 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     ScanAction::Run { id, history } => {
                         remote::scan_run(&mut rpc, &id, history).await
                     }
+                    ScanAction::Key { key_stdin, clear } => {
+                        let key = if clear {
+                            None
+                        } else if key_stdin {
+                            Some(display::read_line_stdin()?)
+                        } else {
+                            Some(
+                                rpassword::prompt_password("Clé VirusTotal : ")
+                                    .context("lecture de la clé")?,
+                            )
+                        };
+                        remote::scan_set(&mut rpc, json!({"virustotalKey": key})).await
+                    }
+                    ScanAction::Virustotal { id, history } => {
+                        remote::scan_virustotal(&mut rpc, &id, history).await
+                    }
                 },
                 Command::Proxy { action } => match action.unwrap_or(ProxyAction::Show) {
                     ProxyAction::Show => remote::proxy_show(&mut rpc).await,
@@ -2453,7 +2498,11 @@ mod tests {
             notify_events(&["disk".into(), "done".into(), "failed".into(), "done".into()]),
             Ok(vec!["completed", "failed", "diskFull"])
         );
-        assert_eq!(notify_events(&["all".into()]).unwrap().len(), 5);
+        assert_eq!(notify_events(&["all".into()]).unwrap().len(), 6);
+        assert_eq!(
+            notify_events(&["suspect".into(), "done".into()]),
+            Ok(vec!["completed", "suspect"])
+        );
         assert_eq!(notify_events(&["none".into()]), Ok(vec![]));
         assert!(notify_events(&["started".into()]).is_err());
         let cli = Cli::try_parse_from([

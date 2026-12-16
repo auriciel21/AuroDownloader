@@ -160,6 +160,8 @@ pub struct Planning {
     pub network_usable: bool,
     /// Rythme des notifications (SPEC §7.24) ; plus court dans les tests.
     pub notify: crate::notify::Timing,
+    /// Interface des fichiers de VirusTotal (SPEC §7.26) ; un faux serveur dans les tests.
+    pub virustotal: String,
 }
 
 impl Default for Planning {
@@ -171,9 +173,29 @@ impl Default for Planning {
             power: crate::power::unplugged,
             network_usable: true,
             notify: crate::notify::Timing::default(),
+            virustotal: crate::scan::virustotal::API.to_owned(),
         }
     }
 }
+
+/// Réglages de l'analyse antivirus tels que le protocole les montre (SPEC §7.26) : jamais
+/// la clé VirusTotal, seulement sa présence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanSettingsView {
+    pub settings: crate::scan::Settings,
+    pub has_virustotal_key: bool,
+}
+
+impl ScanSettingsView {
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut json = self.settings.to_json();
+        json["hasVirustotalKey"] = serde_json::Value::Bool(self.has_virustotal_key);
+        json
+    }
+}
+
+/// Clé VirusTotal changée par `scan.set` : `None` gardée, `Some(None)` retirée.
+pub type KeyChange = Option<Option<String>>;
 
 /// Une planification, avec son ouverture à l'heure où elle est lue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,11 +286,14 @@ pub enum Event {
         update: TaskUpdate,
     },
     /// Verdict de l'analyse antivirus d'une tâche enregistré, ou analyse commencée
-    /// (`pending`) (SPEC §7.26).
+    /// (`pending`) (SPEC §7.26). `internal` : fichier coché d'une copie de site, que les
+    /// clients ne voient pas ; annoncé sans nouvelle révision, pour les notifications
+    /// seulement.
     Scanned {
         rev: u64,
         task_id: String,
         scan: Option<crate::store::scan::ScanView>,
+        internal: bool,
     },
     QueueUpdated {
         rev: u64,
@@ -443,6 +468,9 @@ pub struct SiteDetails {
     pub job: store::site::SiteJob,
     pub counts: store::site::Counts,
     pub items: Option<Vec<store::site::Item>>,
+    /// Verdicts de l'analyse antivirus des fichiers cochés, par tâche interne (SPEC §7.26),
+    /// avec les éléments.
+    pub scans: HashMap<String, store::scan::ScanView>,
 }
 
 /// État complet du moteur à une révision donnée (`sync.snapshot`, SPEC §6.10).
@@ -616,6 +644,14 @@ pub enum EngineError {
     /// Contenu d'une archive illisible (SPEC §7.25).
     #[error(transparent)]
     Archive(#[from] crate::archive::ArchiveError),
+
+    /// Aucune clé d'API VirusTotal enregistrée (SPEC §7.26).
+    #[error("aucune clé d'API VirusTotal (Options › Antivirus, ou auro scan key)")]
+    ScanNoKey,
+
+    /// Recherche sur VirusTotal en échec (SPEC §7.26).
+    #[error(transparent)]
+    VirusTotal(#[from] crate::scan::virustotal::VtError),
 }
 
 /// Tâche à ajouter.
@@ -1185,8 +1221,10 @@ enum Command {
     LogsLevel(Reply<crate::logs::Level>),
     Proxy(Reply<ProxyView>),
     SetProxy(ProxyChange, Reply<ProxyView>),
-    ScanSettings(Reply<crate::scan::Settings>),
-    SetScanSettings(crate::scan::Settings, Reply<crate::scan::Settings>),
+    ScanSettings(Reply<ScanSettingsView>),
+    SetScanSettings(crate::scan::Settings, KeyChange, Reply<ScanSettingsView>),
+    /// SHA-256 du fichier et référence de la clé VirusTotal (SPEC §7.26).
+    VirusTotalQuery(ScanTarget, Reply<(Option<String>, Option<String>)>),
     SaveScan(
         ScanTarget,
         crate::scan::Verdict,
@@ -1286,6 +1324,8 @@ pub struct Engine {
     archive_reads: Arc<tokio::sync::Semaphore>,
     /// Analyses antivirus à la demande (SPEC §7.26) : [`SCANS`] à la fois.
     scans: Arc<tokio::sync::Semaphore>,
+    /// Interface des fichiers de VirusTotal (SPEC §7.26).
+    virustotal: Arc<str>,
     /// Les documents de l'hôte (SPEC §7.5 bis) : capacité `documents`, et lecture du contenu
     /// d'une archive copiée vers un document (SPEC §7.25).
     documents: Option<crate::export::Documents>,
@@ -1368,6 +1408,7 @@ impl Engine {
         let config_proxy = config.client.proxy_shared();
         let documents = config.transfer.documents.clone();
         let notify_timing = config.planning.notify.clone();
+        let virustotal: Arc<str> = config.planning.virustotal.as_str().into();
         let (notify_signal, notify_changes) = watch::channel(0u64);
         let (commands, inbox) = mpsc::channel(64);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
@@ -1424,6 +1465,7 @@ impl Engine {
             crawls: Arc::default(),
             archive_reads: Arc::new(tokio::sync::Semaphore::new(ARCHIVE_READS)),
             scans: Arc::new(tokio::sync::Semaphore::new(SCANS)),
+            virustotal,
             documents,
             notify_signal: Arc::new(notify_signal),
         };
@@ -1857,18 +1899,58 @@ impl Engine {
     }
 
     /// Réglages de l'analyse antivirus (SPEC §7.26).
-    pub async fn scan_settings(&self) -> Result<crate::scan::Settings, EngineError> {
+    pub async fn scan_settings(&self) -> Result<ScanSettingsView, EngineError> {
         self.ask(Command::ScanSettings).await
     }
 
     /// Change les réglages de l'analyse antivirus, vérifiés (`Settings::check`) ; valent
-    /// pour les prochaines fins.
+    /// pour les prochaines fins. La clé VirusTotal ne change pas.
     pub async fn set_scan_settings(
         &self,
         settings: crate::scan::Settings,
-    ) -> Result<crate::scan::Settings, EngineError> {
-        self.ask(|reply| Command::SetScanSettings(settings, reply))
+    ) -> Result<ScanSettingsView, EngineError> {
+        self.set_scan(settings, None).await
+    }
+
+    /// Comme [`set_scan_settings`](Self::set_scan_settings), avec la clé VirusTotal
+    /// (`scan.set`) : rangée au coffre, ou retirée.
+    pub async fn set_scan(
+        &self,
+        settings: crate::scan::Settings,
+        key: KeyChange,
+    ) -> Result<ScanSettingsView, EngineError> {
+        self.ask(|reply| Command::SetScanSettings(settings, key, reply))
             .await
+    }
+
+    /// « Chercher sur VirusTotal » (SPEC §7.26) : le SHA-256 du fichier d'une tâche ou
+    /// d'une entrée de la bibliothèque, cherché avec la clé de l'utilisateur, hors de la
+    /// boucle. Rien d'autre ne part ; rien n'est gardé.
+    pub async fn virustotal(
+        &self,
+        target: ScanTarget,
+    ) -> Result<(String, crate::scan::virustotal::Report), EngineError> {
+        let (sha256, key_ref) = self
+            .ask(|reply| Command::VirusTotalQuery(target, reply))
+            .await?;
+        let Some(sha256) = sha256 else {
+            return Err(EngineError::BadRequest(
+                "empreinte SHA-256 du fichier inconnue (dossier d'un torrent, ou fichier \
+                 terminé avant la version 0.2.0)"
+                    .into(),
+            ));
+        };
+        let Some(key_ref) = key_ref else {
+            return Err(EngineError::ScanNoKey);
+        };
+        let vault = self.vault.clone();
+        let key = tokio::task::spawn_blocking(move || vault.get(&key_ref))
+            .await
+            .map_err(|_| EngineError::Stopped)??
+            .ok_or(EngineError::ScanNoKey)?;
+        let report =
+            crate::scan::virustotal::lookup(&self.client, &self.virustotal, &key, &sha256).await?;
+        Ok((sha256, report))
     }
 
     /// « Analyser » (SPEC §7.26) : analyse maintenant le fichier d'une tâche terminée (ou en
@@ -1879,7 +1961,7 @@ impl Engine {
         &self,
         target: ScanTarget,
     ) -> Result<store::scan::ScanView, EngineError> {
-        let settings = self.scan_settings().await?;
+        let settings = self.scan_settings().await?.settings;
         let Some(antivirus) = settings.antivirus else {
             return Err(EngineError::BadRequest(
                 "aucun antivirus réglé (Options › Antivirus, ou auro scan set)".into(),
@@ -3811,7 +3893,24 @@ impl Scheduler {
             return;
         };
         let task_id = task_id.to_owned();
-        self.emit(|rev| Event::Scanned { rev, task_id, scan });
+        if tasks::is_internal(&self.conn, &task_id).unwrap_or(false) {
+            // Aucun client ne connaît cette tâche : une révision de plus leur ferait relire
+            // l'instantané pour rien.
+            let rev = self.rev.load(Ordering::SeqCst);
+            let _ = self.events.send(Event::Scanned {
+                rev,
+                task_id,
+                scan,
+                internal: true,
+            });
+            return;
+        }
+        self.emit(|rev| Event::Scanned {
+            rev,
+            task_id,
+            scan,
+            internal: false,
+        });
     }
 
     /// Annonce le dossier, le nom et la taille qu'une exécution vient d'enregistrer. Peut
@@ -4398,10 +4497,13 @@ impl Scheduler {
                 let _ = reply.send(self.set_proxy(change));
             }
             Command::ScanSettings(reply) => {
-                let _ = reply.send(store::scan::settings(&self.conn).map_err(Into::into));
+                let _ = reply.send(self.scan_settings_view());
             }
-            Command::SetScanSettings(settings, reply) => {
-                let _ = reply.send(self.set_scan_settings(&settings));
+            Command::SetScanSettings(settings, key, reply) => {
+                let _ = reply.send(self.set_scan_settings(&settings, key));
+            }
+            Command::VirusTotalQuery(target, reply) => {
+                let _ = reply.send(self.virustotal_query(&target));
             }
             Command::SaveScan(target, verdict, antivirus, reply) => {
                 let _ = reply.send(self.save_scan(&target, &verdict, antivirus));
@@ -5986,14 +6088,20 @@ impl Scheduler {
             None
         };
         let site = if task.kind == TaskKind::Site {
+            let items = if include.items {
+                Some(store::site::items(&self.conn, task_id)?)
+            } else {
+                None
+            };
             Some(SiteDetails {
                 job: store::site::load_job(&self.conn, task_id)?,
                 counts: store::site::counts(&self.conn, task_id)?,
-                items: if include.items {
-                    Some(store::site::items(&self.conn, task_id)?)
+                scans: if items.is_some() {
+                    store::scan::children_scans(&self.conn, task_id)?
                 } else {
-                    None
+                    HashMap::new()
                 },
+                items,
             })
         } else {
             None
@@ -6744,18 +6852,79 @@ impl Scheduler {
         self.proxy_view()
     }
 
+    fn scan_settings_view(&self) -> Result<ScanSettingsView, EngineError> {
+        Ok(ScanSettingsView {
+            settings: store::scan::settings(&self.conn)?,
+            has_virustotal_key: store::scan::virustotal_ref(&self.conn)?.is_some(),
+        })
+    }
+
+    /// Réglages de l'analyse (SPEC §7.26). Ordre des secrets : la nouvelle clé au coffre
+    /// avant sa référence en base, l'ancienne effacée après ; une clé refusée ne change
+    /// rien.
     fn set_scan_settings(
         &mut self,
         settings: &crate::scan::Settings,
-    ) -> Result<crate::scan::Settings, EngineError> {
+        key: KeyChange,
+    ) -> Result<ScanSettingsView, EngineError> {
         settings.check().map_err(EngineError::BadRequest)?;
-        store::scan::set_settings(&self.conn, settings)?;
+        if let Some(Some(k)) = &key
+            && !crate::scan::virustotal::valid_key(k)
+        {
+            return Err(EngineError::BadRequest(format!(
+                "virustotalKey : de 1 à {} caractères ASCII visibles, sans espace",
+                crate::scan::virustotal::KEY_MAX
+            )));
+        }
+        let old = store::scan::virustotal_ref(&self.conn)?;
+        let fresh = match &key {
+            Some(Some(k)) => Some(self.vault().put(k)?),
+            _ => None,
+        };
+        let saved = store::scan::set_settings(&self.conn, settings).and_then(|()| match &key {
+            None => Ok(()),
+            Some(_) => store::scan::set_virustotal_ref(&self.conn, fresh.as_deref()),
+        });
+        if let Err(e) = saved {
+            if let Some(id) = fresh {
+                self.vault().forget(vec![id]);
+            }
+            return Err(e.into());
+        }
+        if key.is_some()
+            && let Some(old) = old
+        {
+            self.vault().forget(vec![old]);
+        }
         tracing::info!(
             actif = settings.enabled,
             antivirus = settings.antivirus.map(crate::scan::Antivirus::as_str),
+            cle_virustotal = key.as_ref().map(Option::is_some),
             "analyse antivirus réglée"
         );
-        Ok(store::scan::settings(&self.conn)?)
+        self.scan_settings_view()
+    }
+
+    /// SHA-256 du fichier d'une tâche ou d'une entrée, et référence de la clé VirusTotal.
+    fn virustotal_query(
+        &self,
+        target: &ScanTarget,
+    ) -> Result<(Option<String>, Option<String>), EngineError> {
+        let sha256 = match target {
+            ScanTarget::Task(id) => {
+                load_task(&self.conn, id)?;
+                tasks::file_sha256(&self.conn, id)?
+            }
+            ScanTarget::History(id) => match store::history::get(&self.conn, id)? {
+                Some(entry) => entry.sha256,
+                None => {
+                    return Err(EngineError::BadRequest(format!(
+                        "entrée de la bibliothèque inconnue : {id}"
+                    )));
+                }
+            },
+        };
+        Ok((sha256, store::scan::virustotal_ref(&self.conn)?))
     }
 
     /// Verdict d'une analyse à la demande : enregistré (tâche et bibliothèque) et annoncé ;
@@ -7302,9 +7471,14 @@ async fn execute(
             // Copie d'un site (SPEC §7.18 ter) : ses fichiers cochés passent par
             // `transfer::run`.
             TaskKind::Site => {
+                // Verdict d'un fichier coché (SPEC §7.26) : annoncé par la boucle.
+                let scanned = |child_id: &str| {
+                    let _ = prepared.send((run, RunNote::Scanned(child_id.to_owned())));
+                };
                 let ctx = crate::site::run::Context {
                     client: &client,
                     opts: &config.transfer,
+                    scanned: &scanned,
                 };
                 crate::site::run::run(
                     &mut conn,

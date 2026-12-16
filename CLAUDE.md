@@ -165,6 +165,13 @@ téléchargement.
   `pending` durable), torrent suspect jamais partagé (`torrent::after_command`),
   `Engine::scan_file` (« Analyser », 2 à la fois, `Event::Scanned` vers `task.updated`) ;
   `scan.get`, `scan.set` (portée `admin`), `scan.run` (`control`), champ `scan` ; CLI `auro scan`.
+  Lot 2 (2026-12-16) : `scan::virustotal` (empreinte seule, `net::Client::get_api` sans
+  redirection, clé au coffre par `scan.set` `virustotalKey`, réglage `scan.virustotalKey`
+  compté par `all_secret_refs`), `scan.virustotal` (`control` ; `SCAN_NO_KEY`,
+  `SCAN_KEY_REFUSED`, `SCAN_RATE_LIMITED`), fichiers cochés d'une copie de site analysés
+  (`postproc::scan_site_file` depuis `site::run`, `Event::Scanned` `internal`, `scan` des
+  éléments), événement `suspect` des notifications (champ `threat` du webhook), mot-clé
+  `analyse:` de la recherche ; CLI `auro scan key`, `auro scan virustotal`.
   Essais réels ignorés `real_defender_eicar`, `real_clamav_eicar` : jamais sans l'accord de
   l'utilisateur (F-Secure installé sur sa machine).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
@@ -635,6 +642,7 @@ cargo run -p auro-cli -- stats ; stats 'site:debian.org depuis:1a' --json   # st
 cargo run -p auro-cli -- archive <adresse|fichier|id> [--all] [--json]   # contenu d'une archive
 cargo run -p auro-cli -- scan use clamav ; scan on ; scan ; scan run <id> ; scan run <id> --history ; scan off   # antivirus
 cargo run -p auro-cli -- scan use custom --exec <programme> --arg {chemin} --timeout 600
+cargo run -p auro-cli -- scan key ; scan virustotal <id> ; scan virustotal <id> --history ; scan key --clear
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système

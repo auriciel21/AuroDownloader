@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::archive::ArchiveError;
 use crate::io::checksum::Checksum;
 use crate::net::NetError;
+use crate::scan::virustotal::VtError;
 use crate::scheduler::{EngineError, PendingEnd, ScheduleView};
 use crate::store::StoreError;
 use crate::store::tasks::{QueueRow, TaskRow};
@@ -155,6 +156,14 @@ impl From<EngineError> for RpcError {
                     e @ (NetError::InvalidUrl(_) | NetError::UnsupportedScheme(_)),
                 ) => Self::from(EngineError::Url(e)),
                 ArchiveError::Net(e) => Self::from(EngineError::SourceUnreachable(e)),
+            },
+            // VirusTotal (SPEC §7.26).
+            EngineError::ScanNoKey => Self::new(-32046, "SCAN_NO_KEY", message),
+            EngineError::VirusTotal(e) => match e {
+                VtError::KeyRefused => Self::new(-32047, "SCAN_KEY_REFUSED", message),
+                VtError::Limited => Self::new(-32048, "SCAN_RATE_LIMITED", message),
+                VtError::Net(e) => Self::from(EngineError::SourceUnreachable(e)),
+                VtError::Failed(_) => Self::new(-32028, "SOURCE_UNREACHABLE", message),
             },
             EngineError::Store(_) | EngineError::DeleteFile { .. } | EngineError::Stopped => {
                 Self::internal(message)

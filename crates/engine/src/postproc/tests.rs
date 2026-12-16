@@ -591,3 +591,206 @@ async fn scanning_on_demand_updates_the_task_and_the_library() {
     ));
     crate::testing::stop(&engine).await;
 }
+
+/// « Chercher sur VirusTotal » (SPEC §7.26) : le SHA-256 seul part, avec la clé prise au
+/// coffre (jamais en base ni rendue) ; empreinte inconnue, clé refusée, limite atteinte,
+/// clé retirée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn virustotal_gets_the_hash_only_with_the_key_from_the_vault() {
+    use crate::scan::virustotal::VtError;
+    use crate::scheduler::{EngineError, ScanTarget};
+    let known = content_sha256(LEN);
+    let api = {
+        let known = known.clone();
+        crate::testing::serve(move |request| {
+            let path = request.path.as_str();
+            match request.header("x-apikey") {
+                Some("cle-limitee") => {
+                    return crate::testing::reply(
+                        "429 Too Many Requests",
+                        &[("Content-Length", "0")],
+                        b"",
+                    );
+                }
+                Some("cle-bonne") => {}
+                _ => {
+                    return crate::testing::reply(
+                        "401 Unauthorized",
+                        &[("Content-Length", "0")],
+                        b"",
+                    );
+                }
+            }
+            if path == format!("/files/{known}") {
+                let body = json!({"data": {"attributes": {
+                    "last_analysis_date": 1_700_000_000,
+                    "last_analysis_stats": {
+                        "malicious": 2, "suspicious": 1, "harmless": 0, "undetected": 60,
+                        "timeout": 3,
+                    },
+                }}})
+                .to_string();
+                let length = body.len().to_string();
+                crate::testing::reply(
+                    "200 OK",
+                    &[
+                        ("Content-Type", "application/json"),
+                        ("Content-Length", &length),
+                    ],
+                    body.as_bytes(),
+                )
+            } else {
+                crate::testing::reply("404 Not Found", &[("Content-Length", "0")], b"")
+            }
+        })
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let server = site();
+    let other = serve_file(Arc::new(Mutex::new(FileSite::new(LEN + 1))));
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: crate::transfer::Options::default(),
+        disk_recheck: DISK_RECHECK,
+        planning: Planning {
+            virustotal: api.url("/files/"),
+            ..Planning::default()
+        },
+    })
+    .unwrap();
+    let mut events = engine.subscribe();
+    let id = engine
+        .add(add(&server, dir.path(), "/connu.bin"))
+        .await
+        .unwrap();
+    states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    let unknown = engine
+        .add(AddTask {
+            url: other.url("/inconnu.bin"),
+            dest_dir: Some(dir.path().to_str().unwrap().to_owned()),
+            ..AddTask::default()
+        })
+        .await
+        .unwrap();
+    states_until(
+        &mut events,
+        &unknown,
+        &[TaskState::Completed, TaskState::Failed],
+    )
+    .await;
+
+    // Sans clé : refusé, rien n'est parti.
+    assert!(matches!(
+        engine.virustotal(ScanTarget::Task(id.clone())).await,
+        Err(EngineError::ScanNoKey)
+    ));
+    assert!(api.requests().is_empty());
+
+    let settings = crate::scan::Settings::default();
+    let view = engine
+        .set_scan(settings.clone(), Some(Some("cle-bonne".into())))
+        .await
+        .unwrap();
+    assert!(view.has_virustotal_key);
+    assert!(!view.to_json().to_string().contains("cle-bonne"));
+    let (sha, report) = engine
+        .virustotal(ScanTarget::Task(id.clone()))
+        .await
+        .unwrap();
+    assert_eq!(sha, known);
+    assert!(report.found);
+    assert_eq!(
+        (
+            report.malicious,
+            report.suspicious,
+            report.harmless,
+            report.undetected
+        ),
+        (2, 1, 0, 60)
+    );
+    assert_eq!(report.last_analysis, Some(1_700_000_000_000));
+    let json = report.to_json(&sha);
+    assert_eq!(
+        json["link"],
+        format!("https://www.virustotal.com/gui/file/{known}")
+    );
+    let sent = api.requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method, "GET");
+    assert_eq!(sent[0].path, format!("/files/{known}"));
+    assert!(
+        !format!("{:?}", sent[0]).contains("connu.bin"),
+        "jamais le nom du fichier"
+    );
+
+    // Depuis la bibliothèque ; une empreinte inconnue n'envoie rien d'autre.
+    let history = engine
+        .history(crate::store::history::HistoryFilter::default())
+        .await
+        .unwrap();
+    let entry = history
+        .iter()
+        .find(|h| h.task_id.as_deref() == Some(&id))
+        .unwrap();
+    let (_, report) = engine
+        .virustotal(ScanTarget::History(entry.id.clone()))
+        .await
+        .unwrap();
+    assert!(report.found);
+    let (_, report) = engine
+        .virustotal(ScanTarget::Task(unknown.clone()))
+        .await
+        .unwrap();
+    assert!(!report.found);
+    assert_eq!(report.to_json("x")["link"], Value::Null);
+
+    // La clé n'est ni en base ni dans le journal d'écriture.
+    for name in ["auro.db", "auro.db-wal"] {
+        if let Ok(bytes) = std::fs::read(dir.path().join(name)) {
+            assert!(
+                !bytes.windows(9).any(|w| w == b"cle-bonne"),
+                "clé dans {name}"
+            );
+        }
+    }
+
+    // Clé refusée, limite atteinte, puis retirée.
+    engine
+        .set_scan(settings.clone(), Some(Some("cle-fausse".into())))
+        .await
+        .unwrap();
+    assert!(matches!(
+        engine.virustotal(ScanTarget::Task(id.clone())).await,
+        Err(EngineError::VirusTotal(VtError::KeyRefused))
+    ));
+    engine
+        .set_scan(settings.clone(), Some(Some("cle-limitee".into())))
+        .await
+        .unwrap();
+    assert!(matches!(
+        engine.virustotal(ScanTarget::Task(id.clone())).await,
+        Err(EngineError::VirusTotal(VtError::Limited))
+    ));
+    // Réglages changés sans la clé : elle reste.
+    assert!(
+        engine
+            .set_scan_settings(settings.clone())
+            .await
+            .unwrap()
+            .has_virustotal_key
+    );
+    assert!(
+        engine
+            .set_scan(settings.clone(), Some(Some("deux mots".into())))
+            .await
+            .is_err(),
+        "clé invalide"
+    );
+    let view = engine.set_scan(settings, Some(None)).await.unwrap();
+    assert!(!view.has_virustotal_key);
+    assert!(matches!(
+        engine.virustotal(ScanTarget::Task(id)).await,
+        Err(EngineError::ScanNoKey)
+    ));
+    crate::testing::stop(&engine).await;
+}

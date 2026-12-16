@@ -552,5 +552,7 @@ async fn stopped(stop: &mut watch::Receiver<bool>) {
     }
 }
 
+pub mod virustotal;
+
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 //! Recherche à syntaxe (phase 9, étape 1, SPEC §7.23, « Recherche à syntaxe ») : lecture du
 //! texte saisi en termes, tous exigés. Mots comparés sans casse ni accents ([`fold`]),
 //! `"phrase"`, `-exclusion`, mots-clés `site:`, `tag:`, `type:`, `ext:`, tailles (`>4G`),
-//! dates (`depuis:`, `avant:`), `état:` et `doublon`. Un mot-clé inconnu ou illisible est
+//! dates (`depuis:`, `avant:`), `état:`, `analyse:` et `doublon`. Un mot-clé inconnu ou illisible est
 //! cherché comme du texte : la lecture n'échoue jamais.
 //!
 //! La page a le même lecteur (`ui/src/model.js`, `parseSearch`) ; les deux sont vérifiés par
@@ -49,6 +49,9 @@ pub enum What {
     State(Vec<&'static str>),
     /// Doublon (SPEC §7.23, audit B3).
     Duplicate,
+    /// Verdict de l'analyse antivirus (SPEC §7.26) : `clean`, `suspect`, `error` ou
+    /// `none` (aucun verdict).
+    Scan(Vec<&'static str>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +129,7 @@ impl Term {
             What::Before(w) => json!({ "before": w.json() }),
             What::State(v) => json!({ "state": v }),
             What::Duplicate => json!({ "duplicate": true }),
+            What::Scan(v) => json!({ "scan": v }),
         };
         if self.not {
             value["not"] = Value::Bool(true);
@@ -241,6 +245,7 @@ fn read_word(word: &str, colon: Option<usize>, quoted: bool) -> Option<What> {
             "depuis" | "since" => when(value).map(What::Since),
             "avant" | "before" => when(value).map(What::Before),
             "etat" | "state" => list(value, state_of).map(What::State),
+            "analyse" | "scan" => list(value, scan_of).map(What::Scan),
             _ => None,
         };
     }
@@ -305,6 +310,16 @@ fn state_of(value: &str) -> Option<&'static str> {
         "active" | "actif" | "actifs" | "actives" => "active",
         "paused" | "pause" => "paused",
         "seeding" | "partage" => "seeding",
+        _ => return None,
+    })
+}
+
+fn scan_of(value: &str) -> Option<&'static str> {
+    Some(match value {
+        "clean" | "sain" | "saine" | "sains" | "saines" => "clean",
+        "suspect" | "suspects" | "suspecte" | "suspectes" => "suspect",
+        "error" | "errors" | "erreur" | "erreurs" => "error",
+        "none" | "aucune" | "aucun" => "none",
         _ => return None,
     })
 }

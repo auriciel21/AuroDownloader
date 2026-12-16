@@ -38,6 +38,15 @@
           "type": "integer",
           "minimum": 60,
           "maximum": 7200
+        },
+        "virustotalKey": {
+          "description": "Clé de l'interface de VirusTotal de l'utilisateur, rangée au coffre du système, jamais rendue (hasVirustotalKey) ; null la retire, absente la garde. Depuis le 2026-12-16.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 256
         }
       },
       "additionalProperties": false

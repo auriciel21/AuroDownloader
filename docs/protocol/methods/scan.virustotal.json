@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/scan.virustotal.json",
+  "title": "scan.virustotal",
+  "description": "« Chercher sur VirusTotal » (SPEC 7.26) : demande à VirusTotal, avec la clé de l'utilisateur (scan.set), le rapport de l'empreinte SHA-256 du fichier d'une tâche terminée (taskId) ou d'une entrée de la bibliothèque (historyId). Seule l'empreinte part, jamais le fichier ni son nom. found : VirusTotal connaît ce fichier ; malicious, suspicious, harmless, undetected : nombre d'antivirus de sa dernière analyse ; lastAnalysis : heure de celle-ci (millisecondes Unix) ; link : sa page sur virustotal.com. Erreurs : SCAN_NO_KEY, SCAN_KEY_REFUSED, SCAN_RATE_LIMITED, SOURCE_UNREACHABLE, INVALID_PARAMS (fichier sans empreinte), TASK_NOT_FOUND. Portée control. Depuis le 2026-12-16.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "historyId": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "taskId"
+          ]
+        },
+        {
+          "required": [
+            "historyId"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "found": {
+          "type": "boolean"
+        },
+        "malicious": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "suspicious": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "harmless": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "undetected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastAnalysis": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sha256",
+        "found",
+        "malicious",
+        "suspicious",
+        "harmless",
+        "undetected",
+        "lastAnalysis",
+        "link"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

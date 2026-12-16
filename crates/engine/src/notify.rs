@@ -95,7 +95,8 @@ pub struct Happening {
     pub count: u32,
     /// Code d'erreur d'un échec (SPEC §6.8).
     pub error: Option<String>,
-    /// Détail d'un échec, nettoyé par [`clean_detail`].
+    /// Détail d'un échec, ou nom de la menace d'un fichier suspect, nettoyé par
+    /// [`clean_detail`].
     pub detail: Option<String>,
 }
 
@@ -483,6 +484,26 @@ impl Notifier {
             } => {
                 self.on_state(&task_id, from, to, pause_reason.as_deref(), error_code)
                     .await;
+            }
+            // Fichier jugé suspect par l'antivirus (SPEC §7.26), à la fin ou à la demande ;
+            // fichiers cochés d'une copie de site compris.
+            Event::Scanned {
+                task_id,
+                scan: Some(scan),
+                ..
+            } if scan.state == "suspect" && self.wants(NotifyEvent::Suspect) => {
+                let Some(handle) = self.engine.upgrade() else {
+                    return;
+                };
+                let Ok(Some(note)) = handle.notify_task(&task_id).await else {
+                    return;
+                };
+                let mut happening = Happening::of(NotifyEvent::Suspect, Some(note.name));
+                happening.size = note.size;
+                if let Some(threat) = &scan.detail {
+                    happening.detail = clean_detail(threat, &self.masks().await);
+                }
+                self.batch.push(happening, Instant::now());
             }
             Event::Removed { task_id, .. } => {
                 self.disk_told.remove(&task_id);

@@ -645,6 +645,41 @@ impl Client {
         Ok((response.status().as_u16(), retry_after_of(&response)))
     }
 
+    /// Une réponse d'une interface web (VirusTotal, SPEC §7.26) : statut, et corps d'au plus
+    /// `limit` octets (`None` au-delà). Jamais de redirection suivie : les en-têtes
+    /// (`x-apikey`) ne partent que vers l'adresse donnée.
+    pub(crate) async fn get_api(
+        &self,
+        url: &Url,
+        headers: HeaderMap,
+        limit: usize,
+        timeout: Duration,
+    ) -> Result<(u16, Option<Vec<u8>>), NetError> {
+        if self.public_only && reach::literal_forbidden(url) {
+            return Err(NetError::AddressForbidden);
+        }
+        if url.scheme() == "https" && !tls_available() {
+            return Err(NetError::TlsUnavailable);
+        }
+        let mut response = self
+            .http_with(false)?
+            .get(url.clone())
+            .headers(headers)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(NetError::from_reqwest)?;
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(NetError::from_reqwest)? {
+            if body.len() + chunk.len() > limit {
+                return Ok((status, None));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok((status, Some(body)))
+    }
+
     /// Change le proxy (F-07) de ce client et de toutes ses copies : leurs prochaines
     /// connexions le suivent ; celles en cours finissent par l'ancien chemin.
     pub fn set_proxy(&self, effective: proxy::Effective) -> Result<(), NetError> {

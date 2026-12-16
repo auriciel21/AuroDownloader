@@ -352,6 +352,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "scan": {
+                    "description": "Verdict de l'antivirus d'un fichier coché (SPEC 7.26, depuis le 2026-12-16) ; null pour les pages et les ressources, ou sans analyse.",
+                    "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
                   }
                 },
                 "required": [
