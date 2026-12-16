@@ -316,7 +316,11 @@ Colonnes :
   liste paresseuse. Retour depuis la boîte d'ajout : la boîte revient avec son adresse.
   Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.contenuDUneArchive`, avant
   et après le téléchargement, noms vérifiés dans l'arbre réel d'Android) ; essai réel avec
-  TalkBack sur la tablette à faire.
+  TalkBack sur la tablette le 2026-12-16 (version de débogage), conforme : « Voir le contenu,
+  bouton », titre puis résumé lus d'eux-mêmes à la fin de la lecture, « Alertes », chaque
+  entrée d'un seul tenant, flèche de retour nommée. Au retour, TalkBack se place en haut des
+  détails (flèche de retour), pas sur « Voir le contenu » : comme à chaque changement d'écran
+  de l'application (convention d'Android), constat accepté par l'utilisateur le même jour.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.
