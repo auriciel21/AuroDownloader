@@ -84,6 +84,18 @@ pub enum ArchiveSource {
     History(String),
 }
 
+/// Quel fichier analyser à la demande (« Analyser », SPEC §7.26).
+#[derive(Debug, Clone)]
+pub enum ScanTarget {
+    /// Fichier (ou dossier d'un torrent) d'une tâche terminée ou en partage.
+    Task(String),
+    /// Fichier d'une entrée de la bibliothèque.
+    History(String),
+}
+
+/// Analyses à la demande en même temps (SPEC §7.26).
+pub const SCANS: usize = 2;
+
 /// Où se trouve le fichier d'une archive à lire : sur le disque, ou dans un document de
 /// l'hôte (SPEC §7.5 bis).
 enum ArchiveFile {
@@ -250,6 +262,13 @@ pub enum Event {
         rev: u64,
         task_id: String,
         update: TaskUpdate,
+    },
+    /// Verdict de l'analyse antivirus d'une tâche enregistré, ou analyse commencée
+    /// (`pending`) (SPEC §7.26).
+    Scanned {
+        rev: u64,
+        task_id: String,
+        scan: Option<crate::store::scan::ScanView>,
     },
     QueueUpdated {
         rev: u64,
@@ -1166,6 +1185,14 @@ enum Command {
     LogsLevel(Reply<crate::logs::Level>),
     Proxy(Reply<ProxyView>),
     SetProxy(ProxyChange, Reply<ProxyView>),
+    ScanSettings(Reply<crate::scan::Settings>),
+    SetScanSettings(crate::scan::Settings, Reply<crate::scan::Settings>),
+    SaveScan(
+        ScanTarget,
+        crate::scan::Verdict,
+        crate::scan::Antivirus,
+        Reply<Option<store::scan::ScanView>>,
+    ),
     Rules(Reply<Vec<crate::rules::Rule>>),
     SetRules(Vec<crate::rules::Rule>, Reply<Vec<crate::rules::Rule>>),
     SetLogsLevel(crate::logs::Level, Reply<()>),
@@ -1257,6 +1284,8 @@ pub struct Engine {
     crawls: Arc<AtomicUsize>,
     /// Lectures du contenu d'archives (SPEC §7.25) : [`ARCHIVE_READS`] à la fois.
     archive_reads: Arc<tokio::sync::Semaphore>,
+    /// Analyses antivirus à la demande (SPEC §7.26) : [`SCANS`] à la fois.
+    scans: Arc<tokio::sync::Semaphore>,
     /// Les documents de l'hôte (SPEC §7.5 bis) : capacité `documents`, et lecture du contenu
     /// d'une archive copiée vers un document (SPEC §7.25).
     documents: Option<crate::export::Documents>,
@@ -1394,6 +1423,7 @@ impl Engine {
             network_usable,
             crawls: Arc::default(),
             archive_reads: Arc::new(tokio::sync::Semaphore::new(ARCHIVE_READS)),
+            scans: Arc::new(tokio::sync::Semaphore::new(SCANS)),
             documents,
             notify_signal: Arc::new(notify_signal),
         };
@@ -1824,6 +1854,90 @@ impl Engine {
     /// connexions ; les téléchargements en cours finissent par l'ancien chemin.
     pub async fn set_proxy(&self, change: ProxyChange) -> Result<ProxyView, EngineError> {
         self.ask(|reply| Command::SetProxy(change, reply)).await
+    }
+
+    /// Réglages de l'analyse antivirus (SPEC §7.26).
+    pub async fn scan_settings(&self) -> Result<crate::scan::Settings, EngineError> {
+        self.ask(Command::ScanSettings).await
+    }
+
+    /// Change les réglages de l'analyse antivirus, vérifiés (`Settings::check`) ; valent
+    /// pour les prochaines fins.
+    pub async fn set_scan_settings(
+        &self,
+        settings: crate::scan::Settings,
+    ) -> Result<crate::scan::Settings, EngineError> {
+        self.ask(|reply| Command::SetScanSettings(settings, reply))
+            .await
+    }
+
+    /// « Analyser » (SPEC §7.26) : analyse maintenant le fichier d'une tâche terminée (ou en
+    /// partage) ou d'une entrée de la bibliothèque, avec l'antivirus réglé, hors de la
+    /// boucle ; le verdict remplace le précédent et est annoncé. Le fichier n'est pas
+    /// touché.
+    pub async fn scan_file(
+        &self,
+        target: ScanTarget,
+    ) -> Result<store::scan::ScanView, EngineError> {
+        let settings = self.scan_settings().await?;
+        let Some(antivirus) = settings.antivirus else {
+            return Err(EngineError::BadRequest(
+                "aucun antivirus réglé (Options › Antivirus, ou auro scan set)".into(),
+            ));
+        };
+        let path = match &target {
+            ScanTarget::Task(id) => {
+                let task = self.details(id, Include::default()).await?.task;
+                if !matches!(task.state, TaskState::Completed | TaskState::Seeding) {
+                    return Err(EngineError::InvalidState {
+                        task_id: task.id.clone(),
+                        state: task.state.as_sql(),
+                        action: "analyse antivirus (tâche non terminée)",
+                    });
+                }
+                if task.export.is_some() {
+                    return Err(EngineError::BadRequest(
+                        "fichier copié vers un document : pas d'analyse sur cet appareil".into(),
+                    ));
+                }
+                let Some(name) = task.file_name.as_deref() else {
+                    return Err(EngineError::BadRequest("tâche sans fichier".into()));
+                };
+                Path::new(&task.dest_dir).join(name)
+            }
+            ScanTarget::History(id) => {
+                let Some(entry) = self.history_entry(id).await? else {
+                    return Err(EngineError::BadRequest(format!(
+                        "entrée de la bibliothèque inconnue : {id}"
+                    )));
+                };
+                match entry.final_path {
+                    Some(path) if !path.starts_with("content://") => PathBuf::from(path),
+                    _ => {
+                        return Err(EngineError::BadRequest(
+                            "entrée de la bibliothèque sans fichier sur cet appareil".into(),
+                        ));
+                    }
+                }
+            }
+        };
+        if !path.exists() {
+            return Err(EngineError::FileMissing(path));
+        }
+        let _slot = self
+            .scans
+            .acquire()
+            .await
+            .map_err(|_| EngineError::Stopped)?;
+        let mut stop = self.stopped.clone();
+        let Some(verdict) = crate::scan::scan(&settings, &path, &mut stop).await else {
+            return Err(EngineError::Stopped);
+        };
+        self.ask(|reply| Command::SaveScan(target, verdict, antivirus, reply))
+            .await?
+            .ok_or_else(|| {
+                EngineError::BadRequest("tâche ou entrée retirée pendant l'analyse".into())
+            })
     }
 
     /// Règles de rangement, dans leur ordre (SPEC §7.21).
@@ -3301,6 +3415,8 @@ enum RunNote {
     Seeding(String),
     /// Passage d'une vidéo à `post_processing` (fusion) enregistré (SPEC §7.17).
     PostProcessing(String),
+    /// Verdict de l'analyse antivirus enregistré (SPEC §7.26).
+    Scanned(String),
     /// Action de fin exécutée hors de la boucle (audit P6), avec son erreur éventuelle ;
     /// numéro d'exécution 0.
     EndActionDone(Option<String>),
@@ -3673,6 +3789,8 @@ impl Scheduler {
                     self.arm_end_action(&queue_id);
                 }
             }
+            // Annoncé même après la fin de l'exécution : le verdict reste à montrer.
+            RunNote::Scanned(task_id) => self.announce_scan(&task_id),
             // Fusion d'une vidéo, ou commande de fin (SPEC §7.21) : depuis `active`, ou
             // `verifying` après une empreinte juste.
             RunNote::PostProcessing(task_id) => {
@@ -3685,6 +3803,15 @@ impl Scheduler {
                 }
             }
         }
+    }
+
+    /// Annonce le verdict de l'analyse antivirus d'une tâche, tel qu'enregistré.
+    fn announce_scan(&self, task_id: &str) {
+        let Ok(scan) = store::scan::task_scan(&self.conn, task_id) else {
+            return;
+        };
+        let task_id = task_id.to_owned();
+        self.emit(|rev| Event::Scanned { rev, task_id, scan });
     }
 
     /// Annonce le dossier, le nom et la taille qu'une exécution vient d'enregistrer. Peut
@@ -4269,6 +4396,15 @@ impl Scheduler {
             }
             Command::SetProxy(change, reply) => {
                 let _ = reply.send(self.set_proxy(change));
+            }
+            Command::ScanSettings(reply) => {
+                let _ = reply.send(store::scan::settings(&self.conn).map_err(Into::into));
+            }
+            Command::SetScanSettings(settings, reply) => {
+                let _ = reply.send(self.set_scan_settings(&settings));
+            }
+            Command::SaveScan(target, verdict, antivirus, reply) => {
+                let _ = reply.send(self.save_scan(&target, &verdict, antivirus));
             }
             Command::Rules(reply) => {
                 let _ = reply.send(store::rules::list(&self.conn).map_err(Into::into));
@@ -6608,6 +6744,62 @@ impl Scheduler {
         self.proxy_view()
     }
 
+    fn set_scan_settings(
+        &mut self,
+        settings: &crate::scan::Settings,
+    ) -> Result<crate::scan::Settings, EngineError> {
+        settings.check().map_err(EngineError::BadRequest)?;
+        store::scan::set_settings(&self.conn, settings)?;
+        tracing::info!(
+            actif = settings.enabled,
+            antivirus = settings.antivirus.map(crate::scan::Antivirus::as_str),
+            "analyse antivirus réglée"
+        );
+        Ok(store::scan::settings(&self.conn)?)
+    }
+
+    /// Verdict d'une analyse à la demande : enregistré (tâche et bibliothèque) et annoncé ;
+    /// `None` si la tâche ou l'entrée n'existe plus.
+    fn save_scan(
+        &mut self,
+        target: &ScanTarget,
+        verdict: &crate::scan::Verdict,
+        antivirus: crate::scan::Antivirus,
+    ) -> Result<Option<store::scan::ScanView>, EngineError> {
+        let now = store::now_ms();
+        let task_id = match target {
+            ScanTarget::Task(id) => {
+                if !store::scan::task_exists(&self.conn, id)? {
+                    return Ok(None);
+                }
+                store::scan::save_task(&self.conn, id, verdict, antivirus, now)?;
+                Some(id.clone())
+            }
+            ScanTarget::History(id) => {
+                let Some(entry) = store::history::get(&self.conn, id)? else {
+                    return Ok(None);
+                };
+                store::scan::save_history(&self.conn, id, verdict, antivirus, now)?;
+                entry.task_id
+            }
+        };
+        tracing::info!(
+            verdict = verdict.state(),
+            "analyse antivirus à la demande finie"
+        );
+        if let Some(task_id) = task_id
+            && store::scan::task_exists(&self.conn, &task_id)?
+        {
+            self.announce_scan(&task_id);
+        }
+        Ok(Some(store::scan::ScanView {
+            state: verdict.state().to_owned(),
+            detail: verdict.detail().map(str::to_owned),
+            at: Some(now),
+            antivirus: Some(antivirus.as_str().to_owned()),
+        }))
+    }
+
     fn set_logs_level(&mut self, level: crate::logs::Level) -> Result<(), EngineError> {
         settings::set_logs_level(&self.conn, level)?;
         self.emit(|rev| Event::SettingChanged {
@@ -7136,7 +7328,13 @@ async fn execute(
         }
         let path = path.clone();
         let _ = prepared.send((run, RunNote::PostProcessing(task_id.to_owned())));
-        match crate::postproc::run(&mut conn, task_id, &mut command_stop).await? {
+        let scan_before = store::scan::task_scan(&conn, task_id)?;
+        let ran = crate::postproc::run(&mut conn, task_id, &mut command_stop).await?;
+        // Verdict de l'analyse antivirus (SPEC §7.26) : annoncé avant la fin de la tâche.
+        if store::scan::task_scan(&conn, task_id)? != scan_before {
+            let _ = prepared.send((run, RunNote::Scanned(task_id.to_owned())));
+        }
+        match ran {
             crate::postproc::Ran::Failed(failed) => return Ok(failed),
             crate::postproc::Ran::Stopped => return Ok(Outcome::PostProcessing),
             // Torrent : le partage suit la commande, si son ratio le demande.

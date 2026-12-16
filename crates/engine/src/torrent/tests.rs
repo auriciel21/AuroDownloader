@@ -661,6 +661,60 @@ async fn the_end_command_runs_before_sharing() {
     crate::testing::stop(&engine).await;
 }
 
+/// Analyse antivirus (SPEC §7.26) : avant le partage ; un torrent jugé suspect n'est jamais
+/// redistribué, il finit sans partager.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_suspect_torrent_is_never_shared() {
+    const LEN: usize = 50 * 1024;
+    let seed = seeder("suspect.bin", &[("", LEN)], None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], free_addr());
+    let (program, args) = if cfg!(windows) {
+        (
+            r"C:\Windows\System32\cmd.exe",
+            vec!["/c".to_owned(), "exit 1".to_owned()],
+        )
+    } else {
+        ("/bin/sh", vec!["-c".to_owned(), "exit 1".to_owned()])
+    };
+    engine
+        .set_scan_settings(crate::scan::Settings {
+            enabled: true,
+            antivirus: Some(crate::scan::Antivirus::Custom),
+            program: Some(program.to_owned()),
+            args,
+            timeout_s: crate::scan::DEFAULT_TIMEOUT_S,
+        })
+        .await
+        .unwrap();
+    let mut events = engine.subscribe();
+    let id = engine.add(add(dir.path(), &seed.metainfo)).await.unwrap();
+    wait_state(&mut events, &id, TaskState::PostProcessing).await;
+    let mut seen = Vec::new();
+    timeout(WAIT, async {
+        loop {
+            if let Ok(Event::StateChanged { task_id, to, .. }) = events.recv().await
+                && task_id == id
+            {
+                seen.push(to);
+                if to == TaskState::Completed {
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(seen, [TaskState::Completed], "jamais en partage");
+    let task = engine.get(&id).await.unwrap();
+    assert_eq!(task.scan.map(|s| s.state), Some("suspect".to_owned()));
+    assert_eq!(
+        std::fs::read(dir.path().join("suspect.bin")).unwrap(),
+        data(0, LEN)
+    );
+    crate::testing::stop(&engine).await;
+}
+
 /// Une pause pendant le partage l'arrête : la tâche est terminée, son fichier en place.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pausing_while_sharing_ends_the_task() {

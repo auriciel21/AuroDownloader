@@ -28,6 +28,7 @@ pub mod plugins;
 pub mod projects;
 pub mod remote;
 pub mod rules;
+pub mod scan;
 pub mod schedules;
 pub mod segments;
 pub mod settings;
@@ -257,6 +258,12 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 33,
         name: "notify_targets",
         sql: include_str!("../migrations/0033_notify_targets.sql"),
+        rebuild: None,
+    },
+    Migration {
+        version: 34,
+        name: "scan",
+        sql: include_str!("../migrations/0034_scan.sql"),
         rebuild: None,
     },
 ];

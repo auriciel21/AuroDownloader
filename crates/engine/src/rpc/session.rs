@@ -535,6 +535,15 @@ async fn describe(
             }
             Some(notification("task.updated", params))
         }
+        // Verdict de l'analyse antivirus (SPEC §7.26).
+        Event::Scanned { rev, task_id, scan } if topics.tasks => Some(notification(
+            "task.updated",
+            json!({
+                "rev": rev,
+                "taskId": task_id,
+                "scan": scan.as_ref().map(crate::store::scan::ScanView::to_json),
+            }),
+        )),
         Event::Prepared {
             rev,
             task_id,

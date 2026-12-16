@@ -1,0 +1,54 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-scan-use 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-scan\-use \- Choisit l\*(Aqantivirus : defender (Windows), clamav (clamdscan, sinon clamscan), custom (\-\-exec et \-\-arg ; code 0 : sain, 1 : suspect), ou none
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro scan use\fR [\fB\-\-exec\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-arg\fR] [\fB\-\-endpoint\fR] [\fB\-\-timeout\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fIANTIVIRUS\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Choisit l\*(Aqantivirus : defender (Windows), clamav (clamdscan, sinon clamscan), custom (\-\-exec et \-\-arg ; code 0 : sain, 1 : suspect), ou none
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-\-exec\fR \fI<PROGRAMME>\fR
+Programme de l\*(Aqantivirus custom, en chemin absolu (jamais un script .bat ou .cmd)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-arg\fR \fI<ARGUMENT>\fR
+Argument du programme, à répéter : {chemin}, {dossier}, {nom}
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-timeout\fR \fI<SECONDES>\fR
+Délai d\*(Aqune analyse en secondes (60 à 7200 ; 600 par défaut)
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+<\fIANTIVIRUS\fR>
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+defender
+.IP \(bu 2
+clamav
+.IP \(bu 2
+custom
+.IP \(bu 2
+none
+.RE

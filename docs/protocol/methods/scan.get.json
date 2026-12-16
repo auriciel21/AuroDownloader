@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/scan.get.json",
+  "title": "scan.get",
+  "description": "Réglages de l'analyse antivirus des fichiers téléchargés (SPEC 7.26). Portée admin. Depuis le 2026-12-16.",
+  "$defs": {
+    "params": {
+      "type": "object"
+    },
+    "result": {
+      "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scanSettings"
+    }
+  }
+}

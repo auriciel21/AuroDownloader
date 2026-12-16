@@ -125,6 +125,10 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         "engine.diagnostic" => Scope::Admin,
         // Proxy (F-07) : réglage du moteur, mot de passe au coffre.
         "proxy.get" | "proxy.set" => Scope::Admin,
+        // Analyse antivirus (SPEC §7.26) : un programme de la machine se règle par le canal
+        // local seulement ; « Analyser » lance celui déjà réglé.
+        "scan.get" | "scan.set" => Scope::Admin,
+        "scan.run" => Scope::Control,
         // Règles de rangement (SPEC §7.21) : lues par tous (sans les commandes pour un
         // jeton) ; écrites par le canal local seulement : un dossier ou une commande de
         // règle vaut une exécution de programme sur la machine.
@@ -178,6 +182,12 @@ mod tests {
         for method in ["token.create", "token.list", "token.revoke"] {
             assert_eq!(required(method, &none), Some(Scope::Admin), "{method}");
         }
+        // Analyse antivirus (SPEC §7.26) : le réglage choisit un programme que le moteur
+        // lance, donc canal local seulement ; « Analyser » reprend l'antivirus réglé.
+        for method in ["scan.get", "scan.set"] {
+            assert_eq!(required(method, &none), Some(Scope::Admin), "{method}");
+        }
+        assert_eq!(required("scan.run", &none), Some(Scope::Control));
     }
 
     /// Revue de sécurité (étape 5) : une méthode absente de [`required`] serait permise à

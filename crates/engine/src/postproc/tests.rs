@@ -303,3 +303,291 @@ async fn a_command_cut_by_a_stop_runs_again_at_start() {
     assert_eq!(read(&marker), "fini");
     crate::testing::stop(&engine).await;
 }
+
+/// Antivirus « custom » (SPEC §7.26) : `cmd /c <windows>` sous Windows, `sh -c <unix>`
+/// ailleurs (le chemin analysé en `$1`).
+fn antivirus(windows: &str, unix: &str) -> crate::scan::Settings {
+    let (program, args) = if cfg!(windows) {
+        (
+            r"C:\Windows\System32\cmd.exe",
+            vec!["/c".to_owned(), windows.to_owned()],
+        )
+    } else {
+        (
+            "/bin/sh",
+            vec![
+                "-c".to_owned(),
+                unix.to_owned(),
+                "sh".to_owned(),
+                "{chemin}".to_owned(),
+            ],
+        )
+    };
+    crate::scan::Settings {
+        enabled: true,
+        antivirus: Some(crate::scan::Antivirus::Custom),
+        program: Some(program.to_owned()),
+        args,
+        timeout_s: crate::scan::DEFAULT_TIMEOUT_S,
+    }
+}
+
+/// L'analyse passe avant la commande de fin, sur le fichier à son nom ; un fichier suspect
+/// finit la tâche (jamais un échec), marquée, et sa fiche de la bibliothèque aussi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_suspect_file_completes_marked_before_the_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site();
+    let engine = engine(dir.path());
+    let log = dir.path().join("ordre.txt");
+    let log_text = log.to_str().unwrap();
+    engine
+        .set_scan_settings(antivirus(
+            &format!("if exist {{chemin}} (echo antivirus>>{log_text}& exit 1) else (exit 0)"),
+            &format!(r#"[ -f "$1" ] && echo antivirus >> "{log_text}" && exit 1; exit 0"#),
+        ))
+        .await
+        .unwrap();
+    rule(
+        &engine,
+        shell(
+            &["echo", "commande>>", log_text],
+            r#"echo commande >> "$1""#,
+            &[log_text],
+        ),
+    )
+    .await;
+    let mut events = engine.subscribe();
+    let id = engine
+        .add(add(&server, dir.path(), "/s.bin"))
+        .await
+        .unwrap();
+    let states = states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    assert_eq!(states.last(), Some(&TaskState::Completed));
+    assert!(states.contains(&TaskState::PostProcessing));
+    assert_eq!(
+        read(&log).split_whitespace().collect::<Vec<_>>(),
+        ["antivirus", "commande"],
+        "l'antivirus d'abord, sur le fichier à son nom"
+    );
+    let task = engine.get(&id).await.unwrap();
+    let scan = task.scan.expect("verdict");
+    assert_eq!(scan.state, "suspect");
+    assert_eq!(scan.antivirus.as_deref(), Some("custom"));
+    assert!(scan.at.is_some());
+    let history = engine
+        .history(crate::store::history::HistoryFilter::default())
+        .await
+        .unwrap();
+    let entry = history
+        .iter()
+        .find(|h| h.task_id.as_deref() == Some(&id))
+        .unwrap();
+    assert_eq!(
+        entry.scan.as_ref().map(|s| s.state.as_str()),
+        Some("suspect")
+    );
+    // Le fichier reste tel quel.
+    assert_eq!(
+        std::fs::read(dir.path().join("s.bin")).unwrap(),
+        content(LEN as usize)
+    );
+
+    // Retéléchargé : un autre fichier, analysé de nouveau (sain cette fois).
+    engine
+        .set_scan_settings(antivirus("exit 0", "exit 0"))
+        .await
+        .unwrap();
+    engine.restart(&id, true).await.unwrap();
+    let after = engine.get(&id).await.unwrap();
+    assert!(
+        after.scan.is_none() || after.state != TaskState::Queued,
+        "verdict effacé"
+    );
+    states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    let task = engine.get(&id).await.unwrap();
+    assert_eq!(task.scan.map(|s| s.state), Some("clean".to_owned()));
+    crate::testing::stop(&engine).await;
+}
+
+/// Un antivirus en erreur, ou désactivé : la tâche finit ; l'erreur est notée, sa raison
+/// avec ; rien n'est noté quand l'analyse est désactivée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scan_error_never_fails_the_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site();
+    let engine = engine(dir.path());
+    engine
+        .set_scan_settings(antivirus("exit 7", "exit 7"))
+        .await
+        .unwrap();
+    let mut events = engine.subscribe();
+    let id = engine
+        .add(add(&server, dir.path(), "/e.bin"))
+        .await
+        .unwrap();
+    states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    let task = engine.get(&id).await.unwrap();
+    assert_eq!(task.state, TaskState::Completed);
+    let scan = task.scan.unwrap();
+    assert_eq!(
+        (scan.state.as_str(), scan.detail.as_deref()),
+        ("error", Some(crate::scan::FAILED))
+    );
+
+    engine
+        .set_scan_settings(crate::scan::Settings {
+            enabled: false,
+            ..antivirus("exit 1", "exit 1")
+        })
+        .await
+        .unwrap();
+    let id = engine
+        .add(add(&server, dir.path(), "/n.bin"))
+        .await
+        .unwrap();
+    let states = states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    assert!(!states.contains(&TaskState::PostProcessing), "{states:?}");
+    assert!(engine.get(&id).await.unwrap().scan.is_none());
+    crate::testing::stop(&engine).await;
+}
+
+/// Un arrêt du moteur pendant l'analyse la tue ; au démarrage suivant, la tâche, toujours
+/// `post_processing`, est analysée de nouveau puis finit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scan_cut_by_a_stop_runs_again_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site();
+    let first = dir.path().join("premiere.txt");
+    let first_text = first.to_str().unwrap().to_owned();
+    // Lent la première fois (un fichier témoin manque), rapide ensuite.
+    let slow_once = antivirus(
+        &format!(
+            "if exist {first_text} (exit 0) else (echo x>{first_text}& ping -n 60 127.0.0.1 >nul)"
+        ),
+        &format!(
+            r#"if [ -e "{first_text}" ]; then exit 0; else echo x > "{first_text}"; sleep 60; fi"#
+        ),
+    );
+    let id = {
+        let engine = engine(dir.path());
+        engine.set_scan_settings(slow_once).await.unwrap();
+        let mut events = engine.subscribe();
+        let id = engine
+            .add(add(&server, dir.path(), "/r.bin"))
+            .await
+            .unwrap();
+        states_until(&mut events, &id, &[TaskState::PostProcessing]).await;
+        timeout(WAIT, async {
+            while !first.exists() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            engine.get(&id).await.unwrap().scan.map(|s| s.state),
+            Some("pending".to_owned())
+        );
+        let started = std::time::Instant::now();
+        crate::testing::stop(&engine).await;
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "arrêt sans attendre"
+        );
+        id
+    };
+    let engine = engine(dir.path());
+    let mut events = engine.subscribe();
+    if engine.get(&id).await.unwrap().state != TaskState::Completed {
+        states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    }
+    let task = engine.get(&id).await.unwrap();
+    assert_eq!(task.state, TaskState::Completed);
+    assert_eq!(task.scan.map(|s| s.state), Some("clean".to_owned()));
+    crate::testing::stop(&engine).await;
+}
+
+/// « Analyser » à la demande (SPEC §7.26) : sur une tâche terminée sans analyse, puis
+/// depuis la bibliothèque ; le verdict est annoncé et gardé des deux côtés.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scanning_on_demand_updates_the_task_and_the_library() {
+    use crate::scheduler::ScanTarget;
+    let dir = tempfile::tempdir().unwrap();
+    let server = site();
+    let engine = engine(dir.path());
+    let mut events = engine.subscribe();
+    let id = engine
+        .add(add(&server, dir.path(), "/d.bin"))
+        .await
+        .unwrap();
+    states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
+    // Aucun antivirus réglé : refusé.
+    assert!(
+        engine
+            .scan_file(ScanTarget::Task(id.clone()))
+            .await
+            .is_err()
+    );
+    engine
+        .set_scan_settings(crate::scan::Settings {
+            enabled: false,
+            ..antivirus("exit 1", "exit 1")
+        })
+        .await
+        .unwrap();
+    let view = engine
+        .scan_file(ScanTarget::Task(id.clone()))
+        .await
+        .unwrap();
+    assert_eq!(view.state, "suspect");
+    let announced = timeout(WAIT, async {
+        loop {
+            if let Ok(Event::Scanned { task_id, scan, .. }) = events.recv().await
+                && task_id == id
+            {
+                return scan;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(announced.map(|s| s.state), Some("suspect".to_owned()));
+    let history = engine
+        .history(crate::store::history::HistoryFilter::default())
+        .await
+        .unwrap();
+    let entry = history
+        .iter()
+        .find(|h| h.task_id.as_deref() == Some(&id))
+        .unwrap();
+    assert_eq!(
+        entry.scan.as_ref().map(|s| s.state.as_str()),
+        Some("suspect")
+    );
+
+    // Depuis la bibliothèque : la tâche suit.
+    engine
+        .set_scan_settings(crate::scan::Settings {
+            enabled: false,
+            ..antivirus("exit 0", "exit 0")
+        })
+        .await
+        .unwrap();
+    let view = engine
+        .scan_file(ScanTarget::History(entry.id.clone()))
+        .await
+        .unwrap();
+    assert_eq!(view.state, "clean");
+    assert_eq!(
+        engine.get(&id).await.unwrap().scan.map(|s| s.state),
+        Some("clean".to_owned())
+    );
+    // Fichier disparu : refusé, rien de noté.
+    std::fs::remove_file(dir.path().join("d.bin")).unwrap();
+    assert!(matches!(
+        engine.scan_file(ScanTarget::Task(id.clone())).await,
+        Err(crate::scheduler::EngineError::FileMissing(_))
+    ));
+    crate::testing::stop(&engine).await;
+}

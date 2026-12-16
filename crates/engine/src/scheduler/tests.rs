@@ -758,6 +758,7 @@ async fn each_change_raises_the_revision_by_one() {
                 Event::Added { rev, .. }
                 | Event::QueueUpdated { rev, .. }
                 | Event::TaskUpdated { rev, .. }
+                | Event::Scanned { rev, .. }
                 | Event::Prepared { rev, .. }
                 | Event::Removed { rev, .. }
                 | Event::Restarted { rev, .. }

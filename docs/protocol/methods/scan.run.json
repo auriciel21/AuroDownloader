@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/scan.run.json",
+  "title": "scan.run",
+  "description": "« Analyser » (SPEC 7.26) : analyse maintenant, avec l'antivirus réglé, le fichier d'une tâche terminée ou en partage (taskId) ou d'une entrée de la bibliothèque (historyId) ; le verdict remplace le précédent (tâche et bibliothèque) et est annoncé par task.updated. Erreurs : INVALID_PARAMS (aucun antivirus réglé, entrée sans fichier), INVALID_STATE, FILE_MISSING, TASK_NOT_FOUND. Portée control. Depuis le 2026-12-16.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "historyId": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "taskId"
+          ]
+        },
+        {
+          "required": [
+            "historyId"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "allOf": [
+        {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
+        },
+        {
+          "type": "object"
+        }
+      ]
+    }
+  }
+}

@@ -269,6 +269,9 @@ pub fn task_json(t: &TaskRow) -> Value {
         // SPEC §7.23, depuis le 2026-12-14).
         "host": t.host,
         "checksum": checksum_json(t.checksum.as_ref(), t.checksum_source.as_deref()),
+        // Verdict de l'analyse antivirus du fichier (SPEC §7.26, depuis le 2026-12-16) ;
+        // `null` : aucune analyse.
+        "scan": t.scan.as_ref().map(crate::store::scan::ScanView::to_json),
         // Destination document (SPEC §7.5 bis, depuis le 2026-12-13) : seulement pour une
         // tâche qui en a une.
         "export": t.export.as_ref().map(|e| json!({

@@ -126,6 +126,14 @@
     {"method": "archive.list", "params": {"url": "${url:/a.bin}"}, "expect": ["ARCHIVE_UNSUPPORTED"]},
     {"method": "archive.list", "params": {"taskId": "${site}"}, "expect": ["INVALID_STATE"]},
     {"method": "archive.list", "params": {"historyId": "inconnu", "limit": 200}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.get", "params": {}},
+    {"method": "scan.run", "params": {"taskId": "${site}"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"enabled": true}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"antivirus": "clamav", "timeoutSeconds": 120}},
+    {"method": "scan.set", "params": {"enabled": true}},
+    {"method": "scan.set", "params": {"enabled": false}},
+    {"method": "scan.run", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"antivirus": null, "enabled": false}},
     {"method": "engine.shutdown", "params": {"graceful": true}}
   ]
 }

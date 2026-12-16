@@ -157,6 +157,16 @@ téléchargement.
   (`Engine::list_document_archive`, `ArchiveFile` ; fournisseur en ligne :
   `ARCHIVE_UNSUPPORTED`) ; message `archive` du relais (2 000 entrées, réponse coupée sous
   1 Mio par `relay::fit_listing`) ; serveur d'octets des tests `testing::serve_bytes`.
+  Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
+  `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
+  commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict
+  `Verdict`, nom de la menace sans chemin), `store::scan` (réglages `scan.*`, verdict des tâches
+  et de la bibliothèque, migration 34), première étape de `postproc::run` (`postproc::needed`,
+  `pending` durable), torrent suspect jamais partagé (`torrent::after_command`),
+  `Engine::scan_file` (« Analyser », 2 à la fois, `Event::Scanned` vers `task.updated`) ;
+  `scan.get`, `scan.set` (portée `admin`), `scan.run` (`control`), champ `scan` ; CLI `auro scan`.
+  Essais réels ignorés `real_defender_eicar`, `real_clamav_eicar` : jamais sans l'accord de
+  l'utilisateur (F-Secure installé sur sa machine).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -623,6 +633,8 @@ cargo run -p auro-cli -- history --type documents --site exemple.org --min-size 
 cargo run -p auro-cli -- history 'site:debian.org ext:iso >1G depuis:30j -brouillon "mot à mot"'   # recherche à syntaxe
 cargo run -p auro-cli -- stats ; stats 'site:debian.org depuis:1a' --json   # statistiques de la bibliothèque
 cargo run -p auro-cli -- archive <adresse|fichier|id> [--all] [--json]   # contenu d'une archive
+cargo run -p auro-cli -- scan use clamav ; scan on ; scan ; scan run <id> ; scan run <id> --history ; scan off   # antivirus
+cargo run -p auro-cli -- scan use custom --exec <programme> --arg {chemin} --timeout 600
 cargo run -p auro-cli -- schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep ; schedule list
 cargo run -p auro-cli -- dir <dossier> ; dir --reset   # dossier des ajouts sans dossier (extension)
 cargo run -p auro-cli -- add <url> -H "Referer: …" -H "Cookie: …"   # Cookie : coffre du système

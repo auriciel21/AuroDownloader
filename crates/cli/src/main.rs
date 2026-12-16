@@ -507,6 +507,13 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Analyse antivirus des fichiers téléchargés (Microsoft Defender, ClamAV ou un autre
+    /// programme) : réglage, analyse de chaque fichier fini, analyse à la demande ; sans
+    /// argument, montre les réglages
+    Scan {
+        #[command(subcommand)]
+        action: Option<ScanAction>,
+    },
     /// Proxy des connexions HTTP(S) : celui du système (par défaut), aucun, ou un proxy
     /// choisi ; sans argument, l'affiche
     Proxy {
@@ -1175,6 +1182,46 @@ enum ProxyAction {
         /// Garder le mot de passe déjà enregistré
         #[arg(long, requires = "user")]
         keep_password: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ScanAction {
+    /// Réglages de l'analyse (par défaut)
+    Show,
+    /// Choisit l'antivirus : defender (Windows), clamav (clamdscan, sinon clamscan), custom
+    /// (--exec et --arg ; code 0 : sain, 1 : suspect), ou none
+    Use {
+        #[arg(value_parser = ["defender", "clamav", "custom", "none"])]
+        antivirus: String,
+        /// Programme de l'antivirus custom, en chemin absolu (jamais un script .bat ou .cmd)
+        #[arg(long, value_name = "PROGRAMME")]
+        exec: Option<String>,
+        /// Argument du programme, à répéter : {chemin}, {dossier}, {nom}
+        #[arg(
+            long = "arg",
+            value_name = "ARGUMENT",
+            requires = "exec",
+            allow_hyphen_values = true
+        )]
+        args: Vec<String>,
+        /// Délai d'une analyse en secondes (60 à 7200 ; 600 par défaut)
+        #[arg(long, value_name = "SECONDES")]
+        timeout: Option<u32>,
+    },
+    /// Analyser chaque fichier fini, avant la commande de fin de sa règle (pas les copies de
+    /// sites) ; un fichier suspect finit marqué, jamais en échec
+    On,
+    /// Ne plus analyser chaque fichier fini (l'analyse à la demande reste possible)
+    Off,
+    /// Analyse maintenant le fichier d'une tâche terminée, ou d'une entrée de la
+    /// bibliothèque (--history)
+    Run {
+        /// Identifiant de la tâche, ou de l'entrée avec --history
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(long)]
+        history: bool,
     },
 }
 
@@ -1923,6 +1970,36 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     }
                     RulesAction::Move { rule, rank } => {
                         remote::rules_edit(&mut rpc, &rule, remote::RuleEdit::MoveTo(rank)).await
+                    }
+                },
+                Command::Scan { action } => match action.unwrap_or(ScanAction::Show) {
+                    ScanAction::Show => remote::scan_show(&mut rpc).await,
+                    ScanAction::Use {
+                        antivirus,
+                        exec,
+                        args,
+                        timeout,
+                    } => {
+                        let mut params = if antivirus == "none" {
+                            json!({"antivirus": null, "enabled": false})
+                        } else {
+                            json!({"antivirus": antivirus})
+                        };
+                        if antivirus == "custom" {
+                            params["program"] = json!(exec);
+                            params["args"] = json!(args);
+                        } else if exec.is_some() {
+                            bail!("--exec : seulement avec custom");
+                        }
+                        if let Some(t) = timeout {
+                            params["timeoutSeconds"] = json!(t);
+                        }
+                        remote::scan_set(&mut rpc, params).await
+                    }
+                    ScanAction::On => remote::scan_set(&mut rpc, json!({"enabled": true})).await,
+                    ScanAction::Off => remote::scan_set(&mut rpc, json!({"enabled": false})).await,
+                    ScanAction::Run { id, history } => {
+                        remote::scan_run(&mut rpc, &id, history).await
                     }
                 },
                 Command::Proxy { action } => match action.unwrap_or(ProxyAction::Show) {

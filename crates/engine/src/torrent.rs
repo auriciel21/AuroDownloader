@@ -721,6 +721,11 @@ pub async fn run(
 /// Suite d'un torrent dont la commande de fin a réussi (SPEC §7.21) : terminé si son
 /// ratio ne demande aucun envoi, sinon passé au partage (rend vrai : à relancer).
 pub fn after_command(conn: &mut Connection, task_id: &str) -> Result<bool, TransferError> {
+    // Jugé suspect par l'antivirus (SPEC §7.26) : jamais redistribué, terminé sans partage.
+    if crate::store::scan::is_suspect(conn, task_id)? {
+        crate::postproc::complete(conn, task_id)?;
+        return Ok(false);
+    }
     let task = load_task(conn, task_id)?;
     let row = load_torrent(conn, task_id)?;
     let ratio = match row.ratio_limit {
@@ -928,9 +933,10 @@ async fn drive(
             .unwrap_or(counters.total);
         counters.done = counters.total;
         counters.target = ratio.map(|r| target_bytes(r, counters.total));
-        // Commande de fin (F-34, SPEC §7.21) : fichiers à leur nom, avant le partage.
-        // L'exécution la lance, puis partage ou termine (`after_command`).
-        if crate::postproc::pending(conn, task_id)?.is_some() {
+        // Analyse antivirus (SPEC §7.26) et commande de fin (F-34, SPEC §7.21) : fichiers à
+        // leur nom, avant le partage. L'exécution les lance, puis partage ou termine
+        // (`after_command`).
+        if crate::postproc::needed(conn, task_id)? {
             crate::postproc::enter(conn, task_id, counters.total)?;
             return Ok(End::Completed(Path::new(&task.dest_dir).join(&top)));
         }

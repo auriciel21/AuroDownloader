@@ -201,6 +201,9 @@ pub struct TaskRow {
     /// Hôte de la source préférée (recherche `site:` de la liste, phase 9, SPEC §7.23) ;
     /// aucun pour un lien magnet.
     pub host: Option<String>,
+    /// Verdict de l'analyse antivirus du fichier (SPEC §7.26, migration 34) ; `None` :
+    /// aucune analyse.
+    pub scan: Option<super::scan::ScanView>,
 }
 
 /// Une source de téléchargement : la référence (rang 0) ou un miroir (SPEC §7.7).
@@ -499,7 +502,9 @@ const TASK_COLUMNS: &str = "id, state, display_name, dest_dir, file_name, total_
      checksum_value, checksum_source, kind, public_only, insecure_redirect, duplicate_of, \
      (SELECT json_array(x.tree_uri, x.label, x.state, x.document_uri, x.display_name, \
              x.done_bytes) FROM task_exports x WHERE x.task_id = tasks.id), \
-     (SELECT s.url FROM sources s WHERE s.task_id = tasks.id ORDER BY s.rank, s.id LIMIT 1)";
+     (SELECT s.url FROM sources s WHERE s.task_id = tasks.id ORDER BY s.rank, s.id LIMIT 1), \
+     CASE WHEN scan_state IS NULL THEN NULL \
+          ELSE json_array(scan_state, scan_detail, scan_at, scan_antivirus) END";
 
 /// Ligne `tasks` telle que SQLite la rend, avant vérification des valeurs.
 struct RawTask {
@@ -531,6 +536,7 @@ struct RawTask {
     duplicate_of: Option<String>,
     export: Option<String>,
     source_url: Option<String>,
+    scan: Option<String>,
 }
 
 fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
@@ -563,6 +569,7 @@ fn raw_task(row: &Row<'_>) -> rusqlite::Result<RawTask> {
         duplicate_of: row.get(25)?,
         export: row.get(26)?,
         source_url: row.get(27)?,
+        scan: row.get(28)?,
     })
 }
 
@@ -579,8 +586,10 @@ impl TryFrom<RawTask> for TaskRow {
             _ => return Err(bad("empreinte incomplète")),
         };
         let export = super::exports::from_task_column(&raw.id, raw.export.as_deref())?;
+        let scan = super::scan::ScanView::from_column(raw.scan.as_deref())?;
         Ok(TaskRow {
             export,
+            scan,
             host: raw.source_url.as_deref().and_then(crate::net::host_of),
             checksum_source: raw.checksum_source.filter(|_| checksum.is_some()),
             public_only: raw.public_only,
@@ -1196,13 +1205,19 @@ pub(crate) fn complete_task_in(
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
                                   source_host, final_state, sha256, finished_at, url, page_url,
-                                  kind, active_ms)
+                                  kind, active_ms, scan_state, scan_detail, scan_at,
+                                  scan_antivirus)
              SELECT ?2, id, display_name, ?3, ?4, ?5, 'completed',
                     -- SHA-256 du fichier, calculée à la fin (SPEC §7.23) ; sinon celle
                     -- vérifiée (F-11), d'une tâche finie avant le calcul.
                     COALESCE(sha256,
                              CASE WHEN checksum_algo = 'sha256' THEN checksum_value END),
-                    ?6, ?7, ?8, kind, active_ms
+                    ?6, ?7, ?8, kind, active_ms,
+                    -- Verdict de l'analyse antivirus (SPEC §7.26) ; jamais « en cours ».
+                    NULLIF(scan_state, 'pending'),
+                    CASE WHEN scan_state <> 'pending' THEN scan_detail END,
+                    CASE WHEN scan_state <> 'pending' THEN scan_at END,
+                    CASE WHEN scan_state <> 'pending' THEN scan_antivirus END
              FROM tasks WHERE id = ?1
                -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
                AND parent_id IS NULL",
@@ -1302,6 +1317,8 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
            check_duplicate = 0, duplicate_of = NULL,
            -- Un nouveau téléchargement : sa durée active repart de zéro (SPEC §7.23).
            active_ms = 0, active_since = NULL,
+           -- Un autre fichier : son analyse antivirus est à refaire (SPEC §7.26).
+           scan_state = NULL, scan_detail = NULL, scan_at = NULL, scan_antivirus = NULL,
            updated_at = ?2
          WHERE id = ?1",
         params![task_id, now_ms()],

@@ -557,6 +557,51 @@ Risque résiduel accepté :
   2026-12-15). Les données décompressées ne sont jamais gardées au-delà d'un en-tête
   borné.
 
+## Complément du 2026-12-16 : analyse antivirus (phase 9, étape 6, SPEC 7.26, lot 1)
+
+Le moteur lance un antivirus de la machine sur chaque fichier fini (réglage, désactivé par
+défaut) ou à la demande : un programme externe de plus, comme la commande de fin d'une
+règle (complément du 2026-11-16).
+
+- **Qui règle.** `scan.get` et `scan.set` sont de portée `admin`, donc du canal local
+  seulement : aucun jeton distant ne choisit le programme lancé ni ses arguments.
+  `settings.set` n'accepte que sa liste fermée de clés : les réglages `scan.*` ne s'y
+  écrivent pas, et ne passent donc jamais à côté de la vérification de `scan.set`.
+  `scan.run` est de portée `control` : un jeton peut relancer l'antivirus réglé sur le
+  fichier d'une tâche ou d'une entrée de la bibliothèque, jamais un autre programme ni un
+  chemin de son choix (le moteur prend le chemin qu'il a enregistré).
+  - Tests : `each_method_has_its_scope`, `every_served_method_has_a_scope`.
+- **Programme.** Defender (`MpCmdRun.exe`, cherché dans `%ProgramFiles%`, puis dans la
+  version la plus récente de `%ProgramData%\Microsoft\Windows Defender\Platform`), ClamAV
+  (`clamdscan`, sinon `clamscan`, dans le `PATH` et sous Windows dans
+  `%ProgramFiles%\ClamAV`), ou un programme choisi : chemin absolu, jamais un script `.bat`
+  ou `.cmd` (que Windows lancerait par `cmd.exe`), variables `{chemin}`, `{dossier}`,
+  `{nom}` remplacées argument par argument, sans shell, comme une commande de fin.
+  - Tests : `settings_are_checked`, `custom_arguments_get_the_path`.
+- **Ressources.** Délai de 60 s à 2 h (10 minutes par défaut) ; dépassé, ou le moteur
+  arrêté, l'arbre des processus est tué (`media::process` : Job Object sous Windows, groupe
+  sous Linux). 2 analyses à la demande à la fois ; la sortie est lue jusqu'au bout (pas de
+  blocage sur un tuyau plein) et 64 Kio seulement en sont gardés.
+  - Tests : `a_hung_antivirus_is_killed`, `a_chatty_antivirus_is_read_to_the_end`.
+- **Ce qui est gardé.** Le verdict, l'heure, l'antivirus et, pour un fichier suspect, le
+  nom de la menace (ligne `Threat` de Defender, `… FOUND` de ClamAV), sans chemin, caractères
+  de contrôle retirés, 200 caractères au plus. Jamais la sortie de l'antivirus ni un chemin
+  dans un journal : l'identifiant de la tâche, le verdict, la raison d'une erreur.
+  - Test : `threat_names_are_cut_and_cleaned`, `clamav_found_line_without_the_path`.
+- **Un fichier suspect** finit sa tâche, marqué ; un torrent suspect ne part jamais en
+  partage (`a_suspect_torrent_is_never_shared`). Une erreur d'analyse (antivirus absent,
+  code inattendu, délai) ne fait jamais échouer la tâche : elle est notée avec sa raison
+  (`a_scan_error_never_fails_the_task`). L'ouverture par l'application d'un fichier suspect
+  (bureau) vient avec la page, au lot 3.
+
+Risques résiduels acceptés :
+
+- l'antivirus réglé lit le fichier avec les droits de l'utilisateur : un antivirus `custom`
+  choisi par l'utilisateur fait ce qu'il veut, comme une commande de fin ;
+- Defender garde sa propre mise en quarantaine : il peut retirer un fichier jugé dangereux,
+  qui devient introuvable dans la bibliothèque (voulu, SPEC 7.26) ;
+- un verdict « sain » ne vaut que pour l'antivirus et ses définitions du moment.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

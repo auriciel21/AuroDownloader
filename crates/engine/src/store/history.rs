@@ -41,6 +41,8 @@ pub struct HistoryRow {
     /// Sorte de la tâche (`http`, `torrent`, `media`, `site`) ; absente d'une entrée d'avant la
     /// migration 24 dont la tâche était déjà retirée.
     pub kind: Option<String>,
+    /// Verdict de l'analyse antivirus du fichier (SPEC §7.26, migration 34).
+    pub scan: Option<super::scan::ScanView>,
 }
 
 /// Position dans la liste, après laquelle reprend la page suivante : la date de fin et
@@ -228,10 +230,13 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<HistoryRow>, StoreError
 }
 
 const SELECT: &str = "SELECT id, task_id, display_name, final_path, total_bytes, source_host,
-                             final_state, sha256, finished_at, url, page_url, note, kind
+                             final_state, sha256, finished_at, url, page_url, note, kind,
+                             CASE WHEN scan_state IS NULL THEN NULL
+                                  ELSE json_array(scan_state, scan_detail, scan_at,
+                                                  scan_antivirus) END
                       FROM history";
 
-type RawRow = (HistoryRow, Option<i64>);
+type RawRow = (HistoryRow, Option<i64>, Option<String>);
 
 fn raw_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
     Ok((
@@ -250,13 +255,19 @@ fn raw_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
             tags: Vec::new(),
             note: r.get(11)?,
             kind: r.get(12)?,
+            scan: None,
         },
         r.get(4)?,
+        r.get(13)?,
     ))
 }
 
 /// Taille vérifiée, et tags de l'entrée.
-fn finish_row(conn: &Connection, (mut entry, total): RawRow) -> Result<HistoryRow, StoreError> {
+fn finish_row(
+    conn: &Connection,
+    (mut entry, total, scan): RawRow,
+) -> Result<HistoryRow, StoreError> {
+    entry.scan = super::scan::ScanView::from_column(scan.as_deref())?;
     entry.total_bytes = total
         .map(|t| {
             u64::try_from(t)

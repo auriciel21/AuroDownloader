@@ -2224,6 +2224,10 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
                 if h["present"] == json!(false) {
                     println!("    introuvable : {}", text("finalPath"));
                 }
+                // Analyse antivirus (SPEC §7.26), quand il y en a eu une.
+                if h["scan"].is_object() {
+                    println!("    antivirus : {}", scan_text(&h["scan"]));
+                }
             }
         }
         match page["nextCursor"].as_str() {
@@ -2276,6 +2280,76 @@ pub async fn proxy_show(rpc: &mut Rpc) -> Result<()> {
 /// `auro proxy system|none|manual` : change le proxy, puis l'affiche.
 pub async fn proxy_set(rpc: &mut Rpc, params: Value) -> Result<()> {
     print_proxy(&rpc.call("proxy.set", params).await?);
+    Ok(())
+}
+
+/// Réglages de l'analyse antivirus, lisibles (SPEC §7.26).
+fn print_scan_settings(view: &Value) {
+    let antivirus = match view["antivirus"].as_str() {
+        Some("defender") => "Microsoft Defender".to_owned(),
+        Some("clamav") => "ClamAV".to_owned(),
+        Some("custom") => {
+            let args = texts(&view["args"]).join(" ");
+            format!(
+                "programme {} {args}",
+                view["program"].as_str().unwrap_or_default()
+            )
+            .trim_end()
+            .to_owned()
+        }
+        _ => "aucun".to_owned(),
+    };
+    println!("Antivirus : {antivirus}");
+    let each = if view["enabled"].as_bool() == Some(true) {
+        "oui"
+    } else {
+        "non"
+    };
+    println!("Analyser chaque fichier téléchargé : {each}");
+    println!(
+        "Délai d'une analyse : {} s",
+        view["timeoutSeconds"].as_u64().unwrap_or_default()
+    );
+}
+
+/// Verdict d'une analyse, lisible.
+pub fn scan_text(scan: &Value) -> String {
+    let detail = scan["detail"].as_str();
+    match (scan["state"].as_str(), detail) {
+        (Some("clean"), _) => "sain".to_owned(),
+        (Some("suspect"), Some(threat)) => format!("SUSPECT ({threat})"),
+        (Some("suspect"), None) => "SUSPECT".to_owned(),
+        (Some("pending"), _) => "analyse en cours".to_owned(),
+        (Some("error"), Some("SCAN_UNAVAILABLE")) => {
+            "non analysé : antivirus absent ou inutilisable".to_owned()
+        }
+        (Some("error"), Some("SCAN_TIMEOUT")) => "non analysé : délai dépassé".to_owned(),
+        (Some("error"), _) => "non analysé : erreur de l'antivirus".to_owned(),
+        _ => "non analysé".to_owned(),
+    }
+}
+
+/// `auro scan` : réglages de l'analyse antivirus.
+pub async fn scan_show(rpc: &mut Rpc) -> Result<()> {
+    print_scan_settings(&rpc.call("scan.get", json!({})).await?);
+    Ok(())
+}
+
+/// `auro scan use|on|off` : change les réglages, puis les affiche.
+pub async fn scan_set(rpc: &mut Rpc, params: Value) -> Result<()> {
+    print_scan_settings(&rpc.call("scan.set", params).await?);
+    Ok(())
+}
+
+/// `auro scan run` : analyse maintenant le fichier d'une tâche ou d'une entrée.
+pub async fn scan_run(rpc: &mut Rpc, id: &str, history: bool) -> Result<()> {
+    let params = if history {
+        json!({"historyId": id})
+    } else {
+        json!({"taskId": id})
+    };
+    let verdict = rpc.call("scan.run", params).await?;
+    println!("Verdict : {}", scan_text(&verdict));
     Ok(())
 }
 

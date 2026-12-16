@@ -8,6 +8,10 @@
 //!
 //! Rien de la commande ne va aux journaux (ni arguments, ni sorties) : seulement son
 //! issue, avec l'identifiant de la tâche.
+//!
+//! L'analyse antivirus du fichier (SPEC §7.26) passe avant la commande, dans le même état :
+//! son verdict est enregistré, jamais un échec de la tâche ; arrêtée avec le moteur, elle
+//! se refait au démarrage.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -37,17 +41,24 @@ pub fn pending(conn: &Connection, task_id: &str) -> Result<Option<Command>, Stor
         .and_then(|r| r.actions.command))
 }
 
+/// Reste-t-il une analyse antivirus (SPEC §7.26) ou une commande de fin à lancer avant la
+/// suite (partage d'un torrent, copie vers un document, fin) ?
+pub fn needed(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
+    Ok(crate::store::scan::due(conn, task_id)? || pending(conn, task_id)?.is_some())
+}
+
 /// Fin du téléchargement d'une tâche, fichier à son nom : terminée, ou en
-/// `post_processing` si sa règle a une commande, ou si elle a une copie à faire vers une
-/// destination document (SPEC §7.5 bis), que l'exécution lance ensuite ([`run`], puis
-/// `export::run`). Rend vrai dans ce second cas.
+/// `post_processing` si son fichier est à analyser (SPEC §7.26), si sa règle a une
+/// commande, ou si elle a une copie à faire vers une destination document (SPEC §7.5 bis),
+/// que l'exécution lance ensuite ([`run`], puis `export::run`). Rend vrai dans ce second
+/// cas.
 pub fn finish(
     conn: &mut Connection,
     task_id: &str,
     final_path: &Path,
     total: u64,
 ) -> Result<bool, StoreError> {
-    if pending(conn, task_id)?.is_none() && !crate::store::exports::pending(conn, task_id)? {
+    if !needed(conn, task_id)? && !crate::store::exports::pending(conn, task_id)? {
         complete_task(conn, task_id, &final_path.to_string_lossy(), total)?;
         return Ok(false);
     }
@@ -63,10 +74,11 @@ pub fn enter(conn: &mut Connection, task_id: &str, total: u64) -> Result<(), Sto
     crate::store::tasks::set_finished_size(conn, task_id, total)
 }
 
-/// Ce que la commande a donné.
+/// Ce que l'analyse et la commande ont donné.
 #[derive(Debug)]
 pub enum Ran {
-    /// Code de sortie nul (ou plus de commande à lancer).
+    /// Code de sortie nul (ou plus de commande à lancer) ; l'analyse, s'il y en avait une,
+    /// a son verdict.
     Done,
     /// Échec enregistré : tâche `failed`, `POSTPROCESS_FAILED`.
     Failed(Outcome),
@@ -81,14 +93,18 @@ pub fn final_path(conn: &Connection, task_id: &str) -> Result<PathBuf, StoreErro
     Ok(Path::new(&task.dest_dir).join(task.file_name.as_deref().unwrap_or_default()))
 }
 
-/// Lance la commande de fin d'une tâche en `post_processing` et l'attend, dans la limite
-/// de son délai ; `stop` (arrêt du moteur) la tue. N'enregistre que l'échec : la suite
-/// d'une commande réussie (terminée, ou partage d'un torrent) revient à l'appelant.
+/// Analyse le fichier d'une tâche en `post_processing` s'il est à analyser (SPEC §7.26),
+/// puis lance la commande de fin et l'attend, dans la limite de son délai ; `stop` (arrêt
+/// du moteur) les tue. N'enregistre que le verdict et l'échec de la commande : la suite
+/// (terminée, ou partage d'un torrent) revient à l'appelant.
 pub async fn run(
     conn: &mut Connection,
     task_id: &str,
     stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, TransferError> {
+    if !scan(conn, task_id, stop).await? {
+        return Ok(Ran::Stopped);
+    }
     let Some(command) = pending(conn, task_id)? else {
         // Règle retirée ou désactivée depuis : plus rien à lancer.
         return Ok(Ran::Done);
@@ -216,6 +232,38 @@ pub async fn run(
             )
         }
     }
+}
+
+/// Analyse antivirus du fichier final (SPEC §7.26), si elle est due ; le verdict est
+/// enregistré, jamais un échec. Rend faux si le moteur s'arrête pendant l'analyse (tâche
+/// toujours `post_processing`, analyse refaite au démarrage).
+async fn scan(
+    conn: &mut Connection,
+    task_id: &str,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<bool, TransferError> {
+    if !crate::store::scan::due(conn, task_id)? {
+        return Ok(true);
+    }
+    let settings = crate::store::scan::settings(conn)?;
+    let Some(antivirus) = settings.antivirus else {
+        return Ok(true);
+    };
+    crate::store::scan::mark_pending(conn, task_id, antivirus)?;
+    let path = final_path(conn, task_id)?;
+    tracing::info!(tache = %task_id, antivirus = antivirus.as_str(), "analyse antivirus lancée");
+    let Some(verdict) = crate::scan::scan(&settings, &path, stop).await else {
+        tracing::info!(tache = %task_id, "analyse antivirus arrêtée avec le moteur");
+        return Ok(false);
+    };
+    tracing::info!(
+        tache = %task_id,
+        verdict = verdict.state(),
+        raison = ?matches!(verdict, crate::scan::Verdict::Error(_)).then(|| verdict.detail()),
+        "analyse antivirus finie"
+    );
+    crate::store::scan::save_task(conn, task_id, &verdict, antivirus, crate::store::now_ms())?;
+    Ok(true)
 }
 
 /// Termine une tâche dont la commande a réussi (pas un torrent qui partage ensuite).

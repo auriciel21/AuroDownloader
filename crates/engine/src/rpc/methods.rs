@@ -940,6 +940,27 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(json!({}))
         }
         // Proxy (F-07, phase 7) : jamais le mot de passe en sortie.
+        // Analyse antivirus (SPEC §7.26).
+        "scan.get" => Ok(ctx.engine.scan_settings().await?.to_json()),
+        "scan.set" => {
+            let current = ctx.engine.scan_settings().await?;
+            // Les champs à `null` comptent ici (aucun antivirus, aucun programme).
+            let settings = crate::scan::Settings::from_json(&Value::Object(p.0.clone()), &current)
+                .map_err(|e| RpcError::invalid_params(format!("scan.set : {e}")))?;
+            Ok(ctx.engine.set_scan_settings(settings).await?.to_json())
+        }
+        "scan.run" => {
+            let target = match (p.str("taskId")?, p.str("historyId")?) {
+                (Some(id), None) => crate::scheduler::ScanTarget::Task(id),
+                (None, Some(id)) => crate::scheduler::ScanTarget::History(id),
+                _ => {
+                    return Err(RpcError::invalid_params(
+                        "scan.run : taskId ou historyId, un seul",
+                    ));
+                }
+            };
+            Ok(ctx.engine.scan_file(target).await?.to_json())
+        }
         "proxy.get" => Ok(proxy_json(&ctx.engine.proxy().await?)),
         "proxy.set" => {
             use crate::net::proxy::{Mode, Settings};
@@ -2634,6 +2655,8 @@ fn history_json(h: &HistoryRow) -> Value {
         // Le fichier est-il encore à son emplacement ? `null` : pas de fichier (échec,
         // annulation). Lu à chaque demande (SPEC §7.23 : « introuvable »).
         "present": h.final_path.as_deref().map(|p| std::path::Path::new(p).exists()),
+        // Verdict de l'analyse antivirus (SPEC §7.26, depuis le 2026-12-16) ; `null` : aucune.
+        "scan": h.scan.as_ref().map(crate::store::scan::ScanView::to_json),
     })
 }
 

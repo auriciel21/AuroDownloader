@@ -33,6 +33,7 @@ pub mod power;
 pub mod remote;
 pub mod rpc;
 pub mod rules;
+pub mod scan;
 pub mod schedule;
 pub mod scheduler;
 pub mod search;
