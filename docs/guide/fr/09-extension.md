@@ -51,6 +51,16 @@ sinon il prend les téléchargements avant AuroDownloader.
   fichiers `.torrent` téléchargés deviennent des torrents.
 - **Menu contextuel** : « Télécharger avec AuroDownloader » sur un lien, une image, une vidéo
   ou un son ; « Télécharger la vidéo de cette page avec AuroDownloader » (meilleure qualité).
+- **Contenu d'une archive** : « Voir le contenu de l'archive » du menu contextuel d'un lien
+  dont le nom finit par une extension d'archive (`.zip`, `.7z`, `.rar`, `.tar.gz`…) ouvre, dans
+  un nouvel onglet, la liste des fichiers qu'elle contient, avant de la télécharger, comme la
+  boîte [Contenu de l'archive](03-telechargements.md#contenu-dune-archive) de l'application :
+  alertes, tri, filtre, 500 lignes puis « Afficher plus ». La liste s'arrête à 2 000 entrées
+  (« Liste coupée », avec le nombre total). **Télécharger avec AuroDownloader** confie ensuite
+  le fichier, avec les cookies de la page si ce réglage est coché. Un format ou un serveur qui
+  ne permet pas cette lecture donne « Le contenu sera visible après le téléchargement ». En
+  navigation privée, Firefox ouvre la liste dans la fenêtre privée ; Chrome et Edge ne
+  l'ouvrent pas (elle irait dans une fenêtre ordinaire) et le disent par un message.
 - **Fenêtre de l'icône** : la vidéo de la page, avec le choix de la qualité, du son seul et des
   sous-titres, puis « Télécharger ».
 - **Vidéos repérées** : quand un onglet lit une vidéo (liste HLS ou DASH, fichier vidéo ou son

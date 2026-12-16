@@ -5,6 +5,7 @@
   --line: #d5dae1;
   --control: #7c8591; /* bords des champs et boutons : 3:1 (WCAG 1.4.11) */
   --accent: #2b6cb0;
+  --warn: #b45309; /* alertes du contenu d'une archive (étape 5c) */
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -15,6 +16,7 @@
     --line: #3a414b;
     --control: #78818f;
     --accent: #6ea8e6;
+    --warn: #f0a050;
   }
 }
 body {

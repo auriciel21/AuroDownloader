@@ -219,3 +219,31 @@ chiffrement) a révélé, corrigé ensuite (commit 6f979b5) :
 33 ter (8 morceaux) : 5,36 Go en 234 s ; 33 quater (16 morceaux) : 210 s, 25,5 Mo/s en moyenne
 et des pointes à 57 Mio/s, taille et temps restant affichés ; fichier contrôlé par ffprobe
 (H.264 1080p, AAC, 3 h, décodé sans erreur au début et à la fin), puis effacé.
+
+## 9. Contenu d'une archive (phase 9, étape 9.5c, 2026-12-16)
+
+Décisions de l'utilisateur du 2026-12-16 (SPEC 7.25) : « Voir le contenu de l'archive » dans
+le menu contextuel des liens dont le nom porte une des 17 extensions d'archive ; page
+`archive.html` comme la boîte de l'application ; 2 000 entrées au plus, total affiché ; en
+navigation privée, Firefox ouvre la page dans la fenêtre privée, Chrome et Edge ne l'ouvrent
+pas et le disent par une boîte d'alerte dans l'onglet. Aucune permission nouvelle. Il faut
+l'application et le relais de la version qui contient l'étape 9.5c (variante d'essai, comme
+pour la section 8 : moteur, relais, base et application d'essai, navigateur lancé avec
+`AURO_ENDPOINT`), et l'extension rechargée. Fichiers publics : Node.js 22.12.0
+(`https://nodejs.org/dist/v22.12.0/`, ZIP de 3 149 entrées lu par plages) et le paquet
+source de GNU hello de Debian (`https://deb.debian.org/debian/pool/main/h/hello/`).
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 34 | Entrée du menu | Sur la page de Node.js, clic droit sur `node-v22.12.0-win-x64.zip`, puis sur `SHASUMS256.txt` | « Voir le contenu de l'archive » sur le premier lien seulement (et « Télécharger avec AuroDownloader » sur les deux) |
+| 35 | Liste coupée | « Voir le contenu de l'archive » sur `node-v22.12.0-win-x64.zip` | Un nouvel onglet juste à droite, titré « node-v22.12.0-win-x64.zip — Contenu de l'archive » ; « Archive ZIP, 3 149 entrée(s), … décompressés, archive de 33,3 Mio. … alerte(s) ci-dessous. » ; alertes : programmes ou scripts, « Liste coupée : 2 000 entrées reçues sur 3 149. », « Tout voir après le téléchargement, dans l'application. » ; 500 lignes, « Afficher plus » |
+| 36 | Tri, filtre, plus | « Taille » (deux fois), « Nom », « Date » ; filtre `npm.cmd` puis vidé ; « Afficher plus » jusqu'au bout | Flèche ▼ puis ▲ sur la colonne triée, dossiers et tailles inconnues en bas ; « 1 entrée(s) sur 2 000 correspondent au filtre. » (ou le nombre trouvé) ; « Afficher plus » disparaît à 2 000 lignes. `node.exe` porte la marque « programme » |
+| 37 | 7z | « Voir le contenu de l'archive » sur `node-v22.12.0-win-x64.7z` | « Archive 7z, … », liste coupée à 2 000 entrées comme l'essai 35 |
+| 38 | Après le téléchargement | Sur la page de Debian, « Voir le contenu de l'archive » sur `hello_2.10.orig.tar.gz` | « Le contenu sera visible après le téléchargement : ce format, ce serveur ou cette taille ne permet pas de le lire avant. » ; bouton « Télécharger avec AuroDownloader » présent |
+| 39 | Télécharger | Dans la page de l'essai 38, « Télécharger avec AuroDownloader » ; une fois le fichier arrivé, cliquer de nouveau | « Ajouté à AuroDownloader. » ; le fichier arrive dans AuroDownloader. Au second clic : « Déjà dans la bibliothèque d'AuroDownloader : « Télécharger quand même » dans la fenêtre de l'icône. », et la fenêtre de l'icône le liste |
+| 40 | Navigation privée | Autoriser l'extension en navigation privée ; dans une fenêtre privée, ouvrir la page de Node.js et « Voir le contenu de l'archive » sur le ZIP | Chrome et Edge : une boîte d'alerte « Non disponible en navigation privée… », « ! » sur l'icône, aucun onglet ouvert. Firefox : la page s'ouvre dans la fenêtre privée, comme l'essai 35 |
+| 41 | AuroDownloader arrêté | Arrêter le moteur d'essai, puis l'essai 35 ; redémarrer le moteur, puis « Réessayer » | D'abord un refus avec son code et « Réessayer » ; ensuite la liste |
+| 42 | Lecteur d'écran (facultatif) | Avec NVDA, l'essai 35 puis 36 au clavier | Titre de l'onglet, puis le résumé lu ; « Trier par Taille » et le sens du tri annoncés ; nombre d'entrées annoncé après la saisie du filtre |
+
+Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée ni
+de capture d'un onglet privé).

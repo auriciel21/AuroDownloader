@@ -44,6 +44,8 @@ function fakeChrome(lang, nativeReply, local = {}, streams = []) {
       sendMessage: async (message) => {
         if (message?.type === "probe") return nativeReply;
         if (message?.type === "streams") return { ok: true, streams };
+        // Page `archive.html` (étape 5c) : le contenu lu, puis l'ajout.
+        if (message?.type === "archiveList") return nativeReply;
         return { ok: true };
       },
       openOptionsPage: () => {},
@@ -166,6 +168,81 @@ for (const lang of ["fr", "en"]) {
   });
 }
 
+// Contenu d'une archive (étape 5c) : résumé, alertes, tableau trié et filtré, bouton nommé.
+const LISTING = {
+  ok: true,
+  url: "https://exemple.org/pub/sources%20v2.zip?v=1",
+  format: "zip",
+  archiveSize: 3000,
+  entryCount: 2500,
+  totalSize: 9000,
+  truncated: true,
+  alerts: { executables: 1, unsafePaths: 1 },
+  entries: [
+    { path: "doc", dir: true },
+    { path: "doc/Été.txt", size: 2048, modified: Date.UTC(2026, 0, 2) },
+    { path: "outil.exe", size: 4096, executable: true },
+    { path: "../hors", size: 1, unsafePath: true },
+    ...Array.from({ length: 600 }, (_, i) => ({ path: `f${i}.bin`, size: i })),
+  ],
+};
+const ARCHIVE_SCRIPTS = ["video.js", "archive.js", "archive-page.js"];
+
+for (const lang of ["fr", "en"]) {
+  test(`contenu d'une archive (${lang})`, async () => {
+    const window = await open("archive.html", ARCHIVE_SCRIPTS, lang, LISTING);
+    const doc = window.document;
+    const m = messages(lang);
+    assert.equal(doc.documentElement.lang, lang);
+    assert.equal(doc.getElementById("name").textContent, "sources v2.zip");
+    assert.match(doc.title, /^sources v2\.zip — /);
+    assert.equal(doc.getElementById("body").hidden, false);
+    assert.equal(doc.getElementById("download").hidden, false);
+    assert.equal(doc.getElementById("download").textContent, m.menuDownload.message);
+    const alerts = [...doc.querySelectorAll("#alerts li")].map((li) => li.textContent);
+    assert.equal(alerts.length, 4, "programmes, chemins, liste coupée, renvoi");
+    assert.equal(alerts[3], m.archiveSeeAll.message);
+    assert.ok(doc.getElementById("summary").textContent.includes(m.archiveAlertsBelow.message.split("$2")[1].trim()));
+    assert.equal(doc.querySelectorAll("#table tbody tr").length, 500);
+    assert.equal(doc.getElementById("more").hidden, false);
+    assert.deepEqual(await audit(window), []);
+
+    // Tri par taille : décroissant d'abord, `aria-sort` sur la colonne.
+    const sizeHead = doc.querySelector('th[data-sort="size"]');
+    sizeHead.firstElementChild.click();
+    assert.equal(sizeHead.getAttribute("aria-sort"), "descending");
+    assert.equal(doc.querySelector("#table tbody td.path").firstChild.textContent, "outil.exe");
+    // Filtre sans accents : une ligne, comptée.
+    const filter = doc.getElementById("filter");
+    filter.value = "ete";
+    filter.dispatchEvent(new window.Event("input"));
+    assert.equal(doc.querySelectorAll("#table tbody tr").length, 1);
+    assert.equal(doc.getElementById("count").textContent, m.archiveMatched.message.replace("$1", "1").replace("$2", "604"));
+    assert.equal(doc.getElementById("more").hidden, true);
+    assert.deepEqual(await audit(window), []);
+  });
+
+  test(`contenu d'une archive lisible après le téléchargement (${lang})`, async () => {
+    const window = await open("archive.html", ARCHIVE_SCRIPTS, lang,
+      { ok: false, code: "ARCHIVE_AFTER_DOWNLOAD", message: "", url: LISTING.url });
+    const doc = window.document;
+    assert.equal(doc.getElementById("summary").textContent, messages(lang).archiveAfterDownload.message);
+    assert.equal(doc.getElementById("body").hidden, true);
+    assert.equal(doc.getElementById("download").hidden, false, "téléchargement proposé");
+    assert.equal(doc.getElementById("retry").hidden, true);
+    assert.deepEqual(await audit(window), []);
+  });
+
+  test(`contenu d'une archive, relais absent (${lang})`, async () => {
+    const window = await open("archive.html", ARCHIVE_SCRIPTS, lang, { ok: false, code: "RELAY_MISSING", url: LISTING.url });
+    const doc = window.document;
+    assert.equal(doc.getElementById("summary").textContent, messages(lang).popupRelayMissing.message);
+    assert.equal(doc.getElementById("retry").hidden, false);
+    assert.equal(doc.getElementById("download").hidden, true);
+    assert.deepEqual(await audit(window), []);
+  });
+}
+
 test("l'audit voit un défaut glissé", async () => {
   const window = await open("options.html", ["decide.js", "options.js"], "fr", { ok: true });
   window.document.querySelector("main").insertAdjacentHTML("beforeend", "<button></button>");
@@ -204,6 +281,7 @@ const PAIRS = [
   ["bg", "accent", 4.5, "bouton « Télécharger »"],
   ["accent", "bg", 3, "contour du focus"],
   ["control", "bg", 3, "bords des champs et boutons"],
+  ["warn", "bg", 4.5, "alertes et marques du contenu d'une archive"],
 ];
 for (const [theme, colors] of [["clair", light], ["sombre", dark]]) {
   test(`contrastes d'options.css, thème ${theme}`, () => {

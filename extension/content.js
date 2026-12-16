@@ -5,6 +5,10 @@
 //   si AuroDownloader est injoignable, le lien suit son chemin habituel (programme
 //   associé du système) ; un refus du moteur est montré sur l'icône. Rien d'autre de la
 //   page n'est lu ni transmis.
+// Contenu d'une archive (étape 5c) : sous Chrome et Edge, « Voir le contenu de l'archive »
+// d'un lien d'un onglet privé n'ouvre rien ; l'arrière-plan fait dire ici pourquoi
+// (décision de l'utilisateur du 2026-12-16 : boîte d'alerte du navigateur, sans permission
+// de plus).
 (() => {
   const send = (message) => {
     try {
@@ -36,6 +40,19 @@
     });
   } catch {
     // Pas d'accès aux réglages : valeur par défaut.
+  }
+
+  // Seule l'extension parle ici (`chrome.runtime.onMessage` d'un script de contenu) ; le
+  // texte vient de ses propres traductions, jamais du message.
+  try {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message?.type === "archivePrivate" && window === window.top) {
+        alert(chrome.i18n.getMessage("archivePrivate"));
+      }
+      return false;
+    });
+  } catch {
+    // Extension rechargée ou retirée : rien à écouter.
   }
 
   /// Lien rendu au navigateur après un refus : le clic suivant sur lui passe.

@@ -463,6 +463,12 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   liste d'un onglet, en-têtes ; `tests/sniff.test.cjs`), `webRequest` sans blocage et
   `storage.session` dans `background.js` (messages `streams` et `probe` de la fenêtre de
   l'icône), option `sniffVideos`.
+  Contenu d'une archive (étape 9.5c) : `archive.js` (extensions, motifs du menu, tri, filtre,
+  alertes ; recopié de `ui/src/model.js`, comparé par `tests/archive.test.cjs`, textes des
+  `_locales` comparés à ceux de `ui/src/i18n.js`), page `archive.html` et `archive-page.js`
+  (clé `?id=` seule ; messages `archiveList`, `archiveDownload` acceptés de cette page
+  seulement), entrée `auro-archive` du menu ; navigation privée sous Chrome et Edge : message
+  `archivePrivate` vers `content.js` (boîte d'alerte).
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel

@@ -20,15 +20,24 @@ function page() {
     { runScripts: "outside-only", url: "https://exemple.org/page" },
   );
   const sent = [];
+  const alerts = [];
+  const listeners = [];
+  dom.window.alert = (text) => alerts.push(text);
   dom.window.chrome = {
-    runtime: { sendMessage: (m) => { sent.push(m); return Promise.resolve({ ok: true }); } },
+    runtime: {
+      sendMessage: (m) => { sent.push(m); return Promise.resolve({ ok: true }); },
+      onMessage: { addListener: (fn) => listeners.push(fn) },
+    },
+    i18n: { getMessage: (key) => `texte de ${key}` },
     storage: {
       sync: { get: () => Promise.resolve({}) },
       onChanged: { addListener: () => {} },
     },
   };
   dom.window.eval(script);
-  return { dom, sent };
+  /// Message de l'extension à ce script.
+  const receive = (message) => listeners.forEach((fn) => fn(message, { id: "auro" }, () => {}));
+  return { dom, sent, alerts, receive };
 }
 
 test("un lien magnet cliqué par un script de la page n'est pas confié à AuroDownloader", async () => {
@@ -51,4 +60,14 @@ test("un Alt+clic fabriqué par la page n'est pas transmis", async () => {
   }
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(sent, []);
+});
+
+// Contenu d'une archive (étape 5c) : sous Chrome et Edge, un lien d'un onglet privé n'ouvre
+// rien ; l'arrière-plan fait dire pourquoi, par les traductions de l'extension.
+test("le contenu d'une archive en navigation privée est refusé par un message dans la page", () => {
+  const { alerts, receive } = page();
+  receive({ type: "archivePrivate", text: "texte glissé" });
+  assert.deepEqual(alerts, ["texte de archivePrivate"]);
+  receive({ type: "autre" });
+  assert.equal(alerts.length, 1);
 });

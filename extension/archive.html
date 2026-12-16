@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="archiveTitle">AuroDownloader</title>
+  <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="archive.css">
+</head>
+<body>
+  <!-- Contenu d'une archive (SPEC §7.25, étape 5c) : comme la boîte de l'application. -->
+  <main>
+    <h1 data-i18n="archiveTitle"></h1>
+    <p id="name" class="path"></p>
+    <p id="summary" role="status"></p>
+    <ul id="alerts" class="alerts" data-i18n-label="archiveAlerts" hidden></ul>
+    <div id="body" hidden>
+      <label class="field">
+        <span data-i18n="archiveFilter"></span>
+        <input id="filter" type="search" spellcheck="false" autocomplete="off">
+      </label>
+      <div id="box" class="box" role="region" tabindex="0" data-i18n-label="archiveEntries">
+        <table id="table" data-i18n-label="archiveEntries">
+          <thead><tr>
+            <th scope="col" class="name" data-sort="name"><button type="button" data-i18n="archiveName"></button></th>
+            <th scope="col" class="num" data-sort="size"><button type="button" data-i18n="archiveSizeColumn"></button></th>
+            <th scope="col" class="date" data-sort="date"><button type="button" data-i18n="archiveDate"></button></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="count" class="hint" aria-live="polite"></p>
+      <p><button type="button" id="more" data-i18n="archiveMore" hidden></button></p>
+    </div>
+    <p class="actions">
+      <button type="button" id="retry" data-i18n="popupRetry" hidden></button>
+      <button type="button" id="download" class="primary" data-i18n="menuDownload" hidden></button>
+    </p>
+    <p id="result" class="hint" role="status"></p>
+  </main>
+  <script src="video.js"></script>
+  <script src="archive.js"></script>
+  <script src="archive-page.js"></script>
+</body>
+</html>

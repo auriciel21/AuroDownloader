@@ -536,6 +536,17 @@ n'est extrait ni écrit.
   mémoire le temps de la lecture. La réponse est bornée : 2 000 entrées demandées au moteur,
   puis coupée sous la limite de 1 Mio du navigateur (`fit_listing`), jamais refusée en
   entier. Test : `the_relay_lists_an_archive_at_its_address`.
+- **Extension, page `archive.html`** (étape 5c, 2026-12-16). La page ne porte qu'une clé tirée
+  au hasard (`?id=`) : l'adresse du lien, sa page et son magasin de cookies restent dans
+  l'arrière-plan (`chrome.storage.session`, mémoire du navigateur, 20 demandes au plus), et
+  les cookies se relisent à chaque lecture et à chaque envoi, jamais gardés. Les messages
+  `archiveList` et `archiveDownload` ne sont acceptés que de cette page de l'extension
+  (`sender.url`), jamais d'un script de contenu, qui a aussi un onglet. Navigation privée :
+  sous Chrome et Edge, l'adresse d'un lien privé n'entre jamais dans une fenêtre ordinaire ;
+  le script de contenu n'affiche que le texte des traductions de l'extension, jamais celui
+  du message. Aucune permission nouvelle. Tests : `extension/tests/background.test.cjs`
+  (clé seule dans l'adresse de la page, script de contenu refusé, onglet privé),
+  `content.test.cjs`.
 
 Risque résiduel accepté :
 

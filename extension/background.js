@@ -8,8 +8,11 @@
 // d'une page (fenêtre `popup.html`, menu contextuel). Détection des vidéos (décisions du
 // 2026-12-08) : flux vus dans les requêtes des onglets (`sniff.js`), comptés sur l'icône et
 // proposés par sa fenêtre ; toute vidéo part avec les en-têtes de sa page.
+// Contenu d'une archive (SPEC §7.25, étape 5c) : entrée du menu sur un lien d'archive, page
+// `archive.html` dans un nouvel onglet, lecture par le relais (message `archive`).
 if (typeof importScripts === "function" && !globalThis.AuroDecide) importScripts("decide.js");
 if (typeof importScripts === "function" && !globalThis.AuroSniff) importScripts("sniff.js");
+if (typeof importScripts === "function" && !globalThis.AuroArchive) importScripts("archive.js");
 
 const {
   decide,
@@ -24,6 +27,7 @@ const {
   MAX_TORRENT_BYTES,
 } = globalThis.AuroDecide;
 const { streamKind, addStream, shown, pageChanged, streamHeaders } = globalThis.AuroSniff;
+const { archiveUrlPatterns } = globalThis.AuroArchive;
 const HOST = "org.aurodownloader.relay";
 const t = (key, ...subs) => chrome.i18n.getMessage(key, subs) || key;
 const freshKey = (kind) => `${kind}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -221,6 +225,86 @@ async function handVideo({ pageUrl, format, subtitles, title, tabId, stream }) {
   return submit(message, pageUrl);
 }
 
+/// Liens d'archive ouverts dans `archive.html` (SPEC §7.25, étape 5c) : l'adresse, la page
+/// du lien et le magasin de cookies de son onglet, sous une clé tirée au hasard que la page
+/// porte dans son adresse (l'adresse du lien n'y figure jamais). Gardés en mémoire du
+/// navigateur (`chrome.storage.session`, jamais sur disque), les plus récents seulement ;
+/// ni cookies ni en-têtes (relus à chaque lecture et à chaque envoi).
+const MAX_ARCHIVES = 20;
+const memoryArchives = [];
+
+async function archiveRequests() {
+  if (!chrome.storage.session) return memoryArchives;
+  const { archives = [] } = await chrome.storage.session.get("archives").catch(() => ({}));
+  return Array.isArray(archives) ? archives : [];
+}
+
+async function rememberArchive(entry) {
+  const kept = [entry, ...(await archiveRequests())].slice(0, MAX_ARCHIVES);
+  if (!chrome.storage.session) memoryArchives.splice(0, memoryArchives.length, ...kept);
+  else await chrome.storage.session.set({ archives: kept }).catch(() => {});
+}
+
+/// Le message vient-il de la page `archive.html` de l'extension (et non d'un script de
+/// contenu, qui a aussi un onglet) ?
+function fromArchivePage(sender) {
+  const page = chrome.runtime.getURL("archive.html");
+  return sender?.id === chrome.runtime.id && typeof sender.url === "string" && sender.url.startsWith(page);
+}
+
+/// Contenu de l'archive d'une demande, lu par le moteur avec les en-têtes de la page du
+/// lien ; rend `{ok, url, …liste}` ou un refus (`GONE` : demande oubliée).
+async function listArchive(id) {
+  const entry = (await archiveRequests()).find((e) => e.id === id);
+  if (!entry) return { ok: false, code: "GONE", message: "" };
+  const stored = await chrome.storage.sync.get(null).catch(() => ({}));
+  const headers = pageHeaders(stored, {
+    url: entry.url,
+    page: entry.page ?? undefined,
+    userAgent: navigator.userAgent,
+    cookies: await cookiesFor(entry.url, entry.storeId ?? undefined),
+  });
+  const reply = await relay({ type: "archive", url: entry.url, headers });
+  return { ...reply, url: entry.url };
+}
+
+/// « Télécharger avec AuroDownloader » depuis `archive.html` : le chemin du menu, clé
+/// d'idempotence neuve à chaque clic.
+async function downloadArchive(id) {
+  const entry = (await archiveRequests()).find((e) => e.id === id);
+  if (!entry) return { ok: false, code: "GONE", message: "" };
+  return hand(entry.url, freshKey("archive"), { page: entry.page ?? undefined, storeId: entry.storeId ?? undefined });
+}
+
+/// Le navigateur ouvre-t-il les pages de l'extension dans une fenêtre privée ? Firefox
+/// oui ; Chrome et Edge (extension en mode `spanning`) les ouvriraient dans une fenêtre
+/// ordinaire.
+function opensPrivatePages() {
+  return typeof (globalThis.browser ?? chrome).runtime?.getBrowserInfo === "function";
+}
+
+/// « Voir le contenu de l'archive » d'un lien : la page `archive.html` dans un nouvel onglet,
+/// à côté de celui du lien, dans sa fenêtre. Lien d'un onglet privé sous Chrome et Edge :
+/// seulement un message dans cet onglet, et « ! » sur l'icône (décision de l'utilisateur du
+/// 2026-12-16) ; jamais son adresse dans une fenêtre ordinaire.
+async function openArchive(url, info, tab) {
+  if (tab?.incognito && !opensPrivatePages()) {
+    flash("!", "#b45309");
+    await chrome.tabs.sendMessage(tab.id, { type: "archivePrivate" }, { frameId: 0 }).catch(() => {});
+    return;
+  }
+  const id = freshKey("archive");
+  const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
+  await rememberArchive({ id, url, page: info.frameUrl || info.pageUrl || null, storeId: storeId ?? null, at: Date.now() });
+  const created = { url: chrome.runtime.getURL(`archive.html?id=${encodeURIComponent(id)}`) };
+  if (tab) {
+    created.windowId = tab.windowId;
+    created.index = tab.index + 1;
+    created.openerTabId = tab.id;
+  }
+  await chrome.tabs.create(created).catch(() => {});
+}
+
 /// Flux repérés d'un onglet : `chrome.storage.session` (mémoire du navigateur, jamais sur
 /// disque), que l'arrière-plan retrouve après une mise en veille (Chrome, Edge) ; sinon la
 /// mémoire de l'arrière-plan.
@@ -385,6 +469,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       forgetAlready(message.id).then(() => sendResponse({ ok: true }));
       return true;
     }
+    // Page `archive.html` (étape 5c) : lecture du contenu, puis « Télécharger avec
+    // AuroDownloader ».
+    case "archiveList": {
+      if (!fromArchivePage(sender)) return false;
+      listArchive(String(message.id ?? "")).then(sendResponse);
+      return true;
+    }
+    case "archiveDownload": {
+      if (!fromArchivePage(sender)) return false;
+      downloadArchive(String(message.id ?? "")).then(sendResponse);
+      return true;
+    }
     default:
       return false;
   }
@@ -428,7 +524,7 @@ chrome.downloads.onCreated.addListener(async (created) => {
 });
 
 // Menus contextuels : un lien, une image, une vidéo, un son (lien magnet compris) ; la
-// vidéo de la page, en meilleure qualité. Recréés à chaque démarrage de l'arrière-plan, et
+// vidéo de la page, en meilleure qualité ; le contenu d'un lien d'archive (étape 5c). Recréés à chaque démarrage de l'arrière-plan, et
 // pas seulement à l'installation : l'essai sous Edge du 2026-11-10 a montré une extension
 // mise à jour sans son entrée vidéo, revenue seulement après un rechargement.
 function createMenus() {
@@ -444,6 +540,12 @@ function createMenus() {
       contexts: ["page", "video"],
       documentUrlPatterns: ["http://*/*", "https://*/*"],
     });
+    chrome.contextMenus.create({
+      id: "auro-archive",
+      title: t("menuArchive"),
+      contexts: ["link"],
+      targetUrlPatterns: archiveUrlPatterns(),
+    });
   });
 }
 createMenus();
@@ -452,6 +554,11 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "auro-video") {
     const pageUrl = info.pageUrl || tab?.url;
     if (pageUrl && /^https?:/i.test(pageUrl)) handVideo({ pageUrl, tabId: tab?.id });
+    return;
+  }
+  if (info.menuItemId === "auro-archive") {
+    const url = info.linkUrl;
+    if (url && /^https?:/i.test(url)) openArchive(url, info, tab);
     return;
   }
   if (info.menuItemId !== "auro-download") return;

@@ -1,0 +1,27 @@
+/* Contenu d'une archive (étape 5c) : couleurs d'options.css, mise en page de la boîte
+   « Contenu de l'archive » de l'application. */
+main { max-width: 60rem; }
+.path { overflow-wrap: anywhere; margin: 0 0 6px; font-weight: 600; }
+#summary { margin: 6px 0; }
+#summary.warn { color: var(--warn); }
+.alerts { margin: 0 0 8px; padding: 6px 10px 6px 28px; border: 1px solid var(--warn); border-radius: 4px; }
+.alerts li + li { margin-top: 2px; }
+.field input { max-width: 24rem; }
+.box { max-height: 65vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+#table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+#table th { position: sticky; top: 0; background: var(--bg); padding: 0; font-weight: 600; text-align: left; }
+#table th.name { width: 62%; }
+#table th.num { width: 14%; }
+#table th button {
+  width: 100%; border: 0; border-radius: 0; padding: 4px 8px; text-align: left; font: inherit; font-weight: 600;
+}
+#table th.num button { text-align: right; }
+#table th button[data-arrow]::after { content: " " attr(data-arrow); font-size: 10px; color: var(--muted); }
+#table td { padding: 2px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+#table td.path { overflow-wrap: anywhere; font-weight: normal; }
+#table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mark { display: inline-block; padding: 0 4px; border: 1px solid var(--control); border-radius: 3px; font-size: 11px; color: var(--muted); }
+.mark.warn { border-color: var(--warn); color: var(--warn); }
+.actions { display: flex; gap: 8px; margin: 12px 0 0; }
+button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); padding: 5px 14px; }
+button:disabled { opacity: 0.6; cursor: default; }

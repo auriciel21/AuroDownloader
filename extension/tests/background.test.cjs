@@ -18,6 +18,7 @@ function background({
   reply = { ok: true, taskId: "t1" },
   tabs = {},
   cookies = [],
+  firefox = false,
 } = {}) {
   const calls = [];
   // Détection des vidéos : requêtes des onglets, onglets, mémoire de session.
@@ -28,6 +29,9 @@ function background({
   const local = {};
   let onCreated;
   let onMessage;
+  // Menus contextuels créés, et leur clic.
+  const menus = [];
+  let onMenu;
   const changeListeners = new Set();
   const timers = [];
   const note = (name, value) => (...args) => {
@@ -37,6 +41,9 @@ function background({
   const chrome = {
     runtime: {
       id: "auro",
+      getURL: (file) => `chrome-extension://auro/${file}`,
+      // Firefox seulement : ouvre les pages de l'extension dans une fenêtre privée.
+      ...(firefox ? { getBrowserInfo: () => Promise.resolve({ name: "Firefox" }) } : {}),
       onMessage: { addListener: (fn) => { onMessage = fn; } },
       sendNativeMessage: (host, message) => {
         calls.push(["relay", message, host]);
@@ -67,7 +74,12 @@ function background({
         },
       },
     },
-    cookies: { getAll: () => Promise.resolve(cookies) },
+    cookies: {
+      getAll: (query) => {
+        calls.push(["cookies", query]);
+        return Promise.resolve(cookies);
+      },
+    },
     webRequest: {
       OnSendHeadersOptions: { EXTRA_HEADERS: "extraHeaders" },
       onSendHeaders: { addListener: (fn, filter, options) => { web.sent = fn; web.sentOptions = options; } },
@@ -77,8 +89,14 @@ function background({
       get: (id) => (tabs[id] ? Promise.resolve(tabs[id]) : Promise.reject(new Error("pas d'onglet"))),
       onUpdated: { addListener: (fn) => { tabListeners.updated = fn; } },
       onRemoved: { addListener: (fn) => { tabListeners.removed = fn; } },
+      create: note("tabCreate"),
+      sendMessage: note("tabMessage"),
     },
-    contextMenus: { removeAll() {}, create() {}, onClicked: { addListener() {} } },
+    contextMenus: {
+      removeAll: (done) => done?.(),
+      create: (menu) => menus.push(menu),
+      onClicked: { addListener: (fn) => { onMenu = fn; } },
+    },
     downloads: {
       onCreated: { addListener: (fn) => { onCreated = fn; } },
       onChanged: {
@@ -106,6 +124,7 @@ function background({
   context.globalThis = context;
   vm.runInContext(read("decide.js"), context);
   vm.runInContext(read("sniff.js"), context);
+  vm.runInContext(read("archive.js"), context);
   vm.runInContext(read("background.js"), context);
   /// Message d'un script de contenu ; rend la réponse.
   const message = (msg, sender) =>
@@ -115,6 +134,9 @@ function background({
   return {
     calls,
     local,
+    menus,
+    /// Clic sur une entrée du menu contextuel.
+    menu: (info, tab) => onMenu(info, tab),
     created: (item) => onCreated(item),
     message,
     /// Changement d'un téléchargement annoncé par le navigateur.
@@ -409,4 +431,91 @@ test("un onglet fermé oublie ses flux", async () => {
   await settle();
   const streams = await bg.message({ type: "streams", tabId: 3 }, {});
   assert.equal(streams.streams.length, 0);
+});
+
+// Contenu d'une archive (SPEC §7.25, étape 5c) : entrée du menu, page `archive.html`, lecture
+// et téléchargement par le relais avec les en-têtes de la page du lien.
+const ARCHIVE_URL = "https://exemple.org/pub/sources.zip?v=2";
+const ARCHIVE_TAB = { id: 4, index: 2, windowId: 9, incognito: false, url: PAGE };
+const FROM_PAGE = { id: "auro", url: "chrome-extension://auro/archive.html?id=x", tab: { id: 5 } };
+
+/// Clique « Voir le contenu de l'archive » et rend la clé portée par la page ouverte.
+async function openArchivePage(bg, tab = ARCHIVE_TAB) {
+  bg.menu({ menuItemId: "auro-archive", linkUrl: ARCHIVE_URL, pageUrl: PAGE }, tab);
+  await settle();
+  await settle();
+  const created = bg.calls.filter((c) => c[0] === "tabCreate").pop()?.[1];
+  return created ? { created, id: new URL(created.url).searchParams.get("id") } : null;
+}
+
+test("l'entrée du menu ne vise que les liens d'archive", () => {
+  const bg = background();
+  const menu = bg.menus.find((m) => m.id === "auro-archive");
+  assert.deepEqual([...menu.contexts], ["link"]);
+  assert.ok(menu.targetUrlPatterns.includes("*://*/*.zip"));
+  assert.ok(menu.targetUrlPatterns.includes("*://*/*.ZIP?*"));
+});
+
+test("le contenu d'une archive s'ouvre à côté du lien et se lit avec les en-têtes de sa page", async () => {
+  const listing = { ok: true, format: "zip", entryCount: 1, entries: [{ path: "a.txt", size: 1 }] };
+  const bg = background({
+    cookies: [{ name: "session", value: "abc", path: "/" }],
+    reply: (message) => (message.type === "archive" ? listing : { ok: true, taskId: "t9" }),
+  });
+  const { created, id } = await openArchivePage(bg);
+  assert.equal(created.windowId, 9);
+  assert.equal(created.index, 3);
+  assert.equal(created.openerTabId, 4);
+  assert.ok(created.url.startsWith("chrome-extension://auro/archive.html?id=archive-"));
+  assert.ok(!created.url.includes("exemple.org"), "l'adresse du lien n'est pas dans celle de la page");
+
+  const got = await bg.message({ type: "archiveList", id }, FROM_PAGE);
+  assert.equal(got.ok, true);
+  assert.equal(got.url, ARCHIVE_URL);
+  assert.equal(got.entryCount, 1);
+  const sent = JSON.parse(JSON.stringify(bg.calls.filter((c) => c[0] === "relay").pop()[1]));
+  assert.deepEqual(sent, {
+    type: "archive",
+    url: ARCHIVE_URL,
+    // Lien vers un autre site : l'origine de la page seule, comme le navigateur.
+    headers: { Referer: "https://cours.example/", "User-Agent": "essai", Cookie: "session=abc" },
+  });
+
+  // Un script de contenu (une page web) n'y a pas accès, même avec la bonne clé.
+  assert.equal(await bg.message({ type: "archiveList", id }, { id: "auro", url: PAGE, tab: { id: 4 } }), undefined);
+  // Clé inconnue : demande oubliée.
+  assert.equal((await bg.message({ type: "archiveList", id: "autre" }, FROM_PAGE)).code, "GONE");
+
+  // « Télécharger avec AuroDownloader » : le chemin du menu, une clé neuve à chaque clic.
+  const first = await bg.message({ type: "archiveDownload", id }, FROM_PAGE);
+  const second = await bg.message({ type: "archiveDownload", id }, FROM_PAGE);
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  const adds = bg.calls.filter((c) => c[0] === "relay" && c[1].type === "add").map((c) => JSON.parse(JSON.stringify(c[1])));
+  assert.equal(adds.length, 2);
+  assert.equal(adds[0].url, ARCHIVE_URL);
+  assert.equal(adds[0].checkDuplicate, true);
+  assert.deepEqual(adds[0].headers, { Referer: "https://cours.example/", "User-Agent": "essai", Cookie: "session=abc" });
+  assert.notEqual(adds[0].requestId, adds[1].requestId);
+});
+
+test("un lien d'archive d'un onglet privé n'ouvre rien sous Chrome et Edge", async () => {
+  const bg = background();
+  const opened = await openArchivePage(bg, { ...ARCHIVE_TAB, incognito: true });
+  assert.equal(opened, null, "aucune page ouverte");
+  const told = bg.calls.find((c) => c[0] === "tabMessage");
+  assert.deepEqual(JSON.parse(JSON.stringify(told.slice(1))), [4, { type: "archivePrivate" }, { frameId: 0 }]);
+  assert.ok(bg.calls.some((c) => c[0] === "badge" && c[1].text === "!"));
+  assert.equal(JSON.parse(JSON.stringify(bg.calls.filter((c) => c[0] === "store"))).length, 0);
+});
+
+test("sous Firefox, un lien d'archive privé s'ouvre dans sa fenêtre privée, avec ses cookies", async () => {
+  const bg = background({ firefox: true });
+  const { created, id } = await openArchivePage(bg, { ...ARCHIVE_TAB, incognito: true, cookieStoreId: "firefox-private" });
+  assert.equal(created.windowId, 9);
+  assert.equal(bg.calls.filter((c) => c[0] === "tabMessage").length, 0);
+  await bg.message({ type: "archiveList", id }, FROM_PAGE);
+  assert.ok(bg.calls.some((c) => c[0] === "relay" && c[1].type === "archive"));
+  const query = bg.calls.filter((c) => c[0] === "cookies").pop()[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(query)), { url: ARCHIVE_URL, storeId: "firefox-private" });
 });

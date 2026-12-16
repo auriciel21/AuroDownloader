@@ -48,6 +48,15 @@ downloads before AuroDownloader.
   `.torrent` files become torrents.
 - **Context menu**: "Download with AuroDownloader" on a link, an image, a video or a sound;
   "Download this page's video with AuroDownloader" (best quality).
+- **Archive contents**: "View archive contents" in the context menu of a link whose name ends
+  with an archive extension (`.zip`, `.7z`, `.rar`, `.tar.gz`…) opens, in a new tab, the list of
+  the files it holds, before downloading it, like the application's [Archive
+  contents](03-downloads.md#archive-contents) box: warnings, sorting, filter, 500 rows then "Show
+  more". The list stops at 2,000 entries ("List cut", with the total number). **Download with
+  AuroDownloader** then hands the file over, with the page's cookies if that setting is ticked.
+  A format or a server that does not allow this reading gives "The contents will be visible
+  after the download". In private browsing, Firefox opens the list in the private window;
+  Chrome and Edge do not open it (it would go to an ordinary window) and say so in a message.
 - **Icon window**: the page's video, with the choice of quality, audio only and subtitles,
   then "Download".
 - **Spotted videos**: when a tab plays a video (HLS or DASH list, video or audio file of at
