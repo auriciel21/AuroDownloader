@@ -61,6 +61,8 @@ auro stats ; auro stats site:debian.org depuis:1a   # par mois, type et site ; -
 auro archive https://exemple.org/lot.zip   # contenu d'un ZIP ou d'un 7z avant le téléchargement
 auro archive lot.rar ; auro archive 4f2a9c1e --all   # fichier, ou tâche terminée ; --json
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
+auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapitre 8)
+auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # clé sans écho
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip
 auro engine stop

@@ -96,8 +96,9 @@ even with the application closed: the engine sends the messages.
   field empty to keep it, or tick "Remove the saved token". A token is only sent over
   `http://` to the local network.
 - **Notify about**: "Each finished download", "Each failure", "New items of a feed or
-  project", "Nothing left to download", "Not enough disk space". A new destination notifies
-  about failures, new items and missing disk space.
+  project", "Nothing left to download", "Not enough disk space", "A file the antivirus finds
+  suspect". A new destination notifies about failures, new items, missing disk space and
+  suspect files (with the threat's name, see [Antivirus](#antivirus)).
 - Close messages are grouped (30 seconds), and a destination gets 30 messages per hour at
   most.
 - Messages give the name and size of files, never their address or folder. A failure gives
@@ -105,6 +106,38 @@ even with the application closed: the engine sends the messages.
   **Discreet**: counts only, without any file name or detail. **Message language**: French or English.
 - "Send a test" sends a message at once; the section shows the last successful send or the
   last error of the chosen destination.
+
+## Antivirus
+
+An antivirus on this computer can scan each downloaded file. A file it finds suspect is
+marked "Suspect" in the list and the library, and AuroDownloader never opens it ("Open the
+folder" still works); a suspect torrent is not seeded.
+
+- **Antivirus**: None, Microsoft Defender (Windows), ClamAV (`clamdscan` if its service is
+  running, otherwise `clamscan`), or "Other program": **Program (full path)** and
+  **Arguments, one per line**, where `{path}` becomes the scanned file (`{dir}`: its folder;
+  `{name}`: its name). Exit code 0: clean; 1: suspect; anything else: error. Never a `.bat`
+  or `.cmd` script, nor a shell.
+- **Time limit for a scan, in minutes** (10 by default): beyond it, the scan stops, "Not
+  scanned: timed out".
+- **Scan every downloaded file**: after the checksum is computed, before the end command of
+  its rule (status "Antivirus scan in progress"). The pages of a site copy are not scanned;
+  its ticked files are; for a video, only the final file. A missing, failing or too slow
+  antivirus never makes the download fail: it ends "Not scanned", with the reason.
+- "Save", then "Try": AuroDownloader has a small harmless file scanned, deleted at once; the
+  antivirus should answer "clean". The try saves nothing.
+- "Analyse", in Properties and the library, works even without the box, as soon as an
+  antivirus is chosen.
+- Microsoft Defender keeps its own quarantine: a file it removes becomes "(missing)" in the
+  library. If another antivirus replaces Defender, choose "Other program" with that
+  antivirus's command-line tool.
+
+**VirusTotal**: "Look up on VirusTotal" sends the file's SHA-256 checksum, never the file or
+its name, with your key (free account on virustotal.com, "API key" in your profile). Paste
+it in **VirusTotal key**, then "Save the key": it is kept in the system vault and never
+shown; "Remove the saved key" deletes it. The answer says how many antivirus engines find the
+file malicious or suspicious, and the date of their last analysis; a file VirusTotal does not
+know is not sent to it. A free key has a limit of requests per minute and per day.
 
 ## Plugins
 

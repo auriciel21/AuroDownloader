@@ -2359,6 +2359,16 @@ pub async fn scan_run(rpc: &mut Rpc, id: &str, history: bool) -> Result<()> {
     Ok(())
 }
 
+/// `auro scan test` : l'antivirus réglé sur un petit fichier sain.
+pub async fn scan_test(rpc: &mut Rpc) -> Result<()> {
+    let verdict = rpc.call("scan.test", json!({})).await?;
+    println!("Essai : {}", scan_text(&verdict));
+    if verdict["state"] != "clean" {
+        bail!("l'antivirus n'a pas répondu « sain » sur un fichier sans danger");
+    }
+    Ok(())
+}
+
 /// `auro scan virustotal` : le rapport de VirusTotal sur l'empreinte du fichier.
 pub async fn scan_virustotal(rpc: &mut Rpc, id: &str, history: bool) -> Result<()> {
     let params = if history {

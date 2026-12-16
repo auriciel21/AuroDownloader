@@ -102,8 +102,10 @@ termine ou échoue, même application fermée : c'est le moteur qui envoie les m
   champ vide pour le garder, ou cochez « Retirer le jeton enregistré ». Un jeton ne part en
   `http://` que vers le réseau local.
 - **Prévenir pour** : « Chaque téléchargement terminé », « Chaque échec », « Les nouveautés
-  d'un flux ou d'un projet », « Plus rien à télécharger », « Place manquante sur le disque ».
-  Une destination nouvelle prévient des échecs, des nouveautés et de la place manquante.
+  d'un flux ou d'un projet », « Plus rien à télécharger », « Place manquante sur le disque »,
+  « Un fichier jugé suspect par l'antivirus ».
+  Une destination nouvelle prévient des échecs, des nouveautés, de la place manquante et des
+  fichiers suspects (avec le nom de la menace, voir [Antivirus](#antivirus)).
 - Les messages rapprochés sont regroupés (30 secondes), et une destination reçoit 30 messages
   par heure au plus.
 - Les messages donnent le nom et la taille des fichiers, jamais leur adresse ni leur
@@ -113,6 +115,41 @@ termine ou échoue, même application fermée : c'est le moteur qui envoie les m
   messages** : français ou anglais.
 - « Envoyer un essai » envoie aussitôt un message ; la rubrique montre le dernier envoi
   réussi ou la dernière erreur de la destination choisie.
+
+## Antivirus
+
+Un antivirus de cet ordinateur peut analyser chaque fichier téléchargé. Un fichier jugé
+suspect est marqué « Suspect » dans la liste et la bibliothèque, et AuroDownloader ne l'ouvre
+jamais (« Ouvrir le dossier » reste possible) ; un torrent suspect n'est pas partagé.
+
+- **Antivirus** : Aucun, Microsoft Defender (Windows), ClamAV (`clamdscan` si son service
+  tourne, sinon `clamscan`), ou « Autre programme » : **Programme (chemin complet)** et
+  **Arguments, un par ligne**, où `{chemin}` devient le fichier analysé (`{dossier}` : son
+  dossier ; `{nom}` : son nom). Code de sortie 0 : sain ; 1 : suspect ; autre : erreur.
+  Jamais un script `.bat` ou `.cmd`, ni un shell.
+- **Délai d'une analyse, en minutes** (10 par défaut) : au-delà, l'analyse s'arrête, « Non
+  analysé : délai dépassé ».
+- **Analyser chaque fichier téléchargé** : après le calcul de l'empreinte, avant la commande
+  de fin de sa règle (statut « Analyse antivirus en cours »). Les pages d'une copie de site
+  ne sont pas analysées, ses fichiers cochés le sont ; d'une vidéo, le fichier final
+  seulement. Un antivirus absent, en erreur ou trop lent ne fait jamais échouer le
+  téléchargement : il finit « Non analysé », avec la raison.
+- « Enregistrer », puis « Essayer » : AuroDownloader fait analyser un petit fichier sans
+  danger, aussitôt effacé ; l'antivirus doit répondre « sain ». Rien n'est enregistré par
+  l'essai.
+- « Analyser », dans les Propriétés et la bibliothèque, marche même sans la case, dès qu'un
+  antivirus est choisi.
+- Microsoft Defender garde sa propre quarantaine : un fichier qu'il retire devient
+  « (introuvable) » dans la bibliothèque. Si un autre antivirus remplace Defender, choisissez
+  « Autre programme » avec l'outil en ligne de commande de cet antivirus.
+
+**VirusTotal** : « Chercher sur VirusTotal » envoie l'empreinte SHA-256 du fichier, jamais le
+fichier ni son nom, avec votre clé (compte gratuit sur virustotal.com, « API key » de votre
+profil). Collez-la dans **Clé VirusTotal**, puis « Enregistrer la clé » : elle est rangée
+dans le coffre du système et n'est jamais affichée ; « Retirer la clé enregistrée » l'efface.
+La réponse donne combien d'antivirus jugent le fichier malveillant ou suspect, et la date de
+leur dernière analyse ; un fichier inconnu de VirusTotal n'y est pas envoyé. Une clé gratuite
+a une limite de requêtes par minute et par jour.
 
 ## Plugins
 

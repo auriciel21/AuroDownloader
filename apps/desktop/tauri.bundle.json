@@ -98,6 +98,7 @@
           "/usr/share/man/man1/auro-scan-on.1": "../../docs/man/auro-scan-on.1",
           "/usr/share/man/man1/auro-scan-run.1": "../../docs/man/auro-scan-run.1",
           "/usr/share/man/man1/auro-scan-show.1": "../../docs/man/auro-scan-show.1",
+          "/usr/share/man/man1/auro-scan-test.1": "../../docs/man/auro-scan-test.1",
           "/usr/share/man/man1/auro-scan-use.1": "../../docs/man/auro-scan-use.1",
           "/usr/share/man/man1/auro-scan-virustotal.1": "../../docs/man/auro-scan-virustotal.1",
           "/usr/share/man/man1/auro-scan.1": "../../docs/man/auro-scan.1",

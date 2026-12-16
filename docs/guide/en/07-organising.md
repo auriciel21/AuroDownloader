@@ -87,9 +87,10 @@ not matter; every term is required.
 | `since:30d` | the last 30 days (also `2w` weeks, `6m` months, `1y` year) |
 | `state:failed` | this state: completed, failed, cancelled; in the list also active, paused, queued, seeding |
 | `duplicate` | in the library, files with the same checksum downloaded several times; in the list, those stopped "already in the library" |
+| `scan:suspect` | this [antivirus](08-options.md#antivirus) verdict: clean, suspect, error, none (never scanned) |
 
 Several values of one keyword, separated by commas, mean "either": `ext:iso,img`. Keywords can
-also be written in French (`depuis:`, `avant:`, `état:`, `doublon`). An unknown or misspelt
+also be written in French (`depuis:`, `avant:`, `état:`, `doublon`, `analyse:`). An unknown or misspelt
 keyword is searched as text. In the list, the date is the end of a finished download, otherwise
 the date it was added. Example: `site:debian.org ext:iso >1G since:30d`.
 
@@ -107,8 +108,9 @@ address, the page where the link was found, its location and its SHA-256 checksu
 - A file moved or deleted outside AuroDownloader is marked "(missing)".
 - **Show more**: the next entries, page by page.
 - Clicking a name (or Enter) shows its **Details**: Address, Source page, Location, SHA-256,
-  and the buttons:
-  - **Open**, **Show in folder**;
+  Antivirus scan, and the buttons:
+  - **Open** (never a suspect file), **Show in folder**;
+  - **Analyse**, **Look up on VirusTotal** (see [Antivirus](08-options.md#antivirus));
   - **Show contents** (archive): the list of its files, with its warnings (see [Archive
     contents](03-downloads.md#archive-contents));
   - **Open the source page** in the browser;

@@ -1225,6 +1225,7 @@ enum Command {
     SetScanSettings(crate::scan::Settings, KeyChange, Reply<ScanSettingsView>),
     /// SHA-256 du fichier et référence de la clé VirusTotal (SPEC §7.26).
     VirusTotalQuery(ScanTarget, Reply<(Option<String>, Option<String>)>),
+    PathSuspect(PathBuf, Reply<bool>),
     SaveScan(
         ScanTarget,
         crate::scan::Verdict,
@@ -1951,6 +1952,55 @@ impl Engine {
         let report =
             crate::scan::virustotal::lookup(&self.client, &self.virustotal, &key, &sha256).await?;
         Ok((sha256, report))
+    }
+
+    /// Le fichier `dir`/`name` est-il jugé suspect (SPEC §7.26) ? La commande d'ouverture du
+    /// bureau le demande avant d'ouvrir un fichier, quelle que soit la page.
+    pub async fn path_is_suspect(&self, dir: &str, name: &str) -> Result<bool, EngineError> {
+        let path = Path::new(dir).join(name);
+        self.ask(|reply| Command::PathSuspect(path, reply)).await
+    }
+
+    /// « Essayer » (SPEC §7.26) : analyse, avec les réglages donnés (pas encore
+    /// enregistrés), un petit fichier sain écrit dans un dossier temporaire à côté de la
+    /// base, puis effacé. Prouve que l'antivirus se lance et répond, sans fichier EICAR
+    /// (qu'une protection en temps réel intercepterait, avec une alerte).
+    pub async fn test_scan(
+        &self,
+        settings: crate::scan::Settings,
+    ) -> Result<(crate::scan::Verdict, crate::scan::Antivirus), EngineError> {
+        let Some(antivirus) = settings.antivirus else {
+            return Err(EngineError::BadRequest("aucun antivirus choisi".into()));
+        };
+        let dir = self.data_dir.join("scan-test");
+        let file = dir.join(format!("essai-{}.txt", uuid::Uuid::new_v4().simple()));
+        let (d, f) = (dir.clone(), file.clone());
+        tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(&d)?;
+            std::fs::write(&f, crate::scan::TEST_TEXT)
+        })
+        .await
+        .map_err(|_| EngineError::Stopped)?
+        .map_err(|e| EngineError::Store(StoreError::Io(e)))?;
+        let verdict = {
+            let _slot = self
+                .scans
+                .acquire()
+                .await
+                .map_err(|_| EngineError::Stopped)?;
+            let mut stop = self.stopped.clone();
+            crate::scan::scan(&settings, &file, &mut stop).await
+        };
+        let _ = tokio::fs::remove_file(&file).await;
+        // Le dossier, s'il est vide (un autre essai peut tourner).
+        let _ = tokio::fs::remove_dir(&dir).await;
+        let verdict = verdict.ok_or(EngineError::Stopped)?;
+        tracing::info!(
+            antivirus = antivirus.as_str(),
+            verdict = verdict.state(),
+            "essai de l'antivirus"
+        );
+        Ok((verdict, antivirus))
     }
 
     /// « Analyser » (SPEC §7.26) : analyse maintenant le fichier d'une tâche terminée (ou en
@@ -4504,6 +4554,10 @@ impl Scheduler {
             }
             Command::VirusTotalQuery(target, reply) => {
                 let _ = reply.send(self.virustotal_query(&target));
+            }
+            Command::PathSuspect(path, reply) => {
+                let _ =
+                    reply.send(store::scan::path_is_suspect(&self.conn, &path).map_err(Into::into));
             }
             Command::SaveScan(target, verdict, antivirus, reply) => {
                 let _ = reply.send(self.save_scan(&target, &verdict, antivirus));

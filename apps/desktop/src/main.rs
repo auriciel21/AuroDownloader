@@ -344,17 +344,37 @@ async fn save_text(app: AppHandle, name: String, text: String) -> Result<Option<
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-/// Ouvre un fichier terminé avec le programme associé ; jamais un exécutable.
+/// Ouvre un fichier terminé avec le programme associé ; jamais un exécutable, ni un
+/// fichier jugé suspect par l'antivirus (SPEC §7.26 : demandé au moteur à chaque fois,
+/// quelle que soit la page ; moteur injoignable : refusé).
 #[tauri::command]
-fn open_file(app: AppHandle, dir: String, name: String) -> Result<(), String> {
+async fn open_file(
+    app: AppHandle,
+    bridge: State<'_, Arc<Bridge>>,
+    dir: String,
+    name: String,
+) -> Result<(), String> {
     let path = files::task_file(&dir, &name)?;
     if files::is_executable(&name) {
         return Err("programme ou script : affiché dans son dossier, jamais ouvert".into());
+    }
+    let verdict = bridge
+        .call(
+            "scan.verdict",
+            serde_json::json!({"dir": dir, "name": name}),
+        )
+        .await
+        .map_err(|e| format!("verdict de l'antivirus inconnu : {}", e.message))?;
+    if verdict["suspect"] != Value::Bool(false) {
+        return Err(SUSPECT.into());
     }
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|e| e.to_string())
 }
+
+/// Refus d'ouvrir un fichier suspect ; la page montre le sien (même texte, traduit).
+const SUSPECT: &str = "Fichier jugé suspect par l'antivirus : AuroDownloader ne l'ouvre pas.";
 
 /// Ouvre dans le navigateur la page source d'une entrée de la bibliothèque (SPEC §7.23) :
 /// une adresse HTTP(S) seulement.

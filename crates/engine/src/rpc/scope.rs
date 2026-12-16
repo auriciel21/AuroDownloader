@@ -127,7 +127,9 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         "proxy.get" | "proxy.set" => Scope::Admin,
         // Analyse antivirus (SPEC §7.26) : un programme de la machine se règle par le canal
         // local seulement ; « Analyser » lance celui déjà réglé.
-        "scan.get" | "scan.set" => Scope::Admin,
+        // « Essayer » lance un programme donné dans la requête ; le verdict d'un chemin est
+        // pour la commande d'ouverture du bureau (un jeton n'a pas à sonder les chemins).
+        "scan.get" | "scan.set" | "scan.test" | "scan.verdict" => Scope::Admin,
         // « Chercher sur VirusTotal » envoie une empreinte au service et use la clé de
         // l'utilisateur : pas une simple lecture.
         "scan.run" | "scan.virustotal" => Scope::Control,
@@ -186,7 +188,7 @@ mod tests {
         }
         // Analyse antivirus (SPEC §7.26) : le réglage choisit un programme que le moteur
         // lance, donc canal local seulement ; « Analyser » reprend l'antivirus réglé.
-        for method in ["scan.get", "scan.set"] {
+        for method in ["scan.get", "scan.set", "scan.test", "scan.verdict"] {
             assert_eq!(required(method, &none), Some(Scope::Admin), "{method}");
         }
         assert_eq!(required("scan.run", &none), Some(Scope::Control));

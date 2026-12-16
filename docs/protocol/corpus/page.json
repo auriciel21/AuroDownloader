@@ -111,6 +111,14 @@
     {"method": "token.create", "params": {"name": "Téléphone", "scope": "control"}, "save": {"token": "/id"}},
     {"method": "token.revoke", "params": {"tokenId": "${token}"}},
     {"method": "settings.set", "params": {"values": {"remote.hosts": ["nas.maison"]}}},
-    {"method": "settings.set", "params": {"values": {"remote.tlsCert": null, "remote.tlsKey": null}}}
+    {"method": "settings.set", "params": {"values": {"remote.tlsCert": null, "remote.tlsKey": null}}},
+    {"method": "scan.get", "params": {}},
+    {"method": "scan.test", "params": {"antivirus": null, "program": null, "args": [], "timeoutSeconds": 600}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"antivirus": "clamav", "program": null, "args": [], "timeoutSeconds": 300, "enabled": false}},
+    {"method": "scan.set", "params": {"virustotalKey": "cle-de-la-page"}},
+    {"method": "scan.virustotal", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.run", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "scan.set", "params": {"virustotalKey": null}},
+    {"method": "scan.set", "params": {"antivirus": null, "program": null, "args": [], "timeoutSeconds": 600, "enabled": false}}
   ]
 }

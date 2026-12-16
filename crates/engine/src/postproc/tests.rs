@@ -11,7 +11,7 @@ use tokio::time::timeout;
 
 use crate::net::Client;
 use crate::rules::Rule;
-use crate::scheduler::{AddTask, Config, DISK_RECHECK, Engine, Event, Planning};
+use crate::scheduler::{AddTask, Config, DISK_RECHECK, Engine, EngineError, Event, Planning};
 use crate::store::tasks::TaskState;
 use crate::testing::{FileSite, Server, content, content_sha256, serve_file};
 
@@ -392,6 +392,22 @@ async fn a_suspect_file_completes_marked_before_the_command() {
         std::fs::read(dir.path().join("s.bin")).unwrap(),
         content(LEN as usize)
     );
+    // Le bureau ne l'ouvrira pas (`scan.verdict`) : ce fichier, ou ce qui serait dessous
+    // (dossier d'un torrent) ; sous Windows, quelle que soit la casse.
+    let folder = dir.path().to_str().unwrap();
+    assert!(engine.path_is_suspect(folder, "s.bin").await.unwrap());
+    assert!(
+        engine
+            .path_is_suspect(folder, "s.bin/x/y.txt")
+            .await
+            .unwrap()
+    );
+    assert!(!engine.path_is_suspect(folder, "s.bin2").await.unwrap());
+    assert!(!engine.path_is_suspect(folder, "autre.bin").await.unwrap());
+    assert_eq!(
+        engine.path_is_suspect(folder, "S.BIN").await.unwrap(),
+        cfg!(windows)
+    );
 
     // Retéléchargé : un autre fichier, analysé de nouveau (sain cette fois).
     engine
@@ -407,6 +423,52 @@ async fn a_suspect_file_completes_marked_before_the_command() {
     states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
     let task = engine.get(&id).await.unwrap();
     assert_eq!(task.scan.map(|s| s.state), Some("clean".to_owned()));
+    // Le verdict le plus récent l'emporte : le fichier retéléchargé, sain, s'ouvre.
+    assert!(!engine.path_is_suspect(folder, "s.bin").await.unwrap());
+    crate::testing::stop(&engine).await;
+}
+
+/// « Essayer » (SPEC §7.26) : un petit fichier sain, analysé avec les réglages donnés
+/// (jamais enregistrés), puis effacé.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn trying_the_antivirus_scans_a_harmless_file_then_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let log = dir.path().join("essai.txt");
+    let log_text = log.to_str().unwrap();
+    // L'antivirus recopie le fichier qu'il reçoit : on vérifie son contenu après coup.
+    let sain = antivirus(
+        &format!("type {{chemin}}>>{log_text}& exit 0"),
+        &format!(r#"cat "$1" >> "{log_text}"; exit 0"#),
+    );
+    let (verdict, antivirus_used) = engine.test_scan(sain).await.unwrap();
+    assert_eq!(verdict, crate::scan::Verdict::Clean);
+    assert_eq!(antivirus_used, crate::scan::Antivirus::Custom);
+    assert_eq!(
+        read(&log),
+        crate::scan::TEST_TEXT.trim_end(),
+        "le fichier sain, tel quel"
+    );
+    assert!(
+        !dir.path().join("scan-test").exists(),
+        "fichier et dossier d'essai effacés"
+    );
+    // Rien n'est enregistré.
+    assert_eq!(
+        engine.scan_settings().await.unwrap().settings,
+        crate::scan::Settings::default()
+    );
+    // Un antivirus qui juge tout suspect le dit aussi.
+    let (verdict, _) = engine
+        .test_scan(antivirus("exit 1", "exit 1"))
+        .await
+        .unwrap();
+    assert!(matches!(verdict, crate::scan::Verdict::Suspect(_)));
+    // Sans antivirus : refusé.
+    assert!(matches!(
+        engine.test_scan(crate::scan::Settings::default()).await,
+        Err(EngineError::BadRequest(_))
+    ));
     crate::testing::stop(&engine).await;
 }
 

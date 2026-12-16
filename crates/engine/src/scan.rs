@@ -219,6 +219,11 @@ impl Settings {
     }
 }
 
+/// Contenu du fichier sain de « Essayer » (`scan.test`) : du texte, rien qu'un antivirus
+/// puisse prendre pour une menace.
+pub const TEST_TEXT: &str =
+    "AuroDownloader : fichier d'essai de l'antivirus, sans danger. Il est effacé aussitôt.\n";
+
 /// Verdict d'une analyse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {

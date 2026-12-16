@@ -59,6 +59,8 @@ auro stats ; auro stats site:debian.org since:1y   # by month, type and site; --
 auro archive https://example.org/set.zip   # contents of a ZIP or 7z before downloading
 auro archive set.rar ; auro archive 4f2a9c1e --all   # a file, or a finished task; --json
 auro config history.keepDays 365 ; auro config history.enabled false   # no history
+auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapter 8)
+auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # key without echo
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip
 auro engine stop

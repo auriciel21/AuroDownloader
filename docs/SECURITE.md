@@ -634,6 +634,25 @@ Risques résiduels acceptés :
   adresses, chemins, nom de l'utilisateur masqués ; 200 caractères) ; rien en mode discret.
   - Tests : `a_suspect_file_is_told`, `a_suspect_file_names_its_threat`.
 
+### Lot 3 : page, « Essayer », refus d'ouverture
+
+- **« Essayer » (`scan.test`).** Il lance le programme donné dans la requête, avec les mêmes
+  contrôles que `scan.set` (chemin absolu, pas de `.bat` ni `.cmd`, pas de shell) : portée
+  `admin`, donc canal local seulement. Le fichier analysé est un petit texte sain écrit par
+  le moteur dans `scan-test/` à côté de la base, au nom aléatoire, effacé ensuite ; aucun
+  fichier EICAR (qu'une protection en temps réel intercepterait). Rien n'est enregistré.
+  - Test : `trying_the_antivirus_scans_a_harmless_file_then_removes_it`.
+- **Jamais ouvert.** La page n'ouvre pas un fichier suspect (boîte « Fichier suspect », avec
+  « Ouvrir le dossier ») ; la commande `open_file` du bureau demande en plus le verdict au
+  moteur (`scan.verdict`, portée `admin`) et refuse un fichier suspect ou un fichier sous le
+  dossier suspect d'un torrent, quelle que soit la page, et aussi quand le moteur ne répond
+  pas. Le verdict le plus récent l'emporte ; à égalité, suspect. Le refus ne couvre que
+  l'ouverture par l'application : le fichier reste sur le disque, à la main de l'utilisateur.
+  - Tests : `a_suspect_file_completes_marked_before_the_command` (verdict d'un chemin, casse,
+    dossier), test de la page vivante « antivirus ».
+- **Clé VirusTotal dans la page.** Champ masqué, vidé après l'envoi, jamais rempli à partir
+  du moteur (qui ne rend que `hasVirustotalKey`).
+
 Risque résiduel accepté : l'empreinte d'un fichier dit à VirusTotal qu'on le possède (un
 fichier rare ou personnel peut ainsi être reconnu) ; la recherche reste un geste explicite.
 

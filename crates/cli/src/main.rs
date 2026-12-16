@@ -1233,6 +1233,9 @@ enum ScanAction {
         #[arg(long)]
         history: bool,
     },
+    /// Essaie l'antivirus réglé sur un petit fichier sain écrit par le moteur, puis effacé :
+    /// il doit répondre « sain » (aucun fichier EICAR)
+    Test,
     /// Range au coffre du système la clé de l'interface de VirusTotal (compte de
     /// l'utilisateur), demandée sans écho ; --clear la retire
     Key {
@@ -2030,6 +2033,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     ScanAction::Run { id, history } => {
                         remote::scan_run(&mut rpc, &id, history).await
                     }
+                    ScanAction::Test => remote::scan_test(&mut rpc).await,
                     ScanAction::Key { key_stdin, clear } => {
                         let key = if clear {
                             None

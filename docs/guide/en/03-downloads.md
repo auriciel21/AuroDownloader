@@ -43,7 +43,8 @@ A page of a file host supported by a [plugin](08-options.md#plugins) is read by 
 Queued (queue full, or time slot closed), Downloading, Paused, Retrying soon (network or server
 outage: AuroDownloader retries by itself), Verifying the checksum, Finishing (the command of a
 [rule](07-organising.md#filing-rules) is running), Completed, Failed (the reason is given),
-Cancelled, Seeding (torrent).
+Cancelled, Seeding (torrent), Suspect (the antivirus finds the file dangerous: see
+[Antivirus](08-options.md#antivirus)).
 
 Each finished file goes through "Verifying the checksum": AuroDownloader reads it once more to
 compute its SHA-256 checksum, kept in the history (and compared with the expected checksum, if
@@ -78,13 +79,18 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   want, then "Apply the choice". The list arrives with the torrent's metadata, once it has
   started. The "Content" button of an archive received in full shows what it holds.
 - **Archive contents** (finished archive): "Show the contents".
+- **Antivirus scan** (finished file): the verdict (Clean, Suspect and the threat's name, Not
+  scanned and why), the antivirus and the time; "Analyse" has it scanned now, "Look up on
+  VirusTotal" asks VirusTotal about its checksum (see [Antivirus](08-options.md#antivirus)),
+  then "Open the report" shows its page.
 - **Maximum speed of this download**, then "Apply": the global limit also applies, the lower
   one wins. For a torrent, a new limit applies when it next resumes.
 - **Expected checksum**, then "Save": SHA-256, SHA-1 or MD5; empty to check none. It can be
   changed until the download is finished. After a checksum failure, "Retry" checks the
   received file again, without downloading it again.
 - **At the bottom**: "Pause" (or "Resume", "Retry" after a failure, "Stop seeding" for a
-  torrent), "Cancel the download", and, once finished, "Open" and "Show in folder".
+  torrent), "Cancel the download", and, once finished, "Open" and "Show in folder". A suspect
+  file never opens: the "Suspect file" box says so and offers "Open the folder".
 
 ## Archive contents
 

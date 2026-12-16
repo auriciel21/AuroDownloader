@@ -1,5 +1,7 @@
 //! Réglages et verdicts de l'analyse antivirus (SPEC §7.26, migration 34).
 
+use std::path::{Component, Path};
+
 use rusqlite::{Connection, OptionalExtension as _, params};
 use serde_json::{Value, json};
 
@@ -131,6 +133,65 @@ pub fn task_scan(conn: &Connection, task_id: &str) -> Result<Option<ScanView>, S
         .optional()?
         .flatten();
     ScanView::from_column(column.as_deref())
+}
+
+/// Le chemin `path` est-il un fichier jugé suspect, ou dans le dossier suspect d'un torrent
+/// (SPEC §7.26 : le bureau n'ouvre jamais un fichier suspect) ? Tâches (internes comprises)
+/// et entrées de la bibliothèque ; sous Windows, sans tenir compte de la casse. Le verdict
+/// le plus récent l'emporte (un fichier retéléchargé puis jugé sain n'est plus suspect) ;
+/// à égalité, suspect.
+pub fn path_is_suspect(conn: &Connection, path: &Path) -> Result<bool, StoreError> {
+    let wanted = path_parts(path);
+    if wanted.is_empty() {
+        return Ok(false);
+    }
+    // (heure du verdict, suspect) du plus récent qui couvre le chemin.
+    let mut latest: Option<(i64, bool)> = None;
+    let mut consider = |covering: &Path, at: Option<i64>, state: &str| {
+        if !wanted.starts_with(&path_parts(covering)) {
+            return;
+        }
+        let candidate = (at.unwrap_or(0), state == "suspect");
+        if latest.is_none_or(|l| candidate > l) {
+            latest = Some(candidate);
+        }
+    };
+    let mut tasks = conn.prepare(
+        "SELECT dest_dir, file_name, scan_at, scan_state FROM tasks
+          WHERE scan_state IN ('clean', 'suspect', 'error') AND file_name IS NOT NULL",
+    )?;
+    let mut rows = tasks.query([])?;
+    while let Some(row) = rows.next()? {
+        let (dir, name): (String, String) = (row.get(0)?, row.get(1)?);
+        let state: String = row.get(3)?;
+        consider(&Path::new(&dir).join(name), row.get(2)?, &state);
+    }
+    let mut history = conn.prepare(
+        "SELECT final_path, scan_at, scan_state FROM history
+          WHERE scan_state IN ('clean', 'suspect', 'error') AND final_path IS NOT NULL",
+    )?;
+    let mut rows = history.query([])?;
+    while let Some(row) = rows.next()? {
+        let path: String = row.get(0)?;
+        let state: String = row.get(2)?;
+        consider(Path::new(&path), row.get(1)?, &state);
+    }
+    Ok(latest.is_some_and(|(_, suspect)| suspect))
+}
+
+/// Les parties d'un chemin, sans `.` ; en minuscules sous Windows.
+fn path_parts(path: &Path) -> Vec<String> {
+    path.components()
+        .filter(|c| !matches!(c, Component::CurDir))
+        .map(|c| {
+            let part = c.as_os_str().to_string_lossy();
+            if cfg!(windows) {
+                part.to_lowercase()
+            } else {
+                part.into_owned()
+            }
+        })
+        .collect()
 }
 
 /// Verdicts des tâches internes d'une tâche (fichiers cochés d'une copie de site), par

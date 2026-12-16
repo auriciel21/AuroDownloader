@@ -958,6 +958,29 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 .map_err(|e| RpcError::invalid_params(format!("scan.set : {e}")))?;
             Ok(ctx.engine.set_scan(settings, key).await?.to_json())
         }
+        // « Essayer » (SPEC §7.26) : les valeurs du formulaire, sans les enregistrer, sur un
+        // petit fichier sain.
+        "scan.test" => {
+            let current = ctx.engine.scan_settings().await?.settings;
+            let mut fields = p.0.clone();
+            fields.remove("enabled");
+            let settings = crate::scan::Settings::from_json(&Value::Object(fields), &current)
+                .map_err(|e| RpcError::invalid_params(format!("scan.test : {e}")))?;
+            let (verdict, antivirus) = ctx.engine.test_scan(settings).await?;
+            Ok(json!({
+                "state": verdict.state(),
+                "detail": verdict.detail(),
+                "antivirus": antivirus.as_str(),
+            }))
+        }
+        // Le bureau, avant d'ouvrir un fichier (SPEC §7.26).
+        "scan.verdict" => {
+            let suspect = ctx
+                .engine
+                .path_is_suspect(&p.required_str("dir")?, &p.required_str("name")?)
+                .await?;
+            Ok(json!({"suspect": suspect}))
+        }
         // « Chercher sur VirusTotal » (SPEC §7.26) : l'empreinte seule.
         "scan.virustotal" => {
             let target = match (p.str("taskId")?, p.str("historyId")?) {

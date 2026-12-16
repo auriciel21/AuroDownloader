@@ -93,10 +93,11 @@ majuscules et les accents ne comptent pas ; tous les termes sont exigés.
 | `depuis:30j` | ces 30 derniers jours (aussi `2s` semaines, `6m` mois, `1a` an) |
 | `état:échec` | cet état : terminé, échec, annulé ; dans la liste aussi actif, pause, attente, partage |
 | `doublon` | dans la bibliothèque, les fichiers de même empreinte téléchargés plusieurs fois ; dans la liste, ceux arrêtés « déjà dans la bibliothèque » |
+| `analyse:suspect` | ce verdict de l'[antivirus](08-options.md#antivirus) : sain, suspect, erreur, aucune (jamais analysé) |
 
 Plusieurs valeurs d'un même mot-clé, séparées par des virgules, valent « l'une ou l'autre » :
 `ext:iso,img`. Les mots-clés s'écrivent aussi sans accent ou en anglais (`etat:`, `state:`,
-`since:`, `before:`, `duplicate`). Un mot-clé inconnu ou mal écrit est cherché comme du texte.
+`since:`, `before:`, `duplicate`, `scan:`). Un mot-clé inconnu ou mal écrit est cherché comme du texte.
 Dans la liste, la date est celle de la fin d'un téléchargement fini, sinon celle de son ajout.
 Exemple : `site:debian.org ext:iso >1G depuis:30j`.
 
@@ -115,8 +116,9 @@ SHA-256.
 - Un fichier déplacé ou effacé hors d'AuroDownloader est marqué « (introuvable) ».
 - **Afficher plus** : les entrées suivantes, par pages.
 - Cliquer sur un nom (ou Entrée) montre ses **Détails** : Adresse, Page source, Emplacement,
-  SHA-256, et les boutons :
-  - **Ouvrir**, **Afficher dans le dossier** ;
+  SHA-256, Analyse antivirus, et les boutons :
+  - **Ouvrir** (jamais un fichier suspect), **Afficher dans le dossier** ;
+  - **Analyser**, **Chercher sur VirusTotal** (voir [Antivirus](08-options.md#antivirus)) ;
   - **Voir le contenu** (archive) : la liste de ses fichiers, avec ses alertes (voir [Contenu
     d'une archive](03-telechargements.md#contenu-dune-archive)) ;
   - **Ouvrir la page source** dans le navigateur ;

@@ -44,7 +44,8 @@ lue par lui ; « Ajouter ces pages telles quelles, sans plugin » l'évite.
 En attente (file pleine, ou plage horaire fermée), En cours, En pause, Nouvel essai bientôt
 (coupure du réseau ou du serveur : AuroDownloader réessaie de lui-même), Vérification de
 l'empreinte, Finition (la commande d'une [règle](07-organisation.md#règles-de-rangement)
-tourne), Terminé, Échec (la raison est dite), Annulé, Partage (torrent).
+tourne), Terminé, Échec (la raison est dite), Annulé, Partage (torrent), Suspect (l'antivirus
+juge le fichier dangereux : voir [Antivirus](08-options.md#antivirus)).
 
 Chaque fichier terminé passe par « Vérification de l'empreinte » : AuroDownloader le relit
 une fois pour calculer son empreinte SHA-256, gardée dans l'historique (et comparée à
@@ -84,6 +85,10 @@ téléchargement.
   torrent, une fois qu'il a démarré. Le bouton « Contenu » d'une archive reçue en entier
   montre ce qu'elle contient.
 - **Contenu de l'archive** (archive terminée) : « Afficher le contenu ».
+- **Analyse antivirus** (fichier terminé) : le verdict (Sain, Suspect et le nom de la menace,
+  Non analysé et sa raison), l'antivirus et l'heure ; « Analyser » le fait analyser
+  maintenant, « Chercher sur VirusTotal » demande l'avis de VirusTotal sur son empreinte (voir
+  [Antivirus](08-options.md#antivirus)), puis « Ouvrir le rapport » montre sa page.
 - **Débit maximal de ce téléchargement**, puis « Appliquer » : la limite globale s'applique
   aussi, la plus basse l'emporte. Pour un torrent, une nouvelle limite vaut à sa prochaine
   reprise.
@@ -92,7 +97,8 @@ téléchargement.
   d'empreinte, « Relancer » vérifie de nouveau le fichier reçu, sans le retélécharger.
 - **En bas** : « Pause » (ou « Reprendre », « Relancer » après un échec, « Arrêter le
   partage » pour un torrent), « Annuler le téléchargement », et, une fois terminé, « Ouvrir »
-  et « Afficher dans le dossier ».
+  et « Afficher dans le dossier ». Un fichier suspect ne s'ouvre jamais : la boîte « Fichier
+  suspect » le dit et propose « Ouvrir le dossier ».
 
 ## Contenu d'une archive
 

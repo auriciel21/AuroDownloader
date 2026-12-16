@@ -46,6 +46,13 @@ test("remplacement des paramètres", () => {
 
 test("états avec leur cause", () => {
   assert.equal(stateText({ state: "paused", pauseReason: "user" }, fr), "En pause");
+  // Analyse antivirus (SPEC 7.26) : « Suspect » à la place de « Terminé », analyse en cours.
+  const suspect = { state: "suspect", detail: null, at: 1, antivirus: "clamav" };
+  assert.equal(stateText({ state: "completed", scan: suspect }, fr), "Suspect");
+  assert.equal(stateText({ state: "seeding", scan: suspect }, en), "Suspect");
+  assert.equal(stateText({ state: "completed", scan: { ...suspect, state: "clean" } }, fr), "Terminé");
+  assert.equal(stateText({ state: "post_processing", scan: { state: "pending" } }, en), "Antivirus scan in progress");
+  assert.equal(stateText({ state: "failed", scan: suspect, errorCode: "NET_TIMEOUT" }, fr), "Échec : délai dépassé");
   assert.equal(stateText({ state: "paused", pauseReason: "disk_full" }, fr), "En pause (disque plein)");
   assert.equal(stateText({ state: "paused", pauseReason: "disk_full" }, en), "Paused (disk full)");
   assert.equal(stateText({ state: "completed", moving: true }, en), "Moving the file…");

@@ -138,6 +138,7 @@
     {"method": "scan.virustotal", "params": {"taskId": "${site}"}, "expect": ["INVALID_PARAMS"]},
     {"method": "scan.set", "params": {"virustotalKey": null}},
     {"method": "scan.set", "params": {"antivirus": null, "enabled": false}},
+    {"method": "scan.test", "params": {}, "expect": ["INVALID_PARAMS"]},
     {"method": "engine.shutdown", "params": {"graceful": true}}
   ]
 }

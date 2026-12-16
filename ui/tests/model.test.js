@@ -1,6 +1,7 @@
 // Révisions et état des tâches (SPEC §6.10).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   TaskStore, inView, category, sortTasks, canCancel, canPause, canRemove, canResume, canRestart,
   canRelocate, canSetChecksum, parseChecksum, detailsOutdated, canChooseFiles, isFinishedDownload,
@@ -1197,4 +1198,29 @@ test("contenu d'une archive : noms proposés, adresse d'« Ajouter », filtre, t
   }
   assert.equal(archiveFailure("SOURCE_UNREACHABLE"), null);
   assert.equal(archiveFailure(undefined), null);
+});
+
+test("antivirus : champs, paramètres de scan.set et scan.test, suspect, erreurs de VirusTotal (SPEC 7.26)", async () => {
+  const { scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS, NOTIFY_EVENTS } = await import("../src/model.js");
+  const { EN } = await import("../src/i18n.js");
+  assert.deepEqual(scanFields(null), { antivirus: "", program: "", args: "", minutes: 10, enabled: false });
+  const saved = { enabled: true, antivirus: "custom", program: "/usr/bin/av", args: ["--x", "{chemin}"], timeoutSeconds: 900, hasVirustotalKey: true };
+  const fields = scanFields(saved);
+  assert.deepEqual(fields, { antivirus: "custom", program: "/usr/bin/av", args: "--x\n{chemin}", minutes: 15, enabled: true });
+  assert.deepEqual(scanParams(fields), { antivirus: "custom", program: "/usr/bin/av", args: ["--x", "{chemin}"], timeoutSeconds: 900, enabled: true });
+  assert.deepEqual(scanParams(fields, { withEnabled: false }), { antivirus: "custom", program: "/usr/bin/av", args: ["--x", "{chemin}"], timeoutSeconds: 900 });
+  // Programme et arguments seulement pour un autre programme ; aucun antivirus : pas d'analyse.
+  assert.deepEqual(scanParams({ ...fields, antivirus: "clamav" }), { antivirus: "clamav", program: null, args: [], timeoutSeconds: 900, enabled: true });
+  assert.deepEqual(scanParams({ ...fields, antivirus: "" }), { antivirus: null, program: null, args: [], timeoutSeconds: 900, enabled: false });
+  assert.deepEqual(scanParams({ ...fields, args: " a \r\n\r\n b" }).args, ["a", "b"]);
+  for (const minutes of ["0", "121", "1.5", "", "abc"]) assert.equal(scanParams({ ...fields, minutes }), null, minutes);
+  assert.equal(scanParams({ ...fields, minutes: "120" }).timeoutSeconds, 7200);
+  assert.equal(isSuspect({ scan: { state: "suspect" } }), true);
+  assert.equal(isSuspect({ scan: { state: "clean" } }), false);
+  assert.equal(isSuspect({ scan: null }), false);
+  assert.equal(isSuspect(null), false);
+  for (const text of Object.values(VIRUSTOTAL_ERRORS)) assert.ok(text in EN, text);
+  // Événements des notifications : ceux du protocole (notify.set), dans le même ordre.
+  const schema = JSON.parse(readFileSync(new URL("../../docs/protocol/methods/notify.set.json", import.meta.url), "utf8"));
+  assert.deepEqual(NOTIFY_EVENTS, schema.$defs.params.properties.events.items.enum);
 });

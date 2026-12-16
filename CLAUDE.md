@@ -172,6 +172,12 @@ téléchargement.
   (`postproc::scan_site_file` depuis `site::run`, `Event::Scanned` `internal`, `scan` des
   éléments), événement `suspect` des notifications (champ `threat` du webhook), mot-clé
   `analyse:` de la recherche ; CLI `auro scan key`, `auro scan virustotal`.
+  Lot 3 (2026-12-16) : `scan.test` (« Essayer », fichier sain dans `scan-test/`, jamais EICAR),
+  `scan.verdict` (`store::scan::path_is_suspect`, demandé par `open_file` du bureau, qui
+  refuse un fichier suspect) ; page : onglet `tab-scan` des Options (`loadScan`, `saveScan`,
+  `testScan`), état « Suspect » (`stateText`, `data-scan`), boîte `suspect-dialog`
+  (`showSuspect`), section `d-scan` et `hd-scan-run`, `hd-vt` ; `scanFields`, `scanParams`,
+  `isSuspect`, `VIRUSTOTAL_ERRORS` de `model.js` ; CLI `auro scan test`.
   Essais réels ignorés `real_defender_eicar`, `real_clamav_eicar` : jamais sans l'accord de
   l'utilisateur (F-Secure installé sur sa machine).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la

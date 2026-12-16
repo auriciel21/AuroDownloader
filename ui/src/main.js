@@ -16,6 +16,7 @@ import {
   pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
+  scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -530,6 +531,9 @@ function renderRow(taskId) {
   const name = taskName(task);
   const cell = (c) => row.querySelector(`.${c}`);
   row.dataset.state = task.state;
+  // Fichier jugé suspect par l'antivirus (SPEC §7.26) : une pastille en plus du texte.
+  if (task.scan?.state === "suspect") row.dataset.scan = "suspect";
+  else delete row.dataset.scan;
   cell("name").querySelector("use").setAttribute("href", `#i-${category(taskFileName(task))}`);
   cell("name").querySelector(".text").textContent = name;
   cell("name").title = name;
@@ -912,6 +916,8 @@ async function withFile(taskId, action) {
 /// « Ouvrir » : le fichier, ou la page de départ d'une copie de site, dans le navigateur.
 function openTask(dir, name, task) {
   if (task.kind === "site") return host.openSite(dir, name, task.site?.startPath ?? "");
+  // Jugé suspect par l'antivirus (SPEC §7.26) : jamais ouvert ; son dossier, sur demande.
+  if (isSuspect(task)) return showSuspect(dir, name, task.scan);
   return host.openFile(dir, name);
 }
 
@@ -1197,6 +1203,9 @@ function openDetails(taskId, { focusLimit = false } = {}) {
   // Rempli à l'ouverture seulement : l'affichage se refait chaque seconde.
   $("d-checksum-input").value = task.checksum ? `${task.checksum.algo}:${task.checksum.value}` : "";
   $("d-mirror-input").value = "";
+  // Rapport VirusTotal et messages de l'analyse : ceux de la tâche d'avant s'effacent.
+  detailsReport = null;
+  $("d-scan-status").textContent = "";
   // Une autre tâche : sa carte se dessine à neuf.
   $("d-map").replaceChildren();
   renderDetails();
@@ -1313,6 +1322,7 @@ function renderDetails() {
   renderHostKey(task);
   renderDuplicate(task);
   renderArchiveSection(task);
+  renderScanSection(task);
   renderSite(task);
 }
 
@@ -2104,6 +2114,7 @@ function renderDest() {
   syncHostKeyButtons();
   syncRuleButtons();
   syncNotifyButtons();
+  syncScanForm();
 }
 
 /// Niveau des journaux du moteur (N-12), appliqué sans redémarrer.
@@ -4141,6 +4152,7 @@ function renderHistory() {
   body.replaceChildren(...historyItems.map((h) => {
     const row = document.createElement("tr");
     row.className = h.finalState;
+    if (h.scan?.state === "suspect") row.dataset.scan = "suspect";
     const chosen = h.historyId === historyChosen;
     row.classList.toggle("chosen", chosen);
     const cell = (className, content) => {
@@ -4167,7 +4179,7 @@ function renderHistory() {
       name.append(missing);
     }
     cell("size", h.totalBytes != null ? bytes(h.totalBytes, lang, t) : "");
-    cell("state", stateText({ state: h.finalState }, t));
+    cell("state", stateText({ state: h.finalState, scan: h.scan }, t));
     cell("host", h.sourceHost ?? "");
     return row;
   }));
@@ -4185,6 +4197,8 @@ function chooseHistory(historyId) {
   if (historyId !== historyChosen) {
     clearTimeout(historyDoneTimer);
     $("hd-done").textContent = "";
+    historyReport = null;
+    $("hd-vt-result").textContent = "";
   }
   historyChosen = historyId;
   renderHistory();
@@ -4212,12 +4226,20 @@ function renderHistoryDetails() {
   path.classList.toggle("warn", entry.present === false);
   if (entry.present === false) path.textContent = t("{0} — introuvable", entry.finalPath);
   $("hd-sha").textContent = entry.sha256 ?? none;
+  $("hd-scan").textContent = entry.kind === "site" ? none : scanText(entry.scan);
+  $("hd-scan").classList.toggle("warn", isSuspect(entry));
   const present = entry.present === true;
   $("hd-open").disabled = !present || entry.kind === "site";
   $("hd-reveal").disabled = !present;
   // Contenu d'une archive (SPEC 7.25) : nom d'archive, fichier pas marqué introuvable.
   $("hd-archive").hidden = entry.kind === "site" || !isArchiveName(entry.finalPath ?? entry.displayName);
   $("hd-archive").disabled = entry.present === false || !connected;
+  // Analyse antivirus (SPEC §7.26) : un fichier présent ; VirusTotal, une empreinte connue.
+  $("hd-scan-run").hidden = entry.kind === "site";
+  $("hd-scan-run").disabled = !present || !connected;
+  $("hd-vt").hidden = entry.kind === "site";
+  $("hd-vt").disabled = !entry.sha256 || !connected;
+  $("hd-vt-open").hidden = !(historyReport?.historyId === entry.historyId && historyReport.link);
   $("hd-open-page").disabled = !sourcePage(entry);
   $("hd-copy").disabled = !entry.url;
   $("hd-redo").disabled = !redoParams(entry, "");
@@ -4317,8 +4339,35 @@ async function historyAction(action) {
   const { dir, name } = splitPath(entry.finalPath ?? "");
   try {
     switch (action) {
-      case "open": await host.openFile(dir, name); break;
+      case "open":
+        if (isSuspect(entry)) showSuspect(dir, name, entry.scan);
+        else await host.openFile(dir, name);
+        break;
       case "reveal": await host.revealFile(dir, name); break;
+      case "scan": {
+        historyDone(t("Analyse en cours…"));
+        const scan = await host.call("scan.run", { historyId: entry.historyId });
+        replaceHistory({ ...entry, scan });
+        historyDone(t("Analyse terminée : {0}", scanText(scan)));
+        break;
+      }
+      case "virustotal": {
+        const box = $("hd-vt-result");
+        speak(box, t("Recherche sur VirusTotal…"));
+        try {
+          const report = await host.call("scan.virustotal", { historyId: entry.historyId });
+          historyReport = { historyId: entry.historyId, link: report.link };
+          speak(box, virustotalText(report));
+        } catch (e) {
+          historyReport = null;
+          speak(box, virustotalFailure(e));
+        }
+        renderHistoryDetails();
+        break;
+      }
+      case "vt-open":
+        if (historyReport?.link) await host.openPage(historyReport.link);
+        break;
       case "page":
         await host.openPage(sourcePage(entry));
         historyDone(t("Page ouverte dans le navigateur"));
@@ -4965,6 +5014,7 @@ const NOTIFY_EVENT_LABELS = {
   newItems: "nouveautés",
   queueDone: "plus rien à télécharger",
   diskFull: "place manquante",
+  suspect: "suspects",
 };
 
 const NOTIFY_KIND_NAMES = { ntfy: "ntfy", gotify: "Gotify", webhook: "webhook" };
@@ -5150,6 +5200,239 @@ async function deleteNotify() {
     speak($("notify-error"), refused(error));
   } else {
     announce(t("Destination {0} supprimée", target.name));
+  }
+}
+
+// ---------- Analyse antivirus (SPEC §7.26, phase 9, étape 6, lot 3) ----------
+
+const ANTIVIRUS_NAMES = { defender: "Microsoft Defender", clamav: "ClamAV" };
+const SCAN_REASONS = {
+  SCAN_UNAVAILABLE: "antivirus absent ou inutilisable",
+  SCAN_TIMEOUT: "délai dépassé",
+  SCAN_FAILED: "erreur de l'antivirus",
+};
+
+function antivirusName(name) {
+  return name === "custom" ? t("programme choisi") : ANTIVIRUS_NAMES[name] ?? name ?? "";
+}
+
+/// Verdict lisible : « Sain (ClamAV, 16/12/2026 21:04) ».
+function scanText(scan) {
+  if (!scan) return t("Non analysé");
+  if (scan.state === "pending") return t("Analyse en cours…");
+  const by = scan.at ? t("{0}, {1}", antivirusName(scan.antivirus), dateText(scan.at)) : antivirusName(scan.antivirus);
+  switch (scan.state) {
+    case "clean": return t("Sain ({0})", by);
+    case "suspect": return scan.detail ? t("Suspect : {0} ({1})", scan.detail, by) : t("Suspect ({0})", by);
+    default: return t("Non analysé : {0} ({1})", t(SCAN_REASONS[scan.detail] ?? SCAN_REASONS.SCAN_FAILED), by);
+  }
+}
+
+/// Rapport de VirusTotal lisible ; seule l'empreinte est partie.
+function virustotalText(report) {
+  if (!report.found) return t("VirusTotal ne connaît pas ce fichier : son empreinte n'y a jamais été analysée.");
+  const total = report.malicious + report.suspicious + report.harmless + report.undetected;
+  const head = t("VirusTotal : {0} antivirus sur {1} le jugent malveillant, {2} suspect.", report.malicious, total, report.suspicious);
+  return report.lastAnalysis ? t("{0} Dernière analyse : {1}.", head, dateText(report.lastAnalysis)) : head;
+}
+
+function virustotalFailure(e) {
+  const text = VIRUSTOTAL_ERRORS[e?.code];
+  return text ? t(text) : refused(e);
+}
+
+/// Rapport VirusTotal montré dans les Propriétés et dans la bibliothèque : son lien.
+let detailsReport = null;
+let historyReport = null;
+
+/// Section « Analyse antivirus » des Propriétés : fichier terminé ou en partage, pas une
+/// copie de site (ses fichiers cochés ont leur verdict avec ses éléments).
+function renderScanSection(task) {
+  const shown = ["completed", "seeding"].includes(task.state) && task.kind !== "site" && !!task.fileName;
+  $("d-scan").hidden = !shown;
+  if (!shown) return;
+  $("d-scan-text").textContent = scanText(task.scan);
+  $("d-scan-text").classList.toggle("warn", isSuspect(task));
+  $("d-scan-run").disabled = !connected || task.scan?.state === "pending";
+  $("d-scan-vt").disabled = !connected;
+  $("d-scan-vt-open").hidden = !(detailsReport?.taskId === task.taskId && detailsReport.link);
+}
+
+/// « Analyser » des Propriétés : le verdict arrive aussi par `task.updated`.
+async function scanTask() {
+  const taskId = detailsTask;
+  if (!taskId) return;
+  const box = $("d-scan-status");
+  speak(box, t("Analyse en cours…"));
+  try {
+    const scan = await host.call("scan.run", { taskId });
+    speak(box, t("Analyse terminée : {0}", scanText(scan)));
+  } catch (e) {
+    speak(box, "");
+    showError(refused(e));
+  }
+}
+
+async function virustotalTask() {
+  const taskId = detailsTask;
+  if (!taskId) return;
+  const box = $("d-scan-status");
+  speak(box, t("Recherche sur VirusTotal…"));
+  try {
+    const report = await host.call("scan.virustotal", { taskId });
+    detailsReport = { taskId, link: report.link };
+    speak(box, virustotalText(report));
+  } catch (e) {
+    detailsReport = null;
+    speak(box, virustotalFailure(e));
+  }
+  renderDetails();
+}
+
+/// Fichier jugé suspect : la boîte le dit et propose son dossier, jamais de l'ouvrir.
+let suspectFile = null;
+let suspectReturn = null;
+function showSuspect(dir, name, scan) {
+  suspectFile = { dir, name };
+  suspectReturn = document.activeElement;
+  $("suspect-text").textContent = scan?.detail
+    ? t("« {0} » a été jugé suspect par l'antivirus ({1}) : AuroDownloader ne l'ouvre pas.", name, scan.detail)
+    : t("« {0} » a été jugé suspect par l'antivirus : AuroDownloader ne l'ouvre pas.", name);
+  const dialog = $("suspect-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+async function revealSuspect() {
+  const file = suspectFile;
+  if (!file) return;
+  try {
+    await host.revealFile(file.dir, file.name);
+    $("suspect-dialog").close();
+  } catch (e) {
+    showError(refused(e));
+  }
+}
+
+// Rubrique « Antivirus » des Options : réglages lus par `scan.get` (portée `admin`).
+let scanSettings = null;
+
+async function loadScan() {
+  $("scan-error").hidden = true;
+  try {
+    scanSettings = await host.call("scan.get");
+  } catch (e) {
+    scanSettings = null;
+    $("scan-error").textContent = refused(e);
+    $("scan-error").hidden = false;
+  }
+  renderScan();
+}
+
+function renderScan() {
+  const fields = scanFields(scanSettings);
+  // Defender : sous Windows seulement (le moteur le refuse ailleurs).
+  const defender = $("scan-antivirus").querySelector('option[value="defender"]');
+  defender.hidden = defender.disabled = document.documentElement.dataset.platform !== "windows";
+  $("scan-antivirus").value = fields.antivirus;
+  $("scan-program").value = fields.program;
+  $("scan-args").value = fields.args;
+  $("scan-timeout").value = String(fields.minutes);
+  $("scan-enabled").checked = fields.enabled;
+  $("scan-vt-key").value = "";
+  $("scan-vt-state").textContent = scanSettings?.hasVirustotalKey
+    ? t("Une clé est enregistrée : laissez le champ vide pour la garder.")
+    : t("Aucune clé enregistrée.");
+  syncScanForm();
+}
+
+function syncScanForm() {
+  const chosen = $("scan-antivirus").value;
+  $("scan-custom").hidden = chosen !== "custom";
+  $("scan-enabled").disabled = !connected || !chosen;
+  if (!chosen) $("scan-enabled").checked = false;
+  $("scan-save").disabled = !connected || !scanSettings;
+  $("scan-test").disabled = !connected || !scanSettings || !chosen;
+  $("scan-vt-save").disabled = !connected || !scanSettings;
+  $("scan-vt-remove").disabled = !connected || !scanSettings?.hasVirustotalKey;
+}
+
+function readScanFields() {
+  return {
+    antivirus: $("scan-antivirus").value,
+    program: $("scan-program").value,
+    args: $("scan-args").value,
+    minutes: $("scan-timeout").value,
+    enabled: $("scan-enabled").checked,
+  };
+}
+
+/// Erreur d'un réglage : liée au champ du programme pour un autre programme, sinon dite.
+function scanFailure(e) {
+  if ($("scan-antivirus").value === "custom" && e?.code === "INVALID_PARAMS") {
+    linkedError("scan-program", "scan-error", refused(e));
+  } else {
+    $("scan-error").textContent = refused(e);
+    $("scan-error").hidden = false;
+  }
+}
+
+/// Paramètres lus ; délai illisible : erreur liée à son champ, `null`.
+function scanFormParams(options) {
+  $("scan-error").hidden = true;
+  clearFieldErrors($("settings"));
+  const params = scanParams(readScanFields(), options);
+  if (!params) linkedError("scan-timeout", "scan-error", t("Délai : de 1 à 120 minutes."));
+  return params;
+}
+
+async function saveScan() {
+  const params = scanFormParams();
+  if (!params) return;
+  try {
+    scanSettings = await host.call("scan.set", params);
+    renderScan();
+    speak($("scan-status"), t("Réglages de l'antivirus enregistrés."));
+  } catch (e) {
+    scanFailure(e);
+  }
+}
+
+/// « Essayer » : les valeurs du formulaire, sans les enregistrer, sur un fichier sain.
+async function testScan() {
+  const params = scanFormParams({ withEnabled: false });
+  if (!params) return;
+  const box = $("scan-status");
+  speak(box, t("Essai en cours…"));
+  try {
+    const verdict = await host.call("scan.test", params);
+    speak(box, verdict.state === "clean"
+      ? t("L'antivirus répond : fichier d'essai sain. Il est prêt.")
+      : verdict.state === "suspect"
+        ? t("L'antivirus juge suspect un fichier sans danger : vérifiez le programme et ses arguments.")
+        : t("L'antivirus ne répond pas : {0}.", t(SCAN_REASONS[verdict.detail] ?? SCAN_REASONS.SCAN_FAILED)));
+  } catch (e) {
+    speak(box, "");
+    scanFailure(e);
+  }
+}
+
+/// Clé VirusTotal : au coffre, jamais relue (`hasVirustotalKey`).
+async function saveVirustotalKey(remove) {
+  const key = $("scan-vt-key").value.trim();
+  $("scan-error").hidden = true;
+  clearFieldErrors($("settings"));
+  if (!remove && !key) {
+    linkedError("scan-vt-key", "scan-error", t("Collez d'abord la clé de votre compte VirusTotal."));
+    return;
+  }
+  try {
+    scanSettings = await host.call("scan.set", { virustotalKey: remove ? null : key });
+    renderScan();
+    speak($("scan-status"), remove ? t("Clé VirusTotal retirée du coffre.") : t("Clé VirusTotal rangée dans le coffre."));
+  } catch (e) {
+    if (remove) scanFailure(e);
+    else linkedError("scan-vt-key", "scan-error", refused(e));
   }
 }
 
@@ -6243,7 +6526,8 @@ function wire() {
     });
   }
   for (const [id, action] of [["hd-open", "open"], ["hd-reveal", "reveal"], ["hd-open-page", "page"],
-    ["hd-copy", "copy"], ["hd-redo", "redo"], ["hd-locate", "locate"], ["hd-save", "save"]]) {
+    ["hd-copy", "copy"], ["hd-redo", "redo"], ["hd-locate", "locate"], ["hd-save", "save"],
+    ["hd-scan-run", "scan"], ["hd-vt", "virustotal"], ["hd-vt-open", "vt-open"]]) {
     $(id).addEventListener("click", () => historyAction(action));
   }
   $("h-more").addEventListener("click", () => loadHistory(false));
@@ -6509,6 +6793,22 @@ function wire() {
     const url = archiveAddress($("urls").value);
     if (url) openArchive({ url }, url, $("add-archive"));
   });
+  $("d-scan-run").addEventListener("click", scanTask);
+  $("d-scan-vt").addEventListener("click", virustotalTask);
+  $("d-scan-vt-open").addEventListener("click", () => {
+    if (detailsReport?.link) host.openPage(detailsReport.link).catch((e) => showError(refused(e)));
+  });
+  $("suspect-reveal").addEventListener("click", revealSuspect);
+  $("suspect-dialog").addEventListener("close", () => {
+    suspectFile = null;
+    if (suspectReturn?.isConnected) suspectReturn.focus();
+    suspectReturn = null;
+  });
+  $("scan-antivirus").addEventListener("change", syncScanForm);
+  $("scan-save").addEventListener("click", saveScan);
+  $("scan-test").addEventListener("click", testScan);
+  $("scan-vt-save").addEventListener("click", () => saveVirustotalKey(false));
+  $("scan-vt-remove").addEventListener("click", () => saveVirustotalKey(true));
   $("d-archive-show").addEventListener("click", () => {
     const task = store.tasks.get(detailsTask);
     if (task) openArchive({ taskId: task.taskId }, taskName(task), $("d-archive-show"));
@@ -7052,6 +7352,7 @@ function openSettings(tab = "tab-general") {
   if (connected && caps.admin) loadLogins();
   if (connected && caps.admin) loadHostKeys();
   if (connected && caps.admin) loadNotify();
+  if (connected && caps.admin) loadScan();
   if (connected) loadRules();
   if (connected && caps.admin) loadInterfaces();
   if (connected && caps.qr && caps.admin) loadRemote();

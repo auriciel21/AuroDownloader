@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/scan.verdict.json",
+  "title": "scan.verdict",
+  "description": "Le fichier dir/name est-il jugé suspect par l'antivirus (SPEC 7.26) ? Demandé par la commande d'ouverture du bureau avant d'ouvrir un fichier : tâches et bibliothèque, fichier ou dossier d'un torrent qui le contient, sans tenir compte de la casse sous Windows ; le verdict le plus récent l'emporte. Portée admin. Depuis le 2026-12-16.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "suspect": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "suspect"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -507,6 +507,7 @@
           <dt data-i18n="Page source">Page source</dt><dd id="hd-page"></dd>
           <dt data-i18n="Emplacement">Emplacement</dt><dd id="hd-path"></dd>
           <dt>SHA-256</dt><dd id="hd-sha"></dd>
+          <dt data-i18n="Analyse antivirus">Analyse antivirus</dt><dd id="hd-scan"></dd>
         </dl>
         <!-- Même SHA-256 ailleurs dans la bibliothèque (F-46, étape 8.4b). -->
         <div id="hd-copies-box" hidden>
@@ -517,6 +518,8 @@
           <button type="button" id="hd-open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
           <button type="button" id="hd-reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
           <button type="button" id="hd-archive" data-needs="read" data-i18n="Voir le contenu">Voir le contenu</button>
+          <button type="button" id="hd-scan-run" data-needs="control" data-i18n="Analyser">Analyser</button>
+          <button type="button" id="hd-vt" data-needs="control" data-i18n="Chercher sur VirusTotal">Chercher sur VirusTotal</button>
           <button type="button" id="hd-open-page" data-needs="pages" data-i18n="Ouvrir la page source">Ouvrir la page source</button>
           <button type="button" id="hd-copy" data-i18n="Copier l'adresse">Copier l'adresse</button>
           <button type="button" id="hd-redo" data-needs="add" data-i18n="Retélécharger">Retélécharger</button>
@@ -524,6 +527,8 @@
           <button type="button" id="hd-trash" data-needs="files trash" class="danger" data-i18n="Mettre à la corbeille…">Mettre à la corbeille…</button>
         </p>
         <p id="hd-done" class="hd-done" role="status"></p>
+        <p id="hd-vt-result" class="note flush" role="status"></p>
+        <p class="row"><button type="button" id="hd-vt-open" data-needs="pages" hidden data-i18n="Ouvrir le rapport">Ouvrir le rapport</button></p>
         <label class="field">
           <span data-i18n="Tags, séparés par des virgules">Tags, séparés par des virgules</span>
           <input id="hd-tags" type="text" spellcheck="false" autocomplete="off">
@@ -626,6 +631,18 @@
       </div>
       <div class="buttons end">
         <button value="close" id="ar-close" data-i18n="Fermer">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fichier jugé suspect par l'antivirus (SPEC 7.26) : jamais ouvert depuis l'application. -->
+  <dialog id="suspect-dialog" aria-labelledby="suspect-title" aria-describedby="suspect-text">
+    <form method="dialog">
+      <h2 id="suspect-title" data-i18n="Fichier suspect">Fichier suspect</h2>
+      <p id="suspect-text"></p>
+      <div class="buttons">
+        <button type="button" id="suspect-reveal" data-needs="files" data-i18n="Ouvrir le dossier">Ouvrir le dossier</button>
+        <button value="close" class="primary" data-i18n="Fermer">Fermer</button>
       </div>
     </form>
   </dialog>
@@ -906,6 +923,17 @@
         <p class="note flush" data-i18n="La liste des fichiers qu'elle contient, sans rien extraire, avec les programmes, les chemins dangereux et les fichiers chiffrés signalés.">La liste des fichiers qu'elle contient, sans rien extraire, avec les programmes, les chemins dangereux et les fichiers chiffrés signalés.</p>
         <div class="row"><button type="button" id="d-archive-show" data-i18n="Afficher le contenu">Afficher le contenu</button></div>
       </section>
+      <!-- Analyse antivirus du fichier (SPEC 7.26, étape 6, lot 3). -->
+      <section id="d-scan" class="hostkey-section" aria-labelledby="d-scan-title" data-needs="read" hidden>
+        <h3 id="d-scan-title" data-i18n="Analyse antivirus">Analyse antivirus</h3>
+        <p id="d-scan-text" class="note flush"></p>
+        <div class="row">
+          <button type="button" id="d-scan-run" data-needs="control" data-i18n="Analyser">Analyser</button>
+          <button type="button" id="d-scan-vt" data-needs="control" data-i18n="Chercher sur VirusTotal">Chercher sur VirusTotal</button>
+          <button type="button" id="d-scan-vt-open" data-needs="pages" hidden data-i18n="Ouvrir le rapport">Ouvrir le rapport</button>
+        </div>
+        <p id="d-scan-status" class="note flush" role="status"></p>
+      </section>
       <section id="d-hostkey" class="hostkey-section" aria-labelledby="d-hostkey-title" data-needs="admin" hidden>
         <h3 id="d-hostkey-title" data-i18n="Clé du serveur SSH">Clé du serveur SSH</h3>
         <p id="d-hostkey-text" class="note flush"></p>
@@ -1119,6 +1147,8 @@
             <span data-i18n="Plus rien à télécharger">Plus rien à télécharger</span></label>
           <label class="check"><input type="checkbox" value="diskFull">
             <span data-i18n="Place manquante sur le disque">Place manquante sur le disque</span></label>
+          <label class="check"><input type="checkbox" value="suspect">
+            <span data-i18n="Un fichier jugé suspect par l'antivirus">Un fichier jugé suspect par l'antivirus</span></label>
         </div>
       </fieldset>
       <p class="note flush" id="notify-events-note" data-i18n="Les messages rapprochés sont regroupés (30 secondes), et 30 messages par heure au plus.">Les messages rapprochés sont regroupés (30 secondes), et 30 messages par heure au plus.</p>
@@ -1333,6 +1363,7 @@
         <button type="button" role="tab" id="tab-media" data-needs="admin" aria-controls="panel-media" aria-selected="false" tabindex="-1" data-i18n="Vidéo">Vidéo</button>
         <button type="button" role="tab" id="tab-logins" data-needs="admin" aria-controls="panel-logins" aria-selected="false" tabindex="-1" data-i18n="Identifiants de sites">Identifiants de sites</button>
         <button type="button" role="tab" id="tab-notify" data-needs="admin" aria-controls="panel-notify" aria-selected="false" tabindex="-1" data-i18n="Notifications">Notifications</button>
+        <button type="button" role="tab" id="tab-scan" data-needs="admin" aria-controls="panel-scan" aria-selected="false" tabindex="-1" data-i18n="Antivirus">Antivirus</button>
         <button type="button" role="tab" id="tab-plugins" data-needs="admin plugins" aria-controls="panel-plugins" aria-selected="false" tabindex="-1" data-i18n="Plugins">Plugins</button>
         <button type="button" role="tab" id="tab-remote" data-needs="admin qr" aria-controls="panel-remote" aria-selected="false" tabindex="-1" data-i18n="Accès à distance">Accès à distance</button>
         <button type="button" role="tab" id="tab-about" aria-controls="panel-about" aria-selected="false" tabindex="-1" data-i18n="À propos">À propos</button>
@@ -1493,6 +1524,55 @@
           <button type="button" id="hostkey-forget" data-i18n="Oublier la clé">Oublier la clé</button>
         </div>
         <p id="hostkeys-error" class="form-error" role="alert" hidden></p>
+      </div>
+      <!-- Analyse antivirus (SPEC 7.26, étape 6, lot 3). -->
+      <div class="tab-panel" role="tabpanel" id="panel-scan" aria-labelledby="tab-scan" hidden>
+        <p class="note flush" id="scan-note" data-i18n="Un antivirus de cet ordinateur analyse les fichiers téléchargés. Un fichier jugé suspect est marqué, et AuroDownloader ne l'ouvre jamais.">Un antivirus de cet ordinateur analyse les fichiers téléchargés. Un fichier jugé suspect est marqué, et AuroDownloader ne l'ouvre jamais.</p>
+        <label class="field">
+          <span data-i18n="Antivirus">Antivirus</span>
+          <select id="scan-antivirus">
+            <option value="" data-i18n="Aucun">Aucun</option>
+            <option value="defender">Microsoft Defender</option>
+            <option value="clamav">ClamAV</option>
+            <option value="custom" data-i18n="Autre programme">Autre programme</option>
+          </select>
+        </label>
+        <div id="scan-custom" hidden>
+          <label class="field">
+            <span data-i18n="Programme (chemin complet)">Programme (chemin complet)</span>
+            <input id="scan-program" type="text" spellcheck="false" autocomplete="off" aria-describedby="scan-program-note">
+          </label>
+          <p class="note flush" id="scan-program-note" data-i18n="Code de sortie 0 : sain ; 1 : suspect ; autre : erreur. Jamais un script .bat ou .cmd.">Code de sortie 0 : sain ; 1 : suspect ; autre : erreur. Jamais un script .bat ou .cmd.</p>
+          <label class="field">
+            <span data-i18n="Arguments, un par ligne">Arguments, un par ligne</span>
+            <textarea id="scan-args" rows="3" spellcheck="false" aria-describedby="scan-args-note"></textarea>
+          </label>
+          <p class="note flush" id="scan-args-note" data-i18n="{chemin} : le fichier analysé ; {dossier} : son dossier ; {nom} : son nom.">{chemin} : le fichier analysé ; {dossier} : son dossier ; {nom} : son nom.</p>
+        </div>
+        <label class="field">
+          <span data-i18n="Délai d'une analyse, en minutes">Délai d'une analyse, en minutes</span>
+          <input id="scan-timeout" type="number" min="1" max="120" step="1" required>
+        </label>
+        <label class="check"><input type="checkbox" id="scan-enabled" aria-describedby="scan-enabled-note">
+          <span data-i18n="Analyser chaque fichier téléchargé">Analyser chaque fichier téléchargé</span></label>
+        <p class="note" id="scan-enabled-note" data-i18n="Avant la commande de fin de sa règle. Les pages d'une copie de site ne sont pas analysées, ses fichiers cochés le sont. « Analyser », dans les Propriétés et la bibliothèque, reste possible sans cette case.">Avant la commande de fin de sa règle. Les pages d'une copie de site ne sont pas analysées, ses fichiers cochés le sont. « Analyser », dans les Propriétés et la bibliothèque, reste possible sans cette case.</p>
+        <div class="row">
+          <button type="button" id="scan-save" data-i18n="Enregistrer">Enregistrer</button>
+          <button type="button" id="scan-test" data-i18n="Essayer">Essayer</button>
+        </div>
+        <p id="scan-status" class="note flush" role="status"></p>
+        <p id="scan-error" class="form-error" role="alert" hidden></p>
+        <h3 id="scan-vt-title">VirusTotal</h3>
+        <p class="note flush" id="scan-vt-note" data-i18n="« Chercher sur VirusTotal » envoie l'empreinte SHA-256 du fichier, jamais le fichier ni son nom, avec votre clé (compte gratuit sur virustotal.com). La clé est rangée dans le coffre du système et n'est jamais affichée.">« Chercher sur VirusTotal » envoie l'empreinte SHA-256 du fichier, jamais le fichier ni son nom, avec votre clé (compte gratuit sur virustotal.com). La clé est rangée dans le coffre du système et n'est jamais affichée.</p>
+        <label class="field">
+          <span data-i18n="Clé VirusTotal">Clé VirusTotal</span>
+          <input id="scan-vt-key" type="password" spellcheck="false" autocomplete="new-password" maxlength="256" aria-describedby="scan-vt-state">
+        </label>
+        <p class="note flush" id="scan-vt-state"></p>
+        <div class="row">
+          <button type="button" id="scan-vt-save" data-i18n="Enregistrer la clé">Enregistrer la clé</button>
+          <button type="button" id="scan-vt-remove" data-i18n="Retirer la clé enregistrée">Retirer la clé enregistrée</button>
+        </div>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-notify" aria-labelledby="tab-notify" hidden>
         <p class="note flush" id="notify-note" data-i18n="AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.">AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.</p>

@@ -359,7 +359,7 @@ test("Options › Notifications : destination, erreur liée au champ, jeton gard
     assert.ok(dialog.open, "boîte ouverte");
     assert.equal(document.activeElement?.id, "notify-name");
     const checked = () => [...document.querySelectorAll("#notify-events input:checked")].map((b) => b.value);
-    assert.deepEqual(checked(), ["failed", "newItems", "diskFull"]);
+    assert.deepEqual(checked(), ["failed", "newItems", "diskFull", "suspect"]);
     assert.equal(document.getElementById("notify-drop-row").hidden, true);
     assert.deepEqual(await audit(dialog), []);
     // Gotify : le jeton devient obligatoire, et son aide le dit.
@@ -387,7 +387,7 @@ test("Options › Notifications : destination, erreur liée au champ, jeton gard
     await settle();
     assert.equal(dialog.open, false, "boîte fermée");
     assert.equal(document.getElementById("notify-token").value, "", "jeton effacé de la page");
-    assert.deepEqual(sent.at(-1), { name: "Maison", kind: "webhook", url: "https://exemple.org/hook", events: ["failed", "newItems", "diskFull"], discreet: false, enabled: true, language: "fr", token: "secret-essai" });
+    assert.deepEqual(sent.at(-1), { name: "Maison", kind: "webhook", url: "https://exemple.org/hook", events: ["failed", "newItems", "diskFull", "suspect"], discreet: false, enabled: true, language: "fr", token: "secret-essai" });
     // Modifier : jeton vide gardé (rien d'envoyé pour lui), case « Retirer » montrée.
     const list = document.getElementById("notify-targets");
     list.value = "n1";
@@ -2324,6 +2324,134 @@ test("contenu d'une archive : menu, Propriétés, torrent, bibliothèque et « A
     ENGINE["history.list"] = original.list;
     await closeAll();
     notify("task.removed", { taskIds: ["paquet", "torrentarc"] });
+    await settle();
+  }
+});
+
+test("antivirus : onglet des Options, état « Suspect », jamais ouvert, Propriétés et VirusTotal (SPEC 7.26)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const sent = { set: [], test: [] };
+  let saved = { enabled: false, antivirus: null, program: null, args: [], timeoutSeconds: 600, hasVirustotalKey: false };
+  ENGINE["scan.get"] = () => saved;
+  ENGINE["scan.set"] = (params) => {
+    sent.set.push(params);
+    const { virustotalKey, ...rest } = params;
+    saved = { ...saved, ...rest };
+    if ("virustotalKey" in params) saved.hasVirustotalKey = virustotalKey !== null;
+    return saved;
+  };
+  ENGINE["scan.test"] = (params) => { sent.test.push(params); return { state: "clean", detail: null, antivirus: "custom" }; };
+  const scan = { state: "suspect", detail: "Eicar-Signature", at: NOW, antivirus: "clamav" };
+  const original = ENGINE["task.get"];
+  const virus = task("virus", "completed", { doneBytes: 100 * MIB, finishedAt: NOW, scan });
+  ENGINE["task.get"] = ({ taskId }) => (taskId === "virus" ? { ...virus, ...DETAILS } : original({ taskId }));
+  notify("task.added", { task: virus });
+  await settle();
+  try {
+    // Options › Antivirus : Defender caché hors de Windows, « Essayer » sans antivirus grisé.
+    $("tb-settings").click();
+    await settle();
+    $("tab-scan").click();
+    await settle();
+    assert.ok(calls.includes("scan.get"));
+    assert.equal($("scan-antivirus").querySelector('option[value="defender"]').hidden, true);
+    assert.equal($("scan-test").disabled, true);
+    assert.equal($("scan-custom").hidden, true);
+    assert.equal($("scan-vt-state").textContent, "Aucune clé enregistrée.");
+    assert.deepEqual(await audit($("panel-scan")), []);
+    // Un autre programme : ses champs ; un délai illisible est lié à son champ.
+    $("scan-antivirus").value = "custom";
+    $("scan-antivirus").dispatchEvent(new window.Event("change"));
+    assert.equal($("scan-custom").hidden, false);
+    $("scan-program").value = " /usr/bin/av ";
+    $("scan-args").value = "--x\n\n {chemin} ";
+    $("scan-timeout").value = "0";
+    $("scan-enabled").checked = true;
+    $("scan-save").click();
+    await settle();
+    assert.equal(sent.set.length, 0);
+    assert.equal(document.activeElement, $("scan-timeout"));
+    assert.equal($("scan-timeout").getAttribute("aria-invalid"), "true");
+    assert.ok($("scan-timeout").getAttribute("aria-describedby").split(" ").includes("scan-error"));
+    $("scan-timeout").value = "5";
+    $("scan-save").click();
+    await settle();
+    assert.deepEqual(sent.set.at(-1), { antivirus: "custom", program: "/usr/bin/av", args: ["--x", "{chemin}"], timeoutSeconds: 300, enabled: true });
+    assert.equal($("scan-timeout").hasAttribute("aria-invalid"), false);
+    // « Essayer » : les valeurs du formulaire, sans `enabled`.
+    $("scan-test").click();
+    await settle();
+    assert.deepEqual(sent.test.at(-1), { antivirus: "custom", program: "/usr/bin/av", args: ["--x", "{chemin}"], timeoutSeconds: 300 });
+    assert.match($("scan-status").textContent, /fichier d'essai sain/);
+    // Clé VirusTotal : vide refusée, liée au champ ; rangée, puis retirée.
+    $("scan-vt-save").click();
+    await settle();
+    assert.equal(document.activeElement, $("scan-vt-key"));
+    $("scan-vt-key").value = " ma-cle ";
+    $("scan-vt-save").click();
+    await settle();
+    assert.deepEqual(sent.set.at(-1), { virustotalKey: "ma-cle" });
+    assert.equal($("scan-vt-key").value, "", "jamais gardée dans le champ");
+    assert.match($("scan-vt-state").textContent, /Une clé est enregistrée/);
+    assert.equal($("scan-vt-remove").disabled, false);
+    $("scan-vt-remove").click();
+    await settle();
+    assert.deepEqual(sent.set.at(-1), { virustotalKey: null });
+    await closeAll();
+
+    // Liste : « Suspect » à la place de « Terminé », et la pastille.
+    assert.equal(row("virus").querySelector(".state").textContent, "Suspect");
+    assert.equal(row("virus").dataset.scan, "suspect");
+    // « Ouvrir » : la boîte le refuse et propose le dossier ; rien n'est ouvert.
+    row("virus").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("virus").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    const opener = document.querySelector('#menu [data-command="open"]');
+    assert.equal(opener.disabled, false);
+    const before = calls.length;
+    opener.click();
+    await settle();
+    assert.ok($("suspect-dialog").open);
+    assert.equal(calls.slice(before).includes("open_file"), false);
+    assert.match($("suspect-text").textContent, /« virus\.iso » a été jugé suspect par l'antivirus \(Eicar-Signature\)/);
+    assert.deepEqual(await audit($("suspect-dialog")), []);
+    $("suspect-reveal").click();
+    await settle();
+    assert.ok(calls.slice(before).includes("reveal_file"));
+    assert.equal($("suspect-dialog").open, false);
+
+    // Propriétés : le verdict, « Analyser » et « Chercher sur VirusTotal ».
+    ENGINE["scan.virustotal"] = () => ({ sha256: "a".repeat(64), found: true, malicious: 2, suspicious: 1, harmless: 0, undetected: 60, lastAnalysis: NOW, link: "https://www.virustotal.com/gui/file/aaa" });
+    ENGINE["scan.run"] = () => ({ state: "clean", detail: null, at: NOW, antivirus: "clamav" });
+    row("virus").dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-scan").hidden, false);
+    assert.match($("d-scan-text").textContent, /^Suspect : Eicar-Signature \(ClamAV, /);
+    assert.equal($("d-scan-vt-open").hidden, true);
+    $("d-scan-vt").click();
+    await settle();
+    assert.match($("d-scan-status").textContent, /^VirusTotal : 2 antivirus sur 63 le jugent malveillant, 1 suspect\./);
+    assert.equal($("d-scan-vt-open").hidden, false);
+    $("d-scan-vt-open").click();
+    await settle();
+    assert.equal(LIBRARY.pages.at(-1), "https://www.virustotal.com/gui/file/aaa");
+    ENGINE["scan.virustotal"] = () => { throw { code: "SCAN_NO_KEY", message: "aucune clé" }; };
+    $("d-scan-vt").click();
+    await settle();
+    assert.equal($("d-scan-status").textContent, "Aucune clé VirusTotal : ajoutez la vôtre dans Options › Antivirus.");
+    assert.equal($("d-scan-vt-open").hidden, true);
+    $("d-scan-run").click();
+    await settle();
+    assert.match($("d-scan-status").textContent, /^Analyse terminée : Sain \(ClamAV, /);
+    assert.deepEqual(await audit($("details")), []);
+  } finally {
+    for (const method of ["scan.get", "scan.set", "scan.test", "scan.virustotal", "scan.run"]) delete ENGINE[method];
+    ENGINE["task.get"] = original;
+    await closeAll();
+    notify("task.removed", { taskIds: ["virus"] });
     await settle();
   }
 });

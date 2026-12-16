@@ -1671,11 +1671,56 @@ export function moveRule(rules, index, delta) {
   return list;
 }
 
+// ---------- Analyse antivirus (SPEC §7.26, phase 9, étape 6) ----------
+
+/// Délai d'une analyse, en minutes dans la page (le moteur compte en secondes, 60 à 7 200).
+export const SCAN_MINUTES = { min: 1, max: 120 };
+
+/// Champs de la rubrique « Antivirus » depuis les réglages (`scan.get`).
+export function scanFields(settings) {
+  return {
+    antivirus: settings?.antivirus ?? "",
+    program: settings?.program ?? "",
+    args: (settings?.args ?? []).join("\n"),
+    minutes: Math.round((settings?.timeoutSeconds ?? 600) / 60),
+    enabled: settings?.enabled === true,
+  };
+}
+
+/// Paramètres de `scan.set` (ou de `scan.test`, sans `enabled`) depuis les champs : programme
+/// et arguments seulement pour un autre programme (`custom`), un argument par ligne non vide
+/// (les blancs des bords retirés) ; délai en secondes. `null` : délai illisible.
+export function scanParams(fields, { withEnabled = true } = {}) {
+  const minutes = Number(fields.minutes);
+  if (!Number.isInteger(minutes) || minutes < SCAN_MINUTES.min || minutes > SCAN_MINUTES.max) return null;
+  const custom = fields.antivirus === "custom";
+  const params = {
+    antivirus: fields.antivirus || null,
+    program: custom ? fields.program.trim() || null : null,
+    args: custom ? fields.args.split(/\r?\n/).map((a) => a.trim()).filter(Boolean) : [],
+    timeoutSeconds: minutes * 60,
+  };
+  if (withEnabled) params.enabled = !!fields.enabled && !!params.antivirus;
+  return params;
+}
+
+/// Une tâche ou une entrée de la bibliothèque jugée suspecte : jamais ouverte (SPEC §7.26).
+export const isSuspect = (item) => item?.scan?.state === "suspect";
+
+/// Erreurs de « Chercher sur VirusTotal » : le texte de la page, ou `null` (message du
+/// moteur).
+export const VIRUSTOTAL_ERRORS = {
+  SCAN_NO_KEY: "Aucune clé VirusTotal : ajoutez la vôtre dans Options › Antivirus.",
+  SCAN_KEY_REFUSED: "Clé VirusTotal refusée par le service.",
+  SCAN_RATE_LIMITED: "Limite de requêtes de la clé VirusTotal atteinte : réessayez plus tard.",
+  SOURCE_UNREACHABLE: "VirusTotal ne répond pas : réessayez plus tard.",
+};
+
 // ---------- Notifications du moteur (SPEC §7.24, phase 9, étape 4) ----------
 
 /// Événements d'une destination, dans l'ordre de la boîte, et ceux d'une destination neuve.
-export const NOTIFY_EVENTS = ["completed", "failed", "newItems", "queueDone", "diskFull"];
-export const NOTIFY_DEFAULT_EVENTS = ["failed", "newItems", "diskFull"];
+export const NOTIFY_EVENTS = ["completed", "failed", "newItems", "queueDone", "diskFull", "suspect"];
+export const NOTIFY_DEFAULT_EVENTS = ["failed", "newItems", "diskFull", "suspect"];
 
 /// Paramètres de `notify.set` depuis les champs de la boîte. `editing` : la destination
 /// modifiée (null : nouvelle). Jeton vide : gardé (rien d'envoyé) ; `dropToken` : retiré
