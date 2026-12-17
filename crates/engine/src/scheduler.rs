@@ -1188,11 +1188,9 @@ enum Command {
     HistoryEntry(String, Reply<Option<HistoryRow>>),
     /// Entrées qui ont des tags ou une note (export des réglages, SPEC §7.27).
     LibraryAnnotated(Reply<Vec<HistoryRow>>),
-    /// Entrée correspondant à chaque entrée importée : SHA-256, sinon adresse.
-    LibraryMatches(
-        Vec<(Option<String>, Option<String>)>,
-        Reply<Vec<Option<HistoryRow>>>,
-    ),
+    /// Entrée correspondant à chaque entrée importée : SHA-256, sinon adresse ; le nom
+    /// départage des copies.
+    LibraryMatches(Vec<history::LibraryKey>, Reply<Vec<Option<HistoryRow>>>),
     RelocateHistory(String, String, Option<String>, Reply<Option<HistoryRow>>),
     HistoryKeepDays(Reply<Option<u64>>),
     SetHistoryKeepDays(Option<u64>, Reply<()>),
@@ -1623,11 +1621,11 @@ impl Engine {
         self.ask(Command::LibraryAnnotated).await
     }
 
-    /// Pour chaque entrée importée (SHA-256, adresse), l'entrée de la bibliothèque qui lui
-    /// correspond (SPEC §7.27).
+    /// Pour chaque entrée importée (SHA-256, adresse, nom), l'entrée de la bibliothèque qui
+    /// lui correspond (SPEC §7.27).
     pub async fn library_matches(
         &self,
-        keys: Vec<(Option<String>, Option<String>)>,
+        keys: Vec<history::LibraryKey>,
     ) -> Result<Vec<Option<HistoryRow>>, EngineError> {
         self.ask(|reply| Command::LibraryMatches(keys, reply)).await
     }
@@ -4581,8 +4579,13 @@ impl Scheduler {
             Command::LibraryMatches(keys, reply) => {
                 let found = keys
                     .iter()
-                    .map(|(sha256, url)| {
-                        history::matching(&self.conn, sha256.as_deref(), url.as_deref())
+                    .map(|(sha256, url, name)| {
+                        history::matching(
+                            &self.conn,
+                            sha256.as_deref(),
+                            url.as_deref(),
+                            name.as_deref(),
+                        )
                     })
                     .collect::<Result<Vec<_>, _>>();
                 let _ = reply.send(found.map_err(Into::into));

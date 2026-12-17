@@ -316,7 +316,7 @@
       }
     },
     "library": {
-      "description": "Groupe library : tags et note des entrées qui en ont, retrouvées à l'import par SHA-256, sinon par adresse.",
+      "description": "Groupe library : tags et note des entrées qui en ont, retrouvées à l'import par SHA-256, sinon par adresse ; name (facultatif, nom de l'entrée) départage plusieurs copies d'un même fichier.",
       "type": "array",
       "items": {
         "type": "object",
@@ -332,6 +332,9 @@
               "string",
               "null"
             ]
+          },
+          "name": {
+            "type": "string"
           },
           "tags": {
             "type": "array",

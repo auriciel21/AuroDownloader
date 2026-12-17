@@ -306,6 +306,7 @@ pub(super) async fn export(ctx: &mut Ctx, params: Map<String, Value>) -> Result<
                     json!({
                         "sha256": e.sha256,
                         "url": e.url,
+                        "name": e.display_name,
                         "tags": e.tags,
                         "note": e.note,
                     })
@@ -1552,6 +1553,8 @@ async fn import_library(
         (
             e["sha256"].as_str().map(str::to_ascii_lowercase),
             e["url"].as_str().map(str::to_owned),
+            // Facultatif (ajouté le 2026-12-17) : départage des copies d'un même fichier.
+            e["name"].as_str().map(str::to_owned),
         )
     };
     let keys: Vec<_> = entries.iter().map(key).collect();

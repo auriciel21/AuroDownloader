@@ -207,6 +207,9 @@ téléchargement.
   (`PLAIN_NOT_IMPORTED`), valeurs dans l'aperçu (`importDetails` de `model.js`,
   `import_details` de la CLI), commande de fin non lancée sur un fichier suspect
   (`postproc::run`), en-tête 7z lu à distance borné à 16 Mio (`archive::MAX_REMOTE_7Z_UNPACKED`).
+  Après l'essai de migration (P6, P7) : copies d'un même fichier départagées à l'import par
+  l'adresse puis le nom (`name` de l'export, `store::history::matching`, `LibraryKey`) ; CLI
+  silencieuse sur une sortie fermée, code 141 (`quiet_on_closed_output` de `main.rs`).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,

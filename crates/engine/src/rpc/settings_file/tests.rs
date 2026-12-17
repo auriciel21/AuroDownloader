@@ -800,6 +800,82 @@ async fn bad_documents_and_other_scopes_are_refused() {
     crate::testing::stop(&b).await;
 }
 
+/// Essai de migration de la porte de la phase 9 : deux copies d'un même fichier (même
+/// SHA-256, même adresse : l'élément d'un flux qui pointe vers un fichier déjà téléchargé)
+/// gardent chacune leurs tags. Avant le correctif, ceux de la copie annotée allaient vers la
+/// plus récente.
+#[tokio::test]
+async fn copies_of_one_file_keep_their_own_tags() {
+    let rows: [Entry; 3] = [
+        (
+            "a-notice",
+            Some("aa"),
+            Some("https://h/n.txt"),
+            &["avant"],
+            Some("note"),
+        ),
+        ("b-episode", Some("aa"), Some("https://h/n.txt"), &[], None),
+        (
+            "c-ailleurs",
+            Some("aa"),
+            Some("https://ailleurs/n.txt"),
+            &["autre"],
+            None,
+        ),
+    ];
+    let first = tempfile::tempdir().unwrap();
+    library(first.path(), &rows);
+    let a = engine(first.path());
+    let mut c = client(&a).await;
+    let doc = c
+        .result("settings.export", json!({"groups": ["library"]}))
+        .await["document"]
+        .clone();
+    assert_document(&doc);
+    assert_eq!(doc["library"][0]["name"], "a-notice");
+    // Sur la même machine : rien à changer.
+    let again = c
+        .result("settings.import", json!({"document": doc, "apply": true}))
+        .await;
+    for i in again["items"].as_array().unwrap() {
+        assert_eq!(i["action"], "same", "{i}");
+    }
+    crate::testing::stop(&a).await;
+
+    // Sur une autre machine aux mêmes copies, sans annotation : chacune reçoit les siennes.
+    let second = tempfile::tempdir().unwrap();
+    library(
+        second.path(),
+        &rows.map(|(id, sha, url, _, _)| (id, sha, url, &[][..], None)),
+    );
+    let b = engine(second.path());
+    let mut d = client(&b).await;
+    d.result("settings.import", json!({"document": doc, "apply": true}))
+        .await;
+    let entries = d.result("history.list", json!({})).await["items"].clone();
+    let tags = |id: &str| {
+        entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["historyId"] == id)
+            .unwrap()["tags"]
+            .clone()
+    };
+    assert_eq!(tags("a-notice"), json!(["avant"]));
+    assert_eq!(tags("b-episode"), json!([]));
+    assert_eq!(tags("c-ailleurs"), json!(["autre"]));
+
+    // Un fichier d'avant ce champ (sans `name`) se lit toujours : l'adresse départage.
+    let mut old = doc.clone();
+    for e in old["library"].as_array_mut().unwrap() {
+        e.as_object_mut().unwrap().remove("name");
+    }
+    let preview = d.result("settings.import", json!({"document": old})).await;
+    assert_eq!(preview["ignored"], 0);
+    crate::testing::stop(&b).await;
+}
+
 /// Une valeur JSON au hasard, chemins et noms connus compris.
 fn any_json() -> impl Strategy<Value = Value> {
     let leaf = prop_oneof![
@@ -915,9 +991,16 @@ async fn damaged_documents_never_break_the_import() {
             if whole {
                 *target = value;
             } else if let Some(first) = target.as_array_mut().and_then(|l| l.first_mut()) {
-                first[fields[field]] = value;
-            } else if target.is_object() {
-                target[fields[field]] = value;
+                // Un premier élément déjà abîmé en autre chose qu'un objet est remplacé :
+                // `first[champ] = …` paniquerait (dans le test, pas dans le moteur).
+                match first.as_object_mut() {
+                    Some(object) => {
+                        object.insert(fields[field].to_owned(), value);
+                    }
+                    None => *first = value,
+                }
+            } else if let Some(object) = target.as_object_mut() {
+                object.insert(fields[field].to_owned(), value);
             }
         }
         for apply in [false, true] {

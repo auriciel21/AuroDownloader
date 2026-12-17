@@ -44,7 +44,7 @@ cherche surtout ce qu'elles n'ont pas vu.
 | --- | --- |
 | Grave (perte de données) | 1 (P1) |
 | Grave (faille des garde-fous de l'import ou de l'analyse) | 3 (P2, P3, P4) |
-| Mineure | 1 (P5) |
+| Mineure | 1 (P5) ; puis 2 trouvées par l'essai de migration (P6, P7, section 4) |
 
 Les quatre constats graves sont dans des parties récentes : l'import des réglages, écrit le
 2026-12-17, et l'analyse antivirus, écrite le 2026-12-16. Ils ont la même origine : un
@@ -199,4 +199,88 @@ code d'avant, puis passé avec le correctif.
 
 Documents : guide (« Par prudence » de l'import, aperçu, antivirus) en français et en
 anglais, schéma de `settings.import` (raison et avertissement nouveaux), `docs/SECURITE.md`
-(complément du 2026-12-17). Commit : à venir.
+(complément du 2026-12-17). Commit : 1f7c21a (CI verte).
+
+## 4. Bancs et migration de la porte (2026-12-17)
+
+### Bancs longs, sur le commit 1f7c21a
+
+| | Windows | Linux (WSL) |
+| --- | --- | --- |
+| Licences (moteur, bureau, plugins) | vertes | — |
+| Fuzzing de l'interface distante, 5 000 cas | vert | — |
+| `aurod`, 150 cycles | vert (63 fichiers vérifiés) | vert |
+| Copies de sites, 150 cycles | vert (22 copies identiques à leur référence) | vert |
+| Vidéos, 150 cycles | vert (90 vidéos) | vert |
+| Torrents, 150 cycles | vert (195 torrents) | vert |
+| Copie vers un document, 150 cycles | vert (82 documents) | vert (84) |
+| Reprise, 1 000 cycles sur 1 Gio | vert : 825 arrêts brutaux, 802 reprises, 178 fichiers vérifiés | vert : 791 arrêts brutaux, 770 reprises, 209 fichiers vérifiés |
+| Fuzzing de l'import des réglages, 1 000 cas | rouge, défaut du test (ci-dessous) | — |
+
+Le fuzzing de l'import, en version longue pour la première fois, a paniqué dans le test et
+non dans le moteur : quand un dommage précédent avait remplacé le premier élément d'une
+liste par un booléen, le test y écrivait un champ (`first[champ] = …`), ce que `serde_json`
+refuse par une panique. Les 60 cas de chaque `cargo test` n'y tombaient pas. Test corrigé
+(l'élément qui n'est pas un objet est remplacé), puis relancé en version longue sous
+Windows et Linux : 3 000 cas chacun, verts, avec les correctifs P6 et P7 ci-dessous.
+
+### Migration d'une base 0.2.5
+
+Essai sous WSL (`~/mig025`, sockets d'essai, jamais la base réelle) : la 0.2.5, compilée à
+son étiquette, fabrique une base (téléchargements, dont un ZIP, tâches en pause, à cookie,
+en échec, torrent, copie de site, projet, flux lu, tags et note, règle, identifiants, jeton,
+plage horaire, limite, réglage) ; le moteur actuel en migre une copie.
+
+- Contenu d'avant intact, table par table (colonnes communes, multiensemble des lignes) ;
+  intégrité et clés étrangères bonnes ; migrations 1 à 30 avant, 1 à 35 après ; copie
+  `.bak-v30` faite avant.
+- Bibliothèque : adresses, déjà téléchargé, reprise d'une tâche d'avant avec son SHA-256,
+  tags et note, introuvable puis retrouvé, projet et flux d'avant.
+- Nouveautés de la phase 9 sur la base migrée : recherche à syntaxe, statistiques (durées
+  d'avant inconnues), contenu du ZIP d'une tâche d'avant (programme signalé), antivirus
+  « programme » sain puis suspect et verdict dans la bibliothèque, destination de
+  notification, pause d'un projet d'avant, export sans aucun secret et aperçu de l'import.
+- La 0.2.5 refuse la base migrée ; la base migrée et la base d'origine restent inchangées
+  (empreintes MD5 comparées).
+
+Deux vérifications du script étaient fausses, pas le moteur : `tag:avant` cherché après
+que l'essai avait remplacé ces tags, et le contenu d'une archive à son adresse sur un
+serveur sans plages (`python3 -m http.server`), qui répond « visible après le
+téléchargement », comme prévu (SPEC 7.25). L'essai a montré deux défauts mineurs, corrigés
+avant la 0.3.0 (décisions de l'utilisateur du 2026-12-17) :
+
+#### P6. L'import de la bibliothèque confond les copies d'un même fichier
+
+- **Où** : `store::history::matching`.
+- **Ce qui se passait** : une entrée importée se retrouvait par son SHA-256, la plus récente
+  d'abord. Avec plusieurs copies d'un même fichier (doublons, F-46 : ici l'élément d'un
+  flux qui pointait vers un fichier déjà téléchargé, même contenu et même adresse), les tags
+  et la note d'une copie allaient sur une autre, et l'aperçu d'un aller-retour sur la même
+  machine annonçait un remplacement. Aucune perte : les tags s'ajoutent, une note ne
+  remplace jamais une note existante.
+- **Correctif** : l'export porte le nom de l'entrée (champ facultatif `name` ; un ancien
+  fichier se lit toujours) ; l'import cherche l'empreinte avec l'adresse et le nom, puis
+  avec l'adresse, puis avec le nom, puis l'empreinte seule, puis l'adresse (avec le nom
+  d'abord).
+- **Tests** : `annotated_entries_and_their_match_by_sha256_then_address`,
+  `copies_of_one_file_keep_their_own_tags` ; tous deux ont échoué avec l'ancien
+  appariement.
+
+#### P7. La CLI panique sur une sortie fermée
+
+- **Où** : `crates/cli/src/main.rs` ; déjà dans la 0.2.5.
+- **Ce qui se passait** : `auro history | head` finissait par une panique « failed printing
+  to stdout: Broken pipe ».
+- **Correctif** : un crochet de panique reconnaît seulement l'écriture sur une sortie fermée
+  (`EPIPE` sous Unix, `ERROR_BROKEN_PIPE` et `ERROR_NO_DATA` sous Windows) et quitte sans
+  message, code 141 (celui d'un outil Unix arrêté par `SIGPIPE`) ; un disque plein derrière
+  `>` ou toute autre panique garde son message.
+- **Tests** : `only_a_closed_output_is_quiet`, `a_closed_output_stops_quietly` (`auro
+  archive` d'un ZIP de 5 000 entrées, lu 100 octets) ; le second a échoué sans le crochet
+  (code 101, « os error 109 »).
+
+Après P6 et P7 (2026-12-18) : lots verts sous Windows et Linux (bancs de reprise et
+d'`aurod`, bureau), fuzzing de l'import à 3 000 cas, et essai de migration refait avec le
+code corrigé et le script corrigé : 0 échec ; la CLI de la 0.2.5 y panique encore sur
+`| head`, plus la CLI actuelle ; l'aperçu de l'import sur la même machine n'annonce plus
+aucun changement.

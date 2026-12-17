@@ -1176,3 +1176,39 @@ async fn ended(mut child: std::process::Child) -> (Option<i32>, String) {
     }
     (status.and_then(|s| s.code()), stderr)
 }
+
+/// `auro … | head` (essai de migration de la porte de la phase 9) : une sortie fermée avant
+/// la fin arrête la CLI sans message, code 141, au lieu d'une panique « Broken pipe ».
+#[test]
+fn a_closed_output_stops_quietly() {
+    use std::io::{Read, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("grand.zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for i in 0..5000 {
+        w.start_file(
+            format!("dossier/sous-dossier/fichier-{i:05}-au-nom-assez-long.txt"),
+            options,
+        )
+        .unwrap();
+        w.write_all(b"x").unwrap();
+    }
+    w.finish().unwrap();
+    let ep = endpoint(dir.path(), "tuyau");
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_auro"))
+        .args(["--endpoint", &ep, "--no-start", "archive", "--all"])
+        .arg(&path)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Le début lu, puis la sortie fermée, comme `head`.
+    let mut start = [0u8; 100];
+    child.stdout.take().unwrap().read_exact(&mut start).unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(141), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+}

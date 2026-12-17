@@ -237,22 +237,47 @@ pub fn annotated(conn: &Connection) -> Result<Vec<HistoryRow>, StoreError> {
     rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
 }
 
-/// L'entrée qui correspond à une entrée importée (SPEC §7.27) : la plus récente de même
-/// SHA-256, sinon la plus récente de même adresse.
+/// Clé d'une entrée importée (SPEC §7.27) : SHA-256, adresse, nom.
+pub type LibraryKey = (Option<String>, Option<String>, Option<String>);
+
+/// L'entrée qui correspond à une entrée importée (SPEC §7.27) : de même SHA-256 d'abord,
+/// sinon de même adresse. Plusieurs copies d'un même fichier (doublons, F-46) se
+/// départagent par l'adresse puis par le nom (audit de la phase 9, essai de migration) ;
+/// à égalité, la plus récente.
 pub fn matching(
     conn: &Connection,
     sha256: Option<&str>,
     url: Option<&str>,
+    name: Option<&str>,
 ) -> Result<Option<HistoryRow>, StoreError> {
-    if let Some(sha256) = sha256
-        && let Some(row) = latest(conn, "sha256 = ?1", [sha256])?
-    {
-        return Ok(Some(row));
+    let mut tries: Vec<(&str, Vec<&str>)> = Vec::new();
+    if let Some(sha256) = sha256 {
+        if let (Some(url), Some(name)) = (url, name) {
+            tries.push((
+                "sha256 = ?1 AND url = ?2 AND display_name = ?3",
+                vec![sha256, url, name],
+            ));
+        }
+        if let Some(url) = url {
+            tries.push(("sha256 = ?1 AND url = ?2", vec![sha256, url]));
+        }
+        if let Some(name) = name {
+            tries.push(("sha256 = ?1 AND display_name = ?2", vec![sha256, name]));
+        }
+        tries.push(("sha256 = ?1", vec![sha256]));
     }
-    match url {
-        Some(url) => latest(conn, "url = ?1", [url]),
-        None => Ok(None),
+    if let Some(url) = url {
+        if let Some(name) = name {
+            tries.push(("url = ?1 AND display_name = ?2", vec![url, name]));
+        }
+        tries.push(("url = ?1", vec![url]));
     }
+    for (condition, values) in tries {
+        if let Some(row) = latest(conn, condition, rusqlite::params_from_iter(values))? {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
 }
 
 /// Une entrée, si elle existe.
@@ -1063,8 +1088,9 @@ mod tests {
         // Tags ou note : b et c, les plus anciennes d'abord.
         assert_eq!(ids(&annotated(&conn).unwrap()), ["b", "c"]);
         assert_eq!(annotated(&conn).unwrap()[0].tags, ["x"]);
-        let found =
-            |sha: Option<&str>, url: Option<&str>| matching(&conn, sha, url).unwrap().map(|r| r.id);
+        let found = |sha: Option<&str>, url: Option<&str>| {
+            matching(&conn, sha, url, None).unwrap().map(|r| r.id)
+        };
         // Même empreinte : la plus récente, avant l'adresse.
         assert_eq!(found(Some("aa"), Some("https://h/b")).as_deref(), Some("c"));
         // Empreinte inconnue : l'adresse.
@@ -1072,6 +1098,37 @@ mod tests {
         assert_eq!(found(None, Some("https://h/a")).as_deref(), Some("a"));
         assert_eq!(found(Some("zz"), None), None);
         assert_eq!(found(None, Some("https://h/z")), None);
+
+        // Copies d'un même fichier (doublons) : l'adresse, puis le nom les départagent ;
+        // avant le correctif, la plus récente de même empreinte (c) prenait les tags de a.
+        assert_eq!(found(Some("aa"), Some("https://h/a")).as_deref(), Some("a"));
+        conn.execute(
+            "UPDATE history SET sha256 = 'aa', url = 'https://h/a' WHERE id = 'd'",
+            [],
+        )
+        .unwrap();
+        let named = |sha: Option<&str>, url: Option<&str>, name: &str| {
+            matching(&conn, sha, url, Some(name)).unwrap().map(|r| r.id)
+        };
+        assert_eq!(found(Some("aa"), Some("https://h/a")).as_deref(), Some("d"));
+        assert_eq!(
+            named(Some("aa"), Some("https://h/a"), "a.iso").as_deref(),
+            Some("a")
+        );
+        assert_eq!(named(Some("aa"), None, "c.iso").as_deref(), Some("c"));
+        // Un nom inconnu ne fait rien perdre : l'empreinte et l'adresse suffisent.
+        assert_eq!(
+            named(Some("aa"), Some("https://h/a"), "autre.iso").as_deref(),
+            Some("d")
+        );
+        assert_eq!(
+            named(None, Some("https://h/a"), "a.iso").as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            named(None, Some("https://h/b"), "autre.iso").as_deref(),
+            Some("b")
+        );
     }
 
     #[test]

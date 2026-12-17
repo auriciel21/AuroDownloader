@@ -75,7 +75,8 @@ auro engine stop
 
 `auro` rend 0 quand tout est fait, 1 après une erreur ou quand une partie a été refusée
 (par exemple un fichier d'un Metalink, les autres étant ajoutés), 2 pour une commande
-mal écrite, et 130 quand Ctrl-C arrête un suivi (`get` met alors ses tâches en pause).
+mal écrite, 130 quand Ctrl-C arrête un suivi (`get` met alors ses tâches en pause), et
+141, sans message, quand sa sortie est fermée avant la fin (`auro history | head`).
 Une adresse affichée ne montre jamais son mot de passe.
 
 ## Le moteur seul

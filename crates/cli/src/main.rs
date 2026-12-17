@@ -1571,9 +1571,48 @@ enum DirectAction {
 /// Pile du fil qui exécute la commande.
 const MAIN_STACK: usize = 8 << 20;
 
+/// Code de sortie quand la sortie est fermée avant la fin (`auro history | head`) : celui
+/// que donne un shell Unix à un programme arrêté par `SIGPIPE` (128 + 13).
+const EXIT_CLOSED_OUTPUT: i32 = 141;
+
+/// La panique de `println!` sur une sortie fermée (tuyau cassé) : `EPIPE` (32) sous Unix,
+/// `ERROR_BROKEN_PIPE` (109) ou `ERROR_NO_DATA` (232) sous Windows. Une autre erreur
+/// d'écriture (disque plein derrière `>`) garde son message.
+fn closed_output(message: &str) -> bool {
+    let Some(rest) = message.strip_prefix("failed printing to stdout: ") else {
+        return false;
+    };
+    let codes: &[&str] = if cfg!(windows) {
+        &["(os error 109)", "(os error 232)"]
+    } else {
+        &["(os error 32)"]
+    };
+    codes.iter().any(|code| rest.ends_with(code))
+}
+
+/// Sortie fermée : arrêt sans message, comme les outils Unix (audit de la phase 9, essai de
+/// migration du 2026-12-17 ; jusque-là, une panique « Broken pipe »). Toute autre panique
+/// passe au crochet d'origine.
+fn quiet_on_closed_output() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        if closed_output(message) {
+            std::process::exit(EXIT_CLOSED_OUTPUT);
+        }
+        default(info);
+    }));
+}
+
 /// Codes de sortie (audit C12) : 0 tout fait ; 1 erreur, ou une partie refusée ; 2 usage
-/// (clap) ; 130 suivi arrêté par Ctrl-C.
+/// (clap) ; 130 suivi arrêté par Ctrl-C ; 141 sortie fermée avant la fin.
 fn main() -> std::process::ExitCode {
+    quiet_on_closed_output();
     // Dans un fil à la pile plus grande : la description des commandes par clap dépasse,
     // en mode debug, le 1 Mio du fil principal de Windows (2026-11-26, options de
     // l'exploration d'un site).
@@ -2547,6 +2586,28 @@ mod man_pages;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seule l'écriture sur une sortie fermée s'arrête sans message.
+    #[test]
+    fn only_a_closed_output_is_quiet() {
+        let code = if cfg!(windows) { 232 } else { 32 };
+        assert!(closed_output(&format!(
+            "failed printing to stdout: Broken pipe (os error {code})"
+        )));
+        if cfg!(windows) {
+            assert!(closed_output(
+                "failed printing to stdout: Le canal de communication a été fermé. (os error 109)"
+            ));
+        }
+        // Disque plein derrière `>`, autre flux, autre panique : le message reste.
+        assert!(!closed_output(
+            "failed printing to stdout: No space left on device (os error 28)"
+        ));
+        assert!(!closed_output(&format!(
+            "failed printing to stderr: Broken pipe (os error {code})"
+        )));
+        assert!(!closed_output("index out of bounds (os error 32)"));
+    }
 
     /// `auro project add --feed --video` (abonnements vidéo, SPEC §7.23) : qualité, langues,
     /// filtre du titre ; les options de vidéo demandent `--video`, qui exclut les filtres de

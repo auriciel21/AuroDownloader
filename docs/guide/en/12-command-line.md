@@ -73,7 +73,8 @@ auro engine stop
 
 `auro` returns 0 when everything is done, 1 after an error or when part of the request
 was refused (for instance one file of a Metalink, the others being added), 2 for a
-mistyped command, and 130 when Ctrl-C stops a follow-up (`get` then pauses its tasks).
+mistyped command, 130 when Ctrl-C stops a follow-up (`get` then pauses its tasks), and
+141, without a message, when its output is closed before the end (`auro history | head`).
 A displayed address never shows its password.
 
 ## The engine alone
