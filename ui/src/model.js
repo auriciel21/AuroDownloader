@@ -1901,6 +1901,73 @@ export function importGroups(result) {
   }).filter((g) => g.rows.length || g.same);
 }
 
+/// Libellés des champs montrés dans l'aperçu de l'import (audit de la phase 9, P2) ; un
+/// champ absent garde son nom (`depth`, `match.nameRegex`…). Recopiés par la CLI
+/// (`import_field_label` de `crates/cli/src/remote.rs`).
+export const IMPORT_FIELD_LABELS = {
+  url: "adresse",
+  mode: "mode",
+  exceptions: "exceptions",
+  username: "utilisateur",
+  kind: "service",
+  enabled: "active",
+  pageUrl: "page",
+  destDir: "dossier",
+  "match.categories": "types",
+  "match.extensions": "extensions",
+  "match.domains": "sites",
+  "actions.folder": "dossier",
+  "actions.rename": "nom",
+  allowPlain: "envoi en clair",
+  keyPath: "clé",
+};
+
+/// Ce qu'un ajout montre de lui : ce qui agit sur la machine (adresse du proxy, critères et
+/// dossier d'une règle, page et dossier d'un projet, adresse d'une destination).
+const IMPORT_ADD_FIELDS = {
+  proxy: ["mode", "url", "exceptions", "username"],
+  rule: ["match.categories", "match.extensions", "match.domains", "match.nameRegex", "match.urlRegex",
+    "actions.folder", "actions.rename"],
+  project: ["pageUrl", "destDir"],
+  notify: ["kind", "url"],
+};
+
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/// Changements feuille par feuille : un objet (`actions`, `match`, `rules` d'une plage) est
+/// déplié en `actions.folder`, `match.extensions`…
+function leafChanges(field, from, to, out) {
+  if (isPlainObject(from) || isPlainObject(to)) {
+    const a = isPlainObject(from) ? from : {};
+    const b = isPlainObject(to) ? to : {};
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) leafChanges(`${field}.${key}`, a[key], b[key], out);
+    return;
+  }
+  if (JSON.stringify(from ?? null) !== JSON.stringify(to ?? null)) out.push({ field, from: from ?? null, to: to ?? null });
+}
+
+/// Valeurs d'un élément de l'aperçu (audit de la phase 9, P2) : `{field, from, to}` pour
+/// chaque champ remplacé (déplié), `{field, to}` pour ce qu'un ajout fera ; rien pour un
+/// réglage simple (sa ligne dit déjà l'ancienne et la nouvelle valeur), un élément écarté ou
+/// refusé. La commande de fin se montre à part (`program`).
+export function importDetails(row) {
+  const out = [];
+  if (row.action === "replace" && row.kind !== "setting") {
+    for (const c of row.changes ?? []) leafChanges(c.field, c.from, c.to, out);
+  } else if (row.action === "add") {
+    for (const field of IMPORT_ADD_FIELDS[row.kind] ?? []) {
+      const to = field.split(".").reduce((v, k) => (isPlainObject(v) ? v[k] : undefined), row.value);
+      if (to == null || to === "" || (Array.isArray(to) && !to.length)) continue;
+      out.push({ field, to });
+    }
+  }
+  return out.filter((d) => !d.field.startsWith("actions.command"));
+}
+
+/// Valeur d'un détail en clair : une liste jointe par des virgules.
+export const detailValue = (value, none) =>
+  Array.isArray(value) ? (value.length ? value.map((v) => plainValue(v, none)).join(", ") : none) : plainValue(value, none);
+
 /// Une valeur en clair : texte sans guillemets ; `null` rendu par `none` (« aucun »).
 export function plainValue(value, none) {
   if (value == null) return none;

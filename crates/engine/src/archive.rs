@@ -34,6 +34,10 @@ const MAX_LOCAL_DIRECTORY: u64 = 64 << 20;
 /// En-tête 7z : compressé, puis décompressé, au plus.
 const MAX_7Z_HEADER: u64 = 16 << 20;
 const MAX_7Z_UNPACKED: u64 = 64 << 20;
+/// En-tête 7z compressé lu à distance, avant le téléchargement (audit de la phase 9, P5) :
+/// sa taille décompressée borne aussi le dictionnaire LZMA, donc la mémoire d'une lecture ;
+/// au-delà, le contenu se lit après le téléchargement.
+pub const MAX_REMOTE_7Z_UNPACKED: u64 = 16 << 20;
 /// Lecture d'un flux compressé (TAR compressé, `.gz` seul…), au plus.
 pub const STREAM_TIME: Duration = Duration::from_secs(120);
 /// Bombe de décompression : taux de l'ensemble, taux d'un fichier, et taille
@@ -556,17 +560,20 @@ pub fn list_open_file(
         name,
         free_space,
         MAX_LOCAL_DIRECTORY,
+        MAX_7Z_UNPACKED,
     )
 }
 
 /// Contenu d'une archive entière accessible par position (fichier, ou petit fichier
-/// distant lu en une fois).
+/// distant lu en une fois). `max_7z_header` : taille décompressée d'un en-tête 7z au-delà
+/// de laquelle le contenu attend le téléchargement (lecture à distance).
 fn list_seekable<R: Read + Seek>(
     mut r: R,
     len: u64,
     name: &str,
     free_space: Option<u64>,
     max_directory: u64,
+    max_7z_header: u64,
 ) -> Result<Listing, ArchiveError> {
     let head = read_at(&mut r, 0, len.min(HEAD as u64))?;
     let mut b = Builder::new();
@@ -607,6 +614,7 @@ fn list_seekable<R: Read + Seek>(
                         break;
                     }
                     sevenz::Top::Encoded(packed) => {
+                        packed.fits(max_7z_header)?;
                         let (at, size) = packed.location(len)?;
                         bytes = packed.decode(&read_at(&mut r, at, size)?)?;
                     }

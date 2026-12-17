@@ -11,7 +11,7 @@
 //!
 //! L'analyse antivirus du fichier (SPEC §7.26) passe avant la commande, dans le même état :
 //! son verdict est enregistré, jamais un échec de la tâche ; arrêtée avec le moteur, elle
-//! se refait au démarrage.
+//! se refait au démarrage. Sur un fichier jugé suspect, la commande n'est pas lancée.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -109,6 +109,13 @@ pub async fn run(
         // Règle retirée ou désactivée depuis : plus rien à lancer.
         return Ok(Ran::Done);
     };
+    // Fichier jugé suspect (SPEC §7.26, audit de la phase 9, P4) : la commande n'est pas
+    // lancée sur lui, et la tâche finit « Suspect » ; vaut aussi pour une commande relancée
+    // après un échec.
+    if crate::store::scan::is_suspect(conn, task_id)? {
+        tracing::info!(tache = %task_id, "commande de fin non lancée : fichier suspect");
+        return Ok(Ran::Done);
+    }
     let task = load_task(conn, task_id)?;
     let path = final_path(conn, task_id)?;
     let size = task.total_bytes.unwrap_or(task.done_bytes);

@@ -18,6 +18,7 @@ import {
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
+  importDetails, detailValue, IMPORT_FIELD_LABELS,
   plainValue, pendingSecrets,
 } from "./model.js";
 import { tauriHost } from "./host.js";
@@ -6303,6 +6304,8 @@ const IMPORT_NOTE_LABELS = {
   TOKEN_NEEDED: "jeton à saisir",
   KEY_DIFFERENT: "une autre clé est déjà acceptée pour ce serveur",
   NOTE_KEPT: "note de cette machine gardée",
+  KEEP_DAYS_SHORTER: "conservation plus courte qu'ici : à régler à la main (la bibliothèque serait abrégée)",
+  PLAIN_NOT_IMPORTED: "envoi en clair non importé",
   COMMAND_DISABLED: "commande de fin désactivée, à revoir",
   ANTIVIRUS_DISABLED: "analyse de chaque fichier désactivée, à revoir",
   END_ACTION_DISABLED: "désactivée (veille ou extinction), à revoir",
@@ -6465,6 +6468,21 @@ function importRow(row) {
     program.className = "program";
     program.textContent = t("programme : {0}", row.program);
     li.append(program);
+  }
+  // Les valeurs, et pas seulement les noms des champs (audit de la phase 9, P2).
+  const details = importDetails(row);
+  if (details.length) {
+    const list = document.createElement("ul");
+    list.className = "details";
+    list.append(...details.map((d) => {
+      const item = document.createElement("li");
+      const label = t(IMPORT_FIELD_LABELS[d.field] ?? d.field);
+      item.textContent = "from" in d
+        ? t("{0} : {1} → {2}", label, detailValue(d.from, t("aucun")), detailValue(d.to, t("aucun")))
+        : t("{0} : {1}", label, detailValue(d.to, t("aucun")));
+      return item;
+    }));
+    li.append(list);
   }
   return li;
 }

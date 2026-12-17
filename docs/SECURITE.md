@@ -719,9 +719,47 @@ quitte le coffre.
 Risques résiduels acceptés (à revoir avec l'utilisateur) :
 
 - un proxy importé fait passer les connexions HTTP par l'adresse du fichier. L'aperçu le
-  montre avant l'import ;
+  montre avant l'import (son adresse n'y était pas : corrigé par l'audit de la phase 9,
+  constat P2, complément suivant) ;
 - le fichier exporté n'est pas chiffré : il est à garder comme une liste d'adresses
   personnelles.
+
+## Complément du 2026-12-17 : audit de la phase 9 (`docs/AUDIT-PHASE9.md`)
+
+Audit du code ajouté depuis la 0.2.5, avant la 0.3.0. Quatre constats graves et un mineur,
+tous corrigés avant la publication (décisions de l'utilisateur du 2026-12-17). Chaque test
+a d'abord échoué sur le code d'avant le correctif.
+
+- **P1, une durée de conservation importée effaçait la bibliothèque.** Un fichier qui
+  portait `history.keepDays` plus court que celui de la machine (ou une durée quand la
+  machine garde tout) le remplaçait, et la purge suivante effaçait les entrées plus
+  anciennes. Désormais écarté (`KEEP_DAYS_SHORTER`, à régler à la main) ; une durée plus
+  longue reste importée (`shortens_library`).
+  - Test : `an_import_never_shortens_the_library_nor_allows_plain_passwords`.
+- **P2, l'aperçu ne montrait pas les valeurs.** Il ne donnait que les noms des champs
+  changés : un fichier pouvait changer l'adresse du proxy, ou ranger les programmes dans le
+  dossier de démarrage de Windows, sans que l'aperçu le montre. Il montre désormais,
+  dans la page (`importDetails` de `model.js`) et dans la CLI (`import_details`), chaque
+  champ changé avec son ancienne et sa nouvelle valeur, et pour un ajout ce qui agit sur la
+  machine (adresse et mode du proxy, critères et dossier d'une règle, page et dossier d'un
+  projet, adresse d'une destination). Les commandes de fin étaient déjà montrées à part.
+  - Tests : `the_import_preview_shows_values` (CLI), `importDetails` (`model.test.js`),
+    aperçu de la vraie page (`live.test.js`).
+- **P3, l'import pouvait autoriser l'envoi en clair d'un mot de passe.** `allowPlain`
+  venu du fichier remplaçait celui d'un identifiant existant, et un identifiant nouveau
+  arrivait à saisir case cochée. Un import ne l'active plus jamais : l'identifiant existant
+  garde sa valeur (`PLAIN_NOT_IMPORTED`), le nouveau est à saisir case décochée.
+  - Test : le même que P1.
+- **P4, la commande de fin se lançait sur un fichier suspect.** Elle ne se lance plus
+  (`postproc::run`, après l'analyse) : la tâche finit « Suspect », la commande notée non
+  lancée dans le journal du moteur.
+  - Test : `a_suspect_file_completes_marked_without_the_command`.
+- **P5, mémoire d'un en-tête 7z lu à distance.** Son dictionnaire LZMA n'était borné que
+  par sa taille décompressée (64 Mio au plus), soit environ 130 Mio par lecture avec la
+  sortie, deux lectures à la fois, pour une demande permise à un jeton de portée `add`.
+  Lu avant le téléchargement, un en-tête de plus de 16 Mio décompressé n'est plus
+  décompressé (`MAX_REMOTE_7Z_UNPACKED`, `ARCHIVE_AFTER_DOWNLOAD`).
+  - Test : `a_huge_7z_header_waits_for_the_download`.
 
 ## 5. Vérifications
 

@@ -398,6 +398,12 @@ async fn settings_go_from_one_engine_to_another_without_their_secrets() {
     let settings = d.result("settings.get", json!({})).await["values"].clone();
     assert_eq!(settings["torrent.ratioLimit"], 2.5);
     assert_eq!(settings["logs.level"], "debug");
+    // Ce moteur garde toute la bibliothèque : 90 jours l'abrégerait (audit P1).
+    assert!(settings["history.keepDays"].is_null());
+    assert_eq!(
+        item(&done, "setting", "history.keepDays")["reason"],
+        "KEEP_DAYS_SHORTER"
+    );
     assert!(settings["torrent.interface"].is_null());
     assert_ne!(settings["remote.listen"], "127.0.0.1:7399");
 
@@ -419,6 +425,7 @@ async fn settings_go_from_one_engine_to_another_without_their_secrets() {
         ("proxy.hasPassword", json!(false)),
         ("scan.hasVirustotalKey", json!(false)),
         ("scan.enabled", json!(false)),
+        ("history.keepDays", Value::Null),
     ] {
         expected["settings"][key] = value;
     }
@@ -635,6 +642,99 @@ async fn an_import_merges_and_explains_what_it_leaves() {
     let keys = d.result("hostkey.list", json!({})).await["items"].clone();
     assert_eq!(keys.as_array().unwrap().len(), 1);
     assert_eq!(keys[0]["fingerprint"], "SHA256:local");
+    crate::testing::stop(&b).await;
+}
+
+/// Durée de conservation de la bibliothèque du moteur (`null` : tout garder).
+async fn keep_days(d: &mut TestClient) -> Value {
+    d.result("settings.get", json!({})).await["values"]["history.keepDays"].clone()
+}
+
+/// Audit de la phase 9, P1 et P3 : un import n'abrège jamais la conservation de la
+/// bibliothèque (la purge effacerait des entrées sans retour), et n'autorise jamais l'envoi
+/// en clair d'un mot de passe.
+#[tokio::test]
+async fn an_import_never_shortens_the_library_nor_allows_plain_passwords() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = engine(dir.path());
+    let mut d = client(&b).await;
+    let import = |settings: Value, logins: Value| {
+        json!({"document": {"format": "aurodownloader-settings", "version": 1,
+                            "settings": settings, "logins": logins},
+               "apply": true})
+    };
+    // Cette machine garde tout : aucune durée n'est importée.
+    let done = d
+        .result(
+            "settings.import",
+            import(json!({"history.keepDays": 30}), json!([])),
+        )
+        .await;
+    assert_eq!(
+        item(&done, "setting", "history.keepDays")["reason"],
+        "KEEP_DAYS_SHORTER",
+        "{done}"
+    );
+    assert_eq!(keep_days(&mut d).await, Value::Null);
+    // 90 jours ici : 30 est écarté, 365 et « tout garder » sont importés.
+    d.result("settings.set", json!({"values": {"history.keepDays": 90}}))
+        .await;
+    let done = d
+        .result(
+            "settings.import",
+            import(json!({"history.keepDays": 30}), json!([])),
+        )
+        .await;
+    assert_eq!(
+        item(&done, "setting", "history.keepDays")["reason"],
+        "KEEP_DAYS_SHORTER"
+    );
+    assert_eq!(keep_days(&mut d).await, 90);
+    for longer in [json!(365), Value::Null] {
+        let done = d
+            .result(
+                "settings.import",
+                import(json!({"history.keepDays": longer}), json!([])),
+            )
+            .await;
+        assert_eq!(
+            item(&done, "setting", "history.keepDays")["action"],
+            "replace"
+        );
+        assert_eq!(keep_days(&mut d).await, longer);
+    }
+
+    // Identifiant existant, sans envoi en clair : le fichier ne l'active pas.
+    d.result(
+        "login.set",
+        json!({"site": "ftp://ftp.exemple.org", "username": "moi", "password": "mdp-essai"}),
+    )
+    .await;
+    let done = d
+        .result(
+            "settings.import",
+            import(
+                json!({}),
+                json!([
+                    {"site": "ftp://ftp.exemple.org", "username": "moi", "allowPlain": true},
+                    {"site": "ftp://neuf.exemple.org", "username": "moi", "allowPlain": true},
+                ]),
+            ),
+        )
+        .await;
+    let old = item(&done, "login", "ftp://ftp.exemple.org");
+    assert_eq!(old["action"], "same", "{old}");
+    assert_eq!(old["warnings"], json!(["PLAIN_NOT_IMPORTED"]));
+    let logins = d.result("login.list", json!({})).await["items"].clone();
+    assert_eq!(logins.as_array().unwrap().len(), 1);
+    assert_eq!(logins[0]["allowPlain"], false);
+    // Identifiant nouveau : à saisir, case décochée.
+    let new = item(&done, "login", "ftp://neuf.exemple.org");
+    assert_eq!(new["reason"], "PASSWORD_NEEDED");
+    assert_eq!(new["warnings"], json!(["PLAIN_NOT_IMPORTED"]));
+    let to_enter = done["toEnter"].as_array().unwrap();
+    assert_eq!(to_enter.len(), 1, "{to_enter:?}");
+    assert_eq!(to_enter[0]["allowPlain"], false);
     crate::testing::stop(&b).await;
 }
 

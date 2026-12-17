@@ -57,7 +57,15 @@ L'import ajoute et remplace, sans rien supprimer de cette machine. Par prudence 
   arrivent désactivés ; le programme et ses arguments sont montrés dans l'aperçu ;
 - un projet programmé arrive en pause (« Reprendre », dans la boîte « Projets ») ;
 - une clé SSH n'est ajoutée que si le serveur n'en a pas déjà une ; une autre clé déjà
-  acceptée n'est jamais remplacée.
+  acceptée n'est jamais remplacée ;
+- une durée de conservation de la bibliothèque plus courte que celle de cette machine n'est
+  pas importée (les entrées plus anciennes seraient effacées) : à régler à la main ;
+- l'envoi en clair du mot de passe d'un site n'est jamais activé par un import.
+
+L'aperçu montre les valeurs : pour un remplacement, l'ancienne et la nouvelle valeur de chaque
+champ ; pour un ajout, ce qui agira sur cette machine (adresse du proxy, types et dossier d'une
+règle, page et dossier d'un projet, adresse d'une notification). Les relire avant
+**Importer**, surtout pour un fichier venu d'ailleurs.
 
 Après l'import, la boîte montre **Ce qui a changé**. Les secrets qui existaient sur l'autre
 machine (mot de passe du proxy, clé VirusTotal, jeton d'une notification, mot de passe d'un
@@ -159,7 +167,8 @@ termine ou échoue, même application fermée : c'est le moteur qui envoie les m
 
 Un antivirus de cet ordinateur peut analyser chaque fichier téléchargé. Un fichier jugé
 suspect est marqué « Suspect » dans la liste et la bibliothèque, et AuroDownloader ne l'ouvre
-jamais (« Ouvrir le dossier » reste possible) ; un torrent suspect n'est pas partagé.
+jamais (« Ouvrir le dossier » reste possible) ; un torrent suspect n'est pas partagé, et la
+commande de fin d'une [règle](#règles) n'est pas lancée sur un fichier suspect.
 
 - **Antivirus** : Aucun, Microsoft Defender (Windows), ClamAV (`clamdscan` si son service
   tourne, sinon `clamscan`), ou « Autre programme » : **Programme (chemin complet)** et

@@ -202,6 +202,11 @@ téléchargement.
   « Mettre en pause » de « Projets » ; aides de `model.js` (`importGroups`, `pendingSecrets`…) ;
   bureau : `save_settings`, `pick_settings`, `read_settings` (`opened::read_settings`,
   `write_settings`).
+  Correctifs de l'audit de la phase 9 (`docs/AUDIT-PHASE9.md`, 2026-12-17) : durée de
+  conservation plus courte jamais importée (`KEEP_DAYS_SHORTER`), `allowPlain` jamais activé
+  (`PLAIN_NOT_IMPORTED`), valeurs dans l'aperçu (`importDetails` de `model.js`,
+  `import_details` de la CLI), commande de fin non lancée sur un fichier suspect
+  (`postproc::run`), en-tête 7z lu à distance borné à 16 Mio (`archive::MAX_REMOTE_7Z_UNPACKED`).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,

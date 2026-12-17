@@ -53,7 +53,15 @@ Importing adds and replaces, and never deletes anything from this machine. As a 
   and its arguments are shown in the preview;
 - a scheduled project arrives paused ("Resume", in the "Projects" dialog);
 - an SSH key is added only if the server has none yet; another key already accepted is never
-  replaced.
+  replaced;
+- a library retention shorter than this machine's is not imported (older entries would be
+  erased): set it by hand;
+- an import never turns on plain-text sending of a site password.
+
+The preview shows the values: for a replacement, the old and new value of each field; for an
+addition, what will act on this machine (proxy address, types and folder of a rule, page and
+folder of a project, address of a notification). Read them before **Import**, above all for
+a file that comes from elsewhere.
 
 After the import, the dialog shows **What changed**. The secrets that existed on the other
 machine (proxy password, VirusTotal key, notification token, site password) are never in the
@@ -148,7 +156,8 @@ even with the application closed: the engine sends the messages.
 
 An antivirus on this computer can scan each downloaded file. A file it finds suspect is
 marked "Suspect" in the list and the library, and AuroDownloader never opens it ("Open the
-folder" still works); a suspect torrent is not seeded.
+folder" still works); a suspect torrent is not seeded, and a [rule](#rules)'s finishing
+command is not run on a suspect file.
 
 - **Antivirus**: None, Microsoft Defender (Windows), ClamAV (`clamdscan` if its service is
   running, otherwise `clamscan`), or "Other program": **Program (full path)** and

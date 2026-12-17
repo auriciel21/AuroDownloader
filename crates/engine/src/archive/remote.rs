@@ -4,8 +4,8 @@
 //! TAR et fichiers compressés n'ont pas de liste en un seul endroit.
 
 use super::{
-    ArchiveError, Builder, Format, HEAD, Kind, Listing, MAX_REMOTE_BYTES, MAX_REMOTE_REQUESTS,
-    list_seekable, sevenz, sniff, zip,
+    ArchiveError, Builder, Format, HEAD, Kind, Listing, MAX_REMOTE_7Z_UNPACKED, MAX_REMOTE_BYTES,
+    MAX_REMOTE_REQUESTS, list_seekable, sevenz, sniff, zip,
 };
 use crate::net::auth::Auth;
 use crate::net::{Client, NetError, RangeRequest, headers};
@@ -129,6 +129,7 @@ pub async fn list_remote(
             &probe.file_name,
             free_space,
             WHOLE,
+            MAX_REMOTE_7Z_UNPACKED,
         );
     }
     let head = f.fetch(0, HEAD as u64).await?;
@@ -149,6 +150,7 @@ pub async fn list_remote(
                         break;
                     }
                     sevenz::Top::Encoded(packed) => {
+                        packed.fits(MAX_REMOTE_7Z_UNPACKED)?;
                         let (at, size) = packed.location(total)?;
                         bytes = packed.decode(&f.fetch(at, size).await?)?;
                     }

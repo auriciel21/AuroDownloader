@@ -333,9 +333,11 @@ fn antivirus(windows: &str, unix: &str) -> crate::scan::Settings {
 }
 
 /// L'analyse passe avant la commande de fin, sur le fichier à son nom ; un fichier suspect
-/// finit la tâche (jamais un échec), marquée, et sa fiche de la bibliothèque aussi.
+/// finit la tâche (jamais un échec), marquée, et sa fiche de la bibliothèque aussi ; la
+/// commande n'est pas lancée sur lui (audit de la phase 9, P4), mais l'est sur un fichier
+/// sain.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_suspect_file_completes_marked_before_the_command() {
+async fn a_suspect_file_completes_marked_without_the_command() {
     let dir = tempfile::tempdir().unwrap();
     let server = site();
     let engine = engine(dir.path());
@@ -367,8 +369,8 @@ async fn a_suspect_file_completes_marked_before_the_command() {
     assert!(states.contains(&TaskState::PostProcessing));
     assert_eq!(
         read(&log).split_whitespace().collect::<Vec<_>>(),
-        ["antivirus", "commande"],
-        "l'antivirus d'abord, sur le fichier à son nom"
+        ["antivirus"],
+        "l'antivirus sur le fichier à son nom, et pas de commande sur un fichier suspect"
     );
     let task = engine.get(&id).await.unwrap();
     let scan = task.scan.expect("verdict");
@@ -422,7 +424,13 @@ async fn a_suspect_file_completes_marked_before_the_command() {
     );
     states_until(&mut events, &id, &[TaskState::Completed, TaskState::Failed]).await;
     let task = engine.get(&id).await.unwrap();
+    assert_eq!(task.state, TaskState::Completed);
     assert_eq!(task.scan.map(|s| s.state), Some("clean".to_owned()));
+    assert_eq!(
+        read(&log).split_whitespace().collect::<Vec<_>>(),
+        ["antivirus", "commande"],
+        "sain : la commande après l'analyse"
+    );
     // Le verdict le plus récent l'emporte : le fichier retéléchargé, sain, s'ouvre.
     assert!(!engine.path_is_suspect(folder, "s.bin").await.unwrap());
     crate::testing::stop(&engine).await;

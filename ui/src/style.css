@@ -1129,6 +1129,7 @@ fieldset.choice .sub { display: block; margin-left: 26px; }
 .import-list li { margin: 2px 0; overflow-wrap: anywhere; }
 .import-list li.failed, .import-list li .warn { color: var(--fail); }
 .import-list .program { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; }
+.import-list ul.details { margin: 0; padding-left: 16px; font-size: 0.95em; }
 #im-groups .count, .import-list .same { color: var(--muted); }
 .to-enter li { margin: 2px 0; }
 .to-enter li button { margin-left: 8px; }

@@ -877,6 +877,12 @@ async fn import_settings(
             report.items.push(item);
             continue;
         }
+        // Conservation plus courte qu'ici (audit de la phase 9, P1) : la purge suivante
+        // effacerait des entrées de la bibliothèque sans retour ; à régler à la main.
+        if key == settings::HISTORY_KEEP_DAYS && shortens_library(current, value) {
+            report.items.push(item.skip("KEEP_DAYS_SHORTER", None));
+            continue;
+        }
         item.action = Action::Replace;
         item.changes = vec![json!({"field": key, "from": current, "to": value})];
         if apply {
@@ -890,6 +896,16 @@ async fn import_settings(
         report.items.push(item);
     }
     Ok(())
+}
+
+/// La durée de conservation `imported` est-elle plus courte que `local` (`null` : tout
+/// garder) ?
+fn shortens_library(local: &Value, imported: &Value) -> bool {
+    match (local.as_u64(), imported.as_u64()) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(mine), Some(theirs)) => theirs < mine,
+    }
 }
 
 /// Proxy (un élément) ; son mot de passe, s'il en avait un, à saisir.
@@ -1404,7 +1420,15 @@ async fn import_logins(
             continue;
         };
         let mut item = Item::new(Group::Accounts, "login", &site);
-        let allow_plain = imported["allowPlain"].as_bool().unwrap_or(false);
+        let existing = local.iter().find(|l| l["site"] == json!(site));
+        // Un import n'autorise jamais l'envoi en clair d'un mot de passe (audit de la
+        // phase 9, P3 ; SPEC §7.22) : la valeur de cette machine reste, `false` sinon.
+        let local_plain = existing.is_some_and(|l| l["allowPlain"] == json!(true));
+        let wanted_plain = imported["allowPlain"].as_bool().unwrap_or(false);
+        let allow_plain = wanted_plain && local_plain;
+        if wanted_plain && !local_plain {
+            item.warn(Some("PLAIN_NOT_IMPORTED"));
+        }
         let key_path = imported["keyPath"].as_str().map(str::to_owned);
         let value = json!({
             "site": site,
@@ -1423,7 +1447,7 @@ async fn import_logins(
             "allowPlain": allow_plain,
             "keyPath": key_path,
         });
-        let Some(existing) = local.iter().find(|l| l["site"] == json!(site)) else {
+        let Some(existing) = existing else {
             report.to_enter.push(to_enter);
             report.items.push(item.skip("PASSWORD_NEEDED", None));
             continue;

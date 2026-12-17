@@ -156,9 +156,13 @@ garde-fou pensé pour un réglage, mais pas pour un autre de même effet.
 ### P5. Mémoire d'une lecture 7z à distance
 
 - **Où** : `archive::sevenz`, `LZMA_MEMORY_KB` (256 Mio).
-- **Ce qui se passe** : un en-tête 7z compressé peut annoncer un dictionnaire LZMA de
-  256 Mio. Avec 2 lectures à la fois, cela fait jusqu'à 512 Mio de mémoire pour une demande
-  de portée `add`, permise à un jeton. Le moteur reste borné et ne plante pas.
+- **Ce qui se passe** : un en-tête 7z compressé peut annoncer un grand dictionnaire LZMA.
+  La limite du décompresseur est de 256 Mio, mais le dictionnaire est aussi borné par la
+  taille décompressée de l'en-tête (64 Mio au plus) : une lecture prend donc environ
+  130 Mio (dictionnaire et sortie), et 2 lectures à la fois environ 260 Mio, pour une
+  demande de portée `add`, permise à un jeton. Le moteur reste borné et ne plante pas.
+  (Correction du 2026-12-17, à l'écriture du correctif : la première version de ce rapport
+  donnait 256 Mio par lecture, sans compter la borne de la taille décompressée.)
 - **Correctif possible** : réduire la limite pour un en-tête lu à distance (un en-tête 7z
   réel tient dans quelques Mio), ou la laisser telle quelle.
 
@@ -174,9 +178,25 @@ correctifs proposés :
   « Saisir… » s'ouvre case décochée.
 - **P4** : la commande de fin n'est pas lancée sur un fichier suspect ; la tâche finit
   « Suspect ».
-- **P5** : limité maintenant : 16 Mio de dictionnaire LZMA pour un en-tête 7z lu à
-  distance ; au-delà, « visible après le téléchargement ».
+- **P5** : limité maintenant : 16 Mio pour un en-tête 7z lu à distance (taille
+  décompressée, qui borne aussi le dictionnaire LZMA) ; au-delà, « visible après le
+  téléchargement ».
 
-Choix écrits dans la SPEC (7.26 pour P4, 7.27 pour P1 à P3). Les correctifs se font en un
-lot, chacun avec un test qui reproduit d'abord le défaut, puis passent les bancs de la
-porte. Suivi : à compléter avec les commits.
+Choix écrits dans la SPEC (7.25 pour P5, 7.26 pour P4, 7.27 pour P1 à P3). Les correctifs
+se font en un lot, chacun avec un test qui reproduit d'abord le défaut, puis passent les
+bancs de la porte.
+
+Suivi (lot des correctifs, 2026-12-17) : chaque test ci-dessous a d'abord échoué sur le
+code d'avant, puis passé avec le correctif.
+
+| Constat | Correctif | Test |
+| --- | --- | --- |
+| P1 | `rpc::settings_file::import_settings` et `shortens_library` : `skip` `KEEP_DAYS_SHORTER` | `an_import_never_shortens_the_library_nor_allows_plain_passwords` ; l'aller-retour entre deux moteurs l'attend aussi |
+| P2 | `importDetails`, `detailValue`, `IMPORT_FIELD_LABELS` de `ui/src/model.js`, liste sous chaque ligne d'`importRow` ; `import_details` de `crates/cli/src/remote.rs` | `importDetails` de `model.test.js`, aperçu de `live.test.js`, `the_import_preview_shows_values` |
+| P3 | `import_logins` : `allowPlain` jamais activé, avertissement `PLAIN_NOT_IMPORTED`, `toEnter` case décochée | le même que P1 |
+| P4 | `postproc::run` : commande non lancée après un verdict suspect | `a_suspect_file_completes_marked_without_the_command` |
+| P5 | `archive::MAX_REMOTE_7Z_UNPACKED` (16 Mio), `sevenz::Packed::fits`, avant toute requête de l'en-tête et dans la lecture d'un fichier entier | `a_huge_7z_header_waits_for_the_download` |
+
+Documents : guide (« Par prudence » de l'import, aperçu, antivirus) en français et en
+anglais, schéma de `settings.import` (raison et avertissement nouveaux), `docs/SECURITE.md`
+(complément du 2026-12-17). Commit : à venir.

@@ -1227,7 +1227,8 @@ test("antivirus : champs, paramètres de scan.set et scan.test, suspect, erreurs
 
 // Export et import des réglages (phase 9, SPEC 7.27, étape 7, lot 2).
 test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets encore à saisir", async () => {
-  const { settingsFileName, readSettingsDocument, settingsGroupsOf, importGroups, toEnterGroup, plainValue, pendingSecrets } =
+  const { settingsFileName, readSettingsDocument, settingsGroupsOf, importGroups, toEnterGroup, plainValue, pendingSecrets,
+    importDetails, detailValue } =
     await import("../src/model.js");
   assert.equal(settingsFileName(new Date(2026, 0, 5, 23, 59)), "aurodownloader-reglages-2026-01-05.json");
   assert.deepEqual(readSettingsDocument("pas du json"), { error: "Ce fichier n'est pas du JSON lisible." });
@@ -1265,6 +1266,40 @@ test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets enco
   assert.equal(plainValue("/x", "aucun"), "/x");
   assert.equal(plainValue(3, "aucun"), "3");
   assert.equal(plainValue(["a"], "aucun"), '["a"]');
+
+  // Audit de la phase 9, P2 : les valeurs, pas seulement les noms des champs.
+  const row = (kind, action, extra) => ({ kind, name: kind, action, changes: [], value: null, ...extra });
+  assert.deepEqual(importDetails(row("proxy", "replace", {
+    changes: [{ field: "url", from: "socks5://ici:1080", to: "http://ailleurs:3128" }, { field: "mode", from: "none", to: "manual" }],
+  })), [
+    { field: "url", from: "socks5://ici:1080", to: "http://ailleurs:3128" },
+    { field: "mode", from: "none", to: "manual" },
+  ]);
+  // Un objet remplacé se déplie ; la commande se montre à part.
+  assert.deepEqual(importDetails(row("rule", "replace", {
+    changes: [{
+      field: "actions",
+      from: { folder: "Images", rename: null, command: null },
+      to: { folder: "C:\\Démarrage", rename: null, command: { program: "x", args: [] } },
+    }],
+  })), [{ field: "actions.folder", from: "Images", to: "C:\\Démarrage" }]);
+  // Un ajout montre ce qui agit sur la machine ; vide et nul omis.
+  assert.deepEqual(importDetails(row("rule", "add", {
+    value: { name: "R", match: { categories: [], extensions: ["exe"], domains: [], nameRegex: null, urlRegex: null },
+      actions: { folder: "/démarrage", rename: null, command: null } },
+  })), [{ field: "match.extensions", to: ["exe"] }, { field: "actions.folder", to: "/démarrage" }]);
+  assert.deepEqual(importDetails(row("notify", "add", { value: { kind: "webhook", url: "https://h/n" } })),
+    [{ field: "kind", to: "webhook" }, { field: "url", to: "https://h/n" }]);
+  assert.deepEqual(importDetails(row("project", "add", { value: { pageUrl: "https://h/", destDir: "/d", depth: 2 } })),
+    [{ field: "pageUrl", to: "https://h/" }, { field: "destDir", to: "/d" }]);
+  // Rien pour un réglage simple (sa ligne dit tout), un écarté, un refusé, un identique.
+  assert.deepEqual(importDetails(row("setting", "replace", { changes: [{ field: "x", from: 1, to: 2 }] })), []);
+  for (const action of ["skip", "failed", "same"]) {
+    assert.deepEqual(importDetails(row("rule", action, { value: { actions: { folder: "/d" } } })), []);
+  }
+  assert.equal(detailValue(["exe", "msi"], "aucun"), "exe, msi");
+  assert.equal(detailValue([], "aucun"), "aucun");
+  assert.equal(detailValue(null, "aucun"), "aucun");
 
   const toEnter = [
     { kind: "proxyPassword" },

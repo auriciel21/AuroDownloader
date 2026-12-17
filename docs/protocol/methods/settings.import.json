@@ -63,7 +63,7 @@
           ]
         },
         "reason": {
-          "description": "skip : INVALID, NOT_IMPORTED, UNKNOWN_SETTING, DIR_MISSING, PATH_OTHER_SYSTEM, PASSWORD_NEEDED, TOKEN_NEEDED, KEY_DIFFERENT, NOTE_KEPT ; failed : le code d'erreur du moteur.",
+          "description": "skip : INVALID, NOT_IMPORTED, UNKNOWN_SETTING, DIR_MISSING, PATH_OTHER_SYSTEM, PASSWORD_NEEDED, TOKEN_NEEDED, KEY_DIFFERENT, NOTE_KEPT, KEEP_DAYS_SHORTER (durée de conservation de la bibliothèque plus courte que celle de la machine) ; failed : le code d'erreur du moteur.",
           "type": [
             "string",
             "null"
@@ -96,7 +96,7 @@
           }
         },
         "warnings": {
-          "description": "PATH_MISSING, PATH_OTHER_SYSTEM, COMMAND_DISABLED, ANTIVIRUS_DISABLED, END_ACTION_DISABLED, NOTIFY_DISABLED, PAUSED, TOKEN_NEEDED, QUEUE_MISSING, SCHEDULE_MISSING, NOTE_KEPT.",
+          "description": "PATH_MISSING, PATH_OTHER_SYSTEM, COMMAND_DISABLED, ANTIVIRUS_DISABLED, END_ACTION_DISABLED, NOTIFY_DISABLED, PAUSED, TOKEN_NEEDED, QUEUE_MISSING, SCHEDULE_MISSING, NOTE_KEPT, PLAIN_NOT_IMPORTED (envoi en clair d'un identifiant jamais activé par un import).",
           "type": "array",
           "items": {
             "type": "string"

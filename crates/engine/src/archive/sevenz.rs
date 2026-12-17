@@ -122,6 +122,17 @@ impl Packed {
         Ok((at, self.pack_size))
     }
 
+    /// L'en-tête décompressé tient-il en `max` octets ? Sinon (lecture à distance), le
+    /// contenu se lit après le téléchargement.
+    pub(super) fn fits(&self, max: u64) -> Result<(), ArchiveError> {
+        if self.unpack_size > max && self.unpack_size <= MAX_7Z_UNPACKED {
+            return Err(ArchiveError::AfterDownload(
+                "en-tête 7z trop grand pour une lecture à distance".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Décompresse l'en-tête.
     pub(super) fn decode(&self, packed: &[u8]) -> Result<Vec<u8>, ArchiveError> {
         if self.unpack_size > MAX_7Z_UNPACKED {

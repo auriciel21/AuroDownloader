@@ -3427,6 +3427,11 @@ fn import_note(code: &str) -> String {
         "TOKEN_NEEDED" => "jeton à saisir".into(),
         "KEY_DIFFERENT" => "une autre clé est déjà acceptée pour ce serveur".into(),
         "NOTE_KEPT" => "note de cette machine gardée".into(),
+        "KEEP_DAYS_SHORTER" => {
+            "conservation plus courte qu'ici : à régler à la main (la bibliothèque serait abrégée)"
+                .into()
+        }
+        "PLAIN_NOT_IMPORTED" => "envoi en clair non importé".into(),
         "COMMAND_DISABLED" => "commande de fin désactivée, à revoir".into(),
         "ANTIVIRUS_DISABLED" => "analyse de chaque fichier désactivée, à revoir".into(),
         "END_ACTION_DISABLED" => "désactivée (veille ou extinction), à revoir".into(),
@@ -3511,7 +3516,129 @@ fn import_line(item: &Value) -> Option<String> {
             .collect();
         line.push_str(&format!("\n      programme : {program} {}", args.join(" ")));
     }
+    // Les valeurs, et pas seulement les noms des champs (audit de la phase 9, P2).
+    for detail in import_details(item) {
+        line.push_str(&format!("\n      {detail}"));
+    }
     Some(line)
+}
+
+/// Libellé d'un champ de l'aperçu, comme `IMPORT_FIELD_LABELS` de `ui/src/model.js`.
+fn import_field_label(field: &str) -> &str {
+    match field {
+        "url" => "adresse",
+        "mode" => "mode",
+        "exceptions" => "exceptions",
+        "username" => "utilisateur",
+        "kind" => "service",
+        "enabled" => "active",
+        "pageUrl" => "page",
+        "destDir" => "dossier",
+        "match.categories" => "types",
+        "match.extensions" => "extensions",
+        "match.domains" => "sites",
+        "actions.folder" => "dossier",
+        "actions.rename" => "nom",
+        "allowPlain" => "envoi en clair",
+        "keyPath" => "clé",
+        other => other,
+    }
+}
+
+/// Changements feuille par feuille : un objet remplacé (`actions`, `match`) se déplie.
+fn leaf_changes(field: &str, from: &Value, to: &Value, out: &mut Vec<(String, Value, Value)>) {
+    if from.is_object() || to.is_object() {
+        let empty = serde_json::Map::new();
+        let a = from.as_object().unwrap_or(&empty);
+        let b = to.as_object().unwrap_or(&empty);
+        let mut keys: Vec<&String> = a.keys().collect();
+        keys.extend(b.keys().filter(|k| !a.contains_key(*k)));
+        for key in keys {
+            leaf_changes(
+                &format!("{field}.{key}"),
+                a.get(key).unwrap_or(&Value::Null),
+                b.get(key).unwrap_or(&Value::Null),
+                out,
+            );
+        }
+    } else if from != to {
+        out.push((field.to_owned(), from.clone(), to.clone()));
+    }
+}
+
+/// Une valeur d'un détail en clair : une liste jointe par des virgules, « aucun » si vide.
+fn detail_value(value: &Value) -> String {
+    match value {
+        Value::Array(list) if list.is_empty() => "aucun".to_owned(),
+        Value::Array(list) => list.iter().map(plain).collect::<Vec<_>>().join(", "),
+        other => plain(other),
+    }
+}
+
+/// Valeurs d'un élément de l'aperçu, comme `importDetails` de `ui/src/model.js` : chaque
+/// champ remplacé (déplié), ancienne → nouvelle valeur ; pour un ajout, ce qui agit sur la
+/// machine. Rien pour un réglage simple, un élément écarté ou refusé ; la commande à part.
+fn import_details(item: &Value) -> Vec<String> {
+    let kind = item["kind"].as_str().unwrap_or("");
+    let mut lines = Vec::new();
+    match item["action"].as_str() {
+        Some("replace") if kind != "setting" => {
+            let mut leaves = Vec::new();
+            for c in item["changes"].as_array().into_iter().flatten() {
+                leaf_changes(
+                    c["field"].as_str().unwrap_or(""),
+                    &c["from"],
+                    &c["to"],
+                    &mut leaves,
+                );
+            }
+            for (field, from, to) in leaves {
+                if field.starts_with("actions.command") {
+                    continue;
+                }
+                lines.push(format!(
+                    "{} : {} → {}",
+                    import_field_label(&field),
+                    detail_value(&from),
+                    detail_value(&to)
+                ));
+            }
+        }
+        Some("add") => {
+            let fields: &[&str] = match kind {
+                "proxy" => &["mode", "url", "exceptions", "username"],
+                "rule" => &[
+                    "match.categories",
+                    "match.extensions",
+                    "match.domains",
+                    "match.nameRegex",
+                    "match.urlRegex",
+                    "actions.folder",
+                    "actions.rename",
+                ],
+                "project" => &["pageUrl", "destDir"],
+                "notify" => &["kind", "url"],
+                _ => &[],
+            };
+            for field in fields {
+                let value = field
+                    .split('.')
+                    .fold(&item["value"], |v, key| v.get(key).unwrap_or(&Value::Null));
+                let empty = value.is_null()
+                    || value.as_str() == Some("")
+                    || value.as_array().is_some_and(Vec::is_empty);
+                if !empty {
+                    lines.push(format!(
+                        "{} : {}",
+                        import_field_label(field),
+                        detail_value(value)
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+    lines
 }
 
 /// Un secret à saisir, et la commande qui le fait.
@@ -4241,6 +4368,43 @@ Inchangées : 5"
         assert_eq!(
             notify_events_text(&json!(["failed", "suspect"])),
             "échecs, suspects"
+        );
+    }
+
+    /// Aperçu de l'import (audit de la phase 9, P2) : les valeurs, pas seulement les noms
+    /// des champs.
+    #[test]
+    fn the_import_preview_shows_values() {
+        let proxy = json!({"kind": "proxy", "name": "proxy", "action": "replace",
+            "changes": [{"field": "url", "from": "socks5://ici:1080", "to": "http://ailleurs:3128"}],
+            "warnings": [], "value": null});
+        assert_eq!(
+            import_line(&proxy).unwrap(),
+            "  ~ proxy (url)\n      adresse : socks5://ici:1080 → http://ailleurs:3128"
+        );
+        let rule = json!({"kind": "rule", "name": "Programmes", "action": "add", "warnings": [],
+            "value": {"match": {"extensions": ["exe", "msi"], "categories": []},
+                      "actions": {"folder": "/démarrage", "rename": null, "command": null}}});
+        assert_eq!(
+            import_line(&rule).unwrap(),
+            "  + règle « Programmes »\n      extensions : exe, msi\n      dossier : /démarrage"
+        );
+        let replaced = json!({"kind": "rule", "name": "Images", "action": "replace", "warnings": [],
+            "changes": [{"field": "actions",
+                         "from": {"folder": "Images", "command": null},
+                         "to": {"folder": "Ailleurs", "command": {"program": "x", "args": []}}}],
+            "value": {"actions": {"command": {"program": "x", "args": []}}}});
+        let line = import_line(&replaced).unwrap();
+        assert!(
+            line.contains("\n      dossier : Images → Ailleurs"),
+            "{line}"
+        );
+        assert!(!line.contains("actions.command"), "{line}");
+        let setting = json!({"kind": "setting", "name": "logs.level", "action": "replace",
+            "changes": [{"field": "logs.level", "from": "info", "to": "warn"}], "warnings": []});
+        assert_eq!(
+            import_line(&setting).unwrap(),
+            "  ~ réglage logs.level : info → warn"
         );
     }
 }

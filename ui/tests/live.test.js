@@ -2479,7 +2479,7 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
   });
   const ITEMS = [
     item("engine", "setting", "downloads.dir", "replace", { changes: [{ field: "downloads.dir", from: "/home/essai/Téléchargements", to: "/home/essai/Autre" }] }),
-    item("rules", "rule", "Analyse", "add", { warnings: ["COMMAND_DISABLED"], value: { name: "Analyse", enabled: false, actions: { command: { program: "/usr/bin/av", args: ["{chemin}"] } } } }),
+    item("rules", "rule", "Analyse", "add", { warnings: ["COMMAND_DISABLED"], value: { name: "Analyse", enabled: false, match: { extensions: ["exe"] }, actions: { folder: "/home/essai/Démarrage", command: { program: "/usr/bin/av", args: ["{chemin}"] } } } }),
     item("rules", "project", "Veille", "add", { warnings: ["PAUSED"] }),
     item("accounts", "notify", "Téléphone", "replace", { changes: [{ field: "url", from: "https://ntfy.sh/a", to: "https://ntfy.sh/b" }], warnings: ["NOTIFY_DISABLED", "TOKEN_NEEDED"] }),
     item("accounts", "hostKey", "sftp.exemple.org:22", "skip", { reason: "KEY_DIFFERENT" }),
@@ -2558,6 +2558,10 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     assert.match(list(), /Remplacement — Réglage downloads\.dir : \/home\/essai\/Téléchargements → \/home\/essai\/Autre/);
     assert.match(list(), /Ajout — Règle « Analyse » ; commande de fin désactivée, à revoir/);
     assert.match(list(), /programme : \/usr\/bin\/av \{chemin\}/);
+    // Les valeurs, pas seulement les noms des champs (audit de la phase 9, P2).
+    assert.match(list(), /extensions : exe/);
+    assert.match(list(), /dossier : \/home\/essai\/Démarrage/);
+    assert.match(list(), /adresse : https:\/\/ntfy\.sh\/a → https:\/\/ntfy\.sh\/b/);
     assert.match(list(), /Ajout — Projet « Veille » ; en pause/);
     assert.match(list(), /Notification « Téléphone » \(url\) ; désactivée, à revoir avant de l'activer ; jeton à saisir/);
     assert.match(list(), /Écarté — Clé SSH « sftp\.exemple\.org:22 » ; une autre clé est déjà acceptée/);

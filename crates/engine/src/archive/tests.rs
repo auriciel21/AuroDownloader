@@ -202,6 +202,11 @@ fn header7(files: &[(&str, &[u8])]) -> (Vec<u8>, Vec<u8>) {
 
 /// Archive 7z : données, puis en-tête (compressé par LZMA si `compress`).
 fn make_7z(files: &[(&str, &[u8])], compress: bool) -> Vec<u8> {
+    make_7z_claiming(files, compress, None)
+}
+
+/// Comme [`make_7z`], l'en-tête compressé annonçant `claimed` octets une fois décompressé.
+fn make_7z_claiming(files: &[(&str, &[u8])], compress: bool, claimed: Option<u64>) -> Vec<u8> {
     let (header, packed) = header7(files);
     let (body, next) = if compress {
         let options = lzma_rust2::LzmaOptions::with_preset(6);
@@ -226,7 +231,7 @@ fn make_7z(files: &[(&str, &[u8])], compress: bool) -> Vec<u8> {
         e.extend(num7(5));
         e.extend(&coder_props);
         e.push(0x0C);
-        e.extend(num7(header.len() as u64));
+        e.extend(num7(claimed.unwrap_or(header.len() as u64)));
         e.push(0x0A);
         e.push(1);
         e.extend_from_slice(&crc32(&header).to_le_bytes());
@@ -416,6 +421,7 @@ fn list_bytes(bytes: &[u8], name: &str) -> Result<Listing, ArchiveError> {
         name,
         None,
         1 << 20,
+        MAX_7Z_UNPACKED,
     )
 }
 
@@ -492,6 +498,7 @@ fn zip64_sizes_and_many_entries_are_read_and_cut() {
         "z",
         None,
         64 << 20,
+        MAX_7Z_UNPACKED,
     )
     .unwrap();
     assert_eq!(l.entry_count, Some(66_000));
@@ -552,6 +559,7 @@ fn decompression_bombs_are_flagged() {
         "z",
         Some(1 << 30),
         1 << 20,
+        MAX_7Z_UNPACKED,
     )
     .unwrap();
     assert_eq!(l.alerts.bomb, Some(Bomb::FreeSpace));
@@ -923,6 +931,36 @@ async fn a_7z_is_listed_before_download() {
     assert_eq!(paths(&l), ["grand.bin", "b.txt"]);
     assert_eq!(l.entries[0].size, Some(noise.len() as u64));
     assert!(served.lock().unwrap().len() <= MAX_REMOTE_REQUESTS);
+}
+
+/// Audit de la phase 9, P5 : un en-tête 7z qui annonce plus de 16 Mio une fois décompressé
+/// n'est pas décompressé à distance (sa taille borne le dictionnaire LZMA, donc la
+/// mémoire) : son contenu attend le téléchargement.
+#[tokio::test]
+async fn a_huge_7z_header_waits_for_the_download() {
+    let noise: Vec<u8> = (0..400_000u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8)
+        .collect();
+    let client = Client::new().unwrap();
+    for (len, files) in [
+        (MAX_REMOTE_7Z_UNPACKED + 1, vec![("grand.bin", &noise[..])]),
+        // Petit fichier, lu en une fois : même limite.
+        (MAX_REMOTE_7Z_UNPACKED + 1, vec![("petit.txt", &b"p"[..])]),
+    ] {
+        let archive = make_7z_claiming(&files, true, Some(len));
+        let (server, _) = serve_bytes(archive, true);
+        let e = list_remote(&client, &server.url("/a.7z"), &[], None, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ArchiveError::AfterDownload(_)), "{e:?}");
+    }
+    // Sous la limite : lu à distance.
+    let archive = make_7z(&[("grand.bin", &noise)], true);
+    let (server, _) = serve_bytes(archive, true);
+    let l = list_remote(&client, &server.url("/a.7z"), &[], None, None)
+        .await
+        .unwrap();
+    assert_eq!(paths(&l), ["grand.bin"]);
 }
 
 #[tokio::test]
