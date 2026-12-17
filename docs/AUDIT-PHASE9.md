@@ -1,0 +1,182 @@
+# Audit de la phase 9 avant la publication de la version 0.3.0 (2026-12-17)
+
+Premier point de la porte de la phase 9 (SPEC 9.3, décision de l'utilisateur du 2026-12-17).
+Il porte sur le code ajouté depuis la version 0.2.5 (étiquette `v0.2.5`) jusqu'au commit
+affd949 : 40 commits, environ 24 000 lignes ajoutées dans `crates`, `apps`, `ui` et
+`extension`, tests compris. Ce sont les sept étapes de la phase 9 : recherche à syntaxe et
+statistiques (SPEC 7.23), abonnements vidéo, notifications (7.24), contenu des archives
+(7.25), analyse antivirus (7.26), export et import des réglages (7.27).
+
+Décisions de l'utilisateur prises avant l'audit :
+
+- périmètre : la sécurité et les risques de perte d'abord, puis un survol du reste ;
+- un défaut grave (perte de données, faille, migration fausse) se corrige avant la 0.3.0,
+  un défaut mineur en 0.3.1 ou au fil, au choix de l'utilisateur à la lecture de ce
+  rapport ;
+- rapport : ce fichier ; les constats de sécurité sont reportés dans `docs/SECURITE.md`.
+
+Les revues de sécurité de chaque étape sont déjà écrites dans `docs/SECURITE.md`
+(compléments du 2026-12-15 au 2026-12-17). Cet audit les relit avec un regard neuf, et
+cherche surtout ce qu'elles n'ont pas vu.
+
+## Méthode
+
+- **Relecture du code** :
+  - migrations 31 à 35 et `store.rs` ;
+  - `store::headers::all_secret_refs`, pour les nouveaux secrets ;
+  - recherche à syntaxe : `store::history::search_sql` et `search` ;
+  - contenu des archives : `archive::remote` et le repérage du répertoire ZIP, ZIP64
+    compris ; `Engine::list_archive` et `list_remote_archive` ;
+  - analyse antivirus : `postproc` (`finish`, `run`, `scan`, `analyse`), `scan::scan` et
+    `store::scan` (`wanted`, `due`, `mark_pending`, `save_task`) ;
+  - au bureau : `open_file` (`scan.verdict`) ;
+  - abonnements vidéo : `Scheduler::take_feed_videos`, `feed::video_title`, et les appels
+    de yt-dlp ;
+  - import des réglages : `rpc::settings_file` (réglages, proxy, règles, identifiants,
+    clés SSH, garde-fous), la page (`importRow` de `ui/src/main.js`) et la CLI
+    (`crates/cli/src/remote.rs`).
+- **Vérification** : chaque constat a été vérifié dans le code. Aucun n'a encore été
+  reproduit par un essai : le test de chaque correctif le reproduira d'abord.
+
+## Synthèse
+
+| Gravité | Nombre |
+| --- | --- |
+| Grave (perte de données) | 1 (P1) |
+| Grave (faille des garde-fous de l'import ou de l'analyse) | 3 (P2, P3, P4) |
+| Mineure | 1 (P5) |
+
+Les quatre constats graves sont dans des parties récentes : l'import des réglages, écrit le
+2026-12-17, et l'analyse antivirus, écrite le 2026-12-16. Ils ont la même origine : un
+garde-fou pensé pour un réglage, mais pas pour un autre de même effet.
+
+## Points vérifiés, sans défaut
+
+- **Migrations 31 à 35.** Elles ne font qu'ajouter des colonnes ou une table : rien n'est
+  réécrit ni effacé. Les durées actives d'avant restent inconnues (`NULL`), jamais
+  inventées. La copie `.bak-v30` est faite avant elles (test
+  `migration_31_leaves_older_durations_unknown`).
+- **Nouveaux secrets.** Les jetons des destinations de notification et la clé VirusTotal
+  sont comptés par `all_secret_refs` : le ramassage du démarrage ne les efface pas.
+- **Recherche à syntaxe.** Toute valeur passe en paramètre SQL (`bind`), jamais dans le
+  texte de la requête ; les comparaisons viennent d'une énumération. Les termes sont
+  limités à 32 (`search::MAX_TERMS`).
+- **Contenu d'une archive à son adresse.**
+  - La lecture est bornée : 3 requêtes et 16 Mio au plus, avec `If-Range`.
+  - Le répertoire ZIP64 est situé par soustraction vérifiée (`checked_sub`), jamais au-delà
+    du fichier.
+  - Une connexion à jeton passe par le client restreint au réseau public, avec en plus
+    `check_public`, et n'envoie aucun identifiant de site (`crawl_login`).
+- **Analyse antivirus, déroulement.**
+  - L'état `pending` est écrit avant de lancer l'antivirus, et l'analyse se refait au
+    démarrage.
+  - Le chemin passé à l'antivirus est absolu : il ne peut pas être lu comme une option.
+  - L'ouverture d'un fichier au bureau échoue si le verdict est inconnu : un moteur qui ne
+    répond pas n'ouvre rien.
+  - Defender garde sa mise en quarantaine : c'est un choix écrit dans la SPEC 7.26, pas un
+    défaut.
+- **Abonnements vidéo.**
+  - Seul le lien http(s) d'un élément est pris, après la garde du réseau local.
+  - yt-dlp reçoit l'adresse après `--` : un lien ne peut pas devenir une option.
+  - Le titre de l'élément passe par `sanitize` avant de nommer le fichier.
+- **Import, garde-fous déjà en place.** Commande de fin et antivirus « programme »
+  désactivés, projets programmés en pause, destinations de notification désactivées, plages
+  à action de fin désactivées, réglages `remote.*` et coffre jamais importés, clé SSH jamais
+  remplacée. Le fuzzing des documents abîmés passe.
+
+## 1. Graves
+
+### P1. Une durée de conservation importée efface la bibliothèque de cette machine
+
+- **Où** : `rpc::settings_file::import_settings`, réglage `history.keepDays` ;
+  `Scheduler::purge_history`.
+- **Ce qui se passe** : le fichier importé porte `history.keepDays`, par exemple 30 jours.
+  Si ce réglage est vide sur cette machine (conserver tout) ou plus long, l'import le
+  remplace. Au passage suivant de la purge, toutes les entrées de plus de 30 jours sont
+  effacées de la bibliothèque, avec leurs tags, leurs notes et leurs empreintes. Rien ne
+  les rend.
+- **Ce que l'utilisateur voit** : une ligne « Remplacement — Réglage history.keepDays :
+  aucun → 30 », qui ne dit pas que des entrées seront effacées. Et décocher le groupe
+  « Réglages du moteur » écarterait aussi tous les autres réglages.
+- **Correctif proposé** : ne jamais importer une durée plus courte que celle de cette
+  machine (élément écarté, raison « à régler à la main ») ; une durée plus longue reste
+  importée.
+
+### P2. L'aperçu ne montre pas les valeurs : adresse du proxy, dossier d'une règle
+
+- **Où** : `importRow` de `ui/src/main.js` et la ligne de `crates/cli/src/remote.rs` qui
+  écrit l'aperçu ; les valeurs, elles, sont bien dans la réponse du moteur (`changes`, avec
+  `from` et `to`, et `value`).
+- **Ce qui se passe** : pour un « Remplacement » autre qu'un réglage simple, l'aperçu ne
+  donne que les noms des champs : « Remplacement — Proxy (mode, url) », « Remplacement —
+  Règle « X » (actions) ». Un « Ajout » de règle ou de projet ne montre que son nom.
+  Un fichier venu d'ailleurs peut donc, sans rien montrer d'autre que ces noms :
+  - envoyer toutes les connexions HTTP du moteur vers un proxy de son choix ;
+  - ranger les programmes téléchargés dans le dossier de démarrage de Windows
+    (`…\Start Menu\Programs\Startup`). Ce dossier existe, donc aucun avertissement de
+    chemin ne s'affiche, et tout `.exe` téléchargé ensuite s'y lancerait à la connexion
+    suivante.
+- **Écart avec `docs/SECURITE.md`** : le risque résiduel « un proxy importé… L'aperçu le
+  montre avant l'import » y est accepté, mais l'adresse du proxy n'est pas montrée.
+- **Correctif proposé** : montrer les valeurs dans l'aperçu, de la page et de la CLI.
+  - Pour un remplacement : chaque champ changé, ancienne → nouvelle valeur.
+  - Pour un ajout : ce qui agit sur la machine, c'est-à-dire l'adresse et le mode du
+    proxy, les critères et le dossier d'une règle, le dossier et la page d'un projet,
+    l'adresse d'une destination.
+
+### P3. L'import peut autoriser l'envoi en clair du mot de passe d'un site existant
+
+- **Où** : `rpc::settings_file::import_logins`.
+- **Ce qui se passe** : pour un identifiant déjà enregistré sur cette machine, l'import
+  remplace `allowPlain`. Une valeur `true` venue du fichier autorise alors l'envoi du mot
+  de passe local sans TLS, en FTP ou en HTTP. C'est justement ce que la SPEC 7.22 ne
+  permet que sur un choix explicite, site par site. L'aperçu dit seulement
+  « (allowPlain) ».
+- **Pour un identifiant nouveau** : il est écarté (mot de passe à saisir), mais la boîte
+  « Saisir… » s'ouvre avec la case « envoi en clair » déjà cochée.
+- **Correctif proposé** : un import n'active jamais `allowPlain`. Un identifiant existant
+  garde sa valeur (avertissement « envoi en clair non importé »), et la boîte « Saisir… »
+  s'ouvre case décochée.
+
+### P4. La commande de fin se lance sur un fichier jugé suspect
+
+- **Où** : `postproc::run` : l'analyse passe d'abord, puis la commande se lance quel que
+  soit le verdict.
+- **Ce qui se passe** : l'application refuse d'ouvrir un fichier suspect (SPEC 7.26), mais
+  la commande de fin d'une règle le reçoit quand même. Une commande comme
+  `7z x {chemin}` déballerait son contenu, et un script d'installation le lancerait. La
+  SPEC ne dit rien de ce cas. Le partage d'un torrent suspect, lui, est déjà arrêté
+  (`torrent::after_command`).
+- **Correctif proposé** : ne pas lancer la commande sur un fichier suspect. La tâche finit
+  « Suspect », avec la commande notée « non lancée, fichier suspect ». Ce choix est à
+  écrire dans la SPEC 7.26.
+
+## 2. Mineure
+
+### P5. Mémoire d'une lecture 7z à distance
+
+- **Où** : `archive::sevenz`, `LZMA_MEMORY_KB` (256 Mio).
+- **Ce qui se passe** : un en-tête 7z compressé peut annoncer un dictionnaire LZMA de
+  256 Mio. Avec 2 lectures à la fois, cela fait jusqu'à 512 Mio de mémoire pour une demande
+  de portée `add`, permise à un jeton. Le moteur reste borné et ne plante pas.
+- **Correctif possible** : réduire la limite pour un en-tête lu à distance (un en-tête 7z
+  réel tient dans quelques Mio), ou la laisser telle quelle.
+
+## 3. Décisions et suivi
+
+Décisions de l'utilisateur du 2026-12-17, à la lecture de ce rapport, toutes selon les
+correctifs proposés :
+
+- **P1** : une durée plus courte que celle de la machine n'est jamais importée
+  (`KEEP_DAYS_SHORTER`, à régler à la main) ; une durée plus longue l'est.
+- **P2** : l'aperçu de la page et de la CLI montre les valeurs (pas de choix à faire).
+- **P3** : un import n'active jamais `allowPlain` (`PLAIN_NOT_IMPORTED`), et la boîte
+  « Saisir… » s'ouvre case décochée.
+- **P4** : la commande de fin n'est pas lancée sur un fichier suspect ; la tâche finit
+  « Suspect ».
+- **P5** : limité maintenant : 16 Mio de dictionnaire LZMA pour un en-tête 7z lu à
+  distance ; au-delà, « visible après le téléchargement ».
+
+Choix écrits dans la SPEC (7.26 pour P4, 7.27 pour P1 à P3). Les correctifs se font en un
+lot, chacun avec un test qui reproduit d'abord le défaut, puis passent les bancs de la
+porte. Suivi : à compléter avec les commits.

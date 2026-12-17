@@ -31,6 +31,8 @@ téléchargement.
   le focus au bouton suivant.
 - `docs/AUDIT-BIBLIOTHEQUE.md` : audit de la phase 8 avant la publication de la 0.2.0
   (2026-12-05) : risques de perte, constats B1 à B5, correctifs et suivi.
+- `docs/AUDIT-PHASE9.md` : audit de la phase 9 avant la 0.3.0 (porte, 2026-12-17) : sécurité
+  et risques de perte, constats P1 à P5, décisions et suivi.
 - `docs/MESURES.md` : relevés datés du banc de performance face à aria2. Ajouter une
   section datée à chaque nouvelle campagne, sans réécrire les anciennes.
 - `docs/guide` : guide de l'utilisateur (phase 7, étape 9), en français (`fr`) et en anglais
