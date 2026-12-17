@@ -679,12 +679,20 @@ quitte le coffre.
   antivirus `custom` laisse l'analyse désactivée, une plage horaire à veille ou extinction
   arrive désactivée, un projet programmé arrive en pause : un fichier reçu ne fait lancer
   aucun programme, n'éteint pas la machine et ne fait lire aucune page à heure fixe tant
-  que l'utilisateur ne l'a pas activé lui-même. L'aperçu montre chaque programme et ses
+  que l'utilisateur ne l'a pas activé lui-même (choix confirmés le 2026-12-17). L'aperçu montre chaque programme et ses
   arguments.
   - Tests : le même, `an_import_merges_and_explains_what_it_leaves`,
     `damaged_documents_never_break_the_import` (après des documents abîmés au hasard, aucune
-    règle à commande, aucun antivirus `custom`, aucune plage à action de fin actifs, aucun
-    projet programmé hors pause, aucun identifiant créé).
+    règle à commande, aucun antivirus `custom`, aucune plage à action de fin, aucune
+    destination de notification actifs, aucun projet programmé hors pause, aucun
+    identifiant créé).
+- **Notifications.** Toute destination ajoutée ou changée par l'import arrive désactivée,
+  avec ou sans jeton (décision de l'utilisateur du 2026-12-17) : aucun nom de fichier ne
+  part vers une adresse venue d'un fichier tant que l'utilisateur ne l'a pas activée. Le
+  jeton de cette machine ne suit jamais une adresse ou un service changés par le fichier :
+  il est retiré, à saisir de nouveau.
+  - Test : `an_import_merges_and_explains_what_it_leaves` (destination `Bureau`), et le
+    fuzzing.
 - **Mêmes vérifications que l'interface.** Chaque élément est écrit par la méthode qui le
   règle (`rules.set`, `scan.set`, `project.set`, `proxy.set`…) : chemins absolus, pas de
   `.bat` ni `.cmd`, variables connues, dossiers existants, adresses vérifiées. Rien n'est
@@ -704,9 +712,8 @@ quitte le coffre.
 
 Risques résiduels acceptés (à revoir avec l'utilisateur) :
 
-- un proxy importé fait passer les connexions HTTP par l'adresse du fichier ; une
-  destination de notification sans jeton importée active envoie les événements (noms de
-  fichiers) à l'adresse du fichier. L'aperçu les montre avant l'import ;
+- un proxy importé fait passer les connexions HTTP par l'adresse du fichier. L'aperçu le
+  montre avant l'import ;
 - le fichier exporté n'est pas chiffré : il est à garder comme une liste d'adresses
   personnelles.
 

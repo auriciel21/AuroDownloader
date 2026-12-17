@@ -10,7 +10,8 @@
 //!
 //! Garde-fous (décisions du 2026-12-17) : une règle importée avec une commande de fin arrive
 //! désactivée, un antivirus `custom` laisse l'analyse désactivée, un projet programmé arrive
-//! en pause, une plage horaire à action de fin (veille, extinction) arrive désactivée ; les
+//! en pause, une plage horaire à action de fin (veille, extinction) et une destination des
+//! notifications ajoutée ou changée arrivent désactivées ; les
 //! identifiants de sites ne sont pas créés sans leur mot de passe (liste `toEnter`) ; une clé
 //! SSH n'est ajoutée que si le serveur n'en a pas ; `remote.*` et `torrent.interface` ne
 //! sont jamais lus.
@@ -1229,8 +1230,9 @@ async fn import_projects(
     Ok(())
 }
 
-/// Destinations des notifications, par nom. Celle qui avait un jeton arrive désactivée, le
-/// jeton à saisir (Gotify, qui l'exige, n'est pas créée).
+/// Destinations des notifications, par nom. Ajoutée ou changée, elle arrive désactivée ;
+/// le jeton qu'elle avait est à saisir (Gotify, qui l'exige, n'est ni créée ni changée sans
+/// lui) ; le jeton de cette machine est retiré si le fichier change l'adresse ou le service.
 async fn import_notify(
     ctx: &mut Ctx,
     doc: &Map<String, Value>,
@@ -1289,56 +1291,82 @@ async fn import_notify(
         let had_token = imported["hasToken"] == json!(true);
         let existing = local.iter().find(|t| t["name"] == json!(name));
         let has_token = existing.is_some_and(|t| t["hasToken"] == json!(true));
-        let needs_token = had_token && !has_token;
         let fields = &NOTIFY_FIELDS[1..];
+        let current = existing.map(|e| {
+            let mut current = e.clone();
+            current["events"] = sorted(&e["events"]);
+            current
+        });
+        // Déjà là, identique : laissée telle quelle (son état et son jeton compris).
+        if let Some(current) = &current
+            && diff(current, &value, fields).is_empty()
+        {
+            if had_token && !has_token {
+                report
+                    .to_enter
+                    .push(json!({"kind": "notifyToken", "name": name}));
+            }
+            item.value = value;
+            report.items.push(item);
+            continue;
+        }
+        // Le jeton de cette machine ne part jamais vers une autre adresse (ou un autre
+        // service) venue du fichier : il est retiré, à saisir de nouveau.
+        let moved = current.as_ref().is_some_and(|c| {
+            has_token && (!same(&c["url"], &value["url"]) || !same(&c["kind"], &value["kind"]))
+        });
+        let keeps_token = has_token && !moved;
+        let needs_token = (had_token || moved) && !keeps_token;
         if needs_token {
             report
                 .to_enter
                 .push(json!({"kind": "notifyToken", "name": name}));
         }
-        if let Some(existing) = existing {
-            let mut current = existing.clone();
-            current["events"] = sorted(&existing["events"]);
-            if diff(&current, &value, fields).is_empty() {
-                item.value = value;
-                report.items.push(item);
-                continue;
+        if needs_token && gotify {
+            // Gotify exige son jeton : ni créée ni changée sans lui.
+            item.value = value;
+            report.items.push(item.skip("TOKEN_NEEDED", None));
+            continue;
+        }
+        // Toute destination ajoutée ou changée par un fichier arrive désactivée : les
+        // événements (noms de fichiers) ne partent vers son adresse qu'une fois activée par
+        // l'utilisateur (décision du 2026-12-17).
+        if value["enabled"] != json!(false) {
+            value["enabled"] = json!(false);
+            item.warn(Some("NOTIFY_DISABLED"));
+        }
+        if needs_token {
+            item.warn(Some("TOKEN_NEEDED"));
+        }
+        match (existing, &current) {
+            (Some(existing), Some(current)) => {
+                item.changes = diff(current, &value, fields);
+                if moved {
+                    item.changes
+                        .push(json!({"field": "token", "from": "…", "to": null}));
+                }
+                // Désactivée ici aussi : rien à changer.
+                if item.changes.is_empty() {
+                    item.warnings.clear();
+                    item.value = value;
+                    report.items.push(item);
+                    continue;
+                }
+                item.action = Action::Replace;
+                if apply {
+                    let mut params = strip_nulls(value.clone());
+                    params["targetId"] = existing["targetId"].clone();
+                    if moved {
+                        params["token"] = Value::Null;
+                    }
+                    write(ctx, &mut item, "notify.set", params).await;
+                }
             }
-            if needs_token && gotify {
-                item.value = value;
-                report.items.push(item.skip("TOKEN_NEEDED", None));
-                continue;
-            }
-            if needs_token {
-                value["enabled"] = json!(false);
-                item.warn(Some("TOKEN_NEEDED"));
-            }
-            item.changes = diff(&current, &value, fields);
-            // Désactivée ici aussi : rien à changer.
-            if item.changes.is_empty() {
-                item.value = value;
-                report.items.push(item);
-                continue;
-            }
-            item.action = Action::Replace;
-            if apply {
-                let mut params = value.clone();
-                params["targetId"] = existing["targetId"].clone();
-                write(ctx, &mut item, "notify.set", strip_nulls(params)).await;
-            }
-        } else {
-            if needs_token && gotify {
-                item.value = value;
-                report.items.push(item.skip("TOKEN_NEEDED", None));
-                continue;
-            }
-            if needs_token {
-                value["enabled"] = json!(false);
-                item.warn(Some("TOKEN_NEEDED"));
-            }
-            item.action = Action::Add;
-            if apply {
-                write(ctx, &mut item, "notify.set", strip_nulls(value.clone())).await;
+            _ => {
+                item.action = Action::Add;
+                if apply {
+                    write(ctx, &mut item, "notify.set", strip_nulls(value.clone())).await;
+                }
             }
         }
         item.value = value;

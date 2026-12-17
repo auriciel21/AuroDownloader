@@ -424,9 +424,10 @@ async fn settings_go_from_one_engine_to_another_without_their_secrets() {
     }
     expected["rules"][1]["enabled"] = json!(false);
     expected["projects"][0]["paused"] = json!(true);
+    // Toute destination venue d'un fichier arrive désactivée (décision du 2026-12-17).
     for target in expected["notify"].as_array_mut().unwrap() {
+        target["enabled"] = json!(false);
         if target["name"] == "Téléphone" {
-            target["enabled"] = json!(false);
             target["hasToken"] = json!(false);
         }
     }
@@ -469,6 +470,18 @@ async fn an_import_merges_and_explains_what_it_leaves() {
         json!({"name": "Mien", "pageUrl": "https://exemple.org/", "destDir": dest}),
     )
     .await;
+    d.result(
+        "notify.set",
+        json!({"name": "Bureau", "kind": "ntfy", "url": "https://ntfy.sh/bureau",
+               "token": "jeton-local-essai", "events": ["failed"]}),
+    )
+    .await;
+    d.result(
+        "notify.set",
+        json!({"name": "Pareille", "kind": "webhook", "url": "https://exemple.org/p",
+               "events": ["completed"], "language": "fr"}),
+    )
+    .await;
     b.import_host_key("sftp.exemple.org", 22, "ssh-ed25519", "SHA256:local")
         .await
         .unwrap();
@@ -505,8 +518,17 @@ async fn an_import_merges_and_explains_what_it_leaves() {
             {"name": "Dossier absent", "pageUrl": "https://exemple.org/b/", "destDir": missing},
             {"name": "Autre système", "pageUrl": "https://exemple.org/c/", "destDir": other},
         ],
-        "notify": [{"name": "Gotify", "kind": "gotify", "url": "https://gotify.exemple.org",
-                    "events": ["failed"], "hasToken": true}],
+        "notify": [
+            {"name": "Gotify", "kind": "gotify", "url": "https://gotify.exemple.org",
+             "events": ["failed"], "hasToken": true},
+            {"name": "Bureau", "kind": "ntfy", "url": "https://ntfy.exemple.org/bureau",
+             "events": ["failed"], "enabled": true, "hasToken": false},
+            {"name": "Pareille", "kind": "webhook", "url": "https://exemple.org/p",
+             "events": ["completed"], "enabled": true, "discreet": false, "language": "fr",
+             "hasToken": false},
+            {"name": "Nouvelle", "kind": "webhook", "url": "https://exemple.org/n",
+             "events": ["failed"], "enabled": true, "hasToken": false},
+        ],
         "hostKeys": [
             {"host": "sftp.exemple.org", "port": 22, "algorithm": "ssh-ed25519",
              "fingerprint": "SHA256:autre"},
@@ -543,6 +565,24 @@ async fn an_import_merges_and_explains_what_it_leaves() {
     assert_eq!(reason("project", "Dossier absent"), "DIR_MISSING");
     assert_eq!(reason("project", "Autre système"), "PATH_OTHER_SYSTEM");
     assert_eq!(reason("notify", "Gotify"), "TOKEN_NEEDED");
+    // Le jeton de cette machine ne part pas vers l'adresse venue du fichier.
+    let desk = item(&done, "notify", "Bureau");
+    assert_eq!(desk["action"], "replace", "{desk}");
+    assert_eq!(desk["warnings"], json!(["NOTIFY_DISABLED", "TOKEN_NEEDED"]));
+    assert!(
+        done["toEnter"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"kind": "notifyToken", "name": "Bureau"})),
+        "{}",
+        done["toEnter"]
+    );
+    assert_eq!(item(&done, "notify", "Pareille")["action"], "same");
+    let new = item(&done, "notify", "Nouvelle");
+    assert_eq!(
+        (new["action"].clone(), new["warnings"].clone()),
+        (json!("add"), json!(["NOTIFY_DISABLED"]))
+    );
     assert_eq!(reason("hostKey", "sftp.exemple.org:22"), "KEY_DIFFERENT");
     assert_eq!(reason("hostKey", ":22"), "INVALID");
     assert_eq!(done["ignored"], 1);
@@ -566,7 +606,32 @@ async fn an_import_merges_and_explains_what_it_leaves() {
         .collect();
     assert_eq!(names.len(), 2);
     assert!(names.contains(&"Mien".to_owned()) && names.contains(&"Sans file".to_owned()));
-    assert_eq!(d.result("notify.list", json!({})).await["items"], json!([]));
+    let targets = d.result("notify.list", json!({})).await["items"].clone();
+    let target = |name: &str| {
+        targets
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(targets.as_array().unwrap().len(), 3, "{targets}");
+    let desk = target("Bureau");
+    assert_eq!(
+        (
+            desk["url"].clone(),
+            desk["enabled"].clone(),
+            desk["hasToken"].clone()
+        ),
+        (
+            json!("https://ntfy.exemple.org/bureau"),
+            json!(false),
+            json!(false)
+        )
+    );
+    assert_eq!(target("Pareille")["enabled"], true);
+    assert_eq!(target("Nouvelle")["enabled"], false);
     let keys = d.result("hostkey.list", json!({})).await["items"].clone();
     assert_eq!(keys.as_array().unwrap().len(), 1);
     assert_eq!(keys[0]["fingerprint"], "SHA256:local");
@@ -797,6 +862,12 @@ async fn damaged_documents_never_break_the_import() {
             project["schedule"].is_null() || project["paused"] == true,
             "{project}"
         );
+    }
+    for target in d.result("notify.list", json!({})).await["items"]
+        .as_array()
+        .unwrap()
+    {
+        assert_eq!(target["enabled"], false, "{target}");
     }
     assert_eq!(d.result("login.list", json!({})).await["items"], json!([]));
     crate::testing::stop(&b).await;

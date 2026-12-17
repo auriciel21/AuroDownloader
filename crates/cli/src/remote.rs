@@ -3430,6 +3430,7 @@ fn import_note(code: &str) -> String {
         "COMMAND_DISABLED" => "commande de fin désactivée, à revoir".into(),
         "ANTIVIRUS_DISABLED" => "analyse de chaque fichier désactivée, à revoir".into(),
         "END_ACTION_DISABLED" => "désactivée (veille ou extinction), à revoir".into(),
+        "NOTIFY_DISABLED" => "désactivée, à revoir avant de l'activer".into(),
         "PAUSED" => "en pause (auro project resume)".into(),
         "QUEUE_MISSING" => "file absente : file principale".into(),
         "SCHEDULE_MISSING" => "plage absente : sans plage".into(),
