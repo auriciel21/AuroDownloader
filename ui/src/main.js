@@ -6491,7 +6491,8 @@ function renderImport() {
   const chosen = new Set(chosenImportGroups());
   for (const group of SETTINGS_GROUPS) {
     const found = groups.find((g) => g.group === group);
-    $(`im-group-${group}-count`).textContent = !found ? t("(rien)")
+    $(`im-group-${group}-count`).textContent = pendingImport.done && !chosen.has(group) ? t("(non importé)")
+      : !found ? t("(rien)")
       : found.changes ? t("({0} changement(s))", found.changes) : t("(aucun changement)");
   }
   const shown = groups.filter((g) => pendingImport.done || chosen.has(g.group));

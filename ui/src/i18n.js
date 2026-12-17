@@ -1260,6 +1260,7 @@ export const EN = {
   "aucun": "none",
   "programme : {0}": "program: {0}",
   "(rien)": "(nothing)",
+  "(non importé)": "(not imported)",
   "({0} changement(s))": "({0} change(s))",
   "(aucun changement)": "(no change)",
   "{0} élément(s) identique(s), laissé(s) tel(s) quel(s)": "{0} identical item(s), left as they are",

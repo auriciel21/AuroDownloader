@@ -1858,15 +1858,20 @@ export function readSettingsDocument(text) {
   return { document };
 }
 
-/// Groupes présents dans un document (une de leurs sections au moins).
+/// Groupes présents dans un document : une de leurs sections au moins, non vide (une liste
+/// vide ou un objet sans clé ne compte pas : le groupe se cache dans l'aperçu).
 export function settingsGroupsOf(document) {
+  const filled = (section) =>
+    Array.isArray(section) ? section.length > 0
+      : section && typeof section === "object" ? Object.keys(section).length > 0
+        : section != null;
   const sections = {
     engine: ["settings", "schedules", "queues"],
     rules: ["rules", "projects"],
     accounts: ["notify", "logins", "hostKeys"],
     library: ["library"],
   };
-  return SETTINGS_GROUPS.filter((g) => sections[g].some((key) => document?.[key] != null));
+  return SETTINGS_GROUPS.filter((g) => sections[g].some((key) => filled(document?.[key])));
 }
 
 /// Groupe d'un secret à saisir.

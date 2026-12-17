@@ -44,10 +44,11 @@ contient les adresses de vos notifications et de votre bibliothèque.
 
 **Importer des réglages…** demande le fichier, puis montre la boîte « Importer des
 réglages » : d'où vient le fichier (date, système, version), les groupes « À importer »
-avec leur nombre de changements, et **Ce qui changera**, groupe par groupe : chaque
+que le fichier contient, avec leur nombre de changements, et **Ce qui changera**, groupe par groupe : chaque
 **Ajout**, **Remplacement** (avec ce qui change) et élément **Écarté** (avec la raison :
 dossier absent de cette machine, chemin d'un autre système, réglage inconnu de cette
-version…). Rien n'est écrit avant **Importer**. Décocher un groupe le laisse de côté.
+version…). Rien n'est écrit avant **Importer**. Décocher un groupe le laisse de côté :
+après l'import, il est marqué « (non importé) ».
 
 L'import ajoute et remplace, sans rien supprimer de cette machine. Par prudence :
 

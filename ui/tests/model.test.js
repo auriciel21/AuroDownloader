@@ -1235,8 +1235,11 @@ test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets enco
   assert.deepEqual(readSettingsDocument('{"format":"autre"}'), { error: "Ce fichier n'est pas un export des réglages d'AuroDownloader." });
   const doc = { format: "aurodownloader-settings", version: 9, queues: [], projects: [], hostKeys: [] };
   assert.deepEqual(readSettingsDocument(JSON.stringify(doc)), { document: doc }, "la version se juge au moteur");
-  assert.deepEqual(settingsGroupsOf(doc), ["engine", "rules", "accounts"]);
-  assert.deepEqual(settingsGroupsOf({ library: [] }), ["library"]);
+  assert.deepEqual(settingsGroupsOf(doc), [], "sections vides : groupes cachés");
+  assert.deepEqual(settingsGroupsOf({ settings: {}, library: [] }), []);
+  const filled = { ...doc, queues: [{ name: "Lente" }], projects: [{ name: "Docs" }], hostKeys: [], library: [{ fileName: "a.iso" }] };
+  assert.deepEqual(settingsGroupsOf(filled), ["engine", "rules", "library"]);
+  assert.deepEqual(settingsGroupsOf({ settings: { "downloads.dir": "/x" }, notify: [{ name: "Téléphone" }] }), ["engine", "accounts"]);
 
   const item = (group, kind, action, value = null) => ({ group, kind, name: kind, action, reason: null, detail: null, changes: [], warnings: [], value });
   const groups = importGroups({

@@ -40,11 +40,11 @@ written to it, nor remote access, nor plugins; still, keep it to yourself: it co
 addresses of your notifications and of your library.
 
 **Import settings…** asks for the file, then shows the "Import settings" dialog: where the
-file comes from (date, system, version), the groups "To import" with their number of
-changes, and **What will change**, group by group: each **Added**, **Replaced** (with what
+file comes from (date, system, version), the groups "To import" that the file contains,
+with their number of changes, and **What will change**, group by group: each **Added**, **Replaced** (with what
 changes) and **Left out** item (with the reason: folder missing on this machine, path from
 another system, setting unknown to this version…). Nothing is written before **Import**.
-Unticking a group leaves it aside.
+Unticking a group leaves it aside: after the import, it is marked "(not imported)".
 
 Importing adds and replaces, and never deletes anything from this machine. As a precaution:
 

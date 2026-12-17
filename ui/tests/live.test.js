@@ -2544,7 +2544,8 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     assertAlertIn($("settings"), /pas du JSON lisible/);
     SETTINGS_FILE.text = JSON.stringify({
       format: "aurodownloader-settings", version: 1, exportedAt: NOW, appVersion: "0.2.6", platform: "windows",
-      settings: {}, rules: [], notify: [], library: [],
+      settings: { "downloads.dir": "/home/essai/Autre" }, rules: [{ name: "Analyse" }], notify: [{ name: "Téléphone" }],
+      library: [{ fileName: "debian.iso" }], hostKeys: [],
     });
     $("settings-import").click();
     await settle();
@@ -2579,6 +2580,7 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     assert.equal($("im-close").textContent, "Fermer");
     assert.equal(document.activeElement, $("im-close"));
     assert.equal($("im-list-title").textContent, "Ce qui a changé");
+    assert.equal($("im-group-engine-count").textContent, "(non importé)");
     assert.match(list(), /Refusé — Projet « Refusé » ; dossier invalide/);
     assert.equal($("im-status").textContent, "Import terminé : 2 ajout(s), 1 remplacement(s), 1 refusé(s).");
     assert.deepEqual(await audit($("import-dialog")), []);
