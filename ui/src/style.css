@@ -757,8 +757,11 @@ html[data-platform="linux"] .map .part.receiving .fill::after { animation: none;
 #h-table td.size { text-align: right; }
 #h-table td.name { overflow-wrap: anywhere; }
 #h-table tr.failed td.state { color: var(--fail); }
-/* Fichier jugé suspect par l'antivirus (SPEC §7.26) : texte « Suspect » et pastille. */
-tr[data-scan="suspect"] td.state { color: var(--fail); }
+#h-table tr.completed td.state { color: var(--done); }
+/* Fichier jugé suspect par l'antivirus (SPEC §7.26) : texte « Suspect » et pastille ; dans la
+   bibliothèque, après la couleur de « Terminé » (`#h-table tr.completed`), de même poids. */
+tr[data-scan="suspect"] td.state,
+#h-table tr[data-scan="suspect"] td.state { color: var(--fail); }
 tr[data-scan="suspect"] td.state::before {
   content: "";
   display: inline-block;
@@ -768,7 +771,6 @@ tr[data-scan="suspect"] td.state::before {
   background: var(--fail);
   margin-inline-end: 0.35em;
 }
-#h-table tr.completed td.state { color: var(--done); }
 /* Statistiques (phase 9, SPEC §7.23) : trois tableaux qui défilent ensemble ; nombres alignés
    à droite ; barre décorative proportionnelle au volume, sous le nombre écrit. */
 .stats { max-height: min(460px, 60vh); overflow: auto; padding: 0 4px 4px; }

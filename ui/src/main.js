@@ -5306,9 +5306,12 @@ function showSuspect(dir, name, scan) {
 async function revealSuspect() {
   const file = suspectFile;
   if (!file) return;
+  // La boîte se ferme d'abord, fenêtre encore active : le focus revient à ce qui l'a
+  // ouverte. Fermée après l'ouverture de l'Explorateur, fenêtre inactive, WebView2 rendait
+  // le focus au bouton suivant à son retour (essai de l'interface du 2026-12-17).
+  $("suspect-dialog").close();
   try {
     await host.revealFile(file.dir, file.name);
-    $("suspect-dialog").close();
   } catch (e) {
     showError(refused(e));
   }

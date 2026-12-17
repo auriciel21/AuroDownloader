@@ -26,7 +26,9 @@ téléchargement.
   tenir à jour quand l'interface change. Leçons des essais : jamais d'erreur montrée en
   refermant puis rouvrant une boîte ; zones `aria-live` créées d'avance, dans la boîte
   ouverte ; erreur liée au champ avant son focus ; sous Android, l'arbre réel
-  (`AccessibilityNodeInfo`), pas celui de Compose ; sous WebKitGTK, nommer les lignes.
+  (`AccessibilityNodeInfo`), pas celui de Compose ; sous WebKitGTK, nommer les lignes ;
+  fermer une boîte avant d'ouvrir une autre application (Explorateur), sinon WebView2 rend
+  le focus au bouton suivant.
 - `docs/AUDIT-BIBLIOTHEQUE.md` : audit de la phase 8 avant la publication de la 0.2.0
   (2026-12-05) : risques de perte, constats B1 à B5, correctifs et suivi.
 - `docs/MESURES.md` : relevés datés du banc de performance face à aria2. Ajouter une

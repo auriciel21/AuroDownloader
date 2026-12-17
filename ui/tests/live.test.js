@@ -86,6 +86,8 @@ const UPDATE = {
 
 /** Faux hôte de la bibliothèque (étape 8.3b) : pages ouvertes, fichiers demandés. */
 const LIBRARY = { pages: [], picked: [], pick: null, trashed: [] };
+// « Ouvrir le dossier » d'un fichier suspect : la boîte était-elle encore ouverte à l'appel ?
+const REVEALS = [];
 
 let window;
 const calls = [];
@@ -162,6 +164,7 @@ before(async () => {
           case "pick_file": LIBRARY.picked.push(args.near); return LIBRARY.pick;
           // Doublons (étape 8.4b).
           case "trash_file": LIBRARY.trashed.push(args.path); return null;
+          case "reveal_file": REVEALS.push(window.document.getElementById("suspect-dialog")?.open ?? false); return null;
           case "take_opened": return [];
           default: return null;
         }
@@ -2422,6 +2425,8 @@ test("antivirus : onglet des Options, état « Suspect », jamais ouvert, Propri
     await settle();
     assert.ok(calls.slice(before).includes("reveal_file"));
     assert.equal($("suspect-dialog").open, false);
+    // Fermée avant l'Explorateur, fenêtre encore active (essai de l'interface du 2026-12-17).
+    assert.equal(REVEALS.at(-1), false);
 
     // Propriétés : le verdict, « Analyser » et « Chercher sur VirusTotal ».
     ENGINE["scan.virustotal"] = () => ({ sha256: "a".repeat(64), found: true, malicious: 2, suspicious: 1, harmless: 0, undetected: 60, lastAnalysis: NOW, link: "https://www.virustotal.com/gui/file/aaa" });

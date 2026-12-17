@@ -145,6 +145,7 @@ Colonnes :
 | A16 | Première annonce d'une boîte muette (« Empreinte retirée ») : zone `aria-live` créée au moment du message | 4.1.3 | page | Zones de chaque boîte créées au chargement | 130103b |
 | A17 | Échec de suppression d'identifiants ou d'une clé SSH invisible : effacé aussitôt par la relecture de la liste | 3.3.1 | page | Liste relue, focus placé, puis le message | 130103b |
 | A18 | Ligne du tableau muette sous Orca : sans nom propre, WebKitGTK ne le tire pas de ses cellules (Chromium, oui) | 4.1.2 | page (bureau Linux) | Chaque ligne nommée par ses cellules (`aria-labelledby`) | 2103498 |
+| A19 | Focus rendu au bouton suivant (« Afficher dans le dossier ») au retour de l'Explorateur ouvert par « Ouvrir le dossier » de la boîte « Fichier suspect » : la boîte se fermait après l'ouverture de l'Explorateur, fenêtre inactive, et WebView2 ne rendait pas le focus à ce qui l'avait ouverte (essai NVDA du 2026-12-17) | 2.4.3 | page (bureau Windows) | Boîte fermée d'abord, puis l'Explorateur ; test de la page vivante | lot 3 de l'étape 9.6 |
 | T1 | Les tests axe des boîtes passaient sans rien vérifier | — | tests | `elementFromPoint` fourni, règle sautée = échec, défaut glissé | 960260a |
 | T2 | A12 et A13 passaient les contrôles de l'ATF et l'arbre sémantique de Compose, qui les voyaient nommés | — | tests | Contrôle de l'arbre réel d'Android (`assertButtonsNamed`) | 07a08d5 |
 
