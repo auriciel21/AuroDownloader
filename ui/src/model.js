@@ -1830,3 +1830,89 @@ export function archiveFailure(code) {
       return null;
   }
 }
+
+// ---------- Export et import des réglages (phase 9, SPEC §7.27, étape 7, lot 2) ----------
+
+/// Groupes d'un fichier de réglages, dans l'ordre de la boîte (`settings.export`).
+export const SETTINGS_GROUPS = ["engine", "rules", "accounts", "library"];
+
+/// Nom proposé pour l'export : `aurodownloader-reglages-AAAA-MM-JJ.json` (date locale).
+export function settingsFileName(date = new Date()) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `aurodownloader-reglages-${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}.json`;
+}
+
+/// Le texte d'un fichier choisi, lu comme un export des réglages : `{ document }`, ou
+/// `{ error }` (clé à traduire) pour un fichier qui n'est pas du JSON, ou pas un tel export.
+/// Le moteur vérifie le reste (version, valeurs).
+export function readSettingsDocument(text) {
+  let document;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    return { error: "Ce fichier n'est pas du JSON lisible." };
+  }
+  if (!document || typeof document !== "object" || Array.isArray(document) || document.format !== "aurodownloader-settings") {
+    return { error: "Ce fichier n'est pas un export des réglages d'AuroDownloader." };
+  }
+  return { document };
+}
+
+/// Groupes présents dans un document (une de leurs sections au moins).
+export function settingsGroupsOf(document) {
+  const sections = {
+    engine: ["settings", "schedules", "queues"],
+    rules: ["rules", "projects"],
+    accounts: ["notify", "logins", "hostKeys"],
+    library: ["library"],
+  };
+  return SETTINGS_GROUPS.filter((g) => sections[g].some((key) => document?.[key] != null));
+}
+
+/// Groupe d'un secret à saisir.
+export const toEnterGroup = (entry) => (["proxyPassword", "virustotalKey"].includes(entry.kind) ? "engine" : "accounts");
+
+/// Aperçu ou résultat de `settings.import` rangé par groupe : `{ group, rows, same, changes }`
+/// où `rows` sont les éléments à montrer (tout sauf `same`, comptés à part) et `changes` le
+/// nombre d'ajouts et de remplacements. Programme et arguments d'une règle à commande ou d'un
+/// antivirus `custom` : `program`, à revoir avant de les activer.
+export function importGroups(result) {
+  return SETTINGS_GROUPS.map((group) => {
+    const items = (result?.items ?? []).filter((item) => item.group === group);
+    const rows = items.filter((item) => item.action !== "same").map((item) => {
+      const command = item.kind === "rule" ? item.value?.actions?.command
+        : item.kind === "scan" && item.value?.antivirus === "custom" ? item.value : null;
+      const program = item.action !== "skip" && typeof command?.program === "string"
+        ? [command.program, ...(command.args ?? [])].join(" ")
+        : null;
+      return { ...item, program };
+    });
+    return {
+      group,
+      rows,
+      same: items.length - rows.length,
+      changes: rows.filter((row) => row.action === "add" || row.action === "replace").length,
+    };
+  }).filter((g) => g.rows.length || g.same);
+}
+
+/// Une valeur en clair : texte sans guillemets ; `null` rendu par `none` (« aucun »).
+export function plainValue(value, none) {
+  if (value == null) return none;
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/// Secrets à saisir encore manquants, d'après ce que la machine a maintenant : identifiants
+/// (`login.list`), destinations (`notify.list`), proxy (`proxy.get`), antivirus (`scan.get`).
+/// Une destination absente (Gotify écartée sans jeton) reste à créer.
+export function pendingSecrets(toEnter, { logins = [], targets = [], proxy = null, scan = null } = {}) {
+  return (toEnter ?? []).filter((entry) => {
+    switch (entry.kind) {
+      case "proxyPassword": return !proxy?.hasPassword;
+      case "virustotalKey": return !scan?.hasVirustotalKey;
+      case "notifyToken": return !targets.some((t) => t.name === entry.name && t.hasToken);
+      case "login": return !logins.some((l) => l.site === entry.site && l.username === entry.username);
+      default: return false;
+    }
+  });
+}

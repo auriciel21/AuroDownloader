@@ -192,7 +192,12 @@ téléchargement.
   `store::history::annotated` et `matching` ; pause des projets (migration 35,
   `projects.paused`, `Engine::pause_project`) ; `settings.export`, `settings.import`
   (`IMPORT_UNSUPPORTED`), `project.pause`, document `docs/protocol/settings-file.json` ; CLI
-  `auro settings export|import`, `auro project pause|resume`.
+  `auro settings export|import`, `auro project pause|resume`. Lot 2 (page) : rubrique
+  « Réglages » d'Options › Général (`openExport`, `pickImport`, `applyImport`,
+  `renderSettingsEnter`, boîtes `export-dialog` et `import-dialog`, préfixes `ex-` et `im-`),
+  « Mettre en pause » de « Projets » ; aides de `model.js` (`importGroups`, `pendingSecrets`…) ;
+  bureau : `save_settings`, `pick_settings`, `read_settings` (`opened::read_settings`,
+  `write_settings`).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,

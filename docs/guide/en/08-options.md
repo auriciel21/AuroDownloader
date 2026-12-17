@@ -24,6 +24,43 @@ to the next.
   restarts, and downloads resume.
 - **Browser extension**: "Open the extensions folder", installed with the application; see
   [Browser extension](09-extension.md#installing).
+- **Settings**: see [Exporting and importing settings](#exporting-and-importing-settings).
+
+### Exporting and importing settings
+
+A file keeps AuroDownloader's settings, to copy them to another machine or get them back
+after reinstalling. Not in the remote interface (administration scope), like
+`auro settings` on the command line.
+
+**Export settings…** opens the "Export settings" dialog, with four ticked groups: "Engine
+settings, time slots and queues" (folder, limits, torrents, video, library, logs, proxy,
+antivirus), "Filing rules and projects", "Notifications, site logins and SSH keys", "Library
+tags and notes". **Save…** asks where to write the JSON file. No password, token or key is
+written to it, nor remote access, nor plugins; still, keep it to yourself: it contains the
+addresses of your notifications and of your library.
+
+**Import settings…** asks for the file, then shows the "Import settings" dialog: where the
+file comes from (date, system, version), the groups "To import" with their number of
+changes, and **What will change**, group by group: each **Added**, **Replaced** (with what
+changes) and **Left out** item (with the reason: folder missing on this machine, path from
+another system, setting unknown to this version…). Nothing is written before **Import**.
+Unticking a group leaves it aside.
+
+Importing adds and replaces, and never deletes anything from this machine. As a precaution:
+
+- a rule with a finishing command, the "Other program" antivirus, a time slot that sleeps or
+  shuts down and any notification destination added or changed arrive disabled; the program
+  and its arguments are shown in the preview;
+- a scheduled project arrives paused ("Resume", in the "Projects" dialog);
+- an SSH key is added only if the server has none yet; another key already accepted is never
+  replaced.
+
+After the import, the dialog shows **What changed**. The secrets that existed on the other
+machine (proxy password, VirusTotal key, notification token, site password) are never in the
+file: they stay listed under the "Settings" section, each with **Enter…**, which opens the
+section, or the login dialog filled in (site and user name). A notification whose address
+the file changes loses this machine's token, to be entered again. **Clear this list**
+removes the list.
 
 ## Saving
 

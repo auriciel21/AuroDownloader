@@ -17,6 +17,8 @@ import {
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
+  SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
+  plainValue, pendingSecrets,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -57,6 +59,8 @@ const caps = {
   // Bibliothèque (étape 8.3b) : ouvrir une page web, choisir un fichier (« Le retrouver… »).
   pages: typeof host.openPage === "function",
   pick: typeof host.pickFile === "function",
+  // Export et import des réglages (SPEC §7.27) : un hôte qui enregistre et lit leurs fichiers.
+  settingsFile: ["saveSettings", "pickSettings", "readSettings"].every((name) => typeof host[name] === "function"),
   // Corbeille du système (F-46, étape 8.4b) : bureau seulement.
   trash: typeof host.trashFile === "function",
   // Mises à jour de l'application (étape 8b) : vrai quand l'hôte dit que cette installation
@@ -2147,6 +2151,7 @@ function renderProxy() {
   $("proxy-password").value = "";
   $("proxy-password-note").hidden = !view.hasPassword;
   syncProxyFields();
+  renderSettingsEnter();
 }
 
 /// Les champs du proxy manuel ne servent qu'en mode manuel.
@@ -3883,13 +3888,17 @@ function renderProjects() {
     cell(p.name);
     cell(p.kind !== "feed" ? p.pageUrl
       : p.feedMode === "videos" ? t("Vidéos : {0}", p.pageUrl) : t("Flux : {0}", p.pageUrl), "path");
-    cell(projectScheduleText(p.schedule));
+    cell(p.paused ? t("{0} (en pause)", projectScheduleText(p.schedule)) : projectScheduleText(p.schedule));
     cell(p.nextRunAt ? dateText(p.nextRunAt) : "—");
     cell(projectLastText(p));
     const actions = cell("", "actions");
     for (const [action, label, named, needs] of [
       ["run", t("Lancer"), t("Lancer {0}", p.name), "control"],
       ["edit", t("Modifier"), t("Modifier {0}", p.name), "admin"],
+      // Un projet programmé se met en pause (SPEC §7.27) ; même bouton pour la reprise, qui
+      // garde ainsi le focus.
+      ...(p.schedule || p.paused ? [["pause", p.paused ? t("Reprendre") : t("Mettre en pause"),
+        p.paused ? t("Reprendre {0}", p.name) : t("Mettre en pause {0}", p.name), "admin"]] : []),
       ["delete", t("Supprimer"), t("Supprimer {0}", p.name), "admin"],
     ]) {
       const button = document.createElement("button");
@@ -3950,7 +3959,13 @@ async function projectAction(event) {
   $("pj-error").hidden = true;
   if (button.dataset.action === "edit") return project.kind === "feed" ? openFeed(project) : editProject(project);
   try {
-    if (button.dataset.action === "run") {
+    if (button.dataset.action === "pause") {
+      const paused = !project.paused;
+      await host.call("project.pause", { projectId: project.projectId, paused });
+      announce(paused
+        ? t("Projet « {0} » en pause : il ne sera plus lancé à son heure", project.name)
+        : t("Projet « {0} » repris", project.name));
+    } else if (button.dataset.action === "run") {
       await host.call("project.run", { projectId: project.projectId });
       if (view.startsWith("completed")) chooseView("all");
       announce(project.kind === "feed" ? t("Lecture du flux « {0} » lancée", project.name) : t("Projet « {0} » lancé", project.name));
@@ -4926,6 +4941,7 @@ function renderLogins(select) {
   list.hidden = !logins.length;
   $("logins-empty").hidden = logins.length > 0;
   syncLoginButtons();
+  renderSettingsEnter();
 }
 
 function syncLoginButtons() {
@@ -4935,8 +4951,9 @@ function syncLoginButtons() {
   $("login-delete").disabled = !connected || !chosen;
 }
 
-function openLogin(login) {
-  editingLogin = login?.loginId ?? null;
+/// `fresh` : identifiants préremplis (import des réglages), à créer avec leur mot de passe.
+function openLogin(login, fresh = false) {
+  editingLogin = fresh ? null : login?.loginId ?? null;
   $("login-site").value = login?.site ?? "";
   $("login-user").value = login?.username ?? "";
   $("login-password").value = "";
@@ -4946,8 +4963,8 @@ function openLogin(login) {
   $("login-key-pick").hidden = typeof host.pickKey !== "function";
   // Nouveaux identifiants : un mot de passe (une clé peut s'en passer) ; sinon, vide garde
   // celui enregistré.
-  $("login-password").required = !login && !$("login-key").value.trim();
-  $("login-keep-note").hidden = !login;
+  $("login-password").required = (!login || fresh) && !$("login-key").value.trim();
+  $("login-keep-note").hidden = !login || fresh;
   $("login-error").hidden = true;
   const dialog = $("login-dialog");
   dialog.returnValue = "";
@@ -5050,6 +5067,7 @@ function renderNotify(select) {
   list.hidden = !notifyTargets.length;
   $("notify-empty").hidden = notifyTargets.length > 0;
   syncNotifyButtons();
+  renderSettingsEnter();
 }
 
 function chosenNotify() {
@@ -5347,6 +5365,7 @@ function renderScan() {
     ? t("Une clé est enregistrée : laissez le champ vide pour la garder.")
     : t("Aucune clé enregistrée.");
   syncScanForm();
+  renderSettingsEnter();
 }
 
 function syncScanForm() {
@@ -6249,6 +6268,372 @@ async function copyDeviceToken() {
   }
 }
 
+// ---------- Export et import des réglages (phase 9, SPEC §7.27, étape 7, lot 2) ----------
+
+const IMPORT_KIND_LABELS = {
+  setting: "Réglage",
+  proxy: "Proxy",
+  scan: "Antivirus",
+  schedule: "Plage horaire",
+  queue: "File",
+  rule: "Règle",
+  project: "Projet",
+  notify: "Notification",
+  login: "Identifiants",
+  hostKey: "Clé SSH",
+  entry: "Bibliothèque",
+};
+
+const IMPORT_ACTION_LABELS = {
+  add: "Ajout",
+  replace: "Remplacement",
+  skip: "Écarté",
+  failed: "Refusé",
+};
+
+/// Raisons d'un élément écarté et avertissements (codes de `settings.import`), comme la CLI.
+const IMPORT_NOTE_LABELS = {
+  INVALID: "valeur refusée",
+  NOT_IMPORTED: "jamais importé",
+  UNKNOWN_SETTING: "réglage inconnu de cette version",
+  DIR_MISSING: "dossier absent de cette machine",
+  PATH_OTHER_SYSTEM: "chemin d'un autre système",
+  PATH_MISSING: "chemin absent de cette machine",
+  PASSWORD_NEEDED: "mot de passe à saisir",
+  TOKEN_NEEDED: "jeton à saisir",
+  KEY_DIFFERENT: "une autre clé est déjà acceptée pour ce serveur",
+  NOTE_KEPT: "note de cette machine gardée",
+  COMMAND_DISABLED: "commande de fin désactivée, à revoir",
+  ANTIVIRUS_DISABLED: "analyse de chaque fichier désactivée, à revoir",
+  END_ACTION_DISABLED: "désactivée (veille ou extinction), à revoir",
+  NOTIFY_DISABLED: "désactivée, à revoir avant de l'activer",
+  PAUSED: "en pause, à reprendre dans « Projets »",
+  QUEUE_MISSING: "file absente : file principale",
+  SCHEDULE_MISSING: "plage absente : sans plage",
+};
+
+const IMPORT_GROUP_LABELS = {
+  engine: "Réglages du moteur, plages horaires et files",
+  rules: "Règles de rangement et projets",
+  accounts: "Notifications, identifiants de sites et clés SSH",
+  library: "Tags et notes de la bibliothèque",
+};
+
+const SYSTEM_NAMES = { windows: "Windows", linux: "Linux", macos: "macOS", android: "Android" };
+
+const importNote = (code) => (IMPORT_NOTE_LABELS[code] ? t(IMPORT_NOTE_LABELS[code]) : code ?? "");
+
+/// Fichier choisi et montré dans « Importer des réglages » : `{ name, document, preview,
+/// done }` (`done` : le résultat, une fois importé).
+let pendingImport = null;
+/// Secrets à saisir après le dernier import (`{ toEnter, items }`), listés dans Options ›
+/// Général jusqu'à ce qu'ils soient saisis, ou la liste effacée ; jamais gardés ailleurs.
+let importSecrets = null;
+/// Secrets montrés dans la liste, dans l'ordre de ses boutons.
+let shownSecrets = [];
+
+function openExport() {
+  if (!connected) return;
+  for (const box of document.querySelectorAll('input[name="ex-group"]')) box.checked = true;
+  $("ex-error").hidden = true;
+  const dialog = $("export-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+/// « Enregistrer… » : `settings.export` des groupes cochés, puis le fichier choisi dans la
+/// boîte d'enregistrement du système ; la boîte ne se ferme qu'une fois le fichier écrit.
+async function saveExport() {
+  const groups = [...document.querySelectorAll('input[name="ex-group"]:checked')].map((box) => box.value);
+  if (!groups.length) {
+    $("ex-error").hidden = false;
+    speak($("ex-error"), t("Cochez au moins un groupe."));
+    return;
+  }
+  $("ex-error").hidden = true;
+  $("ex-save").disabled = true;
+  try {
+    const exported = await host.call("settings.export", { groups });
+    const path = await host.saveSettings(settingsFileName(), `${JSON.stringify(exported.document, null, 2)}\n`);
+    if (!path) return;
+    $("export-dialog").close();
+    announce(t("Réglages exportés dans {0}", path));
+  } catch (e) {
+    $("ex-error").hidden = false;
+    speak($("ex-error"), refused(e));
+  } finally {
+    $("ex-save").disabled = false;
+  }
+}
+
+function settingsFileError(text) {
+  $("settings-file-error").hidden = false;
+  speak($("settings-file-error"), text);
+}
+
+function importRefusal(e) {
+  return e?.code === "IMPORT_UNSUPPORTED"
+    ? t("Ce fichier vient d'une version plus récente d'AuroDownloader : mettez d'abord l'application à jour.")
+    : refused(e);
+}
+
+/// Origine du fichier : son nom, la date de l'export, le système et la version.
+function importSourceText(name, doc) {
+  const parts = [name];
+  if (Number.isFinite(doc.exportedAt)) parts.push(t("exporté le {0}", dateText(doc.exportedAt)));
+  const system = SYSTEM_NAMES[doc.platform] ?? (typeof doc.platform === "string" ? doc.platform : null);
+  if (system) parts.push(t("depuis {0}", system));
+  if (typeof doc.appVersion === "string") parts.push(t("version {0}", doc.appVersion));
+  return parts.join(", ");
+}
+
+/// « Importer des réglages… » : un fichier choisi, lu, puis son aperçu (`settings.import`
+/// sans `apply` : rien n'est écrit) montré dans la boîte.
+async function pickImport() {
+  $("settings-file-error").hidden = true;
+  let file;
+  try {
+    const path = await host.pickSettings();
+    if (!path) return;
+    file = await host.readSettings(path);
+  } catch (e) {
+    settingsFileError(refused(e));
+    return;
+  }
+  const read = readSettingsDocument(file.text);
+  if (read.error) {
+    settingsFileError(t("{0} : {1}", file.name, t(read.error)));
+    return;
+  }
+  let preview;
+  try {
+    preview = await host.call("settings.import", { document: read.document });
+  } catch (e) {
+    settingsFileError(t("{0} : {1}", file.name, importRefusal(e)));
+    return;
+  }
+  pendingImport = { name: file.name, document: read.document, preview, done: null };
+  const present = settingsGroupsOf(read.document);
+  for (const group of SETTINGS_GROUPS) {
+    const box = $(`im-group-${group}`);
+    box.checked = present.includes(group);
+    box.disabled = false;
+    $(`im-group-${group}-row`).hidden = !present.includes(group);
+  }
+  $("im-source").textContent = importSourceText(file.name, read.document);
+  $("im-list-title").textContent = t("Ce qui changera");
+  $("im-error").hidden = true;
+  $("im-status").textContent = "";
+  $("im-apply").hidden = false;
+  $("im-close").textContent = t("Annuler");
+  renderImport();
+  const dialog = $("import-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+  ($("im-apply").disabled ? $("im-close") : $("im-apply")).focus();
+}
+
+function chosenImportGroups() {
+  return SETTINGS_GROUPS.filter((group) => !$(`im-group-${group}-row`).hidden && $(`im-group-${group}`).checked);
+}
+
+/// Un élément de l'aperçu ou du résultat, en clair ; le programme d'une commande à part.
+function importRow(row) {
+  const li = document.createElement("li");
+  const kind = t(IMPORT_KIND_LABELS[row.kind] ?? row.kind);
+  const name = row.name || t("(sans nom)");
+  const label = row.kind === "proxy" || row.kind === "scan" ? kind
+    : row.kind === "setting" ? t("{0} {1}", kind, name)
+      : t("{0} « {1} »", kind, name);
+  let text = t("{0} — {1}", t(IMPORT_ACTION_LABELS[row.action] ?? row.action), label);
+  const changes = row.changes ?? [];
+  if (row.action === "replace" && row.kind === "setting" && changes[0]) {
+    text = t("{0} : {1} → {2}", text, plainValue(changes[0].from, t("aucun")), plainValue(changes[0].to, t("aucun")));
+  } else if (row.action === "replace" && changes.length) {
+    text = t("{0} ({1})", text, changes.map((c) => c.field).join(", "));
+  }
+  const notes = row.action === "skip"
+    ? [row.detail ? t("{0} : {1}", importNote(row.reason), row.detail) : importNote(row.reason)]
+    : row.action === "failed"
+      ? [row.detail ?? row.reason ?? ""]
+      : (row.warnings ?? []).map(importNote);
+  const said = notes.filter(Boolean).join(" ; ");
+  li.textContent = said ? t("{0} ; {1}", text, said) : text;
+  if (row.action === "failed") li.className = "failed";
+  if (row.program) {
+    const program = document.createElement("span");
+    program.className = "program";
+    program.textContent = t("programme : {0}", row.program);
+    li.append(program);
+  }
+  return li;
+}
+
+/// Un secret à saisir, en clair.
+function toEnterText(entry) {
+  switch (entry.kind) {
+    case "proxyPassword": return t("Mot de passe du proxy");
+    case "virustotalKey": return t("Clé VirusTotal");
+    case "notifyToken": return t("Jeton de la destination « {0} »", entry.name);
+    case "login": return entry.keyPath
+      ? t("Identifiants de {0} sur {1}, clé {2}", entry.username, entry.site, entry.keyPath)
+      : t("Mot de passe de {0} sur {1}", entry.username, entry.site);
+    default: return entry.kind;
+  }
+}
+
+/// Aperçu (ou résultat) par groupe coché, compte des changements de chaque groupe, secrets
+/// à saisir ; « Importer » seulement s'il y a quelque chose à écrire.
+function renderImport() {
+  if (!pendingImport) return;
+  const result = pendingImport.done ?? pendingImport.preview;
+  const groups = importGroups(result);
+  const chosen = new Set(chosenImportGroups());
+  for (const group of SETTINGS_GROUPS) {
+    const found = groups.find((g) => g.group === group);
+    $(`im-group-${group}-count`).textContent = !found ? t("(rien)")
+      : found.changes ? t("({0} changement(s))", found.changes) : t("(aucun changement)");
+  }
+  const shown = groups.filter((g) => pendingImport.done || chosen.has(g.group));
+  const sections = shown.map((g) => {
+    const section = document.createElement("section");
+    const title = document.createElement("h4");
+    title.textContent = t(IMPORT_GROUP_LABELS[g.group]);
+    const list = document.createElement("ul");
+    list.append(...g.rows.map(importRow));
+    if (g.same) {
+      const same = document.createElement("li");
+      same.className = "same";
+      same.textContent = t("{0} élément(s) identique(s), laissé(s) tel(s) quel(s)", g.same);
+      list.append(same);
+    }
+    section.append(title, list);
+    return section;
+  });
+  if (!sections.length) {
+    const empty = document.createElement("p");
+    empty.textContent = t("Rien à importer : ce fichier ne change rien à cette machine.");
+    sections.push(empty);
+  }
+  $("im-list").replaceChildren(...sections);
+  const toEnter = (result.toEnter ?? []).filter((entry) => pendingImport.done || chosen.has(toEnterGroup(entry)));
+  $("im-enter").replaceChildren(...toEnter.map((entry) => {
+    const li = document.createElement("li");
+    li.textContent = toEnterText(entry);
+    return li;
+  }));
+  $("im-enter-box").hidden = !toEnter.length;
+  if (!pendingImport.done) {
+    const changes = shown.reduce((n, g) => n + g.changes, 0);
+    $("im-apply").disabled = !connected || !changes;
+  }
+}
+
+/// « Importer » : les groupes cochés, élément par élément ; le résultat remplace l'aperçu,
+/// la boîte reste ouverte pour le lire.
+async function applyImport() {
+  if (!pendingImport || pendingImport.done) return;
+  const groups = chosenImportGroups();
+  if (!groups.length) return;
+  $("im-apply").disabled = true;
+  $("im-error").hidden = true;
+  let done;
+  try {
+    done = await host.call("settings.import", { document: pendingImport.document, groups, apply: true });
+  } catch (e) {
+    $("im-apply").disabled = false;
+    $("im-error").hidden = false;
+    speak($("im-error"), importRefusal(e));
+    return;
+  }
+  pendingImport.done = done;
+  for (const group of SETTINGS_GROUPS) $(`im-group-${group}`).disabled = true;
+  $("im-list-title").textContent = t("Ce qui a changé");
+  $("im-close").textContent = t("Fermer");
+  renderImport();
+  $("im-close").focus();
+  $("im-apply").hidden = true;
+  const count = (action) => done.items.filter((item) => item.action === action).length;
+  const failed = count("failed");
+  speak($("im-status"), failed
+    ? t("Import terminé : {0} ajout(s), {1} remplacement(s), {2} refusé(s).", count("add"), count("replace"), failed)
+    : t("Import terminé : {0} ajout(s), {1} remplacement(s).", count("add"), count("replace")));
+  if (done.toEnter?.length) importSecrets = { toEnter: done.toEnter, items: done.items };
+  // Les listes des Options (les réglages, files, plages et projets arrivent par les
+  // notifications du moteur).
+  if (connected && caps.admin) {
+    loadLogins();
+    loadHostKeys();
+    loadNotify();
+    loadScan();
+    loadProxy();
+  }
+  if (connected) loadRules();
+  renderSettingsEnter();
+}
+
+/// Secrets encore à saisir après le dernier import, avec un bouton pour chacun (Options ›
+/// Général) ; la liste disparaît quand tout est saisi.
+function renderSettingsEnter() {
+  shownSecrets = importSecrets
+    ? pendingSecrets(importSecrets.toEnter, { logins, targets: notifyTargets, proxy: proxyView, scan: scanSettings })
+    : [];
+  const list = $("settings-enter");
+  const focused = list.contains(document.activeElement);
+  list.replaceChildren(...shownSecrets.map((entry, index) => {
+    const li = document.createElement("li");
+    const text = toEnterText(entry);
+    li.textContent = text;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.secret = String(index);
+    button.textContent = t("Saisir…");
+    button.setAttribute("aria-label", t("Saisir : {0}", text));
+    button.disabled = !connected;
+    li.append(button);
+    return li;
+  }));
+  $("settings-enter-box").hidden = !shownSecrets.length;
+  if (focused && !list.contains(document.activeElement)) {
+    (list.querySelector("button") ?? $("settings-import")).focus();
+  }
+}
+
+/// « Saisir… » : la rubrique du secret, et la boîte qui le prend quand il y en a une (site et
+/// nom d'utilisateur préremplis) ; à sa fermeture, le focus revient dans cette rubrique.
+function enterSecret(event) {
+  const button = event.target.closest("button[data-secret]");
+  const entry = button ? shownSecrets[Number(button.dataset.secret)] : null;
+  if (!entry) return;
+  switch (entry.kind) {
+    case "proxyPassword":
+      selectTab($("tab-connection"));
+      ($("proxy-password").disabled ? $("proxy-manual") : $("proxy-password")).focus();
+      break;
+    case "virustotalKey":
+      selectTab($("tab-scan"));
+      $("scan-vt-key").focus();
+      break;
+    case "notifyToken": {
+      selectTab($("tab-notify"));
+      const target = notifyTargets.find((x) => x.name === entry.name);
+      if (target) renderNotify(target.targetId);
+      (notifyTargets.length ? $("notify-targets") : $("notify-new")).focus();
+      // Écartée sans son jeton (Gotify) : à créer, avec ce que le fichier en disait.
+      const item = importSecrets?.items.find((i) => i.kind === "notify" && i.name === entry.name);
+      openNotify(target ?? { ...(item?.value ?? { name: entry.name }), enabled: false });
+      $("notify-token").focus();
+      break;
+    }
+    case "login":
+      selectTab($("tab-logins"));
+      (logins.length ? $("logins") : $("login-new")).focus();
+      openLogin({ site: entry.site, username: entry.username, allowPlain: entry.allowPlain, keyPath: entry.keyPath }, true);
+      break;
+    default:
+  }
+}
+
 // ---------- Options ----------
 
 function selectTab(tab, focus = false) {
@@ -6622,6 +7007,30 @@ function wire() {
   $("device-dialog").addEventListener("close", () => {
     forgetDevice();
     $("r-token-new").focus();
+  });
+  // Export et import des réglages (SPEC §7.27).
+  $("settings-export").addEventListener("click", openExport);
+  $("export-form").addEventListener("submit", (event) => {
+    if (event.submitter?.value !== "save") return;
+    // Enregistré d'abord ; la boîte ne se ferme qu'une fois le fichier écrit.
+    event.preventDefault();
+    saveExport();
+  });
+  $("settings-import").addEventListener("click", pickImport);
+  for (const box of document.querySelectorAll('input[name="im-group"]')) box.addEventListener("change", renderImport);
+  $("import-form").addEventListener("submit", (event) => {
+    if (event.submitter?.value !== "import") return;
+    // Importé d'abord ; la boîte reste ouverte sur le résultat.
+    event.preventDefault();
+    applyImport();
+  });
+  // Le document lu ne reste pas dans la page ; les secrets à saisir restent listés.
+  $("import-dialog").addEventListener("close", () => { pendingImport = null; });
+  $("settings-enter").addEventListener("click", enterSecret);
+  $("settings-enter-clear").addEventListener("click", () => {
+    importSecrets = null;
+    renderSettingsEnter();
+    $("settings-import").focus();
   });
   // Plugins (étape 4c).
   $("plugins").addEventListener("change", () => renderPlugins());

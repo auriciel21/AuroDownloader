@@ -39,6 +39,7 @@ auro links <page> -e iso,zip --min-size 10M --add -o .
 auro site <page> -o . --depth 2 ; auro site <page> -e pdf   # offline copy
 auro project add <page> --name Docs -e pdf --at 03:30 --days 1-5   # scheduled project
 auro project list ; auro project run Docs --wait ; auro project remove Docs
+auro project pause Docs ; auro project resume Docs   # scheduled runs suspended
 auro project add <page> --name Watch -e pdf --every 2h --new-only   # watch a page
 auro project add <feed|page> --name Podcast --feed --first 3 -e mp3 --every 1h   # feed
 auro project add <channel> --name Channel --feed --video --quality 720 --subs en   # videos
@@ -63,6 +64,8 @@ auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapter 8)
 auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # key without echo
 auro config ; auro config torrent.ratioLimit 1.5
 auro diagnostic --save diag.zip
+auro settings export -o settings.json ; auro settings import settings.json   # preview
+auro settings import settings.json --yes   # imported (chapter 8)
 auro engine stop
 ```
 

@@ -709,6 +709,12 @@ quitte le coffre.
 - **Le fichier écrit.** La CLI crée un fichier neuf, jamais par-dessus un autre, lisible par
   l'utilisateur seul sous Linux et macOS (`0600`) : il contient les adresses des
   notifications (un sujet ntfy vaut un mot de passe) et celles de la bibliothèque.
+  Au bureau (lot 2), seule la boîte d'enregistrement du système désigne le fichier (son
+  remplacement est confirmé par elle), écrit `0600` hors de Windows, droits d'un fichier
+  remplacé compris (`opened::write_settings`) ; la page ne lit qu'un fichier choisi dans le
+  sélecteur (`pick_settings`, accord de l'audit C14), 64 Mio au plus. La rubrique n'existe
+  pas dans la page distante (portée `admin`).
+  - Test : `a_settings_file_is_read_as_utf8_and_written_for_the_user_alone` (bureau).
 
 Risques résiduels acceptés (à revoir avec l'utilisateur) :
 

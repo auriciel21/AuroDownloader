@@ -127,7 +127,9 @@ example.org".
 
 The **Projects** dialog (toolbar) lists the projects: name, address, schedule, next and
 last run, with the state of its copy and its numbers. **Run** runs it at once, **Edit**
-reopens the "Links" dialog filled in, **Delete** deletes it (its task and its files stay);
+reopens the "Links" dialog filled in, **Pause** stops its scheduled runs without losing its
+schedule (which then reads "(paused)"; **Resume** brings them back), **Delete** deletes it
+(its task and its files stay);
 **New project…** creates one, **New feed…** follows a feed (see [RSS, Atom and podcast
 feeds](#rss-atom-and-podcast-feeds)).
 

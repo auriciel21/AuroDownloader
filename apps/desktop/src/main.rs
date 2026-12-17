@@ -617,6 +617,51 @@ async fn save_diagnostic(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Choix d'un fichier de réglages à importer (SPEC §7.27) ; `None` si l'utilisateur renonce.
+#[tauri::command]
+async fn pick_settings(app: AppHandle, state: State<'_, App>) -> Result<Option<String>, ()> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter("JSON", &["json"])
+        .add_filter("*", &["*"])
+        .pick_file(move |file| {
+            let _ = tx.send(file);
+        });
+    Ok(granted(&state, rx.await.ok().flatten()))
+}
+
+/// Lit le fichier de réglages choisi, comme un texte, pour `settings.import`.
+#[tauri::command]
+fn read_settings(state: State<'_, App>, path: String) -> Result<opened::ListFile, String> {
+    state.granted.check(&path)?;
+    opened::read_settings(&path)
+}
+
+/// Enregistre l'export des réglages (`settings.export`, SPEC §7.27) dans un fichier choisi
+/// par l'utilisateur, proposé sous le nom `name` ; rend son chemin, ou `None` s'il renonce.
+/// Seule la boîte d'enregistrement du système désigne le fichier.
+#[tauri::command]
+async fn save_settings(
+    app: AppHandle,
+    name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(&name)
+        .add_filter("JSON", &["json"])
+        .save_file(move |path| {
+            let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+        });
+    let Some(path) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    opened::write_settings(&path, &text).map_err(|e| format!("{} : {e}", path.display()))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 /// Lit une liste de liens choisie, comme un texte, pour `linkscan.run`.
 #[tauri::command]
 fn read_list(state: State<'_, App>, path: String) -> Result<opened::ListFile, String> {
@@ -815,6 +860,9 @@ fn main() {
             open_extensions,
             save_text,
             save_diagnostic,
+            pick_settings,
+            read_settings,
+            save_settings,
             take_opened,
             read_torrent,
             pick_torrents,

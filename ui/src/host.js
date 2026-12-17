@@ -45,6 +45,10 @@
 //   installe, puis relance ; updateOpenPage(version) ouvre la page de la publication ;
 //   onUpdate(fn) reçoit une version trouvée par la recherche de fond, onUpdateProgress(fn)
 //   {done, total} pendant le téléchargement. Sans elles, pas de rubrique « Mises à jour ».
+// - réglages (SPEC §7.27), facultatifs : saveSettings(name, text) enregistre l'export dans un
+//   fichier choisi, rend son chemin ou null ; pickSettings() rend le chemin d'un fichier
+//   choisi, ou null ; readSettings(path) rend {name, text}. Sans eux, pas de rubrique
+//   « Réglages » (la CLI reste : auro settings).
 // - openExtensions() (SPEC §4.5), facultatif : ouvre le dossier des extensions de navigateur
 //   installé avec l'application, montré quand info() rend `extensions` vrai. Sans lui, pas de
 //   rubrique « Extension de navigateur ».
@@ -89,6 +93,10 @@ export function tauriHost() {
     trashFile: (path) => invoke("trash_file", { path }),
     // Diagnostic (N-12) : archive enregistrée où l'utilisateur la choisit.
     saveDiagnostic: (diagnostic) => invoke("save_diagnostic", { diagnostic }),
+    // Export et import des réglages (SPEC §7.27) : fichiers choisis par l'utilisateur.
+    saveSettings: (name, text) => invoke("save_settings", { name, text }),
+    pickSettings: () => invoke("pick_settings"),
+    readSettings: (path) => invoke("read_settings", { path }),
     // Plugins d'hébergeurs (étape 4c) : fichier choisi, lu pour le moteur.
     pickPlugin: () => invoke("pick_plugin"),
     readPlugin: (path) => invoke("read_plugin", { path }),

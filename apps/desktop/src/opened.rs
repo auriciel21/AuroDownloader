@@ -220,6 +220,41 @@ pub fn read_list(path: &str) -> Result<ListFile, String> {
     })
 }
 
+/// Taille maximale d'un fichier de réglages lu pour l'import : celle de la CLI (SPEC §7.27 ;
+/// le moteur refuse ensuite un document de plus de 16 Mio une fois compacté).
+pub const MAX_SETTINGS_FILE: u64 = 64 * 1024 * 1024;
+
+/// Lit un fichier de réglages choisi par l'utilisateur (SPEC §7.27), comme un texte UTF-8,
+/// pour `settings.import` ; la page le lit comme du JSON, le moteur le vérifie.
+pub fn read_settings(path: &str) -> Result<ListFile, String> {
+    let (name, bytes) = read_chosen(Path::new(path), MAX_SETTINGS_FILE, "fichier trop gros")?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{name} : texte UTF-8 attendu"))?;
+    Ok(ListFile { name, text })
+}
+
+/// Écrit l'export des réglages (SPEC §7.27) au chemin choisi dans la boîte d'enregistrement du
+/// système (remplacement confirmé par elle) ; lisible par l'utilisateur seul hors de Windows :
+/// le fichier contient les adresses des notifications et celles de la bibliothèque.
+pub fn write_settings(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    // Un fichier remplacé gardait ses droits : ramenés à l'utilisateur seul.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
+}
+
 #[cfg(test)]
 mod tests {
     /// Audit C14 : seuls les fichiers choisis ou reçus peuvent être lus pour la page.
@@ -241,6 +276,36 @@ mod tests {
         ]);
         assert!(granted.check("/tmp/a.torrent").is_ok());
         assert!(granted.check("magnet:?xt=urn:btih:00").is_err());
+    }
+
+    #[test]
+    fn a_settings_file_is_read_as_utf8_and_written_for_the_user_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("réglages.json");
+        std::fs::write(&path, "{\"format\": \"aurodownloader-settings\"}").unwrap();
+        let file = read_settings(path.to_str().unwrap()).unwrap();
+        assert_eq!(file.name, "réglages.json");
+        assert!(file.text.contains("aurodownloader-settings"));
+        let bad = dir.path().join("abîmé.json");
+        std::fs::write(&bad, b"{\xff}").unwrap();
+        assert!(read_settings(bad.to_str().unwrap()).is_err());
+        assert!(read_settings("relatif.json").is_err());
+
+        let out = dir.path().join("export.json");
+        std::fs::write(&out, "ancien contenu, plus long que le nouveau").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        write_settings(&out, "{}").unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "{}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&out).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
     }
 
     #[test]

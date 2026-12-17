@@ -88,6 +88,8 @@ const UPDATE = {
 const LIBRARY = { pages: [], picked: [], pick: null, trashed: [] };
 // « Ouvrir le dossier » d'un fichier suspect : la boîte était-elle encore ouverte à l'appel ?
 const REVEALS = [];
+/** Faux hôte des fichiers de réglages (SPEC 7.27) : fichier choisi, son texte, enregistrements. */
+const SETTINGS_FILE = { pick: null, text: "", savePath: null, saved: [] };
 
 let window;
 const calls = [];
@@ -166,6 +168,12 @@ before(async () => {
           case "trash_file": LIBRARY.trashed.push(args.path); return null;
           case "reveal_file": REVEALS.push(window.document.getElementById("suspect-dialog")?.open ?? false); return null;
           case "take_opened": return [];
+          // Export et import des réglages (SPEC 7.27) : seul le fichier choisi se lit.
+          case "save_settings": SETTINGS_FILE.saved.push(args); return SETTINGS_FILE.savePath;
+          case "pick_settings": return SETTINGS_FILE.pick;
+          case "read_settings":
+            if (args.path !== SETTINGS_FILE.pick) throw "fichier non choisi";
+            return { name: "reglages.json", text: SETTINGS_FILE.text };
           default: return null;
         }
       },
@@ -2457,6 +2465,196 @@ test("antivirus : onglet des Options, état « Suspect », jamais ouvert, Propri
     ENGINE["task.get"] = original;
     await closeAll();
     notify("task.removed", { taskIds: ["virus"] });
+    await settle();
+  }
+});
+
+test("réglages : export par groupes, import avec aperçu, garde-fous, secrets à saisir, projets en pause (SPEC 7.27)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const sent = [];
+  const item = (group, kind, name, action, extra = {}) => ({
+    group, kind, name, action, reason: null, detail: null, changes: [], warnings: [], value: null, ...extra,
+  });
+  const ITEMS = [
+    item("engine", "setting", "downloads.dir", "replace", { changes: [{ field: "downloads.dir", from: "/home/essai/Téléchargements", to: "/home/essai/Autre" }] }),
+    item("rules", "rule", "Analyse", "add", { warnings: ["COMMAND_DISABLED"], value: { name: "Analyse", enabled: false, actions: { command: { program: "/usr/bin/av", args: ["{chemin}"] } } } }),
+    item("rules", "project", "Veille", "add", { warnings: ["PAUSED"] }),
+    item("accounts", "notify", "Téléphone", "replace", { changes: [{ field: "url", from: "https://ntfy.sh/a", to: "https://ntfy.sh/b" }], warnings: ["NOTIFY_DISABLED", "TOKEN_NEEDED"] }),
+    item("accounts", "hostKey", "sftp.exemple.org:22", "skip", { reason: "KEY_DIFFERENT" }),
+    item("library", "entry", "debian.iso", "same"),
+  ];
+  const TO_ENTER = [
+    { kind: "proxyPassword" },
+    { kind: "notifyToken", name: "Bureau" },
+    { kind: "login", site: "https://autre.exemple.org", username: "moi", allowPlain: false, keyPath: null },
+  ];
+  ENGINE["settings.export"] = (params) => {
+    sent.push(["settings.export", params]);
+    return { document: { format: "aurodownloader-settings", version: 1, settings: { "downloads.dir": "/x" } } };
+  };
+  ENGINE["settings.import"] = (params) => {
+    sent.push(["settings.import", params]);
+    const groups = params.groups ?? ["engine", "rules", "accounts", "library"];
+    const items = ITEMS.filter((i) => groups.includes(i.group));
+    if (params.apply) items.push(item("rules", "project", "Refusé", "failed", { reason: "INVALID_PARAMS", detail: "dossier invalide" }));
+    const toEnter = TO_ENTER.filter((e) => groups.includes(e.kind === "proxyPassword" ? "engine" : "accounts"));
+    return { items, toEnter, ignored: 0, applied: params.apply === true };
+  };
+  try {
+    $("tb-settings").click();
+    await settle();
+    $("tab-general").click();
+    await settle();
+    assert.ok(!$("settings-file-section").classList.contains("lacks"), "rubrique montrée au bureau");
+    assert.equal($("settings-enter-box").hidden, true);
+
+    // Export : au moins un groupe ; les groupes cochés, puis le fichier choisi.
+    $("settings-export").click();
+    await settle();
+    assert.ok($("export-dialog").open);
+    assert.deepEqual(await audit($("export-dialog")), []);
+    for (const box of document.querySelectorAll('input[name="ex-group"]')) box.checked = false;
+    $("ex-save").click();
+    await settle();
+    assert.equal(sent.length, 0);
+    assertAlertIn($("export-dialog"), /au moins un groupe/);
+    for (const box of document.querySelectorAll('input[name="ex-group"]')) box.checked = box.value !== "library";
+    // Renoncer dans la boîte d'enregistrement : rien n'est fermé.
+    $("ex-save").click();
+    await settle();
+    assert.deepEqual(sent.pop(), ["settings.export", { groups: ["engine", "rules", "accounts"] }]);
+    assert.ok($("export-dialog").open);
+    SETTINGS_FILE.savePath = "/home/essai/reglages.json";
+    $("ex-save").click();
+    await settle();
+    assert.equal($("export-dialog").open, false);
+    const saved = SETTINGS_FILE.saved.at(-1);
+    assert.match(saved.name, /^aurodownloader-reglages-\d{4}-\d\d-\d\d\.json$/);
+    assert.equal(JSON.parse(saved.text).format, "aurodownloader-settings");
+    sent.length = 0;
+
+    // Import : un fichier qui n'est pas du JSON est dit dans la rubrique, sans appel.
+    SETTINGS_FILE.pick = "/home/essai/reglages.json";
+    SETTINGS_FILE.text = "pas du json";
+    $("settings-import").click();
+    await settle();
+    assert.equal(sent.length, 0);
+    assertAlertIn($("settings"), /pas du JSON lisible/);
+    SETTINGS_FILE.text = JSON.stringify({
+      format: "aurodownloader-settings", version: 1, exportedAt: NOW, appVersion: "0.2.6", platform: "windows",
+      settings: {}, rules: [], notify: [], library: [],
+    });
+    $("settings-import").click();
+    await settle();
+    assert.equal($("settings-file-error").hidden, true);
+    assert.deepEqual(sent.pop(), ["settings.import", { document: JSON.parse(SETTINGS_FILE.text) }]);
+    assert.ok($("import-dialog").open);
+    assert.equal(document.activeElement, $("im-apply"));
+    assert.match($("im-source").textContent, /^reglages\.json, exporté le .*, depuis Windows, version 0\.2\.6$/);
+    const list = () => $("im-list").textContent;
+    assert.match(list(), /Remplacement — Réglage downloads\.dir : \/home\/essai\/Téléchargements → \/home\/essai\/Autre/);
+    assert.match(list(), /Ajout — Règle « Analyse » ; commande de fin désactivée, à revoir/);
+    assert.match(list(), /programme : \/usr\/bin\/av \{chemin\}/);
+    assert.match(list(), /Ajout — Projet « Veille » ; en pause/);
+    assert.match(list(), /Notification « Téléphone » \(url\) ; désactivée, à revoir avant de l'activer ; jeton à saisir/);
+    assert.match(list(), /Écarté — Clé SSH « sftp\.exemple\.org:22 » ; une autre clé est déjà acceptée/);
+    assert.match(list(), /1 élément\(s\) identique\(s\)/);
+    assert.equal($("im-group-engine-count").textContent, "(1 changement(s))");
+    assert.equal($("im-group-library-count").textContent, "(aucun changement)");
+    assert.match($("im-enter").textContent, /Mot de passe du proxy/);
+    assert.deepEqual(await audit($("import-dialog")), []);
+
+    // Un groupe décoché : ni ses éléments, ni ses secrets ; puis « Importer ».
+    $("im-group-engine").checked = false;
+    $("im-group-engine").dispatchEvent(new window.Event("change"));
+    assert.doesNotMatch(list(), /downloads\.dir/);
+    assert.doesNotMatch($("im-enter").textContent, /proxy/);
+    $("im-apply").click();
+    await settle();
+    assert.deepEqual(sent.pop(), ["settings.import", { document: JSON.parse(SETTINGS_FILE.text), groups: ["rules", "accounts", "library"], apply: true }]);
+    assert.ok($("import-dialog").open, "le résultat se lit dans la boîte");
+    assert.equal($("im-apply").hidden, true);
+    assert.equal($("im-close").textContent, "Fermer");
+    assert.equal(document.activeElement, $("im-close"));
+    assert.equal($("im-list-title").textContent, "Ce qui a changé");
+    assert.match(list(), /Refusé — Projet « Refusé » ; dossier invalide/);
+    assert.equal($("im-status").textContent, "Import terminé : 2 ajout(s), 1 remplacement(s), 1 refusé(s).");
+    assert.deepEqual(await audit($("import-dialog")), []);
+    // jsdom ne ferme pas une boîte par son formulaire `method="dialog"` : fermée comme le ferait
+    // « Fermer ».
+    $("import-dialog").close("cancel");
+    await settle();
+
+    // Secrets à saisir : listés dans la rubrique, un bouton pour chacun.
+    assert.equal($("settings-enter-box").hidden, false);
+    const buttons = [...$("settings-enter").querySelectorAll("button")];
+    assert.deepEqual(buttons.map((b) => b.getAttribute("aria-label")), [
+      "Saisir : Jeton de la destination « Bureau »",
+      "Saisir : Mot de passe de moi sur https://autre.exemple.org",
+    ]);
+    assert.deepEqual(await audit($("panel-general")), []);
+    buttons[1].click();
+    await settle();
+    assert.equal($("tab-logins").getAttribute("aria-selected"), "true");
+    assert.ok($("login-dialog").open);
+    assert.equal($("login-site").value, "https://autre.exemple.org");
+    assert.equal($("login-user").value, "moi");
+    assert.equal($("login-password").required, true, "identifiants à créer, avec leur mot de passe");
+    assert.equal($("login-keep-note").hidden, true);
+    assert.equal(document.activeElement, $("login-password"));
+    $("login-dialog").close();
+    await settle();
+    assert.equal(document.activeElement, $("logins"), "focus rendu dans la rubrique montrée");
+    // « Effacer cette liste ».
+    $("tab-general").click();
+    await settle();
+    $("settings-enter-clear").click();
+    await settle();
+    assert.equal($("settings-enter-box").hidden, true);
+    assert.equal(document.activeElement, $("settings-import"));
+    await closeAll();
+
+    // Projets : un projet programmé se met en pause, puis reprend ; le focus reste au bouton.
+    listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl", "site", "projects"], scope: "admin" } } });
+    await settle();
+    // Reconnecté : l'instantané est relu, révision 1 (comme le test des projets).
+    rev = 1;
+    ENGINE["project.pause"] = (params) => { sent.push(["project.pause", params]); return {}; };
+    const veille = {
+      projectId: "pause1", name: "Veille", kind: "crawl", pageUrl: "https://exemple.org/veille/", depth: 1, maxPages: 200,
+      maxBytes: null, exclude: null, sameFolder: false, ignoreRobots: false,
+      filters: { extensions: ["pdf"], regex: null, minSize: null, maxSize: null }, copySite: false, keepTree: false,
+      destDir: "/home/essai/Veille", queueId: null, schedule: { every: 7200 }, nextRunAt: NOW + 3600_000,
+      taskId: null, lastRunAt: null, lastSkippedAt: null, publicOnly: false, paused: false,
+    };
+    notify("project.updated", { projectId: "pause1", project: veille });
+    await settle();
+    $("tb-projects").click();
+    await settle();
+    const pauseButton = () => $("pj-table").querySelector('tr[data-project="pause1"] button[data-action="pause"]');
+    assert.equal(pauseButton().getAttribute("aria-label"), "Mettre en pause Veille");
+    pauseButton().focus();
+    pauseButton().click();
+    await settle();
+    assert.deepEqual(sent.pop(), ["project.pause", { projectId: "pause1", paused: true }]);
+    notify("project.updated", { projectId: "pause1", project: { ...veille, paused: true, nextRunAt: null } });
+    await settle();
+    const cells = [...$("pj-table").querySelector('tr[data-project="pause1"]').cells].map((c) => c.textContent);
+    assert.match(cells[2], /\(en pause\)$/);
+    assert.equal(cells[3], "—");
+    assert.equal(pauseButton().getAttribute("aria-label"), "Reprendre Veille");
+    assert.equal(document.activeElement, pauseButton());
+    assert.deepEqual(await audit($("projects-dialog")), []);
+    pauseButton().click();
+    await settle();
+    assert.deepEqual(sent.pop(), ["project.pause", { projectId: "pause1", paused: false }]);
+  } finally {
+    await closeAll();
+    SETTINGS_FILE.pick = null;
+    SETTINGS_FILE.savePath = null;
+    notify("project.updated", { projectId: "pause1", project: null });
     await settle();
   }
 });

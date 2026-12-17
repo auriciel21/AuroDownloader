@@ -29,6 +29,8 @@
     {"method": "project.set", "params": {"name": "Docs page", "pageUrl": "${url:/page.html}", "depth": 2, "maxPages": 200, "exclude": "(?i)logout|signout|deconnexion|déconnexion|[?&;]C=[NMSD][;&]O=[AD]", "sameFolder": false, "ignoreRobots": false, "filters": {"extensions": ["zip"], "regex": null, "minSize": 1024, "maxSize": null}, "copySite": false, "keepTree": true, "schedule": {"time": "03:30", "days": [1, 2, 3, 4, 5]}, "subDir": "Projets"}, "save": {"project": "/projectId"}},
     {"method": "project.set", "params": {"projectId": "${project}", "name": "Docs page", "pageUrl": "${url:/page.html}", "depth": 1, "maxPages": 200, "exclude": "", "sameFolder": false, "ignoreRobots": false, "filters": {"extensions": [], "regex": null, "minSize": null, "maxSize": null}, "copySite": true, "keepTree": false, "schedule": null, "destDir": "${dir}", "maxBytes": 1073741824}},
     {"method": "project.run", "params": {"projectId": "${project}"}},
+    {"method": "project.pause", "params": {"projectId": "${project}", "paused": true}},
+    {"method": "project.pause", "params": {"projectId": "${project}", "paused": false}},
     {"method": "project.delete", "params": {"projectId": "${project}"}},
     {"method": "project.set", "params": {"name": "Chaîne page", "pageUrl": "${url:/page.html}", "kind": "feed", "copySite": false, "firstItems": 5, "filters": {"extensions": [], "regex": null, "minSize": null, "maxSize": null}, "feedMode": "videos", "video": {"quality": "best", "subtitles": []}, "titleFilter": null, "schedule": {"every": 60}, "subDir": "Abonnements"}, "save": {"videos": "/projectId"}},
     {"method": "project.delete", "params": {"projectId": "${videos}"}},
@@ -119,6 +121,10 @@
     {"method": "scan.virustotal", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
     {"method": "scan.run", "params": {"historyId": "inconnu"}, "expect": ["INVALID_PARAMS"]},
     {"method": "scan.set", "params": {"virustotalKey": null}},
-    {"method": "scan.set", "params": {"antivirus": null, "program": null, "args": [], "timeoutSeconds": 600, "enabled": false}}
+    {"method": "scan.set", "params": {"antivirus": null, "program": null, "args": [], "timeoutSeconds": 600, "enabled": false}},
+    {"method": "settings.export", "params": {"groups": ["engine", "rules", "accounts"]}, "save": {"settings": "/document"}},
+    {"method": "settings.import", "params": {"document": "${settings}"}},
+    {"method": "settings.import", "params": {"document": "${settings}", "groups": ["rules", "accounts"], "apply": true}},
+    {"method": "settings.import", "params": {"document": {"format": "aurodownloader-settings", "version": 2}}, "expect": ["IMPORT_UNSUPPORTED"]}
   ]
 }

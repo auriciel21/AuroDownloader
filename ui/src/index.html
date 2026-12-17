@@ -1262,6 +1262,63 @@
     </form>
   </dialog>
 
+  <!-- Export et import des réglages (SPEC 7.27, phase 9, étape 7, lot 2) : Options › Général,
+       rubrique « Réglages ». -->
+  <dialog id="export-dialog" aria-labelledby="ex-title" aria-describedby="ex-note">
+    <form method="dialog" id="export-form">
+      <h2 id="ex-title" data-i18n="Exporter les réglages">Exporter les réglages</h2>
+      <p class="note flush" id="ex-note" data-i18n="Aucun mot de passe, jeton ni clé n'est écrit dans le fichier, ni l'accès à distance, ni les plugins. Gardez-le pour vous : il contient les adresses de vos notifications et de votre bibliothèque.">Aucun mot de passe, jeton ni clé n'est écrit dans le fichier, ni l'accès à distance, ni les plugins. Gardez-le pour vous : il contient les adresses de vos notifications et de votre bibliothèque.</p>
+      <fieldset id="ex-groups">
+        <legend data-i18n="Contenu du fichier">Contenu du fichier</legend>
+        <label class="check"><input type="checkbox" name="ex-group" value="engine" checked>
+          <span data-i18n="Réglages du moteur, plages horaires et files">Réglages du moteur, plages horaires et files</span></label>
+        <label class="check"><input type="checkbox" name="ex-group" value="rules" checked>
+          <span data-i18n="Règles de rangement et projets">Règles de rangement et projets</span></label>
+        <label class="check"><input type="checkbox" name="ex-group" value="accounts" checked>
+          <span data-i18n="Notifications, identifiants de sites et clés SSH">Notifications, identifiants de sites et clés SSH</span></label>
+        <label class="check"><input type="checkbox" name="ex-group" value="library" checked>
+          <span data-i18n="Tags et notes de la bibliothèque">Tags et notes de la bibliothèque</span></label>
+      </fieldset>
+      <p id="ex-error" class="form-error" role="alert" hidden></p>
+      <div class="buttons">
+        <button value="cancel" formnovalidate data-i18n="Annuler">Annuler</button>
+        <button value="save" id="ex-save" class="primary" data-i18n="Enregistrer…">Enregistrer…</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog" class="wide" aria-labelledby="im-title" aria-describedby="im-source">
+    <form method="dialog" id="import-form">
+      <h2 id="im-title" data-i18n="Importer des réglages">Importer des réglages</h2>
+      <p class="note flush" id="im-source"></p>
+      <p class="note flush" id="im-note" data-i18n="Rien n'est supprimé de cette machine. Par prudence, une commande de fin, un antivirus « autre programme », une plage horaire qui met en veille ou éteint et une destination de notification arrivent désactivés, et un projet programmé arrive en pause : à revoir, puis à activer vous-même.">Rien n'est supprimé de cette machine. Par prudence, une commande de fin, un antivirus « autre programme », une plage horaire qui met en veille ou éteint et une destination de notification arrivent désactivés, et un projet programmé arrive en pause : à revoir, puis à activer vous-même.</p>
+      <fieldset id="im-groups">
+        <legend data-i18n="À importer">À importer</legend>
+        <label class="check" id="im-group-engine-row"><input type="checkbox" name="im-group" value="engine" id="im-group-engine" checked>
+          <span data-i18n="Réglages du moteur, plages horaires et files">Réglages du moteur, plages horaires et files</span> <span id="im-group-engine-count" class="count"></span></label>
+        <label class="check" id="im-group-rules-row"><input type="checkbox" name="im-group" value="rules" id="im-group-rules" checked>
+          <span data-i18n="Règles de rangement et projets">Règles de rangement et projets</span> <span id="im-group-rules-count" class="count"></span></label>
+        <label class="check" id="im-group-accounts-row"><input type="checkbox" name="im-group" value="accounts" id="im-group-accounts" checked>
+          <span data-i18n="Notifications, identifiants de sites et clés SSH">Notifications, identifiants de sites et clés SSH</span> <span id="im-group-accounts-count" class="count"></span></label>
+        <label class="check" id="im-group-library-row"><input type="checkbox" name="im-group" value="library" id="im-group-library" checked>
+          <span data-i18n="Tags et notes de la bibliothèque">Tags et notes de la bibliothèque</span> <span id="im-group-library-count" class="count"></span></label>
+      </fieldset>
+      <h3 id="im-list-title" data-i18n="Ce qui changera">Ce qui changera</h3>
+      <div id="im-list" class="history-box import-list" role="region" tabindex="0" aria-labelledby="im-list-title"></div>
+      <div id="im-enter-box" hidden>
+        <h3 id="im-enter-title" data-i18n="À saisir après l'import">À saisir après l'import</h3>
+        <ul id="im-enter" class="to-enter" aria-labelledby="im-enter-title"></ul>
+        <p class="note flush" data-i18n="Ils restent listés dans Options › Général, rubrique « Réglages », avec un bouton pour chacun.">Ils restent listés dans Options › Général, rubrique « Réglages », avec un bouton pour chacun.</p>
+      </div>
+      <p id="im-status" class="note flush" role="status"></p>
+      <p id="im-error" class="form-error" role="alert" hidden></p>
+      <div class="buttons">
+        <button value="cancel" id="im-close" formnovalidate data-i18n="Annuler">Annuler</button>
+        <button value="import" id="im-apply" class="primary" data-i18n="Importer">Importer</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="plugin-dialog" class="wide" aria-labelledby="plugin-title" aria-describedby="plugin-warning">
     <form method="dialog" id="plugin-form">
       <h2 id="plugin-title" data-i18n="Installer un plugin">Installer un plugin</h2>
@@ -1399,6 +1456,18 @@
           <p id="pref-updates-note" class="note" data-i18n="À chaque lancement, puis une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Rien ne s'installe sans votre accord.">À chaque lancement, puis une fois par jour, auprès de GitHub, qui voit l'adresse IP et la version utilisée, rien d'autre. Rien ne s'installe sans votre accord.</p>
           <p class="row"><button type="button" id="update-check-now" data-i18n="Rechercher maintenant">Rechercher maintenant</button>
             <span id="update-state" role="status"></span></p>
+        </fieldset>
+        <fieldset class="updates" id="settings-file-section" data-needs="admin settingsFile">
+          <legend data-i18n="Réglages">Réglages</legend>
+          <p id="settings-file-note" class="note" data-i18n="Un fichier garde vos réglages, règles, projets, notifications, identifiants de sites (sans mot de passe ni jeton) et les tags de la bibliothèque, pour les recopier sur une autre machine. L'import montre d'abord ce qui changera ; il ajoute et remplace, sans rien supprimer.">Un fichier garde vos réglages, règles, projets, notifications, identifiants de sites (sans mot de passe ni jeton) et les tags de la bibliothèque, pour les recopier sur une autre machine. L'import montre d'abord ce qui changera ; il ajoute et remplace, sans rien supprimer.</p>
+          <p class="row"><button type="button" id="settings-export" aria-describedby="settings-file-note" data-i18n="Exporter les réglages…">Exporter les réglages…</button>
+            <button type="button" id="settings-import" aria-describedby="settings-file-note" data-i18n="Importer des réglages…">Importer des réglages…</button></p>
+          <p id="settings-file-error" class="form-error" role="alert" hidden></p>
+          <div id="settings-enter-box" hidden>
+            <p id="settings-enter-title" class="note" data-i18n="À saisir après l'import : ces secrets ne sont jamais dans le fichier.">À saisir après l'import : ces secrets ne sont jamais dans le fichier.</p>
+            <ul id="settings-enter" class="to-enter" aria-labelledby="settings-enter-title"></ul>
+            <p class="row"><button type="button" id="settings-enter-clear" data-i18n="Effacer cette liste">Effacer cette liste</button></p>
+          </div>
         </fieldset>
         <fieldset class="updates" id="extensions-section" data-needs="extensions">
           <legend data-i18n="Extension de navigateur">Extension de navigateur</legend>

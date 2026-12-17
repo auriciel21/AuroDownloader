@@ -1121,3 +1121,14 @@ fieldset.schedule .days { border: none; margin: 0; padding: 0; }
 /* Boîte « Flux » : fichiers joints ou vidéos (abonnements vidéo, SPEC §7.23). */
 fieldset.choice { border: 1px solid var(--row-line); border-radius: 4px; margin: 8px 0 0; padding: 4px 10px 8px; }
 fieldset.choice .sub { display: block; margin-left: 26px; }
+
+/* Export et import des réglages (SPEC 7.27) : aperçu par groupe, secrets à saisir. */
+.import-list { padding: 4px 8px; font-size: 13px; }
+.import-list h4 { margin: 6px 0 2px; font-size: 13px; }
+.import-list ul, .to-enter { margin: 0 0 6px; padding-left: 18px; }
+.import-list li { margin: 2px 0; overflow-wrap: anywhere; }
+.import-list li.failed, .import-list li .warn { color: var(--fail); }
+.import-list .program { display: block; font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; }
+#im-groups .count, .import-list .same { color: var(--muted); }
+.to-enter li { margin: 2px 0; }
+.to-enter li button { margin-left: 8px; }

@@ -135,8 +135,10 @@ l'arborescence du site**, et sa ligne s'appelle « Fichiers : exemple.org ».
 
 La boîte **Projets** (barre d'outils) liste les projets : nom, adresse, programme,
 prochain et dernier lancement, avec l'état de sa copie et ses nombres. **Lancer** le lance
-tout de suite, **Modifier** rouvre la boîte « Liens » remplie, **Supprimer** le supprime
-(sa tâche et ses fichiers restent) ; **Nouveau projet…** en crée un, **Nouveau flux…** suit
+tout de suite, **Modifier** rouvre la boîte « Liens » remplie, **Mettre en pause** arrête
+ses lancements programmés sans perdre son programme (son programme se lit alors « (en
+pause) », **Reprendre** les rétablit), **Supprimer** le supprime (sa tâche et ses fichiers
+restent) ; **Nouveau projet…** en crée un, **Nouveau flux…** suit
 un flux (voir [Flux RSS, Atom et podcasts](#flux-rss-atom-et-podcasts)).
 
 Un projet n'a qu'une tâche, reprise à chaque lancement : sa copie est mise à jour sur place,

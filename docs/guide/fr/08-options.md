@@ -26,6 +26,44 @@ rubrique à l'autre.
   redémarre, et les téléchargements reprennent.
 - **Extension de navigateur** : « Ouvrir le dossier des extensions », installé avec
   l'application ; voir [Extension de navigateur](09-extension.md#installer).
+- **Réglages** : voir [Exporter et importer les réglages](#exporter-et-importer-les-réglages).
+
+### Exporter et importer les réglages
+
+Un fichier garde les réglages d'AuroDownloader, pour les recopier sur une autre machine ou
+les retrouver après une réinstallation. Absent de l'interface distante (portée
+d'administration), comme `auro settings` en ligne de commande.
+
+**Exporter les réglages…** ouvre la boîte « Exporter les réglages », avec quatre groupes
+cochés : « Réglages du moteur, plages horaires et files » (dossier, limites, torrents,
+vidéo, bibliothèque, journaux, proxy, antivirus), « Règles de rangement et projets »,
+« Notifications, identifiants de sites et clés SSH », « Tags et notes de la bibliothèque ».
+**Enregistrer…** demande où écrire le fichier JSON. Aucun mot de passe, jeton ni clé n'y
+est écrit, ni l'accès à distance, ni les plugins ; gardez-le pour vous tout de même : il
+contient les adresses de vos notifications et de votre bibliothèque.
+
+**Importer des réglages…** demande le fichier, puis montre la boîte « Importer des
+réglages » : d'où vient le fichier (date, système, version), les groupes « À importer »
+avec leur nombre de changements, et **Ce qui changera**, groupe par groupe : chaque
+**Ajout**, **Remplacement** (avec ce qui change) et élément **Écarté** (avec la raison :
+dossier absent de cette machine, chemin d'un autre système, réglage inconnu de cette
+version…). Rien n'est écrit avant **Importer**. Décocher un groupe le laisse de côté.
+
+L'import ajoute et remplace, sans rien supprimer de cette machine. Par prudence :
+
+- une règle avec une commande de fin, l'antivirus « Autre programme », une plage horaire
+  qui met en veille ou éteint et toute destination de notification ajoutée ou modifiée
+  arrivent désactivés ; le programme et ses arguments sont montrés dans l'aperçu ;
+- un projet programmé arrive en pause (« Reprendre », dans la boîte « Projets ») ;
+- une clé SSH n'est ajoutée que si le serveur n'en a pas déjà une ; une autre clé déjà
+  acceptée n'est jamais remplacée.
+
+Après l'import, la boîte montre **Ce qui a changé**. Les secrets qui existaient sur l'autre
+machine (mot de passe du proxy, clé VirusTotal, jeton d'une notification, mot de passe d'un
+site) ne sont jamais dans le fichier : ils restent listés sous la rubrique « Réglages »,
+chacun avec **Saisir…**, qui ouvre la rubrique, ou la boîte des identifiants préremplie
+(site et nom d'utilisateur). Une notification dont le fichier change l'adresse perd le jeton
+de cette machine, à saisir de nouveau. **Effacer cette liste** la retire.
 
 ## Enregistrement
 

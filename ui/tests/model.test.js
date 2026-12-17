@@ -1224,3 +1224,57 @@ test("antivirus : champs, paramètres de scan.set et scan.test, suspect, erreurs
   const schema = JSON.parse(readFileSync(new URL("../../docs/protocol/methods/notify.set.json", import.meta.url), "utf8"));
   assert.deepEqual(NOTIFY_EVENTS, schema.$defs.params.properties.events.items.enum);
 });
+
+// Export et import des réglages (phase 9, SPEC 7.27, étape 7, lot 2).
+test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets encore à saisir", async () => {
+  const { settingsFileName, readSettingsDocument, settingsGroupsOf, importGroups, toEnterGroup, plainValue, pendingSecrets } =
+    await import("../src/model.js");
+  assert.equal(settingsFileName(new Date(2026, 0, 5, 23, 59)), "aurodownloader-reglages-2026-01-05.json");
+  assert.deepEqual(readSettingsDocument("pas du json"), { error: "Ce fichier n'est pas du JSON lisible." });
+  assert.deepEqual(readSettingsDocument("[1]"), { error: "Ce fichier n'est pas un export des réglages d'AuroDownloader." });
+  assert.deepEqual(readSettingsDocument('{"format":"autre"}'), { error: "Ce fichier n'est pas un export des réglages d'AuroDownloader." });
+  const doc = { format: "aurodownloader-settings", version: 9, queues: [], projects: [], hostKeys: [] };
+  assert.deepEqual(readSettingsDocument(JSON.stringify(doc)), { document: doc }, "la version se juge au moteur");
+  assert.deepEqual(settingsGroupsOf(doc), ["engine", "rules", "accounts"]);
+  assert.deepEqual(settingsGroupsOf({ library: [] }), ["library"]);
+
+  const item = (group, kind, action, value = null) => ({ group, kind, name: kind, action, reason: null, detail: null, changes: [], warnings: [], value });
+  const groups = importGroups({
+    items: [
+      item("engine", "setting", "same"),
+      item("engine", "scan", "replace", { antivirus: "custom", program: "/opt/av", args: ["-q", "{chemin}"] }),
+      item("engine", "scan", "skip", { antivirus: "custom", program: "/opt/av", args: [] }),
+      item("rules", "rule", "add", { actions: { command: { program: "C:\\av.exe", args: [] } } }),
+      item("rules", "rule", "add", { actions: { folder: "Docs" } }),
+    ],
+  });
+  assert.deepEqual(groups.map((g) => [g.group, g.rows.length, g.same, g.changes]), [["engine", 2, 1, 1], ["rules", 2, 0, 2]]);
+  assert.equal(groups[0].rows[0].program, "/opt/av -q {chemin}");
+  assert.equal(groups[0].rows[1].program, null, "un élément écarté n'est pas lancé : pas de programme");
+  assert.equal(groups[1].rows[0].program, "C:\\av.exe");
+  assert.equal(groups[1].rows[1].program, null);
+  assert.deepEqual(importGroups({ items: [] }), []);
+
+  assert.equal(toEnterGroup({ kind: "proxyPassword" }), "engine");
+  assert.equal(toEnterGroup({ kind: "virustotalKey" }), "engine");
+  assert.equal(toEnterGroup({ kind: "login" }), "accounts");
+  assert.equal(plainValue(null, "aucun"), "aucun");
+  assert.equal(plainValue("/x", "aucun"), "/x");
+  assert.equal(plainValue(3, "aucun"), "3");
+  assert.equal(plainValue(["a"], "aucun"), '["a"]');
+
+  const toEnter = [
+    { kind: "proxyPassword" },
+    { kind: "virustotalKey" },
+    { kind: "notifyToken", name: "Téléphone" },
+    { kind: "notifyToken", name: "Gotify" },
+    { kind: "login", site: "https://a.exemple.org", username: "moi", allowPlain: false, keyPath: null },
+  ];
+  assert.deepEqual(pendingSecrets(toEnter), toEnter, "rien de chargé : tout reste à saisir");
+  assert.deepEqual(pendingSecrets(toEnter, {
+    proxy: { hasPassword: true },
+    scan: { hasVirustotalKey: false },
+    targets: [{ name: "Téléphone", hasToken: true }, { name: "Autre", hasToken: true }],
+    logins: [{ site: "https://a.exemple.org", username: "moi" }],
+  }).map((e) => e.name ?? e.kind), ["virustotalKey", "Gotify"]);
+});
