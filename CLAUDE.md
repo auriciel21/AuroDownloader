@@ -181,7 +181,9 @@ téléchargement.
   (`showSuspect`), section `d-scan` et `hd-scan-run`, `hd-vt` ; `scanFields`, `scanParams`,
   `isSuspect`, `VIRUSTOTAL_ERRORS` de `model.js` ; CLI `auro scan test`.
   Essais réels ignorés `real_defender_eicar`, `real_clamav_eicar` : jamais sans l'accord de
-  l'utilisateur (F-Secure installé sur sa machine).
+  l'utilisateur (F-Secure installé sur sa machine). ClamAV essayé le 2026-12-17 sous WSL
+  Ubuntu-24.04 (ClamAV 1.5.5, installé puis retiré ; 0.103 d'Ubuntu 20.04 refusé par le réseau
+  de ClamAV) ; Defender impossible sur cette machine (F-Secure).
   Export et import des réglages (phase 9, étape 9.7, SPEC §7.27, lot 1 le 2026-12-17) :
   `rpc::settings_file` (export et import par les méthodes du protocole, appelées par
   `methods::call` ; groupes `engine`, `rules`, `accounts`, `library` ; aperçu puis `apply`,
