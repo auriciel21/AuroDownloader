@@ -267,4 +267,9 @@ et application d'essai ; Edge lancé avec `AURO_ENDPOINT`), conformes :
   décroissant. ») ; vérifié avec NVDA dans l'extension et dans l'application, lu après une
   courte attente.
 
-Reste : l'essai 40 sous Firefox (page ouverte dans la fenêtre privée).
+Essai 40 sous Firefox 162.0.1 fait par l'utilisateur le 2026-12-17, conforme : extension chargée
+en module temporaire, autorisée en navigation privée ; dans une fenêtre privée, « Voir le contenu
+de l'archive » sur le ZIP de Node.js ouvre la page dans cette fenêtre, comme l'essai 35 (moteur
+et relais d'essai, Firefox lancé avec `AURO_ENDPOINT`). L'avertissement de `about:debugging`
+(« An unexpected property was found ») vient de la clé `key` du manifeste, propre à Chrome et
+Edge, que Firefox ignore. Essais de la section 9 terminés.
