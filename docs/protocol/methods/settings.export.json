@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/settings.export.json",
+  "title": "settings.export",
+  "description": "Exporte les réglages (SPEC 7.27) : le document du fichier, sans aucun secret (seulement hasPassword, hasToken, hasVirustotalKey), sans l'accès à distance, les plugins ni torrent.interface. Schéma du document : docs/protocol/settings-file.json. Portée admin.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "description": "Groupes exportés ; tous par défaut.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/group"
+          }
+        }
+      }
+    },
+    "group": {
+      "enum": [
+        "engine",
+        "rules",
+        "accounts",
+        "library"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "description": "L'objet du fichier (docs/protocol/settings-file.json).",
+          "type": "object",
+          "properties": {
+            "format": {
+              "const": "aurodownloader-settings"
+            },
+            "version": {
+              "const": 1
+            }
+          },
+          "required": [
+            "format",
+            "version"
+          ]
+        }
+      },
+      "required": [
+        "document"
+      ]
+    }
+  }
+}

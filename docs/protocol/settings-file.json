@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/settings-file.json",
+  "title": "Fichier de réglages d'AuroDownloader",
+  "description": "Document écrit par settings.export et lu par settings.import (SPEC 7.27), version 1. Jamais de secret : seulement leur présence (hasPassword, hasToken, hasVirustotalKey). Jamais l'accès à distance (remote.*), les plugins ni torrent.interface. Un champ inconnu est ignoré à l'import ; une version plus récente est refusée.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "aurodownloader-settings"
+    },
+    "version": {
+      "const": 1
+    },
+    "exportedAt": {
+      "description": "Millisecondes Unix.",
+      "type": "integer"
+    },
+    "appVersion": {
+      "type": "string"
+    },
+    "platform": {
+      "description": "Système de la machine qui a écrit le fichier : windows, linux, android…",
+      "type": "string"
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "engine",
+          "rules",
+          "accounts",
+          "library"
+        ]
+      }
+    },
+    "settings": {
+      "description": "Groupe engine : réglages du moteur par clé (comme settings.get, sans remote.* ni torrent.interface), limits.downloadBps, limits.uploadBps, proxy.mode, proxy.url, proxy.exceptions, proxy.username, proxy.hasPassword, scan.enabled, scan.antivirus, scan.program, scan.args, scan.timeoutSeconds, scan.hasVirustotalKey.",
+      "type": "object",
+      "propertyNames": {
+        "not": {
+          "pattern": "^remote\\.|^torrent\\.interface$|^vault\\.|^proxy\\.secret$|^scan\\.virustotalKey$"
+        }
+      }
+    },
+    "schedules": {
+      "description": "Groupe engine : plages horaires, par nom.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "rules": {
+            "description": "Comme rules de schedule.set (common.json, $defs/rules).",
+            "type": "object",
+            "properties": {
+              "windows": {
+                "type": "array",
+                "minItems": 1
+              },
+              "onDone": {
+                "enum": [
+                  "none",
+                  "sleep",
+                  "shutdown"
+                ]
+              }
+            },
+            "required": [
+              "windows",
+              "onDone"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "rules"
+        ]
+      }
+    },
+    "queues": {
+      "description": "Groupe engine : files d'attente dans leur ordre, plage par son nom.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "maxActive": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "speedLimitBps": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "schedule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "maxActive",
+          "speedLimitBps",
+          "schedule"
+        ]
+      }
+    },
+    "rules": {
+      "description": "Groupe rules : règles de rangement (comme rules.list, sans ruleId), commandes comprises.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "match": {
+            "type": "object"
+          },
+          "actions": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "match",
+          "actions"
+        ]
+      }
+    },
+    "projects": {
+      "description": "Groupe rules : projets (champs de project.set), file par son nom ; ni tâche ni avancement d'un flux.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pageUrl": {
+            "type": "string"
+          },
+          "queue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "pageUrl",
+          "queue",
+          "paused"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "projectId"
+              ]
+            },
+            {
+              "required": [
+                "taskId"
+              ]
+            },
+            {
+              "required": [
+                "feed"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "notify": {
+      "description": "Groupe accounts : destinations des notifications, sans jeton.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ntfy",
+              "gotify",
+              "webhook"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "discreet": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "language": {
+            "enum": [
+              "fr",
+              "en"
+            ]
+          },
+          "hasToken": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "url",
+          "events",
+          "hasToken"
+        ],
+        "not": {
+          "required": [
+            "token"
+          ]
+        }
+      }
+    },
+    "logins": {
+      "description": "Groupe accounts : identifiants de sites, sans mot de passe.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "allowPlain": {
+            "type": "boolean"
+          },
+          "keyPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasPassword": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "site",
+          "username",
+          "hasPassword"
+        ],
+        "not": {
+          "required": [
+            "password"
+          ]
+        }
+      }
+    },
+    "hostKeys": {
+      "description": "Groupe accounts : clés SSH acceptées.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^SHA256:"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "algorithm",
+          "fingerprint"
+        ]
+      }
+    },
+    "library": {
+      "description": "Groupe library : tags et note des entrées qui en ont, retrouvées à l'import par SHA-256, sinon par adresse.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sha256",
+          "url",
+          "tags",
+          "note"
+        ]
+      }
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "exportedAt",
+    "appVersion",
+    "platform",
+    "groups"
+  ]
+}

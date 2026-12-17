@@ -884,6 +884,9 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             }))
         }
         // Projets enregistrés et programmés (SPEC §7.18 quater, depuis le 2026-11-27).
+        // Export et import des réglages (SPEC §7.27, depuis le 2026-12-17).
+        "settings.export" => super::settings_file::export(ctx, p.0).await,
+        "settings.import" => super::settings_file::import(ctx, p.0).await,
         "project.list" => {
             let items = ctx.engine.projects().await?;
             Ok(json!({"items": items.iter().map(project_json).collect::<Vec<_>>()}))
@@ -892,9 +895,21 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             let spec = project_spec(&p)?;
             let id = ctx
                 .engine
-                .set_project_in(p.str("projectId")?, spec, sub_dir_param(&p)?)
+                .set_project_in(
+                    p.str("projectId")?,
+                    spec,
+                    sub_dir_param(&p)?,
+                    p.get("paused").map(|_| p.bool("paused")).transpose()?,
+                )
                 .await?;
             Ok(json!({"projectId": id}))
+        }
+        // Pause d'un projet (SPEC §7.27, depuis le 2026-12-17) : son programme est gardé.
+        "project.pause" => {
+            ctx.engine
+                .pause_project(&p.required_str("projectId")?, p.required_bool("paused")?)
+                .await?;
+            Ok(json!({}))
         }
         "project.delete" => {
             ctx.engine
@@ -2222,6 +2237,12 @@ fn media_request(m: &serde_json::Map<String, Value>) -> Result<MediaRequest, Rpc
 /// (nouveaux fichiers seulement, F-47) ; flux : `feedMode` (`files` ou `videos`), `video`
 /// (`{quality, subtitles}`) et `titleFilter` (abonnements vidéo, SPEC §7.23, depuis le
 /// 2026-12-15). Bornes vérifiées par le moteur.
+/// Paramètres d'un projet vérifiés comme `project.set` les lit (import des réglages, SPEC
+/// §7.27) ; le moteur vérifie le reste à l'écriture.
+pub(super) fn check_project(params: Value) -> Result<(), RpcError> {
+    project_spec(&Params::new(params)?).map(|_| ())
+}
+
 fn project_spec(p: &Params) -> Result<crate::store::projects::ProjectSpec, RpcError> {
     use crate::linkscan::crawl::DEFAULT_PAGES;
     use crate::site::run::DEFAULT_BYTES;

@@ -539,6 +539,12 @@ fn project_lines(p: &Value) -> String {
         ),
         None => "à la main".to_owned(),
     };
+    // En pause (SPEC §7.27) : le programme est gardé, rien n'est prévu.
+    let schedule = if p["paused"] == true {
+        format!("{schedule} ; en pause (auro project resume)")
+    } else {
+        schedule
+    };
     let mut last = format!(
         "dernier lancement : {}",
         local_time(p["lastRunAt"].as_i64())
@@ -732,6 +738,26 @@ pub async fn project_run(rpc: &mut Rpc, which: &str, wait: bool) -> Result<Optio
 const FEED_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Supprime un projet ; sa tâche et ses fichiers restent.
+/// Met en pause le programme d'un projet, ou le reprend (SPEC §7.27).
+pub async fn project_pause(rpc: &mut Rpc, which: &str, paused: bool) -> Result<()> {
+    let id = project_id(rpc, which).await?;
+    rpc.call("project.pause", json!({"projectId": id, "paused": paused}))
+        .await?;
+    if paused {
+        println!("Projet {which} en pause : il n'est plus lancé à son heure.");
+    } else {
+        let project = find_project(rpc, &id).await?.unwrap_or_default();
+        match project["nextRunAt"].as_i64() {
+            Some(at) => println!(
+                "Projet {which} repris ; prochain lancement : {}.",
+                local_time(Some(at))
+            ),
+            None => println!("Projet {which} repris (sans programme : à la main)."),
+        }
+    }
+    Ok(())
+}
+
 pub async fn project_remove(rpc: &mut Rpc, which: &str) -> Result<()> {
     let id = project_id(rpc, which).await?;
     rpc.call("project.delete", json!({"projectId": id})).await?;
@@ -3315,6 +3341,281 @@ pub async fn remote_status(rpc: &mut Rpc) -> Result<()> {
         "Réseau interne pour les jetons : {}.",
         if private { "permis" } else { "refusé" }
     );
+    Ok(())
+}
+
+/// Fichier de réglages lu au plus (64 Mio ; le moteur en prend 16 en JSON compact).
+const SETTINGS_FILE_MAX: u64 = 64 << 20;
+
+/// `auro settings export` (SPEC §7.27) : le document du moteur dans un fichier neuf (jamais
+/// écrasé), ou sur la sortie standard avec `-`.
+pub async fn settings_export(
+    rpc: &mut Rpc,
+    output: Option<&Path>,
+    groups: &[String],
+) -> Result<()> {
+    let mut params = json!({});
+    if !groups.is_empty() {
+        params["groups"] = json!(groups);
+    }
+    let document = rpc.call("settings.export", params).await?["document"].take();
+    let text = serde_json::to_string_pretty(&document)? + "\n";
+    if output == Some(Path::new("-")) {
+        print!("{text}");
+        return Ok(());
+    }
+    let path = match output {
+        Some(path) => path.to_owned(),
+        None => {
+            let date = local_time(document["exportedAt"].as_i64());
+            let day = date.split(' ').next().unwrap_or("reglages");
+            std::path::PathBuf::from(format!("aurodownloader-reglages-{day}.json"))
+        }
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // Adresses des notifications et de la bibliothèque : lisible par l'utilisateur seul.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = match options.open(&path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            bail!("{} existe déjà : choisir un autre nom (-o)", path.display())
+        }
+        Err(e) => return Err(e).with_context(|| format!("écriture de {}", path.display())),
+    };
+    std::io::Write::write_all(&mut file, text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .with_context(|| format!("écriture de {}", path.display()))?;
+    println!(
+        "Réglages exportés dans {} ({}). Aucun mot de passe, jeton ni clé n'y est : ils \
+         seront à saisir de nouveau après un import.",
+        path.display(),
+        size(text.len() as u64)
+    );
+    Ok(())
+}
+
+/// Un élément de l'import, en clair.
+fn import_kind(kind: &str) -> &'static str {
+    match kind {
+        "setting" => "réglage",
+        "proxy" => "proxy",
+        "scan" => "antivirus",
+        "schedule" => "plage horaire",
+        "queue" => "file",
+        "rule" => "règle",
+        "project" => "projet",
+        "notify" => "notification",
+        "login" => "identifiants",
+        "hostKey" => "clé SSH",
+        "entry" => "bibliothèque",
+        _ => "élément",
+    }
+}
+
+/// Raison d'un élément écarté, ou avertissement, en clair.
+fn import_note(code: &str) -> String {
+    match code {
+        "INVALID" => "valeur refusée".into(),
+        "NOT_IMPORTED" => "jamais importé".into(),
+        "UNKNOWN_SETTING" => "réglage inconnu de cette version".into(),
+        "DIR_MISSING" => "dossier absent de cette machine".into(),
+        "PATH_OTHER_SYSTEM" => "chemin d'un autre système".into(),
+        "PATH_MISSING" => "chemin absent de cette machine".into(),
+        "PASSWORD_NEEDED" => "mot de passe à saisir".into(),
+        "TOKEN_NEEDED" => "jeton à saisir".into(),
+        "KEY_DIFFERENT" => "une autre clé est déjà acceptée pour ce serveur".into(),
+        "NOTE_KEPT" => "note de cette machine gardée".into(),
+        "COMMAND_DISABLED" => "commande de fin désactivée, à revoir".into(),
+        "ANTIVIRUS_DISABLED" => "analyse de chaque fichier désactivée, à revoir".into(),
+        "END_ACTION_DISABLED" => "désactivée (veille ou extinction), à revoir".into(),
+        "PAUSED" => "en pause (auro project resume)".into(),
+        "QUEUE_MISSING" => "file absente : file principale".into(),
+        "SCHEDULE_MISSING" => "plage absente : sans plage".into(),
+        other => other.to_owned(),
+    }
+}
+
+/// Une valeur de réglage en clair : un texte sans guillemets, « aucun » pour `null`.
+fn plain(value: &Value) -> String {
+    match value {
+        Value::Null => "aucun".to_owned(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Une ligne de l'aperçu ou du résultat ; `None` pour un élément identique.
+fn import_line(item: &Value) -> Option<String> {
+    let kind = import_kind(item["kind"].as_str().unwrap_or(""));
+    let name = item["name"].as_str().filter(|n| !n.is_empty());
+    let name = name.unwrap_or("(sans nom)");
+    let label = match item["kind"].as_str() {
+        Some("setting" | "proxy" | "scan") if kind == name => kind.to_owned(),
+        Some("setting") => format!("{kind} {name}"),
+        _ => format!("{kind} « {name} »"),
+    };
+    let mut notes: Vec<String> = item["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(import_note)
+        .collect();
+    let mut line = match item["action"].as_str() {
+        Some("add") => format!("  + {label}"),
+        Some("replace") => {
+            let changes = item["changes"].as_array().cloned().unwrap_or_default();
+            if item["kind"] == "setting" {
+                let c = &changes[0];
+                format!("  ~ {label} : {} → {}", plain(&c["from"]), plain(&c["to"]))
+            } else {
+                let fields: Vec<&str> =
+                    changes.iter().filter_map(|c| c["field"].as_str()).collect();
+                format!("  ~ {label} ({})", fields.join(", "))
+            }
+        }
+        Some("skip") => {
+            let mut why = import_note(item["reason"].as_str().unwrap_or(""));
+            if let Some(detail) = item["detail"].as_str() {
+                why.push_str(&format!(" : {detail}"));
+            }
+            notes.clear();
+            format!("  - {label} écarté : {why}")
+        }
+        Some("failed") => format!(
+            "  ! {label} refusé : {}",
+            item["detail"].as_str().unwrap_or("")
+        ),
+        _ => return None,
+    };
+    if !notes.is_empty() {
+        line.push_str(&format!(" ; {}", notes.join(" ; ")));
+    }
+    // Programme et arguments montrés, à revoir avant de les activer (SPEC §7.27).
+    let command = match item["kind"].as_str() {
+        Some("rule") => item["value"]["actions"]["command"].clone(),
+        Some("scan") if item["value"]["antivirus"] == "custom" => item["value"].clone(),
+        _ => Value::Null,
+    };
+    if let Some(program) = command["program"].as_str()
+        && item["action"] != "skip"
+    {
+        let args: Vec<&str> = command["args"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        line.push_str(&format!("\n      programme : {program} {}", args.join(" ")));
+    }
+    Some(line)
+}
+
+/// Un secret à saisir, et la commande qui le fait.
+fn to_enter_line(entry: &Value) -> String {
+    match entry["kind"].as_str() {
+        Some("proxyPassword") => {
+            "  mot de passe du proxy : auro proxy manual <adresse> -u <nom>".into()
+        }
+        Some("virustotalKey") => "  clé VirusTotal : auro scan key".into(),
+        Some("notifyToken") => format!(
+            "  jeton de la notification « {} » : auro notify (puis l'activer)",
+            entry["name"].as_str().unwrap_or("")
+        ),
+        Some("login") => {
+            let mut command = format!(
+                "auro login set {} -u {}",
+                entry["site"].as_str().unwrap_or(""),
+                entry["username"].as_str().unwrap_or("")
+            );
+            if let Some(key) = entry["keyPath"].as_str() {
+                command.push_str(&format!(" --key {key}"));
+            }
+            format!(
+                "  identifiants de {} : {command}",
+                entry["site"].as_str().unwrap_or("")
+            )
+        }
+        _ => format!("  {entry}"),
+    }
+}
+
+/// Lignes d'un aperçu ou d'un résultat.
+fn print_import(result: &Value) {
+    let items = result["items"].as_array().cloned().unwrap_or_default();
+    let mut same = 0;
+    for item in &items {
+        match import_line(item) {
+            Some(line) => println!("{line}"),
+            None => same += 1,
+        }
+    }
+    if same > 0 {
+        println!("  = {same} élément(s) identique(s), laissé(s) tels quels");
+    }
+    if let Some(ignored) = result["ignored"].as_u64().filter(|n| *n > 0) {
+        println!(
+            "  {ignored} entrée(s) de la bibliothèque absente(s) de cette machine, ignorée(s)"
+        );
+    }
+}
+
+/// `auro settings import` (SPEC §7.27) : l'aperçu ; avec `yes`, l'import.
+pub async fn settings_import(
+    rpc: &mut Rpc,
+    file: &Path,
+    groups: &[String],
+    yes: bool,
+) -> Result<()> {
+    let arg = file.display().to_string();
+    let bytes = read_chosen(file, &arg, SETTINGS_FILE_MAX, "fichier de réglages")?;
+    let document: Value =
+        serde_json::from_slice(&bytes).with_context(|| format!("{arg} : JSON illisible"))?;
+    let mut params = json!({"document": document, "apply": false});
+    if !groups.is_empty() {
+        params["groups"] = json!(groups);
+    }
+    let mut result = rpc.call("settings.import", params.clone()).await?;
+    let writes = result["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|i| matches!(i["action"].as_str(), Some("add" | "replace")))
+        .count();
+    if writes == 0 {
+        print_import(&result);
+        println!("Rien à importer.");
+    } else if !yes {
+        println!("Aperçu de l'import (rien n'est encore écrit ; rien ne sera supprimé) :");
+        print_import(&result);
+        println!("Rien n'est importé : relancer avec --yes pour importer ces {writes} élément(s).");
+    } else {
+        params["apply"] = json!(true);
+        let done = rpc.call("settings.import", params).await?;
+        println!("Import (rien n'est supprimé) :");
+        print_import(&done);
+        let failed = done["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["action"] == "failed")
+            .count();
+        if failed > 0 {
+            println!("{failed} élément(s) refusé(s) par le moteur, les autres importés.");
+        } else {
+            println!("Réglages importés.");
+        }
+        result = done;
+    }
+    let to_enter = result["toEnter"].as_array().cloned().unwrap_or_default();
+    if !to_enter.is_empty() {
+        println!("À saisir (jamais dans le fichier) :");
+        for entry in &to_enter {
+            println!("{}", to_enter_line(entry));
+        }
+    }
     Ok(())
 }
 

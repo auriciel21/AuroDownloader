@@ -379,6 +379,12 @@ enum Command {
         #[command(subcommand)]
         action: ProjectAction,
     },
+    /// Export et import des réglages par un fichier JSON, sans aucun mot de passe, jeton ni
+    /// clé : pour les garder, ou les recopier sur une autre machine
+    Settings {
+        #[command(subcommand)]
+        action: SettingsAction,
+    },
     /// Contenu d'un fichier Metalink (.meta4, .metalink ; fichier ou adresse) : fichiers,
     /// rangs, empreintes et sources, sans rien ajouter
     Metalink {
@@ -905,6 +911,41 @@ enum ProjectAction {
     },
     /// Supprime un projet (nom ou identifiant) ; sa tâche et ses fichiers restent
     Remove { project: String },
+    /// Met en pause le programme d'un projet (nom ou identifiant) : il n'est plus lancé à
+    /// son heure ; auro project run reste possible
+    Pause { project: String },
+    /// Reprend le programme d'un projet en pause ; son prochain lancement est recalculé
+    Resume { project: String },
+}
+
+/// Groupes d'un fichier de réglages (SPEC §7.27).
+const SETTINGS_GROUPS: [&str; 4] = ["engine", "rules", "accounts", "library"];
+
+#[derive(Subcommand)]
+enum SettingsAction {
+    /// Écrit les réglages dans un fichier JSON neuf (aurodownloader-reglages-AAAA-MM-JJ.json
+    /// dans le dossier courant par défaut ; « - » : la sortie standard)
+    Export {
+        #[arg(short = 'o', long, value_name = "FICHIER")]
+        output: Option<PathBuf>,
+        /// Groupes : engine (réglages, proxy, antivirus, files, plages horaires), rules
+        /// (règles, projets), accounts (notifications, identifiants, clés SSH), library (tags
+        /// et notes) ; tous par défaut
+        #[arg(long, value_name = "GROUPES", value_delimiter = ',', value_parser = SETTINGS_GROUPS)]
+        only: Vec<String>,
+    },
+    /// Importe un fichier de réglages par fusion, sans rien supprimer : montre l'aperçu ;
+    /// avec --yes, importe. Les commandes de fin et un antivirus custom arrivent désactivés,
+    /// les projets programmés en pause ; les mots de passe et jetons sont à saisir
+    Import {
+        file: PathBuf,
+        /// Groupes importés (engine, rules, accounts, library) ; tous par défaut
+        #[arg(long, value_name = "GROUPES", value_delimiter = ',', value_parser = SETTINGS_GROUPS)]
+        only: Vec<String>,
+        /// Importer après l'aperçu
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// Un projet à enregistrer (`auro project add`).
@@ -2159,6 +2200,20 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     }
                     ProjectAction::Remove { project } => {
                         remote::project_remove(&mut rpc, &project).await
+                    }
+                    ProjectAction::Pause { project } => {
+                        remote::project_pause(&mut rpc, &project, true).await
+                    }
+                    ProjectAction::Resume { project } => {
+                        remote::project_pause(&mut rpc, &project, false).await
+                    }
+                },
+                Command::Settings { action } => match action {
+                    SettingsAction::Export { output, only } => {
+                        remote::settings_export(&mut rpc, output.as_deref(), &only).await
+                    }
+                    SettingsAction::Import { file, only, yes } => {
+                        remote::settings_import(&mut rpc, &file, &only, yes).await
                     }
                 },
                 Command::Login { action } => match action {

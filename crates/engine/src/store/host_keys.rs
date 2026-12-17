@@ -53,6 +53,23 @@ pub fn accept(
     Ok(())
 }
 
+/// Accepte une clé pour `host:port` seulement si ce serveur n'en a pas (import des
+/// réglages, SPEC §7.27) ; `false` s'il en avait déjà une, gardée.
+pub fn add_if_absent(
+    conn: &Connection,
+    host: &str,
+    port: u16,
+    algorithm: &str,
+    fingerprint: &str,
+) -> Result<bool, StoreError> {
+    Ok(conn.execute(
+        "INSERT INTO ssh_host_keys (host, port, algorithm, fingerprint, accepted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (host, port) DO NOTHING",
+        params![host, port, algorithm, fingerprint, now_ms()],
+    )? == 1)
+}
+
 /// Oublie la clé de `host:port` ; `false` s'il n'y en avait pas.
 pub fn remove(conn: &Connection, host: &str, port: u16) -> Result<bool, StoreError> {
     Ok(conn.execute(
@@ -92,5 +109,20 @@ mod tests {
         assert!(remove(&conn, "h", 22).unwrap());
         assert!(!remove(&conn, "h", 22).unwrap());
         assert_eq!(list(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_imported_key_never_replaces_an_accepted_one() {
+        let conn = open_in_memory().unwrap();
+        accept(&conn, "h", 22, "ssh-ed25519", "SHA256:a").unwrap();
+        assert!(!add_if_absent(&conn, "h", 22, "ssh-rsa", "SHA256:z").unwrap());
+        assert!(add_if_absent(&conn, "h", 2222, "ssh-rsa", "SHA256:b").unwrap());
+        let keys = list(&conn).unwrap();
+        assert_eq!(
+            keys.iter()
+                .map(|k| (k.port, k.fingerprint.as_str()))
+                .collect::<Vec<_>>(),
+            [(22, "SHA256:a"), (2222, "SHA256:b")]
+        );
     }
 }

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/project.pause.json",
+  "title": "project.pause",
+  "description": "Suspend ou reprend le programme d'un projet (SPEC 7.27) ; un projet suspendu garde son programme mais n'est jamais lancé à son heure. Portée admin.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string"
+        },
+        "paused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "projectId",
+        "paused"
+      ]
+    },
+    "result": {
+      "type": "object"
+    }
+  }
+}

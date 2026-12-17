@@ -266,6 +266,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0034_scan.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 35,
+        name: "project_pause",
+        sql: include_str!("../migrations/0035_project_pause.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).

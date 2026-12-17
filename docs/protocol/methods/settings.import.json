@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/settings.import.json",
+  "title": "settings.import",
+  "description": "Importe un fichier de réglages par fusion (SPEC 7.27) : aperçu sans rien écrire (apply faux), puis import (apply vrai) ; rien n'est supprimé. Chaque élément est écrit par la méthode qui le règle (settings.set, rules.set, project.set…) ; un élément refusé est rendu failed et l'import continue. Document illisible ou de plus de 16 Mio : INVALID_PARAMS ; autre format ou version plus récente : IMPORT_UNSUPPORTED. Portée admin.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "description": "L'objet du fichier (docs/protocol/settings-file.json).",
+          "type": "object"
+        },
+        "groups": {
+          "description": "Groupes importés ; tous par défaut.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "https://aurodownloader.org/protocol/methods/settings.export.json#/$defs/group"
+          }
+        },
+        "apply": {
+          "description": "Faux par défaut : aperçu seulement.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "document"
+      ]
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "$ref": "https://aurodownloader.org/protocol/methods/settings.export.json#/$defs/group"
+        },
+        "kind": {
+          "enum": [
+            "setting",
+            "proxy",
+            "scan",
+            "schedule",
+            "queue",
+            "rule",
+            "project",
+            "notify",
+            "login",
+            "hostKey",
+            "entry"
+          ]
+        },
+        "name": {
+          "description": "Clé du réglage, nom, site, hôte:port, ou nom du fichier d'une entrée de la bibliothèque.",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "add",
+            "replace",
+            "same",
+            "skip",
+            "failed"
+          ]
+        },
+        "reason": {
+          "description": "skip : INVALID, NOT_IMPORTED, UNKNOWN_SETTING, DIR_MISSING, PATH_OTHER_SYSTEM, PASSWORD_NEEDED, TOKEN_NEEDED, KEY_DIFFERENT, NOTE_KEPT ; failed : le code d'erreur du moteur.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "description": "Texte du moteur, pour une valeur refusée.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changes": {
+          "description": "replace : les champs changés.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "from": {},
+              "to": {}
+            },
+            "required": [
+              "field",
+              "from",
+              "to"
+            ]
+          }
+        },
+        "warnings": {
+          "description": "PATH_MISSING, PATH_OTHER_SYSTEM, COMMAND_DISABLED, ANTIVIRUS_DISABLED, END_ACTION_DISABLED, PAUSED, TOKEN_NEEDED, QUEUE_MISSING, SCHEDULE_MISSING, NOTE_KEPT.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "value": {
+          "description": "L'élément tel qu'il est (ou serait) écrit, commande et programme compris."
+        }
+      },
+      "required": [
+        "group",
+        "kind",
+        "name",
+        "action",
+        "reason",
+        "detail",
+        "changes",
+        "warnings",
+        "value"
+      ]
+    },
+    "toEnter": {
+      "description": "Un secret à saisir : il existait sur l'autre machine, il n'est pas dans le fichier.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "proxyPassword",
+                "virustotalKey"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "notifyToken"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "login"
+            },
+            "site": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "allowPlain": {
+              "type": "boolean"
+            },
+            "keyPath": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "site",
+            "username",
+            "allowPlain",
+            "keyPath"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/item"
+          }
+        },
+        "toEnter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/toEnter"
+          }
+        },
+        "ignored": {
+          "description": "Entrées de la bibliothèque sans correspondante sur cette machine.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "applied": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "toEnter",
+        "ignored",
+        "applied"
+      ]
+    }
+  }
+}

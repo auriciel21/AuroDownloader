@@ -105,7 +105,7 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         "engine.shutdown" | "schedule.set" | "schedule.delete" | "settings.set" => Scope::Admin,
         // Projets (SPEC §7.18 quater) : un projet fait lire le réseau à heure fixe ; le
         // lancer est un ajout, à la main.
-        "project.set" | "project.delete" => Scope::Admin,
+        "project.set" | "project.delete" | "project.pause" => Scope::Admin,
         "project.run" => Scope::Control,
         // Identifiants de sites (SPEC §7.14) : même la liste (noms d'utilisateur).
         "login.list" | "login.set" | "login.delete" => Scope::Admin,
@@ -138,6 +138,9 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         // règle vaut une exécution de programme sur la machine.
         "rules.list" => Scope::Read,
         "rules.set" => Scope::Admin,
+        // Export et import des réglages (SPEC §7.27) : tout l'état réglé, commandes de fin
+        // comprises ; canal local seulement, comme `rules.set`.
+        "settings.export" | "settings.import" => Scope::Admin,
         // Installer, voir les permissions, activer, retirer (SPEC §7.20).
         "plugin.inspect" | "plugin.install" | "plugin.list" | "plugin.remove"
         | "plugin.enable" => Scope::Admin,

@@ -117,6 +117,7 @@ impl Scheduler {
         sub_dir: &[String],
         remote: bool,
         public_only: bool,
+        paused: Option<bool>,
     ) -> Result<String, EngineError> {
         spec.name = spec.name.trim().to_owned();
         if spec.name.is_empty() || spec.name.chars().count() > MAX_PROJECT_NAME {
@@ -215,12 +216,17 @@ impl Scheduler {
             Some(id) => projects::get(&self.conn, id)?,
             None => None,
         };
-        // Un projet modifié garde le compte de son intervalle depuis son dernier lancement.
+        // Un projet modifié garde le compte de son intervalle depuis son dernier lancement,
+        // et sa pause, sauf si elle est donnée (SPEC §7.27) ; en pause, rien n'est prévu.
         let last_run = previous.as_ref().and_then(|p| p.last_run_at);
-        let next = spec.schedule.map(|s| self.next_run_of(s, last_run));
+        let paused = paused.unwrap_or_else(|| previous.as_ref().is_some_and(|p| p.paused));
+        let next = spec
+            .schedule
+            .filter(|_| !paused)
+            .map(|s| self.next_run_of(s, last_run));
         let id = match project_id {
             Some(id) => {
-                if !projects::replace(&self.conn, &id, &spec, next)? {
+                if !projects::replace(&self.conn, &id, &spec, next, paused)? {
                     return Err(EngineError::ProjectNotFound(id));
                 }
                 // Un autre flux, ou plus un flux : ce qu'il a vu ne vaut plus.
@@ -232,11 +238,32 @@ impl Scheduler {
                 }
                 id
             }
-            None => projects::create(&self.conn, &spec, next, public_only)?,
+            None => projects::create(&self.conn, &spec, next, public_only, paused)?,
         };
         self.projects_due = None;
         self.project_changed(&id);
         Ok(id)
+    }
+
+    /// Met un projet en pause, ou le reprend (SPEC §7.27) : en pause, son prochain lancement
+    /// s'efface et son programme reste ; repris, son prochain lancement est recalculé (à
+    /// intervalle : depuis son dernier lancement).
+    pub(super) fn pause_project(
+        &mut self,
+        project_id: &str,
+        paused: bool,
+    ) -> Result<(), EngineError> {
+        let project = projects::get(&self.conn, project_id)?
+            .ok_or_else(|| EngineError::ProjectNotFound(project_id.to_owned()))?;
+        let next = project
+            .spec
+            .schedule
+            .filter(|_| !paused)
+            .map(|s| self.next_run_of(s, project.last_run_at));
+        projects::set_paused(&self.conn, project_id, paused, next)?;
+        self.projects_due = None;
+        self.project_changed(project_id);
+        Ok(())
     }
 
     /// Supprime un projet ; sa tâche et ses fichiers restent.
@@ -269,8 +296,11 @@ impl Scheduler {
         };
         let now = self.now_local().utc_ms;
         projects::mark_run(&self.conn, project_id, task_id.as_deref(), now)?;
-        // À intervalle, compté depuis ce lancement, même fait à la main.
-        if let Some(every @ Schedule::Every { .. }) = project.spec.schedule {
+        // À intervalle, compté depuis ce lancement, même fait à la main ; en pause, rien
+        // n'est prévu (SPEC §7.27).
+        if let Some(every @ Schedule::Every { .. }) = project.spec.schedule
+            && !project.paused
+        {
             projects::set_next_run(
                 &self.conn,
                 project_id,

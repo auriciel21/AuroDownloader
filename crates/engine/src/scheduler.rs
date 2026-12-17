@@ -1113,7 +1113,14 @@ enum Command {
         sub_dir: Vec<String>,
         remote: bool,
         public_only: bool,
+        /// `None` : la pause d'avant (aucune pour un projet nouveau).
+        paused: Option<bool>,
         reply: Reply<String>,
+    },
+    PauseProject {
+        project_id: String,
+        paused: bool,
+        reply: Reply<()>,
     },
     DeleteProject {
         project_id: String,
@@ -1179,6 +1186,13 @@ enum Command {
     ClearHistory(Option<i64>, Reply<u64>),
     UpdateHistory(String, HistoryChange, Reply<Option<HistoryRow>>),
     HistoryEntry(String, Reply<Option<HistoryRow>>),
+    /// Entrées qui ont des tags ou une note (export des réglages, SPEC §7.27).
+    LibraryAnnotated(Reply<Vec<HistoryRow>>),
+    /// Entrée correspondant à chaque entrée importée : SHA-256, sinon adresse.
+    LibraryMatches(
+        Vec<(Option<String>, Option<String>)>,
+        Reply<Vec<Option<HistoryRow>>>,
+    ),
     RelocateHistory(String, String, Option<String>, Reply<Option<HistoryRow>>),
     HistoryKeepDays(Reply<Option<u64>>),
     SetHistoryKeepDays(Option<u64>, Reply<()>),
@@ -1276,6 +1290,14 @@ enum Command {
     RemoveHostKey {
         host: String,
         port: u16,
+        reply: Reply<bool>,
+    },
+    /// Clé importée (SPEC §7.27) : ajoutée seulement si le serveur n'en a pas.
+    ImportHostKey {
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
         reply: Reply<bool>,
     },
     /// Jetons et sessions de l'interface distante (SPEC §7.19).
@@ -1593,6 +1615,21 @@ impl Engine {
     pub async fn history_entry(&self, history_id: &str) -> Result<Option<HistoryRow>, EngineError> {
         let id = history_id.to_owned();
         self.ask(|reply| Command::HistoryEntry(id, reply)).await
+    }
+
+    /// Entrées de la bibliothèque qui ont des tags ou une note (export des réglages, SPEC
+    /// §7.27).
+    pub async fn library_annotated(&self) -> Result<Vec<HistoryRow>, EngineError> {
+        self.ask(Command::LibraryAnnotated).await
+    }
+
+    /// Pour chaque entrée importée (SHA-256, adresse), l'entrée de la bibliothèque qui lui
+    /// correspond (SPEC §7.27).
+    pub async fn library_matches(
+        &self,
+        keys: Vec<(Option<String>, Option<String>)>,
+    ) -> Result<Vec<Option<HistoryRow>>, EngineError> {
+        self.ask(|reply| Command::LibraryMatches(keys, reply)).await
     }
 
     /// Nouvel emplacement du fichier d'une entrée, déjà vérifié (« Le retrouver… », SPEC
@@ -2258,16 +2295,19 @@ impl Engine {
         project_id: Option<String>,
         spec: store::projects::ProjectSpec,
     ) -> Result<String, EngineError> {
-        self.set_project_in(project_id, spec, Vec::new()).await
+        self.set_project_in(project_id, spec, Vec::new(), None)
+            .await
     }
 
     /// [`Engine::set_project`], avec un sous-dossier (`subDir` de la page) créé sous le
-    /// dossier du projet, ou celui des téléchargements, et gardé comme son dossier.
+    /// dossier du projet, ou celui des téléchargements, et gardé comme son dossier ; et sa
+    /// pause (`None` : celle d'avant, aucune pour un projet nouveau ; SPEC §7.27).
     pub async fn set_project_in(
         &self,
         project_id: Option<String>,
         spec: store::projects::ProjectSpec,
         sub_dir: Vec<String>,
+        paused: Option<bool>,
     ) -> Result<String, EngineError> {
         let (remote, public_only) = (self.remote, self.public_only);
         self.ask(|reply| Command::SetProject {
@@ -2276,6 +2316,19 @@ impl Engine {
             sub_dir,
             remote,
             public_only,
+            paused,
+            reply,
+        })
+        .await
+    }
+
+    /// Met un projet en pause (son programme ne le lance plus, il est gardé) ou le reprend
+    /// (prochain lancement recalculé) ; SPEC §7.27.
+    pub async fn pause_project(&self, project_id: &str, paused: bool) -> Result<(), EngineError> {
+        let project_id = project_id.to_owned();
+        self.ask(|reply| Command::PauseProject {
+            project_id,
+            paused,
             reply,
         })
         .await
@@ -3013,6 +3066,40 @@ impl Engine {
         self.ask(|reply| Command::AcceptHostKey {
             host,
             port,
+            fingerprint,
+            reply,
+        })
+        .await
+    }
+
+    /// Clé importée (SPEC §7.27) : acceptée seulement si `host:port` n'en a pas ; `false`
+    /// sinon (la clé déjà acceptée est gardée, même différente).
+    pub async fn import_host_key(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: &str,
+        fingerprint: &str,
+    ) -> Result<bool, EngineError> {
+        let host = host.to_ascii_lowercase();
+        let valid_text = |t: &str, max: usize| {
+            !t.is_empty() && t.len() <= max && t.chars().all(|c| c.is_ascii_graphic())
+        };
+        if port == 0
+            || !valid_text(&host, 253)
+            || !valid_text(algorithm, 64)
+            || !fingerprint.starts_with("SHA256:")
+            || !valid_text(fingerprint, 100)
+        {
+            return Err(EngineError::BadRequest(
+                "clé SSH : hôte, port, algorithme ou empreinte SHA256:… invalide".into(),
+            ));
+        }
+        let (algorithm, fingerprint) = (algorithm.to_owned(), fingerprint.to_owned());
+        self.ask(|reply| Command::ImportHostKey {
+            host,
+            port,
+            algorithm,
             fingerprint,
             reply,
         })
@@ -4264,10 +4351,24 @@ impl Scheduler {
                 sub_dir,
                 remote,
                 public_only,
+                paused,
                 reply,
             } => {
-                let _ =
-                    reply.send(self.set_project(project_id, *spec, &sub_dir, remote, public_only));
+                let _ = reply.send(self.set_project(
+                    project_id,
+                    *spec,
+                    &sub_dir,
+                    remote,
+                    public_only,
+                    paused,
+                ));
+            }
+            Command::PauseProject {
+                project_id,
+                paused,
+                reply,
+            } => {
+                let _ = reply.send(self.pause_project(&project_id, paused));
             }
             Command::DeleteProject { project_id, reply } => {
                 let _ = reply.send(self.delete_project(&project_id));
@@ -4422,6 +4523,28 @@ impl Scheduler {
             Command::RemoveHostKey { host, port, reply } => {
                 let _ = reply.send(self.remove_host_key(&host, port));
             }
+            Command::ImportHostKey {
+                host,
+                port,
+                algorithm,
+                fingerprint,
+                reply,
+            } => {
+                let added = store::host_keys::add_if_absent(
+                    &self.conn,
+                    &host,
+                    port,
+                    &algorithm,
+                    &fingerprint,
+                );
+                if let Ok(true) = added {
+                    self.config
+                        .client
+                        .host_keys()
+                        .accept(&host, port, &fingerprint);
+                }
+                let _ = reply.send(added.map_err(Into::into));
+            }
             Command::Tokens(op, reply) => {
                 let _ = reply.send(self.tokens(op));
             }
@@ -4451,6 +4574,18 @@ impl Scheduler {
             Command::UpdateHistory(id, change, reply) => {
                 let _ =
                     reply.send(history::update(&mut self.conn, &id, &change).map_err(Into::into));
+            }
+            Command::LibraryAnnotated(reply) => {
+                let _ = reply.send(history::annotated(&self.conn).map_err(Into::into));
+            }
+            Command::LibraryMatches(keys, reply) => {
+                let found = keys
+                    .iter()
+                    .map(|(sha256, url)| {
+                        history::matching(&self.conn, sha256.as_deref(), url.as_deref())
+                    })
+                    .collect::<Result<Vec<_>, _>>();
+                let _ = reply.send(found.map_err(Into::into));
             }
             Command::HistoryEntry(id, reply) => {
                 let _ = reply.send(history::get(&self.conn, &id).map_err(Into::into));

@@ -24,6 +24,7 @@ pub mod local;
 mod methods;
 mod scope;
 mod session;
+mod settings_file;
 #[cfg(test)]
 mod tests;
 
@@ -242,6 +243,8 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
         "lastRunAt": p.last_run_at,
         "lastSkippedAt": p.last_skipped_at,
         "publicOnly": p.public_only,
+        // En pause : jamais lancé par son programme (SPEC §7.27, depuis le 2026-12-17).
+        "paused": p.paused,
     })
 }
 

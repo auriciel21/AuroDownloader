@@ -37,6 +37,8 @@
     {"method": "project.set", "params": {"name": "Docs", "pageUrl": "${url:/page.html}"}, "expect": ["PROJECT_EXISTS"]},
     {"method": "project.list", "params": {}},
     {"method": "project.set", "params": {"name": "Veille", "pageUrl": "${url:/page.html}", "depth": 1, "exclude": "(?i)logout", "sameFolder": false, "ignoreRobots": false, "filters": {"extensions": ["pdf"], "regex": null, "minSize": null, "maxSize": null}, "copySite": false, "keepTree": false, "destDir": "${dir}", "schedule": {"every": 90}, "newOnly": true}, "save": {"watched": "/projectId"}},
+    {"method": "project.pause", "params": {"projectId": "${watched}", "paused": true}},
+    {"method": "project.pause", "params": {"projectId": "${watched}", "paused": false}},
     {"method": "project.delete", "params": {"projectId": "${watched}"}},
     {"method": "project.set", "params": {"name": "Flux", "pageUrl": "${url:/page.html}", "depth": 1, "exclude": "(?i)logout", "sameFolder": false, "ignoreRobots": false, "filters": {"extensions": ["mp3"], "regex": null, "minSize": null, "maxSize": null}, "copySite": false, "keepTree": false, "destDir": "${dir}", "schedule": {"every": 60}, "newOnly": false, "kind": "feed", "firstItems": 3}, "save": {"feed": "/projectId"}},
     {"method": "project.run", "params": {"projectId": "${feed}"}},
@@ -139,6 +141,11 @@
     {"method": "scan.set", "params": {"virustotalKey": null}},
     {"method": "scan.set", "params": {"antivirus": null, "enabled": false}},
     {"method": "scan.test", "params": {}, "expect": ["INVALID_PARAMS"]},
+    {"method": "settings.export", "params": {}, "save": {"settings": "/document"}},
+    {"method": "settings.export", "params": {"groups": ["engine", "rules"]}},
+    {"method": "settings.import", "params": {"document": "${settings}", "groups": ["engine", "rules", "accounts", "library"], "apply": false}},
+    {"method": "settings.import", "params": {"document": "${settings}", "groups": ["engine"], "apply": true}},
+    {"method": "settings.import", "params": {"document": {"format": "aurodownloader-settings", "version": 2}, "apply": false}, "expect": ["IMPORT_UNSUPPORTED"]},
     {"method": "engine.shutdown", "params": {"graceful": true}}
   ]
 }

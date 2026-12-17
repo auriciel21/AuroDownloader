@@ -102,6 +102,10 @@
             "null"
           ]
         },
+        "paused": {
+          "description": "Programme suspendu (SPEC 7.27, depuis le 2026-12-17) ; absent : inchangé (faux pour un nouveau projet).",
+          "type": "boolean"
+        },
         "schedule": {
           "oneOf": [
             {

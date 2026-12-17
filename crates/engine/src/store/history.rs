@@ -222,6 +222,39 @@ fn latest(
     row.map(|raw| finish_row(conn, raw)).transpose()
 }
 
+/// Entrées qui ont des tags ou une note, les plus anciennes d'abord (export des réglages,
+/// SPEC §7.27).
+pub fn annotated(conn: &Connection) -> Result<Vec<HistoryRow>, StoreError> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT}
+         WHERE note IS NOT NULL
+            OR EXISTS (SELECT 1 FROM history_tags t WHERE t.history_id = history.id)
+         ORDER BY finished_at, id"
+    ))?;
+    let rows = stmt
+        .query_map([], raw_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
+}
+
+/// L'entrée qui correspond à une entrée importée (SPEC §7.27) : la plus récente de même
+/// SHA-256, sinon la plus récente de même adresse.
+pub fn matching(
+    conn: &Connection,
+    sha256: Option<&str>,
+    url: Option<&str>,
+) -> Result<Option<HistoryRow>, StoreError> {
+    if let Some(sha256) = sha256
+        && let Some(row) = latest(conn, "sha256 = ?1", [sha256])?
+    {
+        return Ok(Some(row));
+    }
+    match url {
+        Some(url) => latest(conn, "url = ?1", [url]),
+        None => Ok(None),
+    }
+}
+
 /// Une entrée, si elle existe.
 pub fn get(conn: &Connection, id: &str) -> Result<Option<HistoryRow>, StoreError> {
     let mut stmt = conn.prepare(&format!("{SELECT} WHERE id = ?1"))?;
@@ -1011,6 +1044,34 @@ mod tests {
         assert_eq!(row.tags, ["iso"]);
         assert_eq!(row.note.as_deref(), Some("Notice"));
         assert_eq!(list(&conn, &HistoryFilter::default()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn annotated_entries_and_their_match_by_sha256_then_address() {
+        let conn = open_in_memory().unwrap();
+        insert(&conn, "a", "a.iso", "h", "completed", 100);
+        insert(&conn, "b", "b.iso", "h", "completed", 200);
+        insert(&conn, "c", "c.iso", "h", "completed", 300);
+        insert(&conn, "d", "d.iso", "h", "completed", 400);
+        conn.execute_batch(
+            "UPDATE history SET sha256 = 'aa', url = 'https://h/a' WHERE id = 'a';
+             UPDATE history SET url = 'https://h/b' WHERE id = 'b';
+             UPDATE history SET sha256 = 'aa', url = 'https://h/c', note = 'n' WHERE id = 'c';
+             INSERT INTO history_tags (history_id, tag) VALUES ('b', 'x');",
+        )
+        .unwrap();
+        // Tags ou note : b et c, les plus anciennes d'abord.
+        assert_eq!(ids(&annotated(&conn).unwrap()), ["b", "c"]);
+        assert_eq!(annotated(&conn).unwrap()[0].tags, ["x"]);
+        let found =
+            |sha: Option<&str>, url: Option<&str>| matching(&conn, sha, url).unwrap().map(|r| r.id);
+        // Même empreinte : la plus récente, avant l'adresse.
+        assert_eq!(found(Some("aa"), Some("https://h/b")).as_deref(), Some("c"));
+        // Empreinte inconnue : l'adresse.
+        assert_eq!(found(Some("zz"), Some("https://h/b")).as_deref(), Some("b"));
+        assert_eq!(found(None, Some("https://h/a")).as_deref(), Some("a"));
+        assert_eq!(found(Some("zz"), None), None);
+        assert_eq!(found(None, Some("https://h/z")), None);
     }
 
     #[test]

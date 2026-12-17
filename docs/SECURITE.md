@@ -656,6 +656,60 @@ Risques résiduels acceptés :
 Risque résiduel accepté : l'empreinte d'un fichier dit à VirusTotal qu'on le possède (un
 fichier rare ou personnel peut ainsi être reconnu) ; la recherche reste un geste explicite.
 
+## Complément du 2026-12-17 : export et import des réglages (phase 9, étape 7, SPEC 7.27, lot 1)
+
+Un fichier de réglages peut venir d'ailleurs (un forum, un collègue, une sauvegarde
+modifiée) : l'import le traite comme une entrée hostile, et l'export comme une donnée qui
+quitte le coffre.
+
+- **Qui exporte et importe.** `settings.export` et `settings.import` sont de portée
+  `admin`, donc du canal local seulement : un jeton distant ne lit jamais les commandes de
+  fin, les adresses des notifications ni la bibliothèque par ce biais, et n'importe rien.
+  - Tests : `bad_documents_and_other_scopes_are_refused`, `every_served_method_has_a_scope`.
+- **Aucun secret dans le fichier.** L'export lit l'état par les méthodes du protocole, qui
+  ne rendent jamais un secret : seulement leur présence (`proxy.hasPassword`,
+  `scan.hasVirustotalKey`, `hasToken`, `hasPassword`). Ni `remote.*` (écoute, noms,
+  certificat), ni jetons ni sessions, ni plugins, ni `torrent.interface`, ni
+  `vault.namespace`. À l'import, ces clés écrites à la main sont écartées
+  (`NOT_IMPORTED`), jamais écrites.
+  - Test : `settings_go_from_one_engine_to_another_without_their_secrets` (les secrets
+    donnés au premier moteur cherchés dans le document ; document validé par son schéma,
+    qui refuse ces clés).
+- **Rien ne se lance.** Une règle importée avec une commande de fin arrive désactivée, un
+  antivirus `custom` laisse l'analyse désactivée, une plage horaire à veille ou extinction
+  arrive désactivée, un projet programmé arrive en pause : un fichier reçu ne fait lancer
+  aucun programme, n'éteint pas la machine et ne fait lire aucune page à heure fixe tant
+  que l'utilisateur ne l'a pas activé lui-même. L'aperçu montre chaque programme et ses
+  arguments.
+  - Tests : le même, `an_import_merges_and_explains_what_it_leaves`,
+    `damaged_documents_never_break_the_import` (après des documents abîmés au hasard, aucune
+    règle à commande, aucun antivirus `custom`, aucune plage à action de fin actifs, aucun
+    projet programmé hors pause, aucun identifiant créé).
+- **Mêmes vérifications que l'interface.** Chaque élément est écrit par la méthode qui le
+  règle (`rules.set`, `scan.set`, `project.set`, `proxy.set`…) : chemins absolus, pas de
+  `.bat` ni `.cmd`, variables connues, dossiers existants, adresses vérifiées. Rien n'est
+  supprimé.
+- **Clés SSH.** Une clé importée n'est ajoutée que si le serveur n'en a pas ; une clé
+  différente de celle déjà acceptée n'est jamais remplacée (`KEY_DIFFERENT`) : le fichier ne
+  peut pas faire accepter un serveur qui usurpe un hôte connu.
+  - Tests : `an_imported_key_never_replaces_an_accepted_one`, test de la fusion.
+- **Lecteur.** Document de 16 Mio au plus (JSON compact ; la CLI lit 64 Mio au plus),
+  format et version vérifiés (`IMPORT_UNSUPPORTED`), listes et objets vérifiés avant toute
+  écriture, valeurs inattendues écartées une à une (`INVALID`).
+  - Test : fuzzing `damaged_documents_never_break_the_import` (60 cas à chaque
+    `cargo test`, `AURO_FUZZ_CASES` pour plus) : jamais d'erreur interne.
+- **Le fichier écrit.** La CLI crée un fichier neuf, jamais par-dessus un autre, lisible par
+  l'utilisateur seul sous Linux et macOS (`0600`) : il contient les adresses des
+  notifications (un sujet ntfy vaut un mot de passe) et celles de la bibliothèque.
+
+Risques résiduels acceptés (à revoir avec l'utilisateur) :
+
+- un proxy importé fait passer les connexions HTTP par l'adresse du fichier ; une
+  destination de notification sans jeton importée active envoie les événements (noms de
+  fichiers) à l'adresse du fichier. L'aperçu les montre avant l'import ;
+- le fichier exporté n'est pas chiffré : il est à garder comme une liste d'adresses
+  personnelles.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

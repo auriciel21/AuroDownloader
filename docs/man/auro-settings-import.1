@@ -1,0 +1,53 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-settings-import 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-settings\-import \- Importe un fichier de réglages par fusion, sans rien supprimer : montre l\*(Aqaperçu ; avec \-\-yes, importe. Les commandes de fin et un antivirus custom arrivent désactivés, les projets programmés en pause ; les mots de passe et jetons sont à saisir
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro settings import\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-only\fR] [\fB\-\-yes\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fIFILE\fR> 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Importe un fichier de réglages par fusion, sans rien supprimer : montre l\*(Aqaperçu ; avec \-\-yes, importe. Les commandes de fin et un antivirus custom arrivent désactivés, les projets programmés en pause ; les mots de passe et jetons sont à saisir
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-only\fR \fI<GROUPES>\fR
+Groupes importés (engine, rules, accounts, library) ; tous par défaut
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+engine
+.IP \(bu 2
+rules
+.IP \(bu 2
+accounts
+.IP \(bu 2
+library
+.RE
+.TP
+\fB\-\-yes\fR
+Importer après l\*(Aqaperçu
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+<\fIFILE\fR>
+

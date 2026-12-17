@@ -1700,6 +1700,10 @@
         },
         "publicOnly": {
           "type": "boolean"
+        },
+        "paused": {
+          "description": "Programme suspendu (SPEC 7.27, migration 35) : jamais lancé à son heure.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1726,7 +1730,8 @@
         "taskId",
         "lastRunAt",
         "lastSkippedAt",
-        "publicOnly"
+        "publicOnly",
+        "paused"
       ]
     }
   }

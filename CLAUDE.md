@@ -182,6 +182,17 @@ téléchargement.
   `isSuspect`, `VIRUSTOTAL_ERRORS` de `model.js` ; CLI `auro scan test`.
   Essais réels ignorés `real_defender_eicar`, `real_clamav_eicar` : jamais sans l'accord de
   l'utilisateur (F-Secure installé sur sa machine).
+  Export et import des réglages (phase 9, étape 9.7, SPEC §7.27, lot 1 le 2026-12-17) :
+  `rpc::settings_file` (export et import par les méthodes du protocole, appelées par
+  `methods::call` ; groupes `engine`, `rules`, `accounts`, `library` ; aperçu puis `apply`,
+  fusion sans suppression, éléments `add`, `replace`, `same`, `skip`, `failed` ; garde-fous :
+  commande de fin, antivirus `custom` et plage à action de fin désactivés, projet programmé en
+  pause, identifiants jamais créés sans mot de passe (`toEnter`), clé SSH ajoutée seulement si
+  absente : `Engine::import_host_key`, `store::host_keys::add_if_absent`), bibliothèque par
+  `store::history::annotated` et `matching` ; pause des projets (migration 35,
+  `projects.paused`, `Engine::pause_project`) ; `settings.export`, `settings.import`
+  (`IMPORT_UNSUPPORTED`), `project.pause`, document `docs/protocol/settings-file.json` ; CLI
+  `auro settings export|import`, `auro project pause|resume`.
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -631,6 +642,8 @@ cargo run -p auro-cli -- project add <page> --name Docs -e pdf --at 03:30 --days
 cargo run -p auro-cli -- project add <page> --name Veille -e pdf --every 2h --new-only   # surveiller une page
 cargo run -p auro-cli -- project add <flux|page> --name Podcast --feed --first 3 -e mp3 --every 1h ; project run Podcast --wait
 cargo run -p auro-cli -- project add <chaîne> --name Chaîne --feed --video --quality 720 --subs fr --title épisode   # abonnement vidéo
+cargo run -p auro-cli -- settings export -o reglages.json ; settings import reglages.json ; settings import reglages.json --yes
+cargo run -p auro-cli -- project pause Docs ; project resume Docs
 cargo run -p auro-cli -- notify add ntfy https://ntfy.sh/<sujet> --name Téléphone --events failed,new,disk --token ; notify ; notify test Téléphone
 cargo run -p auro-cli -- login set <site> -u <nom> ; login list ; login remove <site>
 cargo run -p auro-cli -- token create <nom> --scope control ; token list ; token revoke <nom|id>

@@ -18,7 +18,7 @@ use crate::transfer::Options;
 
 const WAIT: Duration = Duration::from_secs(30);
 
-fn engine(dir: &Path) -> Engine {
+pub(super) fn engine(dir: &Path) -> Engine {
     Engine::start(engine_config(dir)).unwrap()
 }
 
@@ -42,7 +42,7 @@ fn site(len: u64) -> Server {
     serve_file(Arc::new(Mutex::new(FileSite::new(len))))
 }
 
-struct TestClient {
+pub(super) struct TestClient {
     lines: Lines<BufReader<ReadHalf<DuplexStream>>>,
     writer: WriteHalf<DuplexStream>,
     /// Notifications reçues en attendant une réponse.
@@ -51,7 +51,7 @@ struct TestClient {
 }
 
 impl TestClient {
-    fn connect(engine: &Engine) -> Self {
+    pub(super) fn connect(engine: &Engine) -> Self {
         Self::connect_as(engine, super::Peer::local())
     }
 
@@ -111,13 +111,26 @@ impl TestClient {
         reply
     }
 
-    async fn result(&mut self, method: &str, params: Value) -> Value {
+    pub(super) async fn result(&mut self, method: &str, params: Value) -> Value {
         let reply = self.call(method, params).await;
         assert!(reply.get("error").is_none(), "{method} : {reply}");
         reply["result"].clone()
     }
 
-    async fn error_code(&mut self, method: &str, params: Value) -> String {
+    /// Résultat, ou code de l'erreur.
+    pub(super) async fn result_or_error(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, String> {
+        let reply = self.call(method, params).await;
+        match reply.get("error") {
+            Some(error) => Err(error["data"]["code"].as_str().unwrap_or("").to_owned()),
+            None => Ok(reply["result"].clone()),
+        }
+    }
+
+    pub(super) async fn error_code(&mut self, method: &str, params: Value) -> String {
         let reply = self.call(method, params).await;
         reply["error"]["data"]["code"]
             .as_str()
@@ -457,11 +470,11 @@ async fn task_restart_downloads_again() {
     crate::testing::stop(&engine).await;
 }
 
-fn hello() -> Value {
+pub(super) fn hello() -> Value {
     json!({"client": {"name": "test", "version": "0"}, "protocol": {"min": "1.0", "max": "1.2"}})
 }
 
-fn dir_text(dir: &Path) -> String {
+pub(super) fn dir_text(dir: &Path) -> String {
     dir.to_str().unwrap().to_owned()
 }
 

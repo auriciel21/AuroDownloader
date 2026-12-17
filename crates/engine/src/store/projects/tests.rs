@@ -37,7 +37,7 @@ fn spec(name: &str) -> ProjectSpec {
 #[test]
 fn a_project_is_saved_read_and_replaced_keeping_its_task() {
     let conn = open_in_memory().unwrap();
-    let id = create(&conn, &spec("Docs"), Some(5_000), false).unwrap();
+    let id = create(&conn, &spec("Docs"), Some(5_000), false, false).unwrap();
     let saved = get(&conn, &id).unwrap().unwrap();
     assert_eq!(saved.spec, spec("Docs"));
     assert_eq!(saved.next_run_at, Some(5_000));
@@ -56,12 +56,12 @@ fn a_project_is_saved_read_and_replaced_keeping_its_task() {
     other.copy_site = true;
     other.filters = Filters::default();
     other.schedule = None;
-    assert!(replace(&conn, &id, &other, None).unwrap());
+    assert!(replace(&conn, &id, &other, None, false).unwrap());
     let saved = get(&conn, &id).unwrap().unwrap();
     assert_eq!(saved.spec, other);
     assert_eq!(saved.task_id.as_deref(), Some("t1"));
     assert_eq!(saved.last_run_at, Some(7_000));
-    assert!(!replace(&conn, "absent", &other, None).unwrap());
+    assert!(!replace(&conn, "absent", &other, None, false).unwrap());
 
     // À intervalle, nouveaux seulement (F-47) : l'heure fixe s'efface.
     let watched = ProjectSpec {
@@ -69,7 +69,7 @@ fn a_project_is_saved_read_and_replaced_keeping_its_task() {
         new_only: true,
         ..spec("Docs")
     };
-    assert!(replace(&conn, &id, &watched, Some(8_000)).unwrap());
+    assert!(replace(&conn, &id, &watched, Some(8_000), false).unwrap());
     let saved = get(&conn, &id).unwrap().unwrap();
     assert_eq!(saved.spec, watched);
     let (time, days): (Option<String>, i64) = conn
@@ -87,6 +87,7 @@ fn a_project_is_saved_read_and_replaced_keeping_its_task() {
             ..watched.clone()
         },
         None,
+        false,
         false,
     )
     .unwrap();
@@ -107,8 +108,8 @@ fn a_project_is_saved_read_and_replaced_keeping_its_task() {
 #[test]
 fn due_projects_come_in_order_and_a_one_time_schedule_is_cleared() {
     let conn = open_in_memory().unwrap();
-    let late = create(&conn, &spec("B"), Some(2_000), false).unwrap();
-    let early = create(&conn, &spec("A"), Some(1_000), true).unwrap();
+    let late = create(&conn, &spec("B"), Some(2_000), false, false).unwrap();
+    let early = create(&conn, &spec("A"), Some(1_000), true, false).unwrap();
     let _manual = create(
         &conn,
         &ProjectSpec {
@@ -116,6 +117,7 @@ fn due_projects_come_in_order_and_a_one_time_schedule_is_cleared() {
             ..spec("C")
         },
         None,
+        false,
         false,
     )
     .unwrap();
@@ -145,6 +147,41 @@ fn due_projects_come_in_order_and_a_one_time_schedule_is_cleared() {
     assert_eq!(names, ["A", "B", "C"]);
 }
 
+/// Pause (migration 35, SPEC §7.27) : un projet en pause n'est jamais dû, même avec une
+/// heure prévue ; son programme reste ; la reprise lui rend une heure.
+#[test]
+fn a_paused_project_keeps_its_schedule_and_is_never_due() {
+    let conn = open_in_memory().unwrap();
+    let paused = create(&conn, &spec("Pause"), None, false, true).unwrap();
+    let project = get(&conn, &paused).unwrap().unwrap();
+    assert!(project.paused);
+    assert_eq!(project.next_run_at, None);
+    assert_eq!(project.spec.schedule, spec("Pause").schedule);
+    // Même avec une heure écrite à côté, un projet en pause n'est pas dû.
+    conn.execute(
+        "UPDATE projects SET next_run_at = 1000 WHERE id = ?1",
+        [&paused],
+    )
+    .unwrap();
+    assert!(due(&conn, 5_000).unwrap().is_empty());
+    assert_eq!(next_due(&conn).unwrap(), None);
+
+    assert!(set_paused(&conn, &paused, false, Some(3_000)).unwrap());
+    let project = get(&conn, &paused).unwrap().unwrap();
+    assert!(!project.paused);
+    assert_eq!(project.next_run_at, Some(3_000));
+    assert_eq!(due(&conn, 5_000).unwrap().len(), 1);
+    assert!(set_paused(&conn, &paused, true, None).unwrap());
+    let project = get(&conn, &paused).unwrap().unwrap();
+    assert!(project.paused && project.next_run_at.is_none());
+    assert_eq!(project.spec.schedule, spec("Pause").schedule);
+    assert!(!set_paused(&conn, "absent", true, None).unwrap());
+
+    // Remplacé, il prend la pause donnée.
+    assert!(replace(&conn, &paused, &spec("Pause"), Some(4_000), false).unwrap());
+    assert!(!get(&conn, &paused).unwrap().unwrap().paused);
+}
+
 #[test]
 fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
     let mut conn = open_in_memory().unwrap();
@@ -155,7 +192,7 @@ fn a_feed_keeps_its_validators_its_last_pass_and_the_items_it_saw() {
         copy_site: false,
         ..spec("Podcast")
     };
-    let id = create(&conn, &feed, None, false).unwrap();
+    let id = create(&conn, &feed, None, false, false).unwrap();
     let saved = get(&conn, &id).unwrap().unwrap();
     assert_eq!(saved.spec, feed);
     assert_eq!(saved.feed, FeedState::default());
@@ -231,7 +268,7 @@ fn a_video_feed_keeps_its_settings() {
         }),
         ..spec("Chaîne")
     };
-    let id = create(&conn, &videos, None, false).unwrap();
+    let id = create(&conn, &videos, None, false, false).unwrap();
     assert_eq!(get(&conn, &id).unwrap().unwrap().spec, videos);
     let best = ProjectSpec {
         video: Some(VideoFeed {
@@ -241,7 +278,7 @@ fn a_video_feed_keeps_its_settings() {
         }),
         ..videos.clone()
     };
-    assert!(replace(&conn, &id, &best, None).unwrap());
+    assert!(replace(&conn, &id, &best, None, false).unwrap());
     assert_eq!(get(&conn, &id).unwrap().unwrap().spec, best);
     let row: (String, Option<String>, Option<String>) = conn
         .query_row(
@@ -255,7 +292,7 @@ fn a_video_feed_keeps_its_settings() {
         video: None,
         ..videos
     };
-    assert!(replace(&conn, &id, &files, None).unwrap());
+    assert!(replace(&conn, &id, &files, None, false).unwrap());
     assert_eq!(get(&conn, &id).unwrap().unwrap().spec, files);
 }
 

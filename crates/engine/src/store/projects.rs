@@ -191,6 +191,9 @@ pub struct Project {
     pub last_skipped_at: Option<i64>,
     /// Créé par une connexion à jeton : réseau public seulement (SPEC §7.19).
     pub public_only: bool,
+    /// En pause (migration 35, SPEC §7.27) : jamais lancé par son programme, gardé ;
+    /// `next_run_at` reste `None`.
+    pub paused: bool,
     pub created_at: i64,
     pub updated_at: i64,
     pub feed: FeedState,
@@ -202,7 +205,8 @@ const COLUMNS: &str = "id, name, page_url, depth, max_pages, max_bytes, exclude,
                        next_run_at, task_id, last_run_at, last_skipped_at, public_only, \
                        created_at, updated_at, schedule_every, new_only, kind, feed_first, \
                        feed_etag, feed_modified, feed_found, feed_error, feed_checked_at, \
-                       feed_mode, video_quality, video_subtitles, title_filter, feed_title";
+                       feed_mode, video_quality, video_subtitles, title_filter, feed_title, \
+                       paused";
 
 fn bad(what: &str) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -283,6 +287,7 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Project> {
         last_run_at: r.get(21)?,
         last_skipped_at: r.get(22)?,
         public_only: r.get(23)?,
+        paused: r.get(40)?,
         created_at: r.get(24)?,
         updated_at: r.get(25)?,
         feed: FeedState {
@@ -405,12 +410,14 @@ fn spec_params(spec: &ProjectSpec) -> Result<[rusqlite::types::Value; 26], Store
     ])
 }
 
-/// Enregistre un nouveau projet ; son prochain lancement est calculé par l'appelant.
+/// Enregistre un nouveau projet ; son prochain lancement est calculé par l'appelant (`None`
+/// pour un projet en pause).
 pub fn create(
     conn: &Connection,
     spec: &ProjectSpec,
     next_run_at: Option<i64>,
     public_only: bool,
+    paused: bool,
 ) -> Result<String, StoreError> {
     let (id, now) = (new_id(), now_ms());
     let p = spec_params(spec)?;
@@ -419,7 +426,7 @@ pub fn create(
             "INSERT INTO projects ({COLUMNS})
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                      ?17, ?18, ?19, ?20, NULL, NULL, NULL, ?21, ?22, ?22, ?23, ?24, ?25, ?26,
-                     NULL, NULL, NULL, NULL, NULL, ?27, ?28, ?29, ?30, NULL)"
+                     NULL, NULL, NULL, NULL, NULL, ?27, ?28, ?29, ?30, NULL, ?31)"
         ),
         params![
             id,
@@ -451,19 +458,21 @@ pub fn create(
             p[22],
             p[23],
             p[24],
-            p[25]
+            p[25],
+            paused
         ],
     )?;
     Ok(id)
 }
 
-/// Remplace les réglages d'un projet ; sa tâche, ses lancements et son origine restent.
-/// Rend faux si le projet n'existe pas.
+/// Remplace les réglages d'un projet et sa pause ; sa tâche, ses lancements et son origine
+/// restent. Rend faux si le projet n'existe pas.
 pub fn replace(
     conn: &Connection,
     id: &str,
     spec: &ProjectSpec,
     next_run_at: Option<i64>,
+    paused: bool,
 ) -> Result<bool, StoreError> {
     let p = spec_params(spec)?;
     let changed = conn.execute(
@@ -474,7 +483,8 @@ pub fn replace(
                              queue_id = ?17, schedule_time = ?18, schedule_days = ?19,
                              next_run_at = ?20, updated_at = ?21, schedule_every = ?22,
                              new_only = ?23, kind = ?24, feed_first = ?25, feed_mode = ?26,
-                             video_quality = ?27, video_subtitles = ?28, title_filter = ?29
+                             video_quality = ?27, video_subtitles = ?28, title_filter = ?29,
+                             paused = ?30
          WHERE id = ?1",
         params![
             id,
@@ -505,7 +515,8 @@ pub fn replace(
             p[22],
             p[23],
             p[24],
-            p[25]
+            p[25],
+            paused
         ],
     )?;
     Ok(changed == 1)
@@ -629,6 +640,20 @@ pub fn mark_skipped(conn: &Connection, id: &str, at: i64) -> Result<(), StoreErr
     Ok(())
 }
 
+/// Met en pause (prochain lancement effacé, programme gardé) ou reprend (prochain lancement
+/// donné par l'appelant) ; faux si le projet n'existe pas.
+pub fn set_paused(
+    conn: &Connection,
+    id: &str,
+    paused: bool,
+    next_run_at: Option<i64>,
+) -> Result<bool, StoreError> {
+    Ok(conn.execute(
+        "UPDATE projects SET paused = ?2, next_run_at = ?3, updated_at = ?4 WHERE id = ?1",
+        params![id, paused, next_run_at, now_ms()],
+    )? == 1)
+}
+
 /// Le prochain lancement prévu ; sans lui (programme d'une seule fois, passé), le
 /// programme s'efface.
 pub fn set_next_run(conn: &Connection, id: &str, next: Option<i64>) -> Result<(), StoreError> {
@@ -648,7 +673,8 @@ pub fn set_next_run(conn: &Connection, id: &str, next: Option<i64>) -> Result<()
 pub fn due(conn: &Connection, now: i64) -> Result<Vec<Project>, StoreError> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM projects
-         WHERE next_run_at IS NOT NULL AND next_run_at <= ?1 ORDER BY next_run_at, id"
+         WHERE next_run_at IS NOT NULL AND next_run_at <= ?1 AND NOT paused
+         ORDER BY next_run_at, id"
     ))?;
     let rows = stmt
         .query_map([now], read)?
@@ -659,7 +685,7 @@ pub fn due(conn: &Connection, now: i64) -> Result<Vec<Project>, StoreError> {
 /// Le plus proche lancement prévu, s'il y en a un.
 pub fn next_due(conn: &Connection) -> Result<Option<i64>, StoreError> {
     Ok(conn.query_row(
-        "SELECT MIN(next_run_at) FROM projects WHERE next_run_at IS NOT NULL",
+        "SELECT MIN(next_run_at) FROM projects WHERE next_run_at IS NOT NULL AND NOT paused",
         [],
         |r| r.get(0),
     )?)

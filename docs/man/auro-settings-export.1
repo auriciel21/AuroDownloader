@@ -1,0 +1,50 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH auro-settings-export 1  AuroDownloader AuroDownloader
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH NAME
+auro\-settings\-export \- Écrit les réglages dans un fichier JSON neuf (aurodownloader\-reglages\-AAAA\-MM\-JJ.json dans le dossier courant par défaut ; « \- » : la sortie standard)
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH SYNOPSIS
+\fBauro settings export\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-only\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] 
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH DESCRIPTION
+Écrit les réglages dans un fichier JSON neuf (aurodownloader\-reglages\-AAAA\-MM\-JJ.json dans le dossier courant par défaut ; « \- » : la sortie standard)
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FICHIER>\fR
+
+.TP
+\fB\-\-only\fR \fI<GROUPES>\fR
+Groupes : engine (réglages, proxy, antivirus, files, plages horaires), rules (règles, projets), accounts (notifications, identifiants, clés SSH), library (tags et notes) ; tous par défaut
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+engine
+.IP \(bu 2
+rules
+.IP \(bu 2
+accounts
+.IP \(bu 2
+library
+.RE
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+.TP
+\fB\-\-no\-start\fR
+Ne pas démarrer le moteur s\*(Aqil ne tourne pas
+.TP
+\fB\-\-ca\-cert\fR \fI<FICHIER>\fR
+Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte

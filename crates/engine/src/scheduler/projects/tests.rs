@@ -322,6 +322,88 @@ async fn a_missed_run_happens_once_and_a_busy_project_skips_its_turn() {
     crate::testing::stop(&engine).await;
 }
 
+static CLOCK_H: AtomicI64 = AtomicI64::new(0);
+
+fn clock_h(_: &Connection) -> LocalNow {
+    fixed(CLOCK_H.load(Ordering::SeqCst))
+}
+
+/// Pause d'un projet (SPEC §7.27) : son heure passe sans lancement, « Lancer maintenant »
+/// reste possible sans rien prévoir, la reprise rend son heure et le lance à l'heure dite ;
+/// modifié sans `paused`, il garde sa pause.
+#[tokio::test]
+async fn a_paused_project_waits_until_it_is_resumed() {
+    CLOCK_H.store(at(0, 9, 0), Ordering::SeqCst);
+    let server = site(false);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), clock_h);
+    let daily = ProjectSpec {
+        schedule: Some(Schedule::At {
+            minute: 10 * 60 + 30,
+            days: 0x7F,
+        }),
+        ..spec("En pause", &server, dir.path())
+    };
+    let id = engine
+        .set_project_in(None, daily.clone(), Vec::new(), Some(true))
+        .await
+        .unwrap();
+    let paused = project(&engine, &id).await;
+    assert!(paused.paused);
+    assert_eq!(paused.next_run_at, None);
+    assert_eq!(paused.spec.schedule, daily.schedule);
+
+    // Son heure passe : rien n'est lancé.
+    CLOCK_H.store(at(0, 10, 31), Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(project(&engine, &id).await.task_id, None);
+
+    // À la main, il part, et rien n'est prévu ensuite.
+    let task_id = engine.run_project(&id).await.unwrap().unwrap();
+    finished(&engine, &task_id).await;
+    let ran = project(&engine, &id).await;
+    assert!(ran.paused);
+    assert_eq!(ran.next_run_at, None);
+
+    // Modifié sans dire sa pause : il la garde.
+    engine
+        .set_project(Some(id.clone()), daily.clone())
+        .await
+        .unwrap();
+    assert!(project(&engine, &id).await.paused);
+
+    // Repris : son heure revient, et il part à l'heure dite.
+    engine.pause_project(&id, false).await.unwrap();
+    let resumed = project(&engine, &id).await;
+    assert!(!resumed.paused);
+    assert_eq!(resumed.next_run_at, Some(at(1, 10, 30)));
+    CLOCK_H.store(at(1, 10, 31), Ordering::SeqCst);
+    let rerun = timeout(WAIT, async {
+        loop {
+            let p = project(&engine, &id).await;
+            if p.last_run_at == Some(at(1, 10, 31)) {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("lancé après la reprise");
+    assert_eq!(rerun.next_run_at, Some(at(2, 10, 30)));
+    finished(&engine, rerun.task_id.as_deref().unwrap()).await;
+
+    // De nouveau en pause : l'heure prévue s'efface, le programme reste.
+    engine.pause_project(&id, true).await.unwrap();
+    let again = project(&engine, &id).await;
+    assert!(again.paused && again.next_run_at.is_none());
+    assert_eq!(again.spec.schedule, daily.schedule);
+    assert!(matches!(
+        engine.pause_project("absent", true).await,
+        Err(EngineError::ProjectNotFound(_))
+    ));
+    crate::testing::stop(&engine).await;
+}
+
 /// La page surveillée : `/` lie `doc.pdf`, puis aussi `new.pdf` quand `WATCHED_NEW` est
 /// vrai ; `WATCHED_DOC` compte les requêtes vers `doc.pdf`.
 static WATCHED_NEW: AtomicBool = AtomicBool::new(false);
