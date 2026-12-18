@@ -72,6 +72,9 @@ pub trait DocumentHost: Send + Sync {
     /// fournisseur ne le relit pas de façon sûre (en ligne : le fichier part après la
     /// fermeture). Seul le stockage de l'appareil est relu.
     fn open_read(&self, document_uri: &str) -> io::Result<Option<File>>;
+    /// Le document existe-t-il encore (`present` de la bibliothèque, phase 10) ? `None` quand
+    /// le fournisseur ne le dit pas de façon sûre.
+    fn exists(&self, document_uri: &str) -> io::Result<Option<bool>>;
 }
 
 /// Ce que l'hôte offre aux destinations documents : ses documents et le dossier d'attente.
@@ -691,6 +694,13 @@ impl DocumentHost for FolderHost {
             }
         }
         File::open(path).map(Some)
+    }
+
+    fn exists(&self, document_uri: &str) -> io::Result<Option<bool>> {
+        if self.faults().online {
+            return Ok(None);
+        }
+        Ok(Some(self.path(document_uri)?.is_file()))
     }
 }
 

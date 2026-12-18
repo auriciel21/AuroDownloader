@@ -55,6 +55,7 @@ auro history "report -draft"   # an exclusion or a phrase: in quotes
 auro history edit 4f2a9c1e --tags linux,iso --note "Original manual"
 auro history --type documents --site example.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Storage\manual.pdf   # moved file, checked
+auro history remove 4f2a9c1e   # entry removed from the library, file kept
 auro history --duplicates   # files with the same checksum downloaded several times
 auro stats ; auro stats site:debian.org since:1y   # by month, type and site; --json
 auro archive https://example.org/set.zip   # contents of a ZIP or 7z before downloading

@@ -129,7 +129,9 @@ SHA-256.
     AuroDownloader ne le retient que si c'est bien le même fichier (même empreinte ; pour un
     téléchargement d'avant la version 0.2.0, même taille, et son empreinte est alors notée) ;
   - **Mettre à la corbeille…** (application de bureau) : après confirmation, le fichier va
-    dans la corbeille du système, d'où il peut ressortir ; l'entrée reste, « (introuvable) ».
+    dans la corbeille du système, d'où il peut ressortir ; l'entrée reste, « (introuvable) » ;
+  - **Retirer de la bibliothèque…** : après confirmation (« Retirer »), l'entrée disparaît de
+    la bibliothèque ; le fichier reste sur le disque.
 - **Autres copies (même empreinte)** : les autres emplacements du même fichier, sous les
   détails. Rien n'est jamais effacé ni fusionné sans vous.
 - **Tags, séparés par des virgules** et **Note**, puis « Enregistrer les tags et la note » :

@@ -1206,6 +1206,11 @@ enum HistoryAction {
         /// Le fichier, à son nouvel emplacement
         path: PathBuf,
     },
+    /// Retire une entrée de la bibliothèque ; son fichier est gardé
+    Remove {
+        /// Entrée : son identifiant, ou ses derniers caractères (8 au moins)
+        id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1987,6 +1992,9 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                 } => match (action, clear) {
                     (Some(HistoryAction::Locate { id, path }), _) => {
                         remote::history_locate(&mut rpc, &id, &path).await
+                    }
+                    (Some(HistoryAction::Remove { id }), _) => {
+                        remote::history_remove(&mut rpc, &id).await
                     }
                     (
                         Some(HistoryAction::Edit {

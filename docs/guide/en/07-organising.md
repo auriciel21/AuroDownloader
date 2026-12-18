@@ -120,7 +120,9 @@ address, the page where the link was found, its location and its SHA-256 checksu
     it if it is the same file (same checksum; for a download made before version 0.2.0, same
     size, and its checksum is then recorded);
   - **Move to the recycle bin…** (desktop application): after confirmation, the file goes to
-    the system recycle bin, from where it can be restored; the entry stays, "(missing)".
+    the system recycle bin, from where it can be restored; the entry stays, "(missing)";
+  - **Remove from the library…**: after confirmation ("Remove"), the entry leaves the library;
+    the file stays on disk.
 - **Other copies (same checksum)**: the other locations of the same file, below the details.
   Nothing is ever deleted or merged without you.
 - **Tags, separated by commas** and **Note**, then "Save the tags and note": the search finds

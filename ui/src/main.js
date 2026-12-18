@@ -4262,6 +4262,7 @@ function renderHistoryDetails() {
   $("hd-locate").disabled = entry.present !== false;
   // Un fichier seulement : ni une copie de site, ni un dossier de torrent (le bureau refuse).
   $("hd-trash").disabled = !present || entry.kind === "site";
+  $("hd-remove").disabled = !connected;
   $("hd-tags").value = (entry.tags ?? []).join(", ");
   $("hd-note").value = entry.note ?? "";
   if (historyCopies.for !== entry.historyId) loadCopies(entry);
@@ -4331,6 +4332,41 @@ async function closeTrash() {
   const chosen = [...$("h-table").querySelectorAll("button.pick")]
     .find((b) => b.getAttribute("aria-pressed") === "true");
   (chosen ?? $("h-query")).focus();
+}
+
+/// Entrée à retirer de la bibliothèque, le temps de la confirmation (phase 10, SPEC §7.23) :
+/// l'entrée seulement, jamais le fichier.
+let removeEntry = null;
+
+function openRemoveHistory() {
+  const entry = chosenEntry();
+  if (!entry || !connected) return;
+  removeEntry = entry;
+  $("hr-text").textContent = t("« {0} » sera retirée de la bibliothèque. Le fichier reste sur le disque.",
+    entry.displayName);
+  const dialog = $("history-remove-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+async function closeRemoveHistory() {
+  const entry = removeEntry;
+  removeEntry = null;
+  if ($("history-remove-dialog").returnValue !== "confirm" || !entry) {
+    $("hd-remove").focus();
+    return;
+  }
+  try {
+    await host.call("history.remove", { historyId: entry.historyId });
+    historyItems = historyItems.filter((h) => h.historyId !== entry.historyId);
+    historyChosen = null;
+    renderHistory();
+    announce(t("« {0} » est retirée de la bibliothèque", entry.displayName));
+  } catch (e) {
+    showError(refused(e));
+  }
+  // Le volet des détails est fermé : le focus revient à la recherche.
+  $("h-query").focus();
 }
 
 /// Ce que la dernière action du volet a fait : écrit sous ses boutons, visible (remarque de
@@ -6923,6 +6959,8 @@ function wire() {
   }
   $("hd-trash").addEventListener("click", openTrash);
   $("history-trash-dialog").addEventListener("close", closeTrash);
+  $("hd-remove").addEventListener("click", openRemoveHistory);
+  $("history-remove-dialog").addEventListener("close", closeRemoveHistory);
   $("h-site").addEventListener("input", () => {
     clearTimeout(historyTimer);
     historyTimer = setTimeout(() => loadHistory(true), 250);

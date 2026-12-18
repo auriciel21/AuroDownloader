@@ -1184,6 +1184,7 @@ enum Command {
     History(HistoryFilter, Reply<Vec<HistoryRow>>),
     HistoryStats(HistoryFilter, Reply<Stats>),
     ClearHistory(Option<i64>, Reply<u64>),
+    RemoveHistory(String, Reply<u64>),
     UpdateHistory(String, HistoryChange, Reply<Option<HistoryRow>>),
     HistoryEntry(String, Reply<Option<HistoryRow>>),
     /// Entrées qui ont des tags ou une note (export des réglages, SPEC §7.27).
@@ -1558,6 +1559,22 @@ impl Engine {
         self.documents.is_some()
     }
 
+    /// Ces documents existent-ils encore (`present` de la bibliothèque, phase 10, SPEC §6.5) ?
+    /// Un `None` par document dont l'hôte ne sait rien dire ; tous `None` sans hôte.
+    pub async fn documents_exist(&self, uris: Vec<String>) -> Vec<Option<bool>> {
+        let Some(documents) = self.documents.clone() else {
+            return vec![None; uris.len()];
+        };
+        let count = uris.len();
+        tokio::task::spawn_blocking(move || {
+            uris.iter()
+                .map(|uri| documents.host.exists(uri).ok().flatten())
+                .collect()
+        })
+        .await
+        .unwrap_or_else(|_| vec![None; count])
+    }
+
     /// Revient quand la boucle du moteur s'est arrêtée (`shutdown`, ou plus de poignée).
     pub async fn stopped(&self) {
         let mut stopped = self.stopped.clone();
@@ -1595,6 +1612,13 @@ impl Engine {
     /// Efface l'historique, ou ses entrées finies avant `before` ; renvoie leur nombre.
     pub async fn clear_history(&self, before: Option<i64>) -> Result<u64, EngineError> {
         self.ask(|reply| Command::ClearHistory(before, reply)).await
+    }
+
+    /// Retire une entrée de la bibliothèque, son fichier gardé (`history.remove`, phase 10,
+    /// SPEC §7.23) ; 1, ou 0 pour une entrée déjà absente.
+    pub async fn remove_history(&self, id: &str) -> Result<u64, EngineError> {
+        let id = id.to_owned();
+        self.ask(|reply| Command::RemoveHistory(id, reply)).await
     }
 
     /// Tags ou note d'une entrée de la bibliothèque (SPEC §7.23), déjà nettoyés ; rend
@@ -4568,6 +4592,9 @@ impl Scheduler {
             }
             Command::ClearHistory(before, reply) => {
                 let _ = reply.send(history::clear(&self.conn, before).map_err(Into::into));
+            }
+            Command::RemoveHistory(id, reply) => {
+                let _ = reply.send(history::remove(&self.conn, &id).map_err(Into::into));
             }
             Command::UpdateHistory(id, change, reply) => {
                 let _ =

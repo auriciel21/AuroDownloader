@@ -5,7 +5,8 @@
 //! - création : `"ok\n<descripteur>\n<adresse>\n<nom>"`, ou `"<sorte>\n<raison>"` ;
 //! - effacement : `""`, ou `"<sorte>\n<raison>"` ;
 //! - ouverture en lecture (relecture, 2026-12-14) : `"ok\n<descripteur>"`, `""` (pas de
-//!   relecture : fournisseur en ligne), ou `"<sorte>\n<raison>"`.
+//!   relecture : fournisseur en ligne), ou `"<sorte>\n<raison>"` ;
+//! - existence (bibliothèque, phase 10) : un nombre, `1` présent, `0` absent, `-1` inconnu.
 //!
 //! Sortes : `absent`, `permission`, `place`, `autre`. La raison, écrite par l'application
 //! pour l'utilisateur, ne cite jamais l'adresse (SPEC §8.2).
@@ -57,6 +58,15 @@ pub fn opened(reply: &str) -> io::Result<Option<i32>> {
     }
 }
 
+/// Lit la réponse d'une demande d'existence : `None` quand l'application ne sait pas.
+pub fn existence(code: i32) -> Option<bool> {
+    match code {
+        1 => Some(true),
+        0 => Some(false),
+        _ => None,
+    }
+}
+
 /// Lit la réponse d'un effacement.
 pub fn deleted(reply: &str) -> io::Result<()> {
     if reply.is_empty() {
@@ -86,6 +96,14 @@ fn refusal(reply: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existence_is_yes_no_or_unknown() {
+        assert_eq!(existence(1), Some(true));
+        assert_eq!(existence(0), Some(false));
+        assert_eq!(existence(-1), None);
+        assert_eq!(existence(7), None);
+    }
 
     #[test]
     fn a_created_document_gives_its_descriptor_address_and_real_name() {

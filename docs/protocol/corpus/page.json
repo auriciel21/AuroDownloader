@@ -85,6 +85,7 @@
     {"method": "archive.list", "params": {"url": "${url:/a.bin}"}, "expect": ["ARCHIVE_UNSUPPORTED"]},
     {"method": "history.update", "params": {"historyId": "${entry}", "tags": ["gps", "montre"], "note": "Notice d'origine"}},
     {"method": "history.locate", "params": {"historyId": "${entry}", "path": "${dir}"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "history.remove", "params": {"historyId": "${entry}"}},
     {"method": "history.clear", "params": {}},
     {"method": "login.list", "params": {}},
     {"method": "login.set", "params": {"site": "exemple.org", "username": "moi", "password": "secret"}, "save": {"login": "/loginId"}},

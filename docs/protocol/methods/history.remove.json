@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/history.remove.json",
+  "title": "history.remove",
+  "description": "Retire une entrée de la bibliothèque ; son fichier est gardé (SPEC 7.23, phase 10). Répétée ou sur une entrée inconnue : 0.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "historyId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "historyId"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "removed"
+      ]
+    }
+  }
+}

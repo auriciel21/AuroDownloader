@@ -719,7 +719,7 @@
           ]
         },
         "present": {
-          "description": "Fichier encore à son emplacement (vrai), introuvable (faux), ou pas de fichier (null : échec, annulation) ; lu à chaque demande (SPEC 7.23, depuis le 2026-12-03).",
+          "description": "Fichier encore à son emplacement (vrai), introuvable (faux), ou pas de fichier (null : échec, annulation) ; lu à chaque demande (SPEC 7.23, depuis le 2026-12-03). Document d'une destination document (Android, SPEC 7.5 bis) : demandé à l'hôte par history.list, null s'il ne sait pas ou ailleurs (phase 10).",
           "type": [
             "boolean",
             "null"

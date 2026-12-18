@@ -373,6 +373,10 @@ export const EN = {
   "Mettre à la corbeille": "Move to the recycle bin",
   "« {0} » ira dans la corbeille du système ({1}). Vous pourrez l'en sortir tant qu'elle n'est pas vidée.": "\u201c{0}\u201d will go to the system recycle bin ({1}). You can restore it until the bin is emptied.",
   "« {0} » est dans la corbeille": "\u201c{0}\u201d is in the recycle bin",
+  "Retirer de la bibliothèque…": "Remove from the library…",
+  "Retirer de la bibliothèque": "Remove from the library",
+  "« {0} » sera retirée de la bibliothèque. Le fichier reste sur le disque.": "\u201c{0}\u201d will be removed from the library. The file stays on the disk.",
+  "« {0} » est retirée de la bibliothèque": "\u201c{0}\u201d is removed from the library",
   // Codes d'erreur (SPEC §6.8)
   "réseau ou serveur injoignable": "network or server unreachable",
   "délai dépassé": "timed out",

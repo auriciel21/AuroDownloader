@@ -2115,8 +2115,39 @@ test("bibliothèque : doublons seulement, autres copies, mise à la corbeille co
     assert.equal(document.getElementById("hd-done").textContent, "« notice.pdf » est dans la corbeille");
     assert.equal(trash.disabled, true, "plus rien à mettre à la corbeille");
     assert.ok(dialog.querySelector("#h-table span.missing"), "marquée introuvable");
+
+    // Retirer de la bibliothèque (phase 10) : confirmé, l'entrée seule ; annulé, rien.
+    const removed = [];
+    ENGINE["history.remove"] = (params) => {
+      removed.push(params.historyId);
+      items.splice(items.findIndex((h) => h.historyId === params.historyId), 1);
+      return { removed: 1 };
+    };
+    const remove = document.getElementById("hd-remove");
+    assert.equal(remove.disabled, false);
+    const ask = document.getElementById("history-remove-dialog");
+    remove.click();
+    await settle();
+    assert.ok(ask.open);
+    assert.equal(document.getElementById("hr-text").textContent,
+      "« notice.pdf » sera retirée de la bibliothèque. Le fichier reste sur le disque.");
+    assert.deepEqual(await audit(ask), []);
+    ask.close("cancel");
+    await settle();
+    assert.deepEqual(removed, []);
+    assert.equal(document.activeElement, remove, "le focus revient au bouton");
+    remove.click();
+    await settle();
+    ask.close("confirm");
+    await settle();
+    assert.deepEqual(removed, ["h1"]);
+    assert.equal(dialog.querySelectorAll("#h-table button.pick").length, 1);
+    assert.equal(document.getElementById("h-details").hidden, true, "plus d'entrée choisie");
+    assert.equal(document.activeElement, document.getElementById("h-query"));
+    assert.deepEqual(LIBRARY.trashed, ["/dl/notice.pdf"], "aucun fichier touché de plus");
   } finally {
     ENGINE["history.list"] = original;
+    delete ENGINE["history.remove"];
     await closeAll();
   }
 });

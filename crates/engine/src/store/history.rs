@@ -870,6 +870,12 @@ pub fn clear(conn: &Connection, before: Option<i64>) -> Result<u64, StoreError> 
     Ok(removed as u64)
 }
 
+/// Retire une seule entrée, ses tags compris (`history.remove`, phase 10, SPEC §7.23) ; ni
+/// sa tâche ni son fichier ne sont touchés. Renvoie 1, ou 0 pour une entrée déjà absente.
+pub fn remove(conn: &Connection, id: &str) -> Result<u64, StoreError> {
+    Ok(conn.execute("DELETE FROM history WHERE id = ?1", [id])? as u64)
+}
+
 /// Durée de conservation (SPEC §7.23, §5.6 règle 6) : efface les entrées finies plus de
 /// `keep_days` jours avant `now` (millisecondes Unix) ; renvoie leur nombre.
 pub fn purge(conn: &Connection, keep_days: u64, now: i64) -> Result<u64, StoreError> {
@@ -981,6 +987,37 @@ mod tests {
         assert_eq!(ids(&list(&conn, &HistoryFilter::default()).unwrap()), ["c"]);
         assert_eq!(clear(&conn, None).unwrap(), 1);
         assert!(list(&conn, &HistoryFilter::default()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn removing_one_entry_keeps_the_others_and_takes_its_tags() {
+        let mut conn = open_in_memory().unwrap();
+        for (id, at) in [("a", 100), ("b", 200)] {
+            insert(&conn, id, id, "h", "completed", at);
+        }
+        for id in ["a", "b"] {
+            let change = HistoryChange {
+                tags: Some(vec!["x".into()]),
+                ..HistoryChange::default()
+            };
+            update(&mut conn, id, &change).unwrap().unwrap();
+        }
+        assert_eq!(remove(&conn, "a").unwrap(), 1);
+        assert_eq!(ids(&list(&conn, &HistoryFilter::default()).unwrap()), ["b"]);
+        let tags: Vec<String> = conn
+            .prepare("SELECT history_id FROM history_tags")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            tags,
+            ["b"],
+            "les tags de l'entrée retirée partent avec elle"
+        );
+        assert_eq!(remove(&conn, "a").unwrap(), 0, "répétée : sans effet");
+        assert_eq!(remove(&conn, "inconnue").unwrap(), 0);
     }
 
     #[test]

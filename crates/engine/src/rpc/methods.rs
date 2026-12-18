@@ -427,6 +427,13 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             let removed = ctx.engine.clear_history(before).await?;
             Ok(json!({"removed": removed}))
         }
+        // Bibliothèque sous Android (phase 10, SPEC §7.23) : une entrée oubliée, son fichier
+        // gardé ; répétée, sans effet.
+        "history.remove" => {
+            let id = p.required_str("historyId")?;
+            let removed = ctx.engine.remove_history(&id).await?;
+            Ok(json!({"removed": removed}))
+        }
         "queue.list" => {
             let queues = ctx.engine.queues().await?;
             Ok(json!({"items": queues.iter().map(queue_json).collect::<Vec<_>>()}))
@@ -2629,10 +2636,30 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         ),
         _ => None,
     };
+    let mut items: Vec<Value> = rows.iter().map(history_json).collect();
+    // Fichiers copiés vers un document (SPEC §7.5 bis) : leur présence demandée à l'hôte.
+    let documents: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, h)| Some((i, h.final_path.clone()?)))
+        .filter(|(_, path)| is_document(path))
+        .collect();
+    if !documents.is_empty() {
+        let uris = documents.iter().map(|(_, uri)| uri.clone()).collect();
+        let found = ctx.engine.documents_exist(uris).await;
+        for ((i, _), present) in documents.iter().zip(found) {
+            items[*i]["present"] = json!(present);
+        }
+    }
     Ok(json!({
-        "items": rows.iter().map(history_json).collect::<Vec<_>>(),
+        "items": items,
         "nextCursor": next,
     }))
+}
+
+/// Une adresse de document (destination document, SPEC §7.5 bis), pas un chemin.
+fn is_document(path: &str) -> bool {
+    path.starts_with("content://")
 }
 
 /// `history.stats` (phase 9, SPEC §7.23, « Statistiques ») : les filtres de `history.list`,
@@ -2725,7 +2752,10 @@ fn history_json(h: &HistoryRow) -> Value {
         "kind": h.kind,
         // Le fichier est-il encore à son emplacement ? `null` : pas de fichier (échec,
         // annulation). Lu à chaque demande (SPEC §7.23 : « introuvable »).
-        "present": h.final_path.as_deref().map(|p| std::path::Path::new(p).exists()),
+        // Un document : inconnu ici, demandé à l'hôte par `history.list` (phase 10).
+        "present": h.final_path.as_deref().and_then(|p| {
+            (!is_document(p)).then(|| std::path::Path::new(p).exists())
+        }),
         // Verdict de l'analyse antivirus (SPEC §7.26, depuis le 2026-12-16) ; `null` : aucune.
         "scan": h.scan.as_ref().map(crate::store::scan::ScanView::to_json),
     })

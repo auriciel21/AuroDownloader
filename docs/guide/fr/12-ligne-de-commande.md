@@ -57,6 +57,7 @@ auro history "rapport -brouillon"   # une exclusion ou une phrase : entre guille
 auro history edit 4f2a9c1e --tags linux,iso --note "Notice d'origine"
 auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01
 auro history locate 4f2a9c1e D:\Rangement\notice.pdf   # fichier déplacé, vérifié
+auro history remove 4f2a9c1e   # entrée retirée de la bibliothèque, fichier gardé
 auro history --duplicates   # fichiers de même empreinte téléchargés plusieurs fois
 auro stats ; auro stats site:debian.org depuis:1a   # par mois, type et site ; --json
 auro archive https://exemple.org/lot.zip   # contenu d'un ZIP ou d'un 7z avant le téléchargement

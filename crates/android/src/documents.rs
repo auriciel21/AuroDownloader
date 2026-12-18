@@ -7,7 +7,9 @@
 //! - `deleteDocument(uri: String): String` ;
 //! - `documentSize(uri: String): Long` : la taille, ou `-1` si le fournisseur ne la donne pas ;
 //! - `openDocument(uri: String): String` : ouverture en lecture pour la relecture après la
-//!   copie (stockage de l'appareil seulement, 2026-12-14).
+//!   copie (stockage de l'appareil seulement, 2026-12-14) ;
+//! - `documentExists(uri: String): Int` : `1` présent, `0` absent, `-1` inconnu (bibliothèque,
+//!   phase 10).
 //!
 //! Les réponses textuelles se lisent dans [`crate::reply`]. Le descripteur d'un document
 //! créé est détaché par l'application (`ParcelFileDescriptor.detachFd`) : il appartient au
@@ -124,6 +126,27 @@ impl DocumentHost for AndroidDocuments {
             // moteur ; personne d'autre ne le ferme.
             unsafe { File::from_raw_fd(fd) }
         }))
+    }
+
+    fn exists(&self, document_uri: &str) -> io::Result<Option<bool>> {
+        Ok(reply::existence(self.ask_exists(document_uri)?))
+    }
+}
+
+impl AndroidDocuments {
+    fn ask_exists(&self, document_uri: &str) -> io::Result<i32> {
+        self.vm
+            .attach_current_thread(|env: &mut Env| -> Result<i32, Error> {
+                let uri = env.new_string(document_uri)?;
+                env.call_static_method(
+                    &self.class,
+                    jni_str!("documentExists"),
+                    jni_sig!("(Ljava/lang/String;)I"),
+                    &[JValue::Object(&uri)],
+                )?
+                .i()
+            })
+            .map_err(failure)
     }
 }
 

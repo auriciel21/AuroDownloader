@@ -8,7 +8,7 @@ auro\-history \- Historique des téléchargements, les plus récents d\*(Aqabord
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-tag\fR] [\fB\-\-no\-start\fR] [\fB\-\-type\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-duplicates\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIRECHERCHE\fR] [\fIsubcommands\fR]
+\fBauro history\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-tag\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-type\fR] [\fB\-\-site\fR] [\fB\-\-min\-size\fR] [\fB\-\-max\-size\fR] [\fB\-\-since\fR] [\fB\-\-state\fR] [\fB\-\-duplicates\fR] [\fB\-\-csv\fR] [\fB\-\-clear\fR] [\fIRECHERCHE\fR] [\fIsubcommands\fR]
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -23,17 +23,17 @@ Affiche l\*(Aqaide (\-h : résumé)
 \fB\-\-endpoint\fR \fI<NOM>\fR
 Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
 .TP
-\fB\-\-tag\fR \fI<TAG>\fR
-Seulement les entrées qui ont ce tag
-.TP
 \fB\-\-no\-start\fR
 Ne pas démarrer le moteur s\*(Aqil ne tourne pas
 .TP
-\fB\-\-type\fR \fI<TYPES>\fR
-Seulement ces types (compressed, documents, images, music, programs, video, other), séparés par des virgules
+\fB\-\-tag\fR \fI<TAG>\fR
+Seulement les entrées qui ont ce tag
 .TP
 \fB\-\-ca\-cert\fR \fI<FICHIER>\fR
 Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+\fB\-\-type\fR \fI<TYPES>\fR
+Seulement ces types (compressed, documents, images, music, programs, video, other), séparés par des virgules
 .TP
 \fB\-\-site\fR \fI<SITE>\fR
 Seulement ce site (ou ses sous\-domaines)
@@ -70,3 +70,6 @@ Change les tags ou la note d\*(Aqune entrée
 .TP
 auro\-history\-locate(1)
 Le fichier d\*(Aqune entrée a été déplacé hors d\*(AqAuroDownloader : son nouvel emplacement, accepté seulement si c\*(Aqest le même fichier (empreinte, sinon taille)
+.TP
+auro\-history\-remove(1)
+Retire une entrée de la bibliothèque ; son fichier est gardé

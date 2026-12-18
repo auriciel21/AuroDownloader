@@ -1141,6 +1141,28 @@ async fn already_downloaded_files_are_refused_unless_forced() {
     assert!(!shown.contains("doc.pdf"), "{shown}");
     let shown = ok(&ep, &["history", "ext:iso", "--duplicates"]).await;
     assert!(!shown.contains("doc"), "{shown}");
+
+    // Une entrée retirée par ses derniers caractères (phase 10) : son fichier reste.
+    let copy = engine
+        .history(auro_engine::store::history::HistoryFilter::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|h| h.display_name == "doc (1).pdf")
+        .unwrap();
+    let short = &copy.id[copy.id.len() - 8..];
+    let shown = ok(&ep, &["history", "remove", short]).await;
+    assert!(shown.contains("retirée de la bibliothèque"), "{shown}");
+    let shown = ok(&ep, &["history"]).await;
+    assert!(
+        shown.contains("doc.pdf") && !shown.contains("doc (1).pdf"),
+        "{shown}"
+    );
+    assert!(Path::new(copy.final_path.as_deref().unwrap()).exists());
+    let out = auro(&ep, &["history", "remove", short]).await;
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("aucune entrée"), "{stderr}");
     auro_engine::testing::stop(&engine).await;
 }
 

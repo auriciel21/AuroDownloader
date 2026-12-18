@@ -2704,6 +2704,23 @@ pub async fn history_locate(rpc: &mut Rpc, id: &str, path: &Path) -> Result<()> 
     Ok(())
 }
 
+/// Retire une entrée de la bibliothèque (`history.remove`, phase 10) ; son fichier reste.
+pub async fn history_remove(rpc: &mut Rpc, id: &str) -> Result<()> {
+    let full = history_id(rpc, id).await?;
+    let result = rpc
+        .call("history.remove", json!({"historyId": full}))
+        .await?;
+    if result["removed"].as_u64() == Some(1) {
+        println!(
+            "#{} retirée de la bibliothèque ; le fichier est gardé.",
+            short_id(&full)
+        );
+    } else {
+        println!("#{} : déjà retirée.", short_id(&full));
+    }
+    Ok(())
+}
+
 /// Tags ou note d'une entrée de l'historique (`history.update`) ; `id` : l'identifiant, ou
 /// ses derniers caractères (8 au moins) s'ils ne désignent qu'une entrée.
 pub async fn history_edit(

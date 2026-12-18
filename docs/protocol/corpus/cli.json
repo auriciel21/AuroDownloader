@@ -94,6 +94,8 @@
     {"method": "history.stats", "params": {}},
     {"method": "history.stats", "params": {"search": "site:exemple.org depuis:1a"}},
     {"method": "history.locate", "params": {"historyId": "${entry}", "path": "${dir}"}, "expect": ["INVALID_PARAMS"]},
+    {"method": "history.remove", "params": {"historyId": "${entry}"}},
+    {"method": "history.remove", "params": {"historyId": "${entry}"}},
     {"method": "history.clear", "params": {}},
     {"method": "login.list", "params": {}},
     {"method": "login.set", "params": {"site": "exemple.org", "username": "moi", "password": "secret"}, "save": {"login": "/loginId"}},

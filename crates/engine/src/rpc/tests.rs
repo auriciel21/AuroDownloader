@@ -1984,12 +1984,44 @@ async fn history_is_listed_searched_paged_and_cleared() {
         reader.error_code("history.clear", json!({})).await,
         "UNAUTHORIZED"
     );
+    let beta = items
+        .iter()
+        .find(|i| i["displayName"] == "beta.bin")
+        .unwrap()["historyId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        reader
+            .error_code("history.remove", json!({"historyId": beta}))
+            .await,
+        "UNAUTHORIZED"
+    );
+
+    // Une entrée retirée (phase 10) : son fichier et sa tâche restent ; répétée, sans effet.
+    assert_eq!(
+        c.error_code("history.remove", json!({})).await,
+        "INVALID_PARAMS"
+    );
+    let removed = c.result("history.remove", json!({"historyId": beta})).await;
+    assert_eq!(removed["removed"], 1);
+    let removed = c.result("history.remove", json!({"historyId": beta})).await;
+    assert_eq!(removed["removed"], 0);
+    let left = c.result("history.list", json!({})).await;
+    let names: Vec<&str> = left["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["displayName"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["gamma.bin", "alpha.bin"]);
+    assert!(dir.path().join("beta.bin").exists());
 
     // Effacement de ce qui a fini avant la dernière entrée, puis de tout ; les tâches et
     // les fichiers restent.
     let newest = items[0]["finishedAt"].as_i64().unwrap();
     let cleared = c.result("history.clear", json!({"before": newest})).await;
-    assert_eq!(cleared["removed"], 2);
+    assert_eq!(cleared["removed"], 1);
     let cleared = c.result("history.clear", json!({})).await;
     assert_eq!(cleared["removed"], 1);
     assert!(
@@ -2006,6 +2038,61 @@ async fn history_is_listed_searched_paged_and_cleared() {
         2
     );
     assert!(dir.path().join("alpha.bin").exists());
+    crate::testing::stop(&engine).await;
+}
+
+/// Bibliothèque sous Android (phase 10, SPEC §7.23) : la présence d'un fichier copié vers
+/// un document est demandée à l'hôte ; inconnue (null) quand il ne sait pas répondre.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_document_is_present_as_its_host_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = site(64 * 1024);
+    std::fs::create_dir_all(dir.path().join("carte").join("Musique")).unwrap();
+    let host = Arc::new(crate::export::FolderHost::new(dir.path().join("carte")));
+    let mut config = engine_config(dir.path());
+    config.transfer.documents = Some(crate::export::Documents {
+        host: Arc::clone(&host) as Arc<dyn crate::export::DocumentHost>,
+        staging: dir.path().join("attente"),
+        pace: None,
+    });
+    let engine = Engine::start(config).unwrap();
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let id = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": server.url("/piste.bin")}],
+                   "destTree": crate::export::FolderHost::tree("Musique"),
+                   "destLabel": "Carte SD › Musique"}),
+        )
+        .await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == json!(id) && p["to"] == "completed"
+    })
+    .await;
+    async fn present(c: &mut TestClient) -> Value {
+        let list = c.result("history.list", json!({})).await;
+        assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
+        assert!(
+            list["items"][0]["finalPath"]
+                .as_str()
+                .unwrap()
+                .starts_with("content://"),
+            "{list}"
+        );
+        list["items"][0]["present"].clone()
+    }
+    assert_eq!(present(&mut c).await, json!(true));
+    host.faults.lock().unwrap().online = true;
+    assert_eq!(present(&mut c).await, Value::Null);
+    host.faults.lock().unwrap().online = false;
+    std::fs::remove_file(dir.path().join("carte").join("Musique").join("piste.bin")).unwrap();
+    assert_eq!(present(&mut c).await, json!(false));
     crate::testing::stop(&engine).await;
 }
 

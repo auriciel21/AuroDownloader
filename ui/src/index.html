@@ -525,6 +525,7 @@
           <button type="button" id="hd-redo" data-needs="add" data-i18n="Retélécharger">Retélécharger</button>
           <button type="button" id="hd-locate" data-needs="control pick" data-i18n="Le retrouver…">Le retrouver…</button>
           <button type="button" id="hd-trash" data-needs="files trash" class="danger" data-i18n="Mettre à la corbeille…">Mettre à la corbeille…</button>
+          <button type="button" id="hd-remove" data-needs="control" class="danger" data-i18n="Retirer de la bibliothèque…">Retirer de la bibliothèque…</button>
         </p>
         <p id="hd-done" class="hd-done" role="status"></p>
         <p id="hd-vt-result" class="note flush" role="status"></p>
@@ -655,6 +656,16 @@
       <div class="buttons">
         <button value="cancel" data-i18n="Annuler">Annuler</button>
         <button value="confirm" class="danger" data-i18n="Mettre à la corbeille">Mettre à la corbeille</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="history-remove-dialog" aria-labelledby="hr-title" aria-describedby="hr-text">
+    <form method="dialog">
+      <h2 id="hr-title" data-i18n="Retirer de la bibliothèque">Retirer de la bibliothèque</h2>
+      <p id="hr-text"></p>
+      <div class="buttons">
+        <button value="cancel" data-i18n="Annuler">Annuler</button>
+        <button value="confirm" class="danger" data-i18n="Retirer">Retirer</button>
       </div>
     </form>
   </dialog>

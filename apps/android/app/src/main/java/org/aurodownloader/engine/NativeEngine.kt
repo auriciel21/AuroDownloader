@@ -17,9 +17,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * notifications arrivent aux écouteurs, une ligne JSON chacune, depuis un fil du moteur.
  *
  * Le moteur n'ouvre jamais un document lui-même (destinations documents, SPEC §7.5 bis) :
- * il appelle [createDocument], [deleteDocument], [documentSize] et [openDocument], depuis ses fils
- * bloquants. Leurs réponses (lues par `crates/android/src/reply.rs`) ne citent jamais
- * l'adresse d'un document (SPEC §8.2).
+ * il appelle [createDocument], [deleteDocument], [documentSize], [openDocument] et
+ * [documentExists], depuis ses fils bloquants. Leurs réponses (lues par
+ * `crates/android/src/reply.rs`) ne citent jamais l'adresse d'un document (SPEC §8.2).
  */
 object NativeEngine {
     init {
@@ -132,6 +132,31 @@ object NativeEngine {
                     if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
                 }
         }.getOrNull() ?: -1
+    }
+
+    /**
+     * Le document existe-t-il encore (`present` de la bibliothèque, phase 10, SPEC §6.5) ?
+     * `1` oui, `0` non, `-1` inconnu. Seul le stockage de l'appareil répond, comme
+     * [documentSize] : son fournisseur rend un curseur vide, ou aucun, pour un document effacé
+     * (carte retirée comprise) ; une permission perdue reste inconnue.
+     */
+    @JvmStatic
+    fun documentExists(uri: String): Int {
+        val context = app ?: return -1
+        val document = Uri.parse(uri)
+        if (document.authority != EXTERNAL_STORAGE) return -1
+        return try {
+            context.contentResolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) 1 else 0 } ?: 0
+        } catch (e: SecurityException) {
+            -1
+        } catch (e: FileNotFoundException) {
+            0
+        } catch (e: IllegalArgumentException) {
+            0
+        } catch (e: Exception) {
+            -1
+        }
     }
 
     /**
