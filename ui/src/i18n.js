@@ -1002,6 +1002,7 @@ export const EN = {
   "Démarrer avec la session, dans la zone de notification": "Start with the session, in the notification area",
   "Quitter et arrêter les téléchargements": "Quit and stop downloads",
   "AuroDownloader {0}, moteur {1}": "AuroDownloader {0}, engine {1}",
+  "Un produit Auriciel": "An Auriciel product",
   // Torrents (étape 5b)
   "En attente de l'interface réseau": "Waiting for the network interface",
   "Partage (ratio {0})": "Seeding (ratio {0})",
