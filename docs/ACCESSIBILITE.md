@@ -335,9 +335,16 @@ Colonnes :
   de l'écran. Statistiques : total dans une zone annoncée, titres « Par mois », « Par type »,
   « Par site » marqués comme titres, chaque ligne d'un seul texte (pas de graphique).
   Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.bibliothequeFicheEtStatistiques`,
-  noms vérifiés dans l'arbre réel d'Android) ; essai réel avec TalkBack à faire (lot 4).
+  noms vérifiés dans l'arbre réel d'Android).
   « Déjà téléchargé » (lot 3) : boîte à deux boutons à texte, posée par-dessus l'écran en cours,
   qui dit le nom, la date et l'emplacement du fichier trouvé (`AccessibilityTest.dejaTelecharge`).
+  Essai réel avec TalkBack sur la tablette le 2026-12-18 (version de débogage), conforme :
+  onglet « Bibliothèque », ordre de lecture de l'en-tête (titre, « Statistiques », réglages,
+  champ, aide, puces cochées ou non), entrée lue d'un seul tenant avec « Introuvable », fiche
+  (titre en en-tête, lignes avec leur libellé, pas d'« Ouvrir » ni d'« Effacer » pour un fichier
+  introuvable), « Déjà téléchargé » arrivé par un lien partagé (titre lu, focus gardé dans la
+  boîte, « Annuler »), statistiques (titres de section navigables, types sans vitesse), boîte
+  « Tags et note » (champs nommés, tag enregistré relu dans la fiche).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.
@@ -352,5 +359,5 @@ ses données. Résultats à reporter ici.
 | Bureau, variante d'essai | Windows 11 | NVDA | conforme le 2026-11-18, après correction d'A14 à A17 : fenêtre, tableau, menu, Propriétés, boîte « Ajouter » (erreur et succès), Options, zoom, annonces des Propriétés (empreinte, limite). Un premier essai sur l'application installée avait été fait le 2026-11-08 : fonctionnel |
 | Bureau, variante d'essai sous WSLg | Ubuntu 24.04 | Orca 46.1 | conforme le 2026-11-18 après correction d'A18, avec les limites d'Orca 46 (section 5) : noms et rôles, tableau (lignes lues), menu par la touche Menu, Propriétés, boîte « Ajouter » (champ non valide), Options, zoom. Annonces `aria-live` non lues par Orca 46 |
 | Préparation de l'essai Orca sous WSLg | — | — | Écueils de l'environnement, pas de l'application : NVDA (Windows) garde Insert, à quitter pendant l'essai ; Verr. Maj n'arrive que comme état, inutilisable comme touche Orca ; Maj+F10 retenu par la fenêtre WSLg (la touche Menu ouvre le menu) ; speech-dispatcher lancé par systemd sans `PULSE_SERVER` (bloquait Orca) ; `xkbcomp` manquant (`x11-xkb-utils`) ; crochet d'apport qui figeait Orca ; Orca en français par `language-pack-fr` et `language-pack-gnome-fr` |
-| Application Android | Android 15 (tablette) | TalkBack | conforme le 2026-11-18, après correction d'A12 et A13 : liste, ajout, détails, clé SSH acceptée, réglages, boîte d'ajout |
+| Application Android | Android 15 (tablette) | TalkBack | conforme le 2026-11-18, après correction d'A12 et A13 : liste, ajout, détails, clé SSH acceptée, réglages, boîte d'ajout. Bibliothèque, fiche, statistiques, « Tags et note » et « Déjà téléchargé » conformes le 2026-12-18 (section 5) |
 | Extension | Windows 11, Edge | NVDA | conforme le 2026-11-18 : fenêtre de l'icône (page sans vidéo, page Framatube avec vidéo), options (« Vérifier », réglage enregistré), zoom à 200 %. L'avertissement d'Edge sur `background.scripts` (gardé pour Firefox) est sans effet |
