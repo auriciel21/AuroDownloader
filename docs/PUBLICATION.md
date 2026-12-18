@@ -417,6 +417,29 @@ Mise à jour depuis l'installation 0.2.5 du mainteneur (Windows x64), proposée 
 0.3.0 », avec les onglets « Notifications » et « Antivirus » ; base migrée de 30 à 35 au
 premier démarrage ; journal du moteur : démarrage en 0.3.0, sans avertissement.
 
+## 6 decies. Version 0.3.1 (2026-12-18)
+
+Phase 10, étape 1 : bibliothèque et « déjà téléchargé » sous Android, « Retirer de la
+bibliothèque » (bureau, page, `auro history remove`), correctif de la pause des copies de
+sites (072e975). Sans migration de la base. Publiée après les essais réels de l'étape
+(tablette Android 15 et téléphone Android 17, TalkBack ; SPEC 7.23, commit b313641), selon
+la décision du 2026-12-18 : une 0.3.x après l'étape, passée par la CI et une mise à jour
+essayée, sans campagne longue (SPEC 9.3). Version portée par le commit be2bed9 (CI verte,
+ARM64, Docker et émulateurs Android compris). Étiquette `v0.3.1` avec les notes en français
+et en anglais.
+
+Workflow réussi du premier coup : 17 fichiers, `.xpi` signé par Mozilla. Publiée avec
+« Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.3.1, ses quatre paquets
+pointent vers `v0.3.1` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.3.1, signé ; APK égal à son empreinte, `versionCode` 301.
+
+Mise à jour depuis l'installation 0.3.0 du mainteneur (Windows x64), proposée par la boîte
+« Nouvelle version » au lancement : Options › À propos montre « AuroDownloader 0.3.1, moteur
+0.3.1 » ; journal du moteur : démarrage en 0.3.1, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle

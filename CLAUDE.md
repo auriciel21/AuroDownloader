@@ -1140,7 +1140,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   « déjà téléchargé » partout ; 5. liens de la page ouverte par l'extension ; 6. F-Droid et image
   Docker publiée ; 7. entretien (dépendances, F-20). Une 0.3.x après les étapes 1 et 2, la 0.4.0
   après la porte (phase 9 plus essais réels sur la tablette et le téléphone). Chaque étape commence
-  par les choix de détail de l'utilisateur, écrits dans la SPEC avant le code.
+  par les choix de détail de l'utilisateur, écrits dans la SPEC avant le code. Étape 1 terminée le
+  2026-12-18 (essais réels sur la tablette et le téléphone, TalkBack) ; **version 0.3.1 publiée le
+  même jour** (étiquette `v0.3.1`, commit be2bed9 ; mise à jour réussie depuis la 0.3.0, sans
+  migration ; `docs/PUBLICATION.md`, section 6 decies).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,
