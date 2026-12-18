@@ -213,7 +213,7 @@ téléchargement.
   Porte de la phase 9 franchie le 2026-12-18, déclarée par l'utilisateur (SPEC 9.3) ; **version
   0.3.0 publiée le même jour** (étiquette `v0.3.0`, commit 4e7a234 ; `.xpi` signé) : mise à jour
   réussie depuis l'installation 0.2.5 de l'utilisateur, base migrée de 30 à 35
-  (`docs/PUBLICATION.md`, section 6 nonies). Suite : la phase 10, à définir avec lui.
+  (`docs/PUBLICATION.md`, section 6 nonies).
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -1131,6 +1131,13 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   et du 2026-12-10, migration d'une base 0.1.1 jusqu'à la 29 ; SPEC 9.3).
   G8 à G10 de l'audit faits le 2026-12-02 (mesure de la copie
   de 19 191 éléments : `measure_a_copy_of_twenty_thousand_items`, ignorée).
+- Phase 10 « Android et finitions », plan du 2026-12-18 (validé par l'utilisateur, SPEC 9.3) :
+  1. Android : bibliothèque ; 2. Android : projets, flux, identifiants (coffre par le Keystore
+  d'abord), import des réglages ; 3. extraction des archives (F-33) ; 4. listes de lecture vidéo et
+  « déjà téléchargé » partout ; 5. liens de la page ouverte par l'extension ; 6. F-Droid et image
+  Docker publiée ; 7. entretien (dépendances, F-20). Une 0.3.x après les étapes 1 et 2, la 0.4.0
+  après la porte (phase 9 plus essais réels sur la tablette et le téléphone). Chaque étape commence
+  par les choix de détail de l'utilisateur, écrits dans la SPEC avant le code.
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,
