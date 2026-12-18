@@ -284,3 +284,6 @@ d'`aurod`, bureau), fuzzing de l'import à 3 000 cas, et essai de migration refa
 code corrigé et le script corrigé : 0 échec ; la CLI de la 0.2.5 y panique encore sur
 `| head`, plus la CLI actuelle ; l'aperçu de l'import sur la même machine n'annonce plus
 aucun changement.
+
+Commit : 7997bc3 (CI verte). Porte de la phase 9 franchie le 2026-12-18, déclarée par
+l'utilisateur ; suite : publication de la 0.3.0.

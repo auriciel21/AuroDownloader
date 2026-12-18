@@ -210,6 +210,8 @@ téléchargement.
   Après l'essai de migration (P6, P7) : copies d'un même fichier départagées à l'import par
   l'adresse puis le nom (`name` de l'export, `store::history::matching`, `LibraryKey`) ; CLI
   silencieuse sur une sortie fermée, code 141 (`quiet_on_closed_output` de `main.rs`).
+  Porte de la phase 9 franchie le 2026-12-18, déclarée par l'utilisateur (SPEC 9.3) ; suite :
+  publication de la 0.3.0, puis la phase 10 à définir avec lui.
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
