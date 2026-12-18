@@ -122,24 +122,37 @@ class AccessibilityTest {
         rule.onNodeWithText(text(R.string.cancel)).performClick()
 
         rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
-        // Tout l'écran, jusqu'aux torrents en bas : les contrôles ne voient que ce qui est à
-        // l'écran, et une ligne coupée par un bord n'est jugée que dans une autre vue. Des pas
-        // de 400 px, plus courts que la partie visible, montrent chaque ligne entière au moins
-        // une fois.
+        checkWholeScreen("réglages")
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        root().tryPerformAccessibilityChecks()
+    }
+
+    /**
+     * Tout un écran qui défile, jusqu'en bas : les contrôles ne voient que ce qui est à
+     * l'écran, et une ligne coupée par un bord n'est jugée que dans une autre vue. Des pas
+     * de 400 px, plus courts que la partie visible, montrent chaque ligne entière au moins
+     * une fois.
+     */
+    private fun checkWholeScreen(where: String) {
+        rule.waitForIdle()
+        // Un écran court ne défile pas : un seul contrôle.
+        if (rule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isEmpty()) {
+            root().tryPerformAccessibilityChecks()
+            assertButtonsNamed(where)
+            return
+        }
         val scroller = rule.onNode(hasScrollAction())
         var view = 1
         while (true) {
             root().tryPerformAccessibilityChecks()
-            assertButtonsNamed("réglages, vue $view")
+            assertButtonsNamed("$where, vue $view")
             val range = scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
             if (range.value() >= range.maxValue()) break
-            assertTrue("réglages : défilement sans fin", view < 30)
+            assertTrue("$where : défilement sans fin", view < 30)
             scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 400f) }
             rule.waitForIdle()
             view += 1
         }
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
-        root().tryPerformAccessibilityChecks()
     }
 
     @Test
@@ -199,6 +212,67 @@ class AccessibilityTest {
             rule.onNodeWithContentDescription(text(R.string.back)).performClick()
             rule.onNode(hasText(text(R.string.details))).assertExists()
             rule.runOnUiThread {
+                app.downloads.list().filter { it.fileName == name }.forEach {
+                    app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
+                }
+            }
+        }
+    }
+
+    /**
+     * Bibliothèque (phase 10, étape 1, SPEC §7.23) : onglet, aide de la recherche, puce,
+     * fiche d'une entrée terminée et ses boîtes (tags et note, retrait), statistiques.
+     */
+    @Test
+    fun bibliothequeFicheEtStatistiques() {
+        val app = rule.activity.application as AuroApp
+        Server(Bytes(ByteArray(4096) { it.toByte() })).use { server ->
+            val name = "essai-bibliotheque-${System.currentTimeMillis()}.bin"
+            rule.runOnUiThread { app.add("http://127.0.0.1:${server.port}/$name") }
+            val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+            rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+            val row = hasText(name, substring = true) and hasClickAction()
+
+            rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).performClick()
+            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+            root().tryPerformAccessibilityChecks()
+            assertButtonsNamed("bibliothèque")
+
+            rule.onNodeWithContentDescription(text(R.string.search_help)).performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("aide de la recherche")
+            rule.onNodeWithText(text(R.string.close)).performClick()
+
+            // Une puce : l'entrée de cette semaine reste.
+            rule.onNode(hasText(text(R.string.period_week)) and hasClickAction()).performClick()
+            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+            root().tryPerformAccessibilityChecks()
+
+            rule.onNode(row).performClick()
+            rule.onNode(hasText(text(R.string.share)) and hasClickAction()).assertExists()
+            checkWholeScreen("fiche")
+
+            rule.onNode(hasText(text(R.string.tags_note)) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("tags et note")
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+
+            rule.onNode(hasText(text(R.string.remove_entry)) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("retrait d'une entrée")
+            rule.onNodeWithText(text(R.string.remove_short)).performClick()
+            // Retirée : retour à la bibliothèque, sans elle.
+            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
+            rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).assertExists()
+
+            rule.onNode(hasText(text(R.string.stats)) and hasClickAction()).performClick()
+            rule.waitUntil(20_000) {
+                rule.onAllNodes(hasText(text(R.string.stats_loading))).fetchSemanticsNodes().isEmpty()
+            }
+            checkWholeScreen("statistiques")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            rule.runOnUiThread {
+                app.library.days.value = null
                 app.downloads.list().filter { it.fileName == name }.forEach {
                     app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
                 }

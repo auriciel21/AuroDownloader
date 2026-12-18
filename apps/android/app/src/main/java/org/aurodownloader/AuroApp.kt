@@ -19,6 +19,9 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateOf
 import org.aurodownloader.engine.Downloads
 import org.aurodownloader.engine.EngineClient
+import org.aurodownloader.engine.HistoryEntry
+import org.aurodownloader.engine.Library
+import org.aurodownloader.engine.LibraryStats
 import org.aurodownloader.engine.NativeEngine
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.TorrentFile
@@ -57,6 +60,8 @@ class AuroApp : Application() {
         private set
     lateinit var background: Background
         private set
+    lateinit var library: Library
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -73,6 +78,7 @@ class AuroApp : Application() {
         }
         engine = EngineClient()
         downloads = Downloads(engine)
+        library = Library(engine)
         background = Background(this)
         downloads.onCompleted = { task ->
             index(task)
@@ -273,6 +279,82 @@ class AuroApp : Application() {
     fun setSetting(key: String, value: Any?, done: (Throwable?) -> Unit = {}) {
         val values = JSONObject().put(key, value ?: JSONObject.NULL)
         engine.call("settings.set", JSONObject().put("values", values)) { done(it.exceptionOrNull()) }
+    }
+
+    // ---------- Bibliothèque (SPEC §7.23, « Bibliothèque sous Android ») ----------
+
+    /** Tags et note d'une entrée (`history.update`) ; [done] reçoit l'entrée relue. */
+    fun updateEntry(id: String, tags: List<String>, note: String, done: (Result<HistoryEntry>) -> Unit) {
+        val list = JSONArray()
+        tags.forEach { list.put(it) }
+        val params = JSONObject().put("historyId", id).put("tags", list).put("note", note)
+        engine.call("history.update", params) { reply -> done(reply.map { HistoryEntry.from(it) }) }
+    }
+
+    /** Retire une entrée de la bibliothèque (`history.remove`) ; son fichier reste. */
+    fun removeEntry(id: String, done: (Throwable?) -> Unit) {
+        engine.call("history.remove", JSONObject().put("historyId", id)) { done(it.exceptionOrNull()) }
+    }
+
+    /** Statistiques sur la recherche et les puces en cours (`history.stats`). */
+    fun stats(done: (Result<LibraryStats>) -> Unit) {
+        engine.call("history.stats", library.params()) { reply -> done(reply.map { LibraryStats.from(it) }) }
+    }
+
+    /**
+     * « Effacer le fichier » d'une entrée : par l'application, comme « Mettre à la corbeille »
+     * du bureau (SPEC §7.23) ; un fichier par son chemin, un document par son fournisseur.
+     * Refusé tant que sa tâche est dans la liste sans être finie (torrent qui partage
+     * compris). Le chemin est relu au moteur juste avant (il suit « Déplacer/Renommer ») ;
+     * [done] reçoit l'entrée marquée introuvable, sur le fil principal.
+     */
+    fun deleteEntryFile(entry: HistoryEntry, done: (Result<HistoryEntry>) -> Unit) {
+        val task = entry.taskId?.let { downloads.tasks[it] }
+        if (task != null && task.state !in setOf("completed", "failed", "cancelled")) {
+            done(Result.failure(Exception(getString(R.string.delete_busy))))
+            return
+        }
+        val sha = entry.sha256
+        if (sha == null) {
+            deletePath(entry, entry.finalPath, done)
+            return
+        }
+        engine.call("history.list", JSONObject().put("sha256", sha).put("limit", 50)) { reply ->
+            val items = reply.getOrNull()?.optJSONArray("items") ?: JSONArray()
+            val fresh = (0 until items.length()).map { HistoryEntry.from(items.getJSONObject(it)) }.firstOrNull { it.id == entry.id }
+            deletePath(entry, fresh?.finalPath ?: entry.finalPath, done)
+        }
+    }
+
+    private fun deletePath(entry: HistoryEntry, path: String?, done: (Result<HistoryEntry>) -> Unit) {
+        if (path == null) {
+            done(Result.failure(Exception(getString(R.string.archive_file_missing))))
+            return
+        }
+        Thread {
+            val result = runCatching {
+                if (path.startsWith("content://")) {
+                    try {
+                        if (!DocumentsContract.deleteDocument(contentResolver, Uri.parse(path))) error(getString(R.string.delete_failed))
+                    } catch (e: java.io.FileNotFoundException) {
+                        // Déjà effacé : l'entrée est introuvable de toute façon.
+                    } catch (e: SecurityException) {
+                        error(getString(R.string.document_unknown))
+                    }
+                } else {
+                    val file = File(path)
+                    // Un fichier seul : jamais un dossier (torrent à plusieurs fichiers).
+                    if (file.isDirectory) error(getString(R.string.delete_folder))
+                    if (file.exists() && !file.delete()) error(getString(R.string.delete_failed))
+                    // Retiré de l'index des fichiers d'Android (MediaStore) : un fichier absent
+                    // relu par l'indexeur en sort.
+                    MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                }
+                Log.i(TAG, "fichier d'une entrée de la bibliothèque effacé")
+                entry.copy(finalPath = path, present = false)
+            }
+            main.post { done(result) }
+        }.start()
     }
 
     // ---------- Clés des serveurs SSH (SFTP, SPEC §7.22, étape 6d) ----------

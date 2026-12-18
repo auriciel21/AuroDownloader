@@ -123,14 +123,19 @@ fun AuroTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors.copy(onBackground = colors.onSurface), content = content)
 }
 
-/** Écrans de l'application : liste, détails d'un téléchargement, réglages ; ajout par une boîte. */
+/**
+ * Écrans de l'application : liste, détails d'un téléchargement, bibliothèque (onglets du bas,
+ * SPEC §7.23), fiche d'une entrée, statistiques, réglages ; ajout par une boîte.
+ */
 @Composable
-fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
+fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) {
     if (!app.running) {
         Text(stringResource(R.string.engine_failed, app.failure ?: ""), Modifier.padding(24.dp))
         return
     }
     var screen by rememberSaveable { mutableStateOf("list") }
+    // Écran où revenir en quittant les réglages : la liste ou la bibliothèque.
+    var settingsBack by rememberSaveable { mutableStateOf("list") }
     var adding by rememberSaveable { mutableStateOf(false) }
     // Adresse écrite dans la boîte d'ajout : gardée quand « Voir le contenu » la ferme, puis
     // la boîte revient avec elle.
@@ -176,13 +181,48 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             scope.launch { snackbar.showSnackbar(context.getString(R.string.refused, error.message ?: "")) }
         }
     }
-    BackHandler(enabled = screen != "list") { if (screen == "archive") closeArchive() else screen = "list" }
+    BackHandler(enabled = screen != "list") {
+        when {
+            screen == "archive" -> closeArchive()
+            screen.startsWith("entry:") || screen == "stats" -> screen = "library"
+            screen == "settings" -> screen = settingsBack
+            else -> screen = "list"
+        }
+    }
+    // Onglets du bas : la bibliothèque est relue quand on y revient depuis la liste (des
+    // téléchargements ont pu finir), pas au retour d'une fiche.
+    val tabs: @Composable () -> Unit = {
+        MainTabs(library = screen == "library") { library ->
+            if (library && screen != "library") app.library.loadedKey = null
+            screen = if (library) "library" else "list"
+        }
+    }
 
     when {
         // Chaque écran montre les refus dans sa propre zone de messages (`snackbar`) : sans
         // elle, un refus dans les détails ou les réglages restait invisible (essai du
         // 2026-11-10).
-        screen == "settings" -> SettingsScreen(app, snackbar, back = { screen = "list" }, report = report)
+        screen == "settings" -> SettingsScreen(app, snackbar, back = { screen = settingsBack }, report = report)
+        screen == "library" -> LibraryScreen(
+            app,
+            snackbar,
+            entry = { screen = "entry:$it" },
+            stats = { screen = "stats" },
+            settings = {
+                settingsBack = "library"
+                screen = "settings"
+            },
+            tabs = tabs,
+        )
+        screen.startsWith("entry:") -> EntryScreen(
+            app,
+            snackbar,
+            screen.removePrefix("entry:"),
+            entryActions,
+            say = { text -> scope.launch { snackbar.showSnackbar(text) } },
+            back = { screen = "library" },
+        )
+        screen == "stats" -> StatsScreen(app, back = { screen = "library" })
         screen == "archive" && archive != null -> ArchiveScreen(app, ArchiveSource.load(archive!!), back = closeArchive)
         screen.startsWith("details:") -> DetailsScreen(
             app,
@@ -197,7 +237,10 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
             app,
             snackbar = snackbar,
             details = { screen = "details:$it" },
-            settings = { screen = "settings" },
+            settings = {
+                settingsBack = "list"
+                screen = "settings"
+            },
             add = {
                 addPath = null
                 addTree = null
@@ -207,6 +250,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit) {
                 adding = true
             },
             report = report,
+            tabs = tabs,
         )
     }
     val added: (Throwable?) -> Unit = { error ->
@@ -278,6 +322,7 @@ private fun ListScreen(
     settings: () -> Unit,
     add: () -> Unit,
     report: (Throwable?) -> Unit,
+    tabs: @Composable () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -303,6 +348,7 @@ private fun ListScreen(
                 Text(stringResource(R.string.add))
             }
         },
+        bottomBar = tabs,
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val tasks = app.downloads.list()

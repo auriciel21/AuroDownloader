@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fichiers que l'application peut confier à une autre pour les ouvrir : ceux du dossier
-     public des téléchargements (Download/AuroDownloader et voisins) et du dossier de
-     l'application. -->
+<!-- Fichiers que l'application peut confier à une autre pour les ouvrir ou les partager :
+     ceux des dossiers publics où elle écrit par chemin (Download et Documents, choisis par le
+     sélecteur, 2026-12-02) et du dossier de l'application. -->
 <paths>
     <external-path name="telechargements" path="Download/" />
+    <external-path name="documents" path="Documents/" />
     <external-files-path name="application" path="." />
 </paths>

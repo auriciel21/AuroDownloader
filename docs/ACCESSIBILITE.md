@@ -31,7 +31,7 @@ Hors périmètre :
 | `ui/tests/live.test.js` | La vraie page (`main.js`), branchée à un faux moteur qui tient des tâches dans tous les états. axe-core passe sur ce que le script dessine : lignes, arborescence, Propriétés de chaque état, clé SSH, menu, chaque rubrique des Options, boîtes de la barre d'outils. Le parcours au clavier est vérifié : flèches, Entrée, Maj+F10, Échap, focus qui entre dans une boîte puis revient. Les messages pendant qu'une boîte est ouverte sont vérifiés aussi (A14 à A17) : zones de messages de chaque boîte présentes dès le chargement, erreur dans la boîte et liée au champ avant qu'il prenne le focus, boîte « Ajouter » ouverte jusqu'au succès | jsdom ne montre rien : le focus de `showModal` et de `close` est imité, selon la norme HTML ; ce que lit vraiment un lecteur d'écran (ordre, coupures) ne se voit qu'aux essais réels |
 | `ui/tests/contrast.test.js` | Les contrastes des couleurs de `style.css`, thèmes clair et sombre, couleur par couleur selon leur usage réel : 4,5:1 pour le texte (1.4.3) ; 3:1 pour le focus, les icônes et les bords des champs (1.4.11) | Couleurs pleines seulement ; les dégradés des barres de progression sont vus à la main |
 | `extension/tests/a11y.test.cjs` | axe-core sur la fenêtre de l'icône (vidéo décrite, déjà téléchargés, flux repérés, relais absent), sur les options et sur le contenu d'une archive, avec leurs scripts, en français et en anglais ; contrastes d'`options.css` | Comme la page |
-| `apps/android/app/src/androidTest/…/AccessibilityTest.kt` | L'application réelle, avec les contrôles de l'Accessibility Test Framework de Google à chaque action : liste vide et avec une tâche, boîte d'ajout, réglages vue par vue jusqu'en bas, détails. Ces contrôles couvrent la taille des cibles, les noms lus, les doublons et les contrastes que l'outil sait mesurer. En plus, l'arbre d'accessibilité réel d'Android, celui que lit TalkBack : tout élément cliquable porte son nom ou le tient de textes à l'intérieur, jamais d'une icône seule (A12, A13) | La section de la clé SSH demande un vrai serveur SFTP : elle est vue à l'essai réel (capture du 2026-11-17, essai TalkBack du 2026-11-18). Un élément coupé par le bord d'une zone qui défile n'est jugé que dans une vue où il est entier |
+| `apps/android/app/src/androidTest/…/AccessibilityTest.kt` | L'application réelle, avec les contrôles de l'Accessibility Test Framework de Google à chaque action : liste vide et avec une tâche, boîte d'ajout, réglages vue par vue jusqu'en bas, détails, contenu d'une archive, bibliothèque (aide, puce, fiche, tags et note, retrait, statistiques). Ces contrôles couvrent la taille des cibles, les noms lus, les doublons et les contrastes que l'outil sait mesurer. En plus, l'arbre d'accessibilité réel d'Android, celui que lit TalkBack : tout élément cliquable porte son nom ou le tient de textes à l'intérieur, jamais d'une icône seule (A12, A13) | La section de la clé SSH demande un vrai serveur SFTP : elle est vue à l'essai réel (capture du 2026-11-17, essai TalkBack du 2026-11-18). Un élément coupé par le bord d'une zone qui défile n'est jugé que dans une vue où il est entier |
 
 **Garde-fous des tests.**
 - **axe.** Une règle qu'axe n'a pas pu exécuter compte comme un échec. Ce n'est pas
@@ -322,6 +322,20 @@ Colonnes :
   entrée d'un seul tenant, flèche de retour nommée. Au retour, TalkBack se place en haut des
   détails (flèche de retour), pas sur « Voir le contenu » : comme à chaque changement d'écran
   de l'application (convention d'Android), constat accepté par l'utilisateur le même jour.
+- **Android, bibliothèque (phase 10, étape 1, lot 2, 2026-12-18).** Onglets du bas
+  « Téléchargements » et « Bibliothèque » nommés par leur texte, l'icône sans nom à elle.
+  Champ « Rechercher » avec son libellé ; bouton « ? » nommé « Syntaxe de la recherche », qui
+  ouvre une boîte d'aide ; puces Type et Période de Material 3 (cases à cocher pour TalkBack),
+  chaque rangée précédée de son nom ; refus du moteur dans une zone annoncée présente
+  d'avance. Chaque entrée lue d'un seul tenant (nom, taille, date, site, marques, tags), avec
+  l'action « Fiche ». Fiche : flèche de retour nommée, chaque ligne (libellé et valeur) lue
+  d'un tenant, actions en boutons à texte ; boîte « Tags et note » avec ses deux champs
+  nommés et le refus du moteur annoncé dans la boîte ouverte ; confirmations du retrait et de
+  l'effacement en boîtes à deux boutons ; résultat de chaque action dans la zone de messages
+  de l'écran. Statistiques : total dans une zone annoncée, titres « Par mois », « Par type »,
+  « Par site » marqués comme titres, chaque ligne d'un seul texte (pas de graphique).
+  Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.bibliothequeFicheEtStatistiques`,
+  noms vérifiés dans l'arbre réel d'Android) ; essai réel avec TalkBack à faire (lot 4).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

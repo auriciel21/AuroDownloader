@@ -14,8 +14,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.FileProvider
+import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Task
 import org.aurodownloader.ui.AuroScreens
+import org.aurodownloader.ui.EntryActions
 import org.aurodownloader.ui.AuroTheme
 import java.io.File
 
@@ -36,7 +38,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) addFrom(intent)
         setContent {
             AuroTheme {
-                AuroScreens(app, open = ::openFile)
+                AuroScreens(app, open = ::openFile, entryActions = EntryActions(::openEntry, ::shareEntry, ::openPage))
             }
         }
     }
@@ -104,6 +106,58 @@ class MainActivity : ComponentActivity() {
         }
         val name = task.fileName ?: return
         view(FileProvider.getUriForFile(this, "$packageName.files", File(task.destDir, name)), name, null)
+    }
+
+    /**
+     * Fichier d'une entrée de la bibliothèque (SPEC §7.23) : par son chemin, ou le document
+     * d'une destination document ; `null` (avec un message) s'il ne peut pas être confié.
+     */
+    private fun entryUri(entry: HistoryEntry): Uri? {
+        val path = entry.finalPath ?: return null
+        if (entry.isDocument) return Uri.parse(path)
+        return try {
+            FileProvider.getUriForFile(this, "$packageName.files", File(path))
+        } catch (e: IllegalArgumentException) {
+            // Hors des dossiers que l'application peut confier (res/xml/shared_files.xml).
+            Toast.makeText(this, R.string.not_shareable, Toast.LENGTH_LONG).show()
+            null
+        }
+    }
+
+    /** « Ouvrir » d'une entrée : jamais un fichier jugé suspect ni introuvable. */
+    private fun openEntry(entry: HistoryEntry) {
+        if (!entry.canOpen) return
+        val uri = entryUri(entry) ?: return
+        val name = File(entry.finalPath ?: entry.name).name
+        view(uri, if (entry.isDocument) entry.name else name, if (entry.isDocument) runCatching { contentResolver.getType(uri) }.getOrNull() else null)
+    }
+
+    /** « Partager » d'une entrée : le menu « Partager » d'Android ; jamais un fichier suspect. */
+    private fun shareEntry(entry: HistoryEntry) {
+        if (!entry.canOpen) return
+        val uri = entryUri(entry) ?: return
+        val extension = entry.name.substringAfterLast('.', "").lowercase()
+        val type = (if (entry.isDocument) runCatching { contentResolver.getType(uri) }.getOrNull() else null)
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(Intent.createChooser(send, entry.name))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_app_to_open, Toast.LENGTH_LONG).show()
+        } catch (e: SecurityException) {
+            Toast.makeText(this, R.string.document_unknown, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Page d'origine d'une entrée, dans le navigateur : `http` ou `https` seulement. */
+    private fun openPage(page: String) {
+        if (!page.startsWith("http://", true) && !page.startsWith("https://", true)) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Ouvre [uri] (nom [name]) avec l'application choisie ; jamais un programme. */

@@ -569,7 +569,10 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `MediaScannerConnection`, actions) ; `engine/` : `NativeEngine`, `EngineClient` (client
   JSON-RPC Kotlin), `Downloads` (état des tâches pour Compose, mêmes règles de révision que
   `ui/src/model.js`) ; `ui/` : `Screens` (liste, détails, réglages, ajout ; Material 3),
-  `Format` ; contenu d'une archive (étape 9.5c) : `ui/Archive.kt` (`ArchiveScreen`,
+  `Format` ; bibliothèque (phase 10, étape 1) : `engine/Library.kt` (`Library`,
+  `HistoryEntry`, `libraryParams`, `LibraryStats`), `ui/Library.kt` (onglets `MainTabs`,
+  `LibraryScreen`, `EntryScreen`, `StatsScreen`) ; contenu d'une archive (étape 9.5c) :
+  `ui/Archive.kt` (`ArchiveScreen`,
   `ArchiveSource`, extensions comparées par `extension/tests/archive.test.cjs`), boutons
   « Voir le contenu » de l'ajout, des détails et des fichiers d'un torrent ; textes dans
   `res/values` (français) et `values-en` ; icône adaptative

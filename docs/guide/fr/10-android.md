@@ -21,6 +21,30 @@ Pause, Reprendre, Relancer, Annuler le téléchargement, Retirer de la liste, Ou
 pour un torrent, le choix de ses fichiers ; pour un serveur SFTP inconnu, l'empreinte de sa
 clé et « Accepter la clé… ».
 
+## Bibliothèque
+
+L'onglet **Bibliothèque**, en bas de l'écran, montre les téléchargements finis, même retirés de
+la liste, les plus récents d'abord, comme la [bibliothèque](07-organisation.md#bibliothèque) de
+la version de bureau.
+
+- **Rechercher** : la même [syntaxe](07-organisation.md#syntaxe-de-la-recherche) que sur le
+  bureau (`site:`, `ext:`, `type:`, `depuis:30j`, `doublon`…) ; le bouton **?** en rappelle
+  l'essentiel.
+- Puces **Type** (Vidéos, Musique, Documents, Archives, Images, Programmes) et **Période**
+  (7 jours, 30 jours, 1 an) : une de chaque au plus, avec la recherche.
+- Une entrée dit « Introuvable » si son fichier a été déplacé ou effacé, « Suspect » si
+  l'antivirus l'a jugé ainsi, « Échec » ou « Annulé ».
+- Touchez une entrée pour sa **Fiche** : taille, date, site, adresse, page d'origine,
+  emplacement, SHA-256, analyse antivirus, tags et note ; puis **Ouvrir**, **Partager**
+  (jamais un fichier suspect), **Ouvrir la page d'origine**, **Copier l'adresse**, **Tags et
+  note**, **Retélécharger** (pas une vidéo ni une copie de site), **Effacer le fichier** (après
+  confirmation ; l'entrée reste, « Introuvable » ; refusé tant que le téléchargement est en
+  cours ou partage) et **Retirer de la bibliothèque** (après confirmation ; le fichier reste).
+- **Statistiques** : nombre, volume et vitesse moyenne, en tout puis par mois, par type et par
+  site, selon la recherche et les puces.
+
+« Le retrouver » n'existe que sur le bureau et dans la ligne de commande.
+
 ## Contenu d'une archive
 
 **Voir le contenu** montre les fichiers d'une archive (`.zip`, `.7z`, `.rar`, `.tar.gz`…)

@@ -20,6 +20,29 @@ Tap a download for its details: status, size, speed, time left, checksum; Pause,
 Cancel the download, Remove from the list, Open; for a torrent, the choice of its files; for an
 unknown SFTP server, its key fingerprint and "Accept the key…".
 
+## Library
+
+The **Library** tab, at the bottom of the screen, shows finished downloads, even those removed
+from the list, most recent first, like the [library](07-organising.md#library) of the desktop
+version.
+
+- **Search**: the same [syntax](07-organising.md#search-syntax) as on the desktop (`site:`,
+  `ext:`, `type:`, `since:30d`, `duplicate`…); the **?** button recalls the essentials.
+- **Type** chips (Videos, Music, Documents, Archives, Images, Programs) and **Period** chips
+  (7 days, 30 days, 1 year): one of each at most, with the search.
+- An entry says "Missing" if its file was moved or deleted, "Suspect" if the antivirus judged
+  it so, "Failed" or "Cancelled".
+- Tap an entry for its **Entry** screen: size, date, site, address, source page, location,
+  SHA-256, antivirus scan, tags and note; then **Open**, **Share** (never a suspect file),
+  **Open the source page**, **Copy the address**, **Tags and note**, **Download again** (not a
+  video or a site copy), **Delete the file** (after confirmation; the entry stays, "Missing";
+  refused while the download is in progress or seeding) and **Remove from the library** (after
+  confirmation; the file stays).
+- **Statistics**: number, volume and average speed, in total then by month, type and site,
+  according to the search and the chips.
+
+"Locate it" only exists on the desktop and in the command line.
+
 ## Archive contents
 
 **View contents** shows the files of an archive (`.zip`, `.7z`, `.rar`, `.tar.gz`…) without
