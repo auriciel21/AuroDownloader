@@ -62,6 +62,25 @@ const PAGES_DIR: &str = ".auro-pages";
 /// mis à la place de l'ancien (SPEC §7.18 quater).
 const UPDATE_DIR: &str = ".auro-maj";
 
+/// Étapes finales des lectures en cours (vidage, nom final) : elles tournent hors de la tâche
+/// de leur lecture, qu'un arrêt interrompt sans les arrêter. L'exploration les attend avant
+/// de rendre la main : une reprise aussitôt récrit les mêmes `.part`.
+type Finishing = Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>;
+
+/// Essais : étape finale des lectures (vidage, nom final) ralentie pour le serveur d'essai
+/// de ce port, pour qu'une pause tombe dessus.
+#[cfg(test)]
+static SLOW_FINISH: std::sync::Mutex<Vec<(u16, Duration)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn slow_finish(url: &Url) -> Option<Duration> {
+    let port = url.port()?;
+    let slow = SLOW_FINISH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    slow.iter().find(|(p, _)| *p == port).map(|(_, d)| *d)
+}
+
 /// Ce dont une exécution a besoin.
 pub struct Context<'a> {
     pub client: &'a Client,
@@ -398,6 +417,8 @@ struct Request {
     /// dossier en parallèle des autres lectures, pas dans la boucle de l'exploration
     /// (audit G9). Une page ou un style garde son brut jusqu'à la réécriture.
     final_path: Option<PathBuf>,
+    /// Où noter son étape finale.
+    finishing: Finishing,
 }
 
 /// Lit un élément dans son `.part` (vidé d'abord), dans la limite de taille et de débit.
@@ -519,8 +540,14 @@ async fn fetch(client: Client, throttle: Throttle, request: Request) -> Fetch {
     }
     // Règle 1 : les octets sur le disque, puis le nom final, avant l'enregistrement de
     // l'élément.
+    #[cfg(test)]
+    let slow = slow_finish(&request.url);
     let (part, final_path) = (request.part, request.final_path);
-    let synced = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+    let finish = move || -> std::io::Result<()> {
+        #[cfg(test)]
+        if let Some(delay) = slow {
+            std::thread::sleep(delay);
+        }
         file.sync_data()?;
         drop(file);
         if let Some(path) = final_path {
@@ -529,9 +556,21 @@ async fn fetch(client: Client, throttle: Throttle, request: Request) -> Fetch {
             crate::io::mark_from_internet(&path);
         }
         Ok(())
-    })
-    .await;
-    match synced {
+    };
+    // Notée avant la première attente : un arrêt ne peut tomber qu'après.
+    let (sent, synced) = tokio::sync::oneshot::channel();
+    let handle = tokio::task::spawn_blocking(move || {
+        let _ = sent.send(finish());
+    });
+    {
+        let mut finishing = request
+            .finishing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        finishing.retain(|h| !h.is_finished());
+        finishing.push(handle);
+    }
+    match synced.await {
         Ok(Ok(())) => Fetch::Done {
             final_url,
             size,
@@ -540,7 +579,9 @@ async fn fetch(client: Client, throttle: Throttle, request: Request) -> Fetch {
             last_modified,
         },
         Ok(Err(e)) => Fetch::Disk(e),
-        Err(e) => Fetch::Disk(std::io::Error::other(e)),
+        Err(_) => Fetch::Disk(std::io::Error::other(
+            "étape finale d'une lecture interrompue",
+        )),
     }
 }
 
@@ -633,6 +674,8 @@ struct Explorer {
     /// Liens ignorés déjà passés à la base pendant cette exécution : un lien de chaque page
     /// (menu, pied de page) ne se recompte pas au-delà de `MAX_IGNORED`.
     ignored_seen: HashSet<String>,
+    /// Étapes finales des lectures lancées.
+    finishing: Finishing,
 }
 
 impl Explorer {
@@ -707,6 +750,7 @@ impl Explorer {
             not_before: HashMap::new(),
             net_failures: 0,
             logins: HashMap::new(),
+            finishing: Finishing::default(),
             guard: None,
             start_public: ctx.opts.site_start_public,
             stopped: false,
@@ -793,7 +837,7 @@ impl Explorer {
                 };
                 let item = self.queue.take(index).expect("élément choisi");
                 if let Some(end) = self.launch(conn, &mut set, item).await? {
-                    set.abort_all();
+                    self.settle(&mut set).await;
                     return Ok(Some(end));
                 }
             }
@@ -807,12 +851,12 @@ impl Explorer {
                     let (seq, fetched) = match joined {
                         Ok(pair) => pair,
                         Err(e) => {
-                            set.abort_all();
+                            self.settle(&mut set).await;
                             return Ok(Some(failed("INTERNAL", e.to_string())));
                         }
                     };
                     if let Some(end) = self.handle(conn, seq, fetched).await? {
-                        set.abort_all();
+                        self.settle(&mut set).await;
                         return Ok(Some(end));
                     }
                     site::save_progress(conn, &self.task_id, self.written)?;
@@ -822,7 +866,7 @@ impl Explorer {
                 () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => {}
                 () = wait_stop(stop) => {
                     // Les éléments en cours restent en attente : leur `.part` sera vidé.
-                    set.abort_all();
+                    self.settle(&mut set).await;
                     return Ok(Some(End::Stopped));
                 }
             }
@@ -833,6 +877,24 @@ impl Explorer {
         let (pages, items) = (self.pages_read, self.last_seq + 1);
         tracing::info!(tache = %self.task_id, pages, items, "copie d'un site : exploration finie");
         Ok(None)
+    }
+
+    /// Arrête les lectures en cours et attend leurs étapes finales : ensuite, plus rien de
+    /// cette exécution ne touche aux fichiers de la copie (une reprise aussitôt relit les
+    /// mêmes éléments dans les mêmes `.part`).
+    async fn settle(&self, set: &mut JoinSet<(i64, Fetch)>) {
+        set.abort_all();
+        // Plus aucune lecture ne tourne : aucune ne peut noter une étape après.
+        while set.join_next().await.is_some() {}
+        let pending = std::mem::take(
+            &mut *self
+                .finishing
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for handle in pending {
+            let _ = handle.await;
+        }
     }
 
     /// Limites de pages et de volume : l'exploration s'arrête (SPEC §7.18 ter).
@@ -1024,6 +1086,7 @@ impl Explorer {
             url,
             known,
             final_path: (item.kind == ItemKind::Resource).then(|| on_disk(&self.root, &path)),
+            finishing: self.finishing.clone(),
         };
         *self.running.entry(host.clone()).or_default() += 1;
         self.started.insert(host.clone(), Instant::now());

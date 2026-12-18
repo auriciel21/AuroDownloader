@@ -1038,6 +1038,67 @@ async fn a_paused_copy_resumes_where_it_was() {
     crate::testing::stop(&engine).await;
 }
 
+/// Une pause pendant l'étape finale d'une lecture (vidage, nom final), puis la reprise
+/// aussitôt : la pause attend cette étape. Sinon, elle renommait le `.part` que la reprise
+/// récrivait, et la copie finissait en échec, « No such file or directory » (CI du
+/// 2026-12-18, `a_paused_copy_resumes_where_it_was`).
+#[tokio::test]
+async fn a_pause_waits_for_the_last_step_of_its_reads() {
+    let mut body = String::new();
+    for i in 0..6 {
+        body.push_str(&format!(r#"<img src="/i{i}.png">"#));
+    }
+    let mut table: Vec<(String, String, Vec<u8>)> =
+        vec![("/".into(), HTML.into(), body.into_bytes())];
+    for i in 0..6 {
+        table.push((
+            format!("/i{i}.png"),
+            "image/png".into(),
+            format!("image {i}").into_bytes(),
+        ));
+    }
+    let rows: Vec<(&str, &str, &[u8])> = table
+        .iter()
+        .map(|(p, k, b)| (p.as_str(), k.as_str(), b.as_slice()))
+        .collect();
+    let site = Site::with(&rows, |_| None);
+    let port = reqwest::Url::parse(&site.url("/")).unwrap().port().unwrap();
+    super::SLOW_FINISH
+        .lock()
+        .unwrap()
+        .push((port, Duration::from_millis(400)));
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let id = add(&engine, dir.path(), request(&site, 1, &[])).await;
+    // Une image lue : son étape finale dure 400 ms ; la pause tombe dedans.
+    timeout(WAIT, async {
+        while (0..6).all(|i| site.asked(&format!("/i{i}.png")) == 0) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    engine.pause(&id).await.unwrap();
+    wait(&engine, &id, &[TaskState::Paused]).await;
+    engine.resume(&id).await.unwrap();
+    let task = finished(&engine, &id).await;
+    super::SLOW_FINISH
+        .lock()
+        .unwrap()
+        .retain(|(p, _)| *p != port);
+    assert_eq!(task.state, TaskState::Completed, "{:?}", task.error_detail);
+    let (main, _) = site.hosts();
+    let root = dir.path().join(&main).join(&main);
+    for i in 0..6 {
+        assert_eq!(
+            std::fs::read(root.join(format!("i{i}.png"))).unwrap(),
+            format!("image {i}").into_bytes()
+        );
+    }
+    crate::testing::stop(&engine).await;
+}
+
 #[tokio::test]
 async fn removing_a_copy_deletes_only_what_it_wrote() {
     let site = full_site();
