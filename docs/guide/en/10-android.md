@@ -9,6 +9,10 @@ there.
 - **Add**, then the address: `https://…`, `ftp://…`, `sftp://…` or a magnet link.
 - **Share** a link from another application (browser, messaging), or **open** a magnet link
   or a `.torrent` file with AuroDownloader: it is added directly.
+- An address already downloaded (in the library) is not added straight away: the application
+  shows the file found and asks "Download anyway?" (**Download** or **Cancel**). A download
+  that finds, before starting, a file with the same name and size in the library stops
+  "already in the library": **Resume** downloads it anyway.
 
 Files go to `Download/AuroDownloader`, where other applications see them, or to the folder
 chosen in the Settings. **Change folder…**, in the add dialog, chooses another one for that

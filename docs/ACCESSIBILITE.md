@@ -336,6 +336,8 @@ Colonnes :
   « Par site » marqués comme titres, chaque ligne d'un seul texte (pas de graphique).
   Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.bibliothequeFicheEtStatistiques`,
   noms vérifiés dans l'arbre réel d'Android) ; essai réel avec TalkBack à faire (lot 4).
+  « Déjà téléchargé » (lot 3) : boîte à deux boutons à texte, posée par-dessus l'écran en cours,
+  qui dit le nom, la date et l'emplacement du fichier trouvé (`AccessibilityTest.dejaTelecharge`).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

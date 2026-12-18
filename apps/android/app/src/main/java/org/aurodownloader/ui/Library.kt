@@ -473,6 +473,31 @@ fun EntryScreen(
     }
 }
 
+/**
+ * « Déjà téléchargé » (SPEC §7.23) : l'adresse est déjà dans la bibliothèque ; l'entrée
+ * trouvée (nom, date, emplacement), puis « Télécharger » (ajout sans vérification) ou
+ * « Annuler ».
+ */
+@Composable
+fun AlreadyDialog(question: AuroApp.Already, dismiss: () -> Unit, confirm: () -> Unit) {
+    val context = LocalContext.current
+    val entry = question.entry
+    val text = if (entry == null) {
+        stringResource(R.string.already_text_unknown, question.url)
+    } else {
+        val place = entry.finalPath?.let { where(it) } ?: stringResource(R.string.none)
+        val missing = if (entry.present == false) " — " + stringResource(R.string.entry_missing) else ""
+        stringResource(R.string.already_text, entry.name, context.date(entry.finishedAt), place + missing)
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.already_title)) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = confirm) { Text(stringResource(R.string.download_anyway)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
 /** Emplacement lisible : le chemin, ou le nom d'un document (sa dernière partie). */
 private fun where(path: String): String =
     if (path.startsWith("content://")) {
@@ -610,7 +635,8 @@ fun StatsScreen(app: AuroApp, back: () -> Unit) {
             Text(total, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (found != null && found.total.count > 0) {
                 StatsSection(R.string.stats_months, found.months) { context.monthName(it.key) }
-                StatsSection(R.string.stats_types, found.types) { context.typeName(it.key) }
+                // Sans vitesse par type : `history.stats` ne la donne pas (comme la page).
+                StatsSection(R.string.stats_types, found.types, speed = false) { context.typeName(it.key) }
                 StatsSection(R.string.stats_sites, found.sites) {
                     when {
                         it.key != null -> it.key
@@ -624,19 +650,20 @@ fun StatsScreen(app: AuroApp, back: () -> Unit) {
 }
 
 @Composable
-private fun StatsSection(title: Int, rows: List<StatsRow>, name: (StatsRow) -> String) {
+private fun StatsSection(title: Int, rows: List<StatsRow>, speed: Boolean = true, name: (StatsRow) -> String) {
     if (rows.isEmpty()) return
     val context = LocalContext.current
     Spacer(Modifier.height(8.dp))
     Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
     for (row in rows) {
-        Text(context.statsLine(name(row), row), style = MaterialTheme.typography.bodyMedium)
+        Text(context.statsLine(name(row), row, speed), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
-/** « Nom : 12 fichier(s), 3,4 Gio, 5,2 Mio/s » ; vitesse inconnue : « — ». */
-private fun Context.statsLine(name: String, row: StatsRow): String =
-    getString(R.string.stats_line, name, row.count, bytes(row.bytes), row.bytesPerSecond?.let { rate(it) } ?: "—")
+/** « Nom : 12 fichier(s), 3,4 Gio, 5,2 Mio/s » ; vitesse inconnue : « — » ; sans vitesse (types) : nombre et volume. */
+private fun Context.statsLine(name: String, row: StatsRow, speed: Boolean = true): String =
+    if (speed) getString(R.string.stats_line, name, row.count, bytes(row.bytes), row.bytesPerSecond?.let { rate(it) } ?: "—")
+    else getString(R.string.stats_line_no_speed, name, row.count, bytes(row.bytes))
 
 /** Mois « AAAA-MM » écrit dans la langue de l'appareil (« décembre 2026 ») ; `null` : avant. */
 private fun Context.monthName(month: String?): String {

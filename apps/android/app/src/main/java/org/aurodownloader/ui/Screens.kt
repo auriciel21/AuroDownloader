@@ -263,7 +263,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
     // Fichier `.torrent` choisi par le sélecteur du système (étape 5e). Les fournisseurs ne
     // connaissent pas tous son type : tous les fichiers sont proposés, le contenu est vérifié.
     val pickTorrent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, addDest, added) }, report) }
+        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, addDest, done = added) }, report) }
     }
     val pickAddFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
@@ -280,6 +280,17 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             }
         }
     }
+    val question = app.already.value
+    if (question != null) {
+        AlreadyDialog(
+            question,
+            dismiss = { app.already.value = null },
+            confirm = {
+                app.already.value = null
+                app.add(question.url, question.dest, done = added)
+            },
+        )
+    }
     if (adding) {
         val folder = addDest?.label ?: app.folderLabel()
         AddDialog(
@@ -288,7 +299,8 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             dismiss = { adding = false },
             confirm = { url ->
                 adding = false
-                app.add(url, addDest, added)
+                // Déjà téléchargé : la question ci-dessous au lieu d'un refus (SPEC §7.23).
+                app.addChecked(url, addDest, added)
             },
             chooseTorrent = {
                 adding = false
@@ -529,6 +541,11 @@ private fun DetailsScreen(
             Fact(R.string.f_added, context.date(task.createdAt))
             task.errorDetail?.takeIf { task.state == "failed" }?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            // Arrêtée avant de télécharger : même nom et même taille déjà dans la bibliothèque
+            // (pause `duplicate`, SPEC §7.23) ; « Reprendre » continue sans revérifier.
+            if (task.state == "paused" && task.pauseReason == "duplicate") {
+                Text(stringResource(R.string.duplicate_note), style = MaterialTheme.typography.bodySmall)
             }
             // SFTP (SPEC §7.22) : la clé du serveur attend la décision de l'utilisateur.
             if (task.state == "failed" && task.errorCode in setOf("HOST_KEY_UNKNOWN", "HOST_KEY_CHANGED")) {

@@ -9,6 +9,11 @@ est pas.
 - **Ajouter**, puis l'adresse : `https://…`, `ftp://…`, `sftp://…` ou un lien magnet.
 - **Partager** un lien depuis une autre application (navigateur, messagerie), ou **ouvrir**
   un lien magnet ou un fichier `.torrent` avec AuroDownloader : il est ajouté directement.
+- Une adresse déjà téléchargée (dans la bibliothèque) n'est pas ajoutée d'office : l'application
+  montre le fichier trouvé et demande « Télécharger quand même ? » (**Télécharger** ou
+  **Annuler**). Un téléchargement qui trouve, avant de commencer, un fichier de même nom et de
+  même taille dans la bibliothèque s'arrête « déjà dans la bibliothèque » : **Reprendre** le
+  télécharge quand même.
 
 Les fichiers vont dans `Download/AuroDownloader`, où les autres applications les voient, ou
 dans le dossier choisi dans les Réglages. **Changer de dossier…**, dans la boîte d'ajout, en

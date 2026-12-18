@@ -16,7 +16,8 @@ import android.widget.Toast
  *
  * Étape 5e (SPEC §7.16, décision du 2026-11-10) : liens magnet et fichiers `.torrent`
  * (partagés, ouverts depuis Fichiers ou le navigateur) s'ajoutent aussi d'office ; le choix
- * des fichiers se fait ensuite dans les détails.
+ * des fichiers se fait ensuite dans les détails. Phase 10 (SPEC §7.23) : un lien déjà
+ * téléchargé ne s'ajoute pas seul ; la fenêtre demande « Télécharger quand même ? ».
  */
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,7 +29,8 @@ class ShareActivity : Activity() {
                 Toast.makeText(app, text, Toast.LENGTH_LONG).show()
             }
             when (val received = receivedOf(intent)) {
-                is Received.Link -> app.add(received.url, done = report)
+                // Déjà téléchargé (SPEC §7.23) : la fenêtre ouverte ci-dessous pose la question.
+                is Received.Link -> app.addChecked(received.url, done = report)
                 is Received.TorrentFile -> app.readTorrent(received.uri) { read ->
                     read.fold({ app.addTorrent(it, done = report) }, report)
                 }

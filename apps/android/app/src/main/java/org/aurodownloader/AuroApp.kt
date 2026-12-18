@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateOf
 import org.aurodownloader.engine.Downloads
 import org.aurodownloader.engine.EngineClient
+import org.aurodownloader.engine.EngineError
 import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Library
 import org.aurodownloader.engine.LibraryStats
@@ -99,15 +100,43 @@ class AuroApp : Application() {
     /**
      * Ajoute un téléchargement ; [done] reçoit l'erreur du moteur, ou `null`. Attend que le
      * dossier soit réglé ([chooseFolder]) : avant, le moteur n'a pas de dossier où écrire.
+     * [check] : le moteur vérifie la bibliothèque (`checkDuplicate`, SPEC §7.23).
      */
-    fun add(url: String, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
+    fun add(url: String, dest: Destination? = null, check: Boolean = false, done: (Throwable?) -> Unit = {}) {
         val text = url.trim()
-        addSource(JSONObject().put("url", text), dest, torrent = text.startsWith("magnet:", ignoreCase = true), done)
+        addSource(JSONObject().put("url", text), dest, torrent = text.startsWith("magnet:", ignoreCase = true), check, done)
+    }
+
+    /**
+     * Une adresse déjà téléchargée, en attente de la réponse de l'utilisateur à « Télécharger
+     * quand même ? » : [entry] est l'entrée trouvée dans la bibliothèque (`data.entry`).
+     */
+    data class Already(val url: String, val dest: Destination?, val entry: HistoryEntry?)
+
+    /** Question « déjà téléchargé » à poser par la fenêtre ; `null` : aucune. */
+    val already = mutableStateOf<Already?>(null)
+
+    /**
+     * Ajout demandé par l'utilisateur (boîte « Ajouter », lien partagé ou ouvert) : le moteur
+     * vérifie la bibliothèque (SPEC §7.23, « Déjà téléchargé ») ; une adresse déjà téléchargée
+     * n'est pas ajoutée, la question est posée par la fenêtre ([already]) et [done] n'est pas
+     * appelé. « Télécharger » refait l'ajout sans vérification.
+     */
+    fun addChecked(url: String, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
+        add(url, dest, check = true) { error ->
+            val refusal = error as? EngineError
+            if (refusal?.code == "ALREADY_DOWNLOADED") {
+                val entry = refusal.data?.optJSONObject("entry")?.let { runCatching { HistoryEntry.from(it) }.getOrNull() }
+                already.value = Already(url.trim(), dest, entry)
+            } else {
+                done(error)
+            }
+        }
     }
 
     /** Ajoute un fichier `.torrent` (son contenu, envoyé en base64, SPEC §7.16). */
     fun addTorrent(bytes: ByteArray, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
-        addSource(JSONObject().put("torrent", Base64.encodeToString(bytes, Base64.NO_WRAP)), dest, torrent = true, done)
+        addSource(JSONObject().put("torrent", Base64.encodeToString(bytes, Base64.NO_WRAP)), dest, torrent = true, check = false, done)
     }
 
     /**
@@ -116,8 +145,9 @@ class AuroApp : Application() {
      * vers une destination document (SPEC §7.5 bis) : il prend alors le dossier par défaut,
      * et l'application le dit.
      */
-    private fun addSource(source: JSONObject, dest: Destination?, torrent: Boolean, done: (Throwable?) -> Unit) {
+    private fun addSource(source: JSONObject, dest: Destination?, torrent: Boolean, check: Boolean, done: (Throwable?) -> Unit) {
         val params = JSONObject().put("sources", JSONArray().put(source))
+        if (check) params.put("checkDuplicate", true)
         afterFolder {
             val target = dest ?: tree.value
             val send = { notice: String? ->

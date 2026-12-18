@@ -272,4 +272,11 @@
     <string name="stats_other_sites">Other sites</string>
     <string name="stats_no_site">No site</string>
     <string name="stats_line">%1$s: %2$d file(s), %3$s, average speed %4$s</string>
+    <string name="stats_line_no_speed">%1$s: %2$d file(s), %3$s</string>
+    <string name="reason_duplicate">already in the library</string>
+    <string name="duplicate_note">A file with the same name and size is already in the library: nothing was downloaded. “Resume” downloads it anyway.</string>
+    <string name="already_title">Already downloaded</string>
+    <string name="already_text">“%1$s” is already in the library: finished %2$s, %3$s. Download anyway?</string>
+    <string name="already_text_unknown">This address is already in the library (%1$s). Download anyway?</string>
+    <string name="download_anyway">Download</string>
 </resources>

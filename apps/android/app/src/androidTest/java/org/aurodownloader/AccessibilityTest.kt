@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -215,6 +216,39 @@ class AccessibilityTest {
                 app.downloads.list().filter { it.fileName == name }.forEach {
                     app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
                 }
+            }
+        }
+    }
+
+    /**
+     * Déjà téléchargé (phase 10, étape 1, SPEC §7.23) : la même adresse écrite dans la boîte
+     * « Ajouter » pose la question « Télécharger quand même ? » au lieu de l'ajouter ;
+     * « Annuler » n'ajoute rien.
+     */
+    @Test
+    fun dejaTelecharge() {
+        val app = rule.activity.application as AuroApp
+        Server(Bytes(ByteArray(2048) { (it * 7).toByte() })).use { server ->
+            val name = "essai-deja-${System.currentTimeMillis()}.bin"
+            val url = "http://127.0.0.1:${server.port}/$name"
+            rule.runOnUiThread { app.add(url) }
+            val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+            rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+
+            rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
+            rule.onNode(hasSetTextAction()).performTextInput(url)
+            rule.onNode(hasText(text(R.string.add)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+            val title = hasText(text(R.string.already_title))
+            rule.waitUntil(20_000) { rule.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(hasText(name, substring = true) and hasAnyAncestor(isDialog())).assertExists()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("déjà téléchargé")
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+            rule.waitUntil(10_000) { rule.onAllNodes(title).fetchSemanticsNodes().isEmpty() }
+            rule.runOnUiThread {
+                val same = app.downloads.list().filter { it.fileName == name }
+                assertTrue("une seule tâche : ${same.size}", same.size == 1)
+                same.forEach { app.act("task.remove", it.id, JSONObject().put("deleteFiles", true)) }
             }
         }
     }
