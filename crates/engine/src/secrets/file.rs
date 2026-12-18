@@ -74,6 +74,59 @@ pub fn path_for(db: &Path) -> PathBuf {
     db.with_extension("vault")
 }
 
+/// Chemin d'un coffre mis de côté parce que sa clé ne l'ouvre plus (Android, SPEC §4.4) :
+/// `<coffre>.illisible`.
+pub fn set_aside_path(vault: &Path) -> PathBuf {
+    let mut name = vault.as_os_str().to_owned();
+    name.push(".illisible");
+    PathBuf::from(name)
+}
+
+/// La clé d'aws-lc de `key`.
+fn aead_key(key: &[u8; KEY_LEN]) -> Result<LessSafeKey, VaultError> {
+    let unbound = UnboundKey::new(&AES_256_GCM, key)
+        .map_err(|_| VaultError("clé du coffre refusée par aws-lc".into()))?;
+    Ok(LessSafeKey::new(unbound))
+}
+
+/// Ouvre le coffre `path` avec la clé `key` donnée par l'hôte (Android, SPEC §4.4 : clé
+/// gardée chiffrée par le Keystore). Un fichier que cette clé n'ouvre pas (clé du Keystore
+/// perdue, fichier abîmé) n'empêche pas de démarrer, contrairement à `aurod` : il est mis
+/// de côté sous [`set_aside_path`] (remplaçant un coffre mis de côté plus tôt), et un coffre
+/// neuf prend sa place ; rend alors vrai. Un disque qui refuse la lecture ou le renommage
+/// reste une erreur.
+pub(super) fn open_or_set_aside(
+    path: &Path,
+    key: &[u8; KEY_LEN],
+) -> Result<(FileVault, bool), VaultError> {
+    let unreadable = match fs::read(path) {
+        Ok(bytes) => decrypt(&aead_key(key)?, Zeroizing::new(bytes)).is_none(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => {
+            return Err(VaultError(format!(
+                "coffre {} illisible : {e}",
+                path.display()
+            )));
+        }
+    };
+    if unreadable {
+        let aside = set_aside_path(path);
+        fs::rename(path, &aside)
+            .and_then(|()| sync_dir(path))
+            .map_err(|e| {
+                VaultError(format!(
+                    "coffre {} : mise de côté impossible ({e})",
+                    path.display()
+                ))
+            })?;
+        tracing::warn!(
+            chemin = %aside.display(),
+            "la clé ne rouvre pas le coffre : mis de côté, coffre neuf"
+        );
+    }
+    Ok((FileVault::open(path, key)?, unreadable))
+}
+
 pub(super) struct FileVault {
     path: PathBuf,
     key: LessSafeKey,
@@ -83,9 +136,7 @@ pub(super) struct FileVault {
 impl FileVault {
     /// Ouvre le coffre `path` avec la clé `key` ; absent, il sera créé au premier secret.
     pub(super) fn open(path: &Path, key: &[u8; KEY_LEN]) -> Result<FileVault, VaultError> {
-        let unbound = UnboundKey::new(&AES_256_GCM, key)
-            .map_err(|_| VaultError("clé du coffre refusée par aws-lc".into()))?;
-        let key = LessSafeKey::new(unbound);
+        let key = aead_key(key)?;
         let secrets = match fs::read(path) {
             Ok(bytes) => decrypt(&key, Zeroizing::new(bytes)).ok_or_else(|| {
                 VaultError(format!(
@@ -382,6 +433,60 @@ mod tests {
             fs::write(&path, &before[..cut]).unwrap();
             assert!(Vault::file(&db, &right).is_err(), "coupé à {cut}");
         }
+    }
+
+    /// Android (SPEC §4.4, choix confirmé le 2026-12-18) : la clé gardée par l'hôte rouvre
+    /// le coffre ; une autre clé, ou un fichier abîmé, le met de côté (le plus récent
+    /// seulement) et donne un coffre neuf, sans bloquer le démarrage.
+    #[test]
+    fn a_key_kept_by_the_host_sets_an_unreadable_vault_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("auro.db");
+        let path = path_for(&db);
+        let aside = set_aside_path(&path);
+        assert_eq!(aside, dir.path().join("auro.vault.illisible"));
+
+        let (vault, set_aside) = Vault::file_with_key(&db, &KEY).unwrap();
+        assert!(!set_aside, "pas de coffre : rien à mettre de côté");
+        let vault = vault.scoped("base");
+        let first = vault.put("mot-de-passe-du-site").unwrap();
+        drop(vault);
+
+        let (again, set_aside) = Vault::file_with_key(&db, &KEY).unwrap();
+        assert!(!set_aside);
+        assert_eq!(
+            again.scoped("base").get(&first).unwrap().as_deref(),
+            Some("mot-de-passe-du-site")
+        );
+        drop(again);
+        assert!(!aside.exists());
+
+        // Clé du Keystore perdue : l'application en tire une autre.
+        let kept = fs::read(&path).unwrap();
+        let (fresh, set_aside) = Vault::file_with_key(&db, &[8; KEY_LEN]).unwrap();
+        assert!(set_aside);
+        assert_eq!(fs::read(&aside).unwrap(), kept, "gardé tel quel");
+        let fresh = fresh.scoped("base");
+        assert!(fresh.ids().unwrap().is_empty());
+        let second = fresh.put("nouveau-mot-de-passe").unwrap();
+        drop(fresh);
+        let (reopened, set_aside) = Vault::file_with_key(&db, &[8; KEY_LEN]).unwrap();
+        assert!(!set_aside);
+        assert_eq!(
+            reopened.scoped("base").get(&second).unwrap().as_deref(),
+            Some("nouveau-mot-de-passe")
+        );
+        drop(reopened);
+
+        // Fichier abîmé : mis de côté à son tour, à la place du premier.
+        let mut damaged = fs::read(&path).unwrap();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 1;
+        fs::write(&path, &damaged).unwrap();
+        let (_, set_aside) = Vault::file_with_key(&db, &[8; KEY_LEN]).unwrap();
+        assert!(set_aside);
+        assert_eq!(fs::read(&aside).unwrap(), damaged);
+        assert!(!path.exists(), "coffre neuf écrit au premier secret");
     }
 
     /// Le fichier de clé : base64 de 32 octets exactement ; un refus ne cite pas son

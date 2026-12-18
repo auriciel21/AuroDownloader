@@ -275,6 +275,8 @@
     <string name="stats_line_no_speed">%1$s: %2$d file(s), %3$s</string>
     <string name="reason_duplicate">already in the library</string>
     <string name="duplicate_note">A file with the same name and size is already in the library: nothing was downloaded. “Resume” downloads it anyway.</string>
+    <string name="vault_reset_title">Passwords to enter again</string>
+    <string name="vault_reset_text">The saved passwords could not be read: the key of their vault, kept by Android, was lost (for example after the device\'s security was reset). The site logins remain; enter their passwords again.</string>
     <string name="already_title">Already downloaded</string>
     <string name="already_text">“%1$s” is already in the library: finished %2$s, %3$s. Download anyway?</string>
     <string name="already_text_unknown">This address is already in the library (%1$s). Download anyway?</string>

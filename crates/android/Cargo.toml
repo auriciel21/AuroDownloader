@@ -16,12 +16,16 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 auro-engine = { path = "../engine" }
 tokio = { version = "1.53.3", features = ["io-util", "macros", "rt", "rt-multi-thread", "sync", "time"] }
+# Journal du moteur (N-12) : la cible `auro_android` y est gardée.
+tracing = "0.1.44"
 
 # Liaison avec la machine virtuelle Java, et vérification des certificats par Android :
 # la même version de rustls-platform-verifier que reqwest, pour initialiser la sienne.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 rustls-platform-verifier = "0.7.1"
+# Clé du coffre reçue de l'application, effacée après usage (SPEC §4.4).
+zeroize = "1.9"
 
 [dev-dependencies]
 auro-engine = { path = "../engine", features = ["testing"] }

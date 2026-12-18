@@ -27,10 +27,23 @@ impl Inbox {
 
     /// Démarre un moteur sur `db` avec des destinations documents (SPEC §7.5 bis).
     fn start_with(db: &Path, documents: Option<Documents>) -> (Host, Inbox) {
+        Inbox::start_full(db, documents, None)
+    }
+
+    /// Démarre un moteur sur `db` avec la clé de son coffre en fichier (SPEC §4.4).
+    fn start_with_key(db: &Path, key: &[u8; KEY_LEN]) -> (Host, Inbox) {
+        Inbox::start_full(db, None, Some(key))
+    }
+
+    fn start_full(
+        db: &Path,
+        documents: Option<Documents>,
+        key: Option<&[u8; KEY_LEN]>,
+    ) -> (Host, Inbox) {
         let end = Instant::now() + WAIT;
         loop {
             let (tx, rx) = mpsc::channel();
-            match Host::start(db, documents.clone(), move |line| {
+            match Host::start(db, documents.clone(), key, move |line| {
                 let _ = tx.send(line);
             }) {
                 Ok(host) => return (host, Inbox(rx)),
@@ -67,6 +80,57 @@ impl Inbox {
 
 fn call(host: &Host, id: u64, method: &str, params: Value) {
     host.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string());
+}
+
+/// Coffre par le Keystore (SPEC §4.4, phase 10, étape 2) : avec la clé de l'application, un
+/// mot de passe va au coffre en fichier à côté de la base ; la même clé le rouvre ; une
+/// autre clé (Keystore perdu) le met de côté et le dit, sans bloquer le démarrage ; sans
+/// clé, les secrets restent en mémoire et le fichier n'est pas touché.
+#[test]
+fn the_vault_opens_with_the_app_key_and_is_set_aside_with_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("auro.db");
+    let vault = dir.path().join("auro.vault");
+    let aside = dir.path().join("auro.vault.illisible");
+    let key = [7u8; KEY_LEN];
+
+    let (host, inbox) = Inbox::start_with_key(&db, &key);
+    assert!(!host.vault_set_aside());
+    call(
+        &host,
+        1,
+        "login.set",
+        json!({"site": "ftp.exemple.org", "username": "moi", "password": "s3cr3t-du-site"}),
+    );
+    inbox.reply(1);
+    host.stop();
+    let sealed = std::fs::read(&vault).expect("mot de passe au coffre en fichier");
+    assert!(
+        !sealed.windows(6).any(|w| w == b"s3cr3t"),
+        "chiffré dans le fichier"
+    );
+
+    let (host, inbox) = Inbox::start_with_key(&db, &key);
+    assert!(!host.vault_set_aside(), "la même clé rouvre le coffre");
+    call(&host, 1, "login.list", json!({}));
+    assert_eq!(inbox.reply(1)["items"][0]["username"], "moi");
+    host.stop();
+    assert_eq!(std::fs::read(&vault).unwrap(), sealed);
+
+    // Sans clé : la mémoire, le fichier n'est pas touché.
+    let (host, _inbox) = Inbox::start(&db);
+    assert!(!host.vault_set_aside());
+    host.stop();
+    assert_eq!(std::fs::read(&vault).unwrap(), sealed);
+    assert!(!aside.exists());
+
+    // Une autre clé : coffre mis de côté, dit à l'application ; l'identifiant reste.
+    let (host, inbox) = Inbox::start_with_key(&db, &[9u8; KEY_LEN]);
+    assert!(host.vault_set_aside());
+    call(&host, 1, "login.list", json!({}));
+    assert_eq!(inbox.reply(1)["items"][0]["site"], "ftp.exemple.org");
+    host.stop();
+    assert_eq!(std::fs::read(&aside).unwrap(), sealed);
 }
 
 #[test]

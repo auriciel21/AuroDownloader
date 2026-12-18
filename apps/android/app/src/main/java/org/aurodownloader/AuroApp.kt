@@ -26,6 +26,7 @@ import org.aurodownloader.engine.LibraryStats
 import org.aurodownloader.engine.NativeEngine
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.TorrentFile
+import org.aurodownloader.engine.VaultKey
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -71,12 +72,17 @@ class AuroApp : Application() {
         // stockage manque (pas de destination document).
         val staging = getExternalFilesDir(null)?.resolve("attente")?.path
         documents = staging != null
-        val reason = NativeEngine.start(this, filesDir.resolve("auro.db").path, staging)
+        // Coffre des secrets (SPEC §4.4) : sa clé, gardée chiffrée par le Keystore.
+        val vaultKey = VaultKey().load(this)
+        val reason = NativeEngine.start(this, filesDir.resolve("auro.db").path, staging, vaultKey)
         if (reason.isNotEmpty()) {
             failure = reason
             Log.e(TAG, "moteur non démarré : $reason")
             return
         }
+        // Coffre mis de côté : dit une fois, même si l'écran ne s'ouvre que plus tard.
+        if (NativeEngine.vaultSetAside()) noticePrefs.edit().putBoolean(VAULT_SET_ASIDE, true).apply()
+        vaultNotice.value = noticePrefs.getBoolean(VAULT_SET_ASIDE, false)
         engine = EngineClient()
         downloads = Downloads(engine)
         library = Library(engine)
@@ -502,6 +508,18 @@ class AuroApp : Application() {
 
     private val folderPrefs by lazy { getSharedPreferences("folder", Context.MODE_PRIVATE) }
 
+    /** Avis à montrer une fois : coffre des secrets mis de côté (SPEC §4.4). */
+    private val noticePrefs by lazy { getSharedPreferences("notices", Context.MODE_PRIVATE) }
+
+    /** Vrai tant que l'avis du coffre mis de côté n'a pas été lu. */
+    val vaultNotice = mutableStateOf(false)
+
+    /** L'avis du coffre mis de côté a été lu : il ne revient plus. */
+    fun vaultNoticeRead() {
+        noticePrefs.edit().remove(VAULT_SET_ASIDE).apply()
+        vaultNotice.value = false
+    }
+
     /**
      * Destination document des réglages (préférence de l'application, le moteur ne garde
      * que `downloads.dir`) ; `null` : le dossier `downloads.dir`.
@@ -698,6 +716,8 @@ class AuroApp : Application() {
 
     companion object {
         const val TAG = "AuroDownloader"
+        /** Préférence : coffre des secrets mis de côté, avis pas encore lu (SPEC §4.4). */
+        private const val VAULT_SET_ASIDE = "vaultSetAside"
         /** Fournisseurs du sélecteur dont un dossier se traduit en chemin. */
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
         private const val DOWNLOADS_PROVIDER = "com.android.providers.downloads.documents"

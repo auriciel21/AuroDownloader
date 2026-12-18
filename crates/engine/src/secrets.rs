@@ -124,6 +124,24 @@ impl Vault {
         })
     }
 
+    /// Le coffre en fichier de la base `db`, ouvert par la clé `key` que l'hôte garde
+    /// (Android : chiffrée par le Keystore, SPEC §4.4 et §5.1). Un coffre que cette clé
+    /// n'ouvre plus est mis de côté et remplacé par un coffre neuf (`file`,
+    /// `open_or_set_aside`) : rend alors vrai, pour que l'application le dise.
+    pub fn file_with_key(
+        db: &std::path::Path,
+        key: &[u8; file::KEY_LEN],
+    ) -> Result<(Vault, bool), VaultError> {
+        let (backend, set_aside) = file::open_or_set_aside(&file::path_for(db), key)?;
+        Ok((
+            Vault {
+                backend: Arc::new(backend),
+                namespace: String::new(),
+            },
+            set_aside,
+        ))
+    }
+
     /// Un coffre donné (tests : coffre en panne).
     #[cfg(test)]
     pub(crate) fn with_backend(backend: Arc<dyn Backend>) -> Vault {

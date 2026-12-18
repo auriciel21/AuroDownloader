@@ -545,7 +545,9 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   l'application Android (SPEC 4.4) : `Host` (runtime, moteur, connexion JSON-RPC dans le
   processus, testé partout) et `jni_glue` (Android seulement : `NativeEngine.startEngine`, `send`,
   `stop`, rappel `onMessage` ; initialise `rustls-platform-verifier`, puis
-  `net::platform_tls_ready`) ; destinations documents (SPEC 7.5 bis, étape B3) : `documents`
+  `net::platform_tls_ready`) ; coffre des secrets (phase 10, étape 2, lot 1) : `Host::start` reçoit la clé
+  du coffre en fichier gardée par l'application (`vault_key`, `secrets::Vault::file_with_key`, coffre
+  illisible mis de côté), `vaultSetAside` ; destinations documents (SPEC 7.5 bis, étape B3) : `documents`
   (Android seulement, `DocumentHost` par les méthodes statiques `createDocument`,
   `deleteDocument`, `documentSize` de `NativeEngine`) et `reply` (leurs réponses, testé
   partout).
@@ -570,7 +572,8 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   JSON-RPC Kotlin), `Downloads` (état des tâches pour Compose, mêmes règles de révision que
   `ui/src/model.js`) ; `ui/` : `Screens` (liste, détails, réglages, ajout ; Material 3),
   `Format` ; bibliothèque (phase 10, étape 1) : `engine/Library.kt` (`Library`,
-  `HistoryEntry`, `libraryParams`, `LibraryStats`), `ui/Library.kt` (onglets `MainTabs`,
+  `HistoryEntry`, `libraryParams`, `LibraryStats`), `engine/VaultKey.kt` (clé du coffre chiffrée par le Keystore, `files/vault.key`, phase 10,
+  étape 2), `ui/Library.kt` (onglets `MainTabs`,
   `LibraryScreen`, `EntryScreen`, `StatsScreen`) ; contenu d'une archive (étape 9.5c) :
   `ui/Archive.kt` (`ArchiveScreen`,
   `ArchiveSource`, extensions comparées par `extension/tests/archive.test.cjs`), boutons

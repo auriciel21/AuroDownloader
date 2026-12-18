@@ -280,6 +280,15 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             }
         }
     }
+    // Coffre des secrets mis de côté au démarrage (SPEC §4.4) : dit une fois.
+    if (app.vaultNotice.value) {
+        AlertDialog(
+            onDismissRequest = app::vaultNoticeRead,
+            title = { Text(stringResource(R.string.vault_reset_title)) },
+            text = { Text(stringResource(R.string.vault_reset_text)) },
+            confirmButton = { TextButton(onClick = app::vaultNoticeRead) { Text(stringResource(android.R.string.ok)) } },
+        )
+    }
     val question = app.already.value
     if (question != null) {
         AlreadyDialog(

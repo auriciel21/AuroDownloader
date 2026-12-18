@@ -35,19 +35,33 @@ object NativeEngine {
     /**
      * Démarre le moteur sur la base [db], avec le dossier d'attente [staging] des
      * destinations documents (`null` : stockage de l'application absent, pas de
-     * destination document) ; rend `""`, ou la raison d'un échec. Sans effet s'il tourne déjà.
+     * destination document) et la clé [vaultKey] de son coffre en fichier ([VaultKey],
+     * SPEC §4.4 ; `null` : secrets en mémoire), effacée ici après l'appel ; rend `""`, ou la
+     * raison d'un échec. Sans effet s'il tourne déjà.
      */
-    fun start(context: Context, db: String, staging: String?): String {
+    fun start(context: Context, db: String, staging: String?, vaultKey: ByteArray?): String {
         app = context.applicationContext
-        return startEngine(context, db, staging ?: "")
+        try {
+            return startEngine(context, db, staging ?: "", vaultKey)
+        } finally {
+            vaultKey?.fill(0)
+        }
     }
 
     /**
      * Initialise la vérification des certificats d'Android puis démarre le moteur sur la
-     * base [db] ; [staging] vide : pas de destination document.
+     * base [db] ; [staging] vide : pas de destination document ; [vaultKey] `null` : secrets
+     * en mémoire.
      */
     @JvmStatic
-    private external fun startEngine(context: Context, db: String, staging: String): String
+    private external fun startEngine(context: Context, db: String, staging: String, vaultKey: ByteArray?): String
+
+    /**
+     * Vrai si la clé de l'application n'ouvrait plus le coffre du moteur, mis de côté au
+     * démarrage : les mots de passe enregistrés sont à saisir de nouveau (SPEC §4.4).
+     */
+    @JvmStatic
+    external fun vaultSetAside(): Boolean
 
     /** Un message JSON-RPC pour le moteur. */
     @JvmStatic

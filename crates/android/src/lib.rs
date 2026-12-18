@@ -15,6 +15,7 @@ use auro_engine::export::Documents;
 use auro_engine::net::Client;
 use auro_engine::rpc;
 use auro_engine::scheduler::{Config, DISK_RECHECK, Engine, Planning};
+use auro_engine::secrets::{Vault, file::KEY_LEN};
 use auro_engine::transfer::Options;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::runtime::Runtime;
@@ -38,17 +39,22 @@ pub struct Host {
     engine: Engine,
     /// Messages de l'application, écrits sur la connexion dans l'ordre d'envoi.
     outgoing: mpsc::UnboundedSender<String>,
+    /// Le coffre que la clé de l'application n'ouvrait plus a été mis de côté (SPEC §4.4).
+    vault_set_aside: bool,
 }
 
 impl Host {
     /// Démarre le moteur sur la base `db` et ouvre sa connexion. `documents` : les
     /// documents de l'application et son dossier d'attente (SPEC §7.5 bis), qui font
     /// annoncer la capacité `documents` ; `None` si le stockage de l'application manque.
-    /// `on_message` reçoit chaque message du moteur (une ligne JSON), depuis un fil du
-    /// moteur.
+    /// `vault_key` : la clé du coffre en fichier, gardée par l'application (chiffrée par le
+    /// Keystore, SPEC §4.4) ; `None` (Keystore indisponible) : les secrets en mémoire, comme
+    /// avant la phase 10. `on_message` reçoit chaque message du moteur (une ligne JSON),
+    /// depuis un fil du moteur.
     pub fn start(
         db: &Path,
         documents: Option<Documents>,
+        vault_key: Option<&[u8; KEY_LEN]>,
         on_message: impl Fn(String) + Send + 'static,
     ) -> Result<Host, String> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -60,14 +66,25 @@ impl Host {
         // Journaux (N-12) : dans logs/ à côté de la base, dans le dossier de l'application.
         let _ = auro_engine::logs::init(&auro_engine::logs::dir_for(db));
         let client = Client::new().map_err(|e| e.to_string())?;
+        // Le coffre en fichier ; un disque qui refuse de le lire laisse les secrets en
+        // mémoire, sans bloquer le démarrage (rien n'est touché).
+        let (vault, vault_set_aside) = match vault_key.map(|key| Vault::file_with_key(db, key)) {
+            Some(Ok(opened)) => opened,
+            Some(Err(e)) => {
+                tracing::warn!(erreur = %e, "coffre en fichier inutilisable : secrets en mémoire");
+                (Vault::memory(), false)
+            }
+            None => (Vault::memory(), false),
+        };
         let config = Config {
             db_path: db.to_owned(),
             client,
             // Empreintes lues dans les fichiers voisins (F-11), selon le réglage, comme
-            // pour `aurod`. Secrets : la mémoire, jusqu'au Keystore (SPEC §5.1).
+            // pour `aurod`. Secrets : le coffre en fichier (SPEC §4.4 et §5.1).
             transfer: Options {
                 neighbor_checksum: true,
                 documents,
+                vault,
                 ..Options::default()
             },
             disk_recheck: DISK_RECHECK,
@@ -110,7 +127,14 @@ impl Host {
             runtime: Some(runtime),
             engine,
             outgoing,
+            vault_set_aside,
         })
+    }
+
+    /// Vrai si la clé de l'application n'ouvrait plus le coffre, mis de côté au démarrage :
+    /// les mots de passe enregistrés sont à saisir de nouveau (SPEC §4.4).
+    pub fn vault_set_aside(&self) -> bool {
+        self.vault_set_aside
     }
 
     /// Envoie un message JSON-RPC au moteur. Un saut de ligne ne peut figurer en JSON que

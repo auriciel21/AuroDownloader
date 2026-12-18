@@ -26,6 +26,7 @@ import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -160,7 +161,9 @@ class AccessibilityTest {
     fun ligneEtDetailsDUneTache() {
         val app = rule.activity.application as AuroApp
         // Rien n'écoute sur ce port : la tâche échoue vite, ou attend un réseau utilisable.
-        val name = "essai-accessibilite.iso"
+        // Nom neuf à chaque passage : sur un appareil qui garde ses données (essais réels),
+        // la tâche d'un passage précédent reste dans la liste.
+        val name = "essai-accessibilite-${System.currentTimeMillis()}.iso"
         rule.runOnUiThread { app.add("http://127.0.0.1:9/$name") }
         rule.waitUntil(20_000) {
             rule.onAllNodes(hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -218,6 +221,24 @@ class AccessibilityTest {
                 }
             }
         }
+    }
+
+    /**
+     * Coffre des secrets mis de côté (SPEC §4.4) : l'avis « Mots de passe à saisir de nouveau »
+     * est une boîte au bouton nommé, et ne revient plus une fois lu.
+     */
+    @Test
+    fun avisDuCoffreMisDeCote() {
+        val app = rule.activity.application as AuroApp
+        rule.runOnUiThread { app.vaultNotice.value = true }
+        rule.onNode(isDialog()).assertExists()
+        rule.onNodeWithText(text(R.string.vault_reset_title)).assertExists()
+        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+        assertButtonsNamed("avis du coffre")
+        rule.onNodeWithText(rule.activity.getString(android.R.string.ok)).performClick()
+        rule.waitForIdle()
+        rule.onNode(isDialog()).assertDoesNotExist()
+        assertFalse(app.vaultNotice.value)
     }
 
     /**

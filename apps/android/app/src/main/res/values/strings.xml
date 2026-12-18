@@ -291,6 +291,8 @@
     <string name="stats_line_no_speed">%1$s : %2$d fichier(s), %3$s</string>
     <string name="reason_duplicate">déjà dans la bibliothèque</string>
     <string name="duplicate_note">Un fichier de même nom et de même taille est déjà dans la bibliothèque : rien n\'a été téléchargé. « Reprendre » le télécharge quand même.</string>
+    <string name="vault_reset_title">Mots de passe à saisir de nouveau</string>
+    <string name="vault_reset_text">Les mots de passe enregistrés n\'ont pas pu être relus : la clé de leur coffre, gardée par Android, a été perdue (par exemple après une réinitialisation de la sécurité de l\'appareil). Les identifiants de sites restent ; saisissez de nouveau leurs mots de passe.</string>
     <string name="already_title">Déjà téléchargé</string>
     <string name="already_text">« %1$s » est déjà dans la bibliothèque : fini le %2$s, %3$s. Télécharger quand même ?</string>
     <string name="already_text_unknown">Cette adresse est déjà dans la bibliothèque (%1$s). Télécharger quand même ?</string>

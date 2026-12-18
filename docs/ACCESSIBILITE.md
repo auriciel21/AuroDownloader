@@ -345,6 +345,9 @@ Colonnes :
   introuvable), « Déjà téléchargé » arrivé par un lien partagé (titre lu, focus gardé dans la
   boîte, « Annuler »), statistiques (titres de section navigables, types sans vitesse), boîte
   « Tags et note » (champs nommés, tag enregistré relu dans la fiche).
+- **Android, avis du coffre (phase 10, étape 2, lot 1, 2026-12-19).** « Mots de passe à saisir de
+  nouveau » : boîte au titre et au texte lus, bouton « OK » nommé, montrée une fois
+  (`AccessibilityTest.avisDuCoffreMisDeCote`, Accessibility Test Framework).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.
