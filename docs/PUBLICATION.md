@@ -392,6 +392,31 @@ l'installation 0.2.4 du mainteneur (Windows x64), proposée par la boîte « Nou
 Options › À propos montre « AuroDownloader 0.2.5, moteur 0.2.5 » ; aucune migration (base en
 version 30) ; journal du moteur : démarrage en 0.2.5, sans avertissement.
 
+## 6 nonies. Version 0.3.0 (2026-12-18)
+
+Phase 9 : recherche à syntaxe, statistiques, abonnements vidéo, notifications, contenu des
+archives, analyse antivirus, export et import des réglages (SPEC 7.23 à 7.27). Publiée après
+la porte de la phase 9, franchie le 2026-12-18 (SPEC 9.3) : audit `docs/AUDIT-PHASE9.md` et
+ses correctifs (commits 1f7c21a et 7997bc3), bancs de reprise longs verts sous Windows et
+Linux, migration essayée sur une base fabriquée par la 0.2.5 (version 30 à 35). Version
+portée par le commit 4e7a234 (CI verte, ARM64 et émulateurs Android compris). Étiquette
+`v0.3.0` avec les notes en français et en anglais.
+
+Workflow réussi du premier coup (32 minutes) : 17 fichiers, `.xpi` signé par Mozilla.
+Publiée avec « Release label » à « Latest ».
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.3.0, ses quatre paquets
+pointent vers `v0.3.0` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.3.0, signé ; APK égal à son empreinte. L'interface `releases/latest` de l'API de
+GitHub a rendu la 0.2.5 quelques minutes encore (cache), quand l'adresse lue par les
+applications rendait déjà la 0.3.0.
+
+Mise à jour depuis l'installation 0.2.5 du mainteneur (Windows x64), proposée par la boîte
+« Nouvelle version » au lancement : Options › À propos montre « AuroDownloader 0.3.0, moteur
+0.3.0 », avec les onglets « Notifications » et « Antivirus » ; base migrée de 30 à 35 au
+premier démarrage ; journal du moteur : démarrage en 0.3.0, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle

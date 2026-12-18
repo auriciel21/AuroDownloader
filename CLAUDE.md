@@ -210,8 +210,10 @@ téléchargement.
   Après l'essai de migration (P6, P7) : copies d'un même fichier départagées à l'import par
   l'adresse puis le nom (`name` de l'export, `store::history::matching`, `LibraryKey`) ; CLI
   silencieuse sur une sortie fermée, code 141 (`quiet_on_closed_output` de `main.rs`).
-  Porte de la phase 9 franchie le 2026-12-18, déclarée par l'utilisateur (SPEC 9.3) ; suite :
-  publication de la 0.3.0, puis la phase 10 à définir avec lui.
+  Porte de la phase 9 franchie le 2026-12-18, déclarée par l'utilisateur (SPEC 9.3) ; **version
+  0.3.0 publiée le même jour** (étiquette `v0.3.0`, commit 4e7a234 ; `.xpi` signé) : mise à jour
+  réussie depuis l'installation 0.2.5 de l'utilisateur, base migrée de 30 à 35
+  (`docs/PUBLICATION.md`, section 6 nonies). Suite : la phase 10, à définir avec lui.
   Déjà téléchargé et doublons (F-46, étape 8.4a) : migration 25 (`tasks` refaite pour la
   cause `duplicate`, `store::rebuild_tasks` commun avec la migration 18 ; `check_duplicate`,
   `duplicate_of`), `checkDuplicate` de `task.add` (`EngineError::AlreadyDownloaded`,
@@ -1115,7 +1117,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   (section 6 septies). **Version 0.2.5 publiée le 2026-12-14** (étiquette `v0.2.5`, commit
   28e1741 ; raison d'un échec Android montrée sans rechargement, document copié relu par
   SHA-256 ; `.xpi` signé ; brouillon refait après un `408` de GitHub à l'envoi) : mise à jour
-  réussie depuis l'installation 0.2.4 de l'utilisateur, sans migration (section 6 octies). Phase 8
+  réussie depuis l'installation 0.2.4 de l'utilisateur, sans migration (section 6 octies).
+  **Version 0.3.0 publiée le 2026-12-18** (étiquette `v0.3.0`, commit 4e7a234 ; phase 9, après
+  sa porte ; `.xpi` signé) : mise à jour réussie depuis l'installation 0.2.5 de l'utilisateur,
+  base migrée de 30 à 35 (section 6 nonies). Phase 8
   « Bibliothèque », plan validé par l'utilisateur le 2026-12-03 (SPEC 7.23, F-45 à F-47 ;
   décisions : adresse d'origine gardée entière en base locale, rendue à toute portée ;
   SHA-256 de chaque fichier à la fin ; fichier déplacé hors de l'application marqué
