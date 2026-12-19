@@ -28,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -109,13 +110,29 @@ class AccessibilityTest {
         assertTrue(faults.joinToString("\n"), faults.isEmpty())
     }
 
-    /** Retire les tâches d'essai de ce nom, fichiers compris : même après l'échec d'un test. */
+    /**
+     * Retire les tâches d'essai de ce nom, fichiers compris : même après l'échec d'un test. Le
+     * moteur ne retire qu'une tâche terminée, en échec ou annulée (SPEC §5.5) : une tâche encore
+     * en cours (attente d'un nouvel essai comprise) est d'abord annulée, comme par « Annuler ».
+     * Attend qu'elles aient quitté la liste ; un refus du moteur fait échouer le test.
+     */
     private fun removeTasks(app: AuroApp, name: String) {
+        val refused = CopyOnWriteArrayList<String>()
+        fun note(id: String): (Throwable?) -> Unit = { error -> if (error != null) refused += "$id : ${error.message}" }
+        fun ours() = app.downloads.list().filter { it.name == name || it.fileName == name }
         rule.runOnUiThread {
-            app.downloads.list().filter { it.name == name || it.fileName == name }.forEach {
-                app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
+            for (task in ours().filter { !it.canRemove }) {
+                app.act("task.cancel", task.id, JSONObject().put("deleteFiles", true), note(task.id))
             }
         }
+        rule.waitUntil(20_000) { refused.isNotEmpty() || ours().all { it.canRemove } }
+        var ids = emptySet<String>()
+        rule.runOnUiThread {
+            ids = ours().map { it.id }.toSet()
+            for (id in ids) app.act("task.remove", id, JSONObject().put("deleteFiles", true), note(id))
+        }
+        rule.waitUntil(20_000) { refused.isNotEmpty() || app.downloads.list().none { it.id in ids } }
+        assertTrue("tâches d'essai non retirées : $refused", refused.isEmpty())
     }
 
     @Before
