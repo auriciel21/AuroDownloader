@@ -404,6 +404,54 @@ async fn a_paused_project_waits_until_it_is_resumed() {
     crate::testing::stop(&engine).await;
 }
 
+static CLOCK_N: AtomicI64 = AtomicI64::new(0);
+
+fn clock_n(_: &Connection) -> LocalNow {
+    fixed(CLOCK_N.load(Ordering::SeqCst))
+}
+
+/// Android (SPEC §4.4, « au mieux », phase 10, étape 2) : un projet dû attend que le réseau
+/// soit dit utilisable, puis part une seule fois, même après plusieurs heures manquées.
+#[tokio::test]
+async fn a_due_project_waits_for_a_usable_network() {
+    CLOCK_N.store(at(0, 9, 0), Ordering::SeqCst);
+    let server = site(false);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), clock_n);
+    engine.set_network(false, false).await.unwrap();
+    let hourly = ProjectSpec {
+        schedule: Some(Schedule::Every { minutes: 60 }),
+        ..spec("Sans réseau", &server, dir.path())
+    };
+    let id = engine.set_project(None, hourly).await.unwrap();
+    assert_eq!(project(&engine, &id).await.next_run_at, Some(at(0, 10, 0)));
+
+    // Trois heures passent sans réseau : rien n'est lancé.
+    CLOCK_N.store(at(0, 12, 30), Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let waiting = project(&engine, &id).await;
+    assert_eq!(waiting.task_id, None);
+    assert_eq!(waiting.last_run_at, None);
+
+    // Le réseau revient : une seule fois, puis l'heure suivante depuis maintenant.
+    engine.set_network(true, false).await.unwrap();
+    let ran = timeout(WAIT, async {
+        loop {
+            let p = project(&engine, &id).await;
+            if p.last_run_at.is_some() {
+                return p;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("lancé au retour du réseau");
+    assert_eq!(ran.last_run_at, Some(at(0, 12, 30)));
+    assert_eq!(ran.next_run_at, Some(at(0, 13, 30)));
+    finished(&engine, ran.task_id.as_deref().unwrap()).await;
+    crate::testing::stop(&engine).await;
+}
+
 /// La page surveillée : `/` lie `doc.pdf`, puis aussi `new.pdf` quand `WATCHED_NEW` est
 /// vrai ; `WATCHED_DOC` compte les requêtes vers `doc.pdf`.
 static WATCHED_NEW: AtomicBool = AtomicBool::new(false);

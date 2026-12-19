@@ -728,8 +728,13 @@ impl Scheduler {
 
     /// Lance les projets dus (une seule fois chacun, même après plusieurs occurrences
     /// manquées), puis prévoit leur occurrence suivante ; une occurrence dont la copie tourne
-    /// encore est sautée.
+    /// encore est sautée. Rien tant que le réseau est dit inutilisable (Android : moteur
+    /// démarré en arrière-plan, « Wi-Fi seulement », SPEC §4.4 et §7.15) : les projets dus
+    /// partent quand il le redevient ; sur le bureau, il l'est toujours.
     pub(super) fn check_projects(&mut self) {
+        if !self.network_usable {
+            return;
+        }
         let now = self.now_local().utc_ms;
         if self.projects_due.is_none() {
             self.projects_due = Some(projects::next_due(&self.conn).ok().flatten());
@@ -762,8 +767,12 @@ impl Scheduler {
         self.projects_due = Some(projects::next_due(&self.conn).ok().flatten());
     }
 
-    /// Délai jusqu'au prochain lancement prévu d'un projet.
+    /// Délai jusqu'au prochain lancement prévu d'un projet ; sans réseau, aucun (le retour
+    /// du réseau, une commande, réveille la boucle).
     pub(super) fn projects_wake(&self, _now: Instant) -> Duration {
+        if !self.network_usable {
+            return Duration::MAX;
+        }
         match self.projects_due {
             None => Duration::ZERO,
             Some(None) => Duration::MAX,

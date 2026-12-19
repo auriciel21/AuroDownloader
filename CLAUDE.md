@@ -202,6 +202,10 @@ téléchargement.
   « Mettre en pause » de « Projets » ; aides de `model.js` (`importGroups`, `pendingSecrets`…) ;
   bureau : `save_settings`, `pick_settings`, `read_settings` (`opened::read_settings`,
   `write_settings`).
+  Pour Android (phase 10, étape 2, lot 2) : `projectDir` (projets importés rangés dans
+  `<projectDir>/<nom nettoyé>`, `subDir` de `project.set`) et `without[]` (`rules`, `scan` :
+  `skip`, `NOT_ON_THIS_DEVICE`) de `settings.import` ; projets programmés retenus tant que
+  le réseau est inutilisable (`Scheduler::check_projects`).
   Correctifs de l'audit de la phase 9 (`docs/AUDIT-PHASE9.md`, 2026-12-17) : durée de
   conservation plus courte jamais importée (`KEEP_DAYS_SHORTER`), `allowPlain` jamais activé
   (`PLAIN_NOT_IMPORTED`), valeurs dans l'aperçu (`importDetails` de `model.js`,

@@ -116,6 +116,45 @@ fn groups_param(params: &Map<String, Value>) -> Result<Vec<Group>, RpcError> {
     }
 }
 
+/// Ce que cet appareil n'importe pas (`without`, SPEC §7.27) : rendu `skip`, raison
+/// `NOT_ON_THIS_DEVICE`. Sous Android : les règles (dossiers et commandes du bureau) et
+/// l'antivirus.
+#[derive(Default)]
+struct Without {
+    rules: bool,
+    scan: bool,
+}
+
+fn without_param(params: &Map<String, Value>) -> Result<Without, RpcError> {
+    let mut out = Without::default();
+    match params.get("without") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) => {
+            for item in items {
+                match item.as_str() {
+                    Some("rules") => out.rules = true,
+                    Some("scan") => out.scan = true,
+                    _ => return Err(RpcError::invalid_params("without : rules ou scan")),
+                }
+            }
+        }
+        Some(_) => return Err(RpcError::invalid_params("without : liste")),
+    }
+    Ok(out)
+}
+
+/// `projectDir` (SPEC §7.27) : dossier de cet appareil où ranger chaque projet importé,
+/// dans un sous-dossier à son nom nettoyé, à la place du dossier du fichier.
+fn project_dir_param(params: &Map<String, Value>) -> Result<Option<String>, RpcError> {
+    match params.get("projectDir") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(dir)) if dir_refusal(dir).is_none() => Ok(Some(dir.clone())),
+        Some(_) => Err(RpcError::invalid_params(
+            "projectDir : dossier absolu qui existe sur cette machine",
+        )),
+    }
+}
+
 type Call<'a> = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send + 'a>>;
 
 /// Une méthode du protocole, appelée comme par le client (portée comprise).
@@ -547,6 +586,8 @@ pub(super) async fn import(ctx: &mut Ctx, params: Map<String, Value>) -> Result<
         }
     }
     let groups = groups_param(&params)?;
+    let without = without_param(&params)?;
+    let project_dir = project_dir_param(&params)?;
     let apply = match params.get("apply") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -580,12 +621,13 @@ pub(super) async fn import(ctx: &mut Ctx, params: Map<String, Value>) -> Result<
         import_queues(ctx, doc, apply, &mut report).await?;
         import_settings(ctx, &settings_map, apply, &mut report).await?;
         import_proxy(ctx, &settings_map, apply, &mut report).await?;
-        import_scan(ctx, &settings_map, apply, &mut report).await?;
+        import_scan(ctx, &settings_map, without.scan, apply, &mut report).await?;
     }
     if groups.contains(&Group::Rules) {
-        import_rules(ctx, doc, apply, &mut report).await?;
+        import_rules(ctx, doc, without.rules, apply, &mut report).await?;
         let engine_queues = groups.contains(&Group::Engine);
-        import_projects(ctx, doc, engine_queues, apply, &mut report).await?;
+        let dir = project_dir.as_deref();
+        import_projects(ctx, doc, engine_queues, dir, apply, &mut report).await?;
     }
     if groups.contains(&Group::Accounts) {
         import_notify(ctx, doc, apply, &mut report).await?;
@@ -995,6 +1037,7 @@ async fn import_proxy(
 async fn import_scan(
     ctx: &mut Ctx,
     values: &Map<String, Value>,
+    without: bool,
     apply: bool,
     report: &mut Report,
 ) -> Result<(), RpcError> {
@@ -1009,6 +1052,10 @@ async fn import_scan(
     }
     let mut item = Item::new(Group::Engine, "scan", "scan");
     item.value = Value::Object(value.clone());
+    if without {
+        report.items.push(item.skip("NOT_ON_THIS_DEVICE", None));
+        return Ok(());
+    }
     let parsed = crate::scan::Settings::from_json(
         &Value::Object(value.clone()),
         &crate::scan::Settings::default(),
@@ -1053,12 +1100,27 @@ async fn import_scan(
 
 /// Règles de rangement, par nom (sans nom : par leur contenu). Ajoutées à la fin de la
 /// liste ; une commande de fin arrive désactivée. Une seule écriture, la liste entière.
+/// Avec `without`, aucune n'est lue ni écrite : toutes rendues `skip`.
 async fn import_rules(
     ctx: &mut Ctx,
     doc: &Map<String, Value>,
+    without: bool,
     apply: bool,
     report: &mut Report,
 ) -> Result<(), RpcError> {
+    if without {
+        for imported in doc_list(doc, "rules")? {
+            let mut raw = imported.clone();
+            if let Some(rule) = raw.as_object_mut() {
+                rule.remove("ruleId");
+            }
+            let name = imported["name"].as_str().unwrap_or("").trim().to_owned();
+            let mut item = Item::new(Group::Rules, "rule", &name);
+            item.value = raw;
+            report.items.push(item.skip("NOT_ON_THIS_DEVICE", None));
+        }
+        return Ok(());
+    }
     let local = list_of(&sub(ctx, "rules.list", json!({})).await?, "rules");
     let mut merged: Vec<Value> = local.clone();
     let first = report.items.len();
@@ -1146,11 +1208,14 @@ async fn import_rules(
     Ok(())
 }
 
-/// Projets, par nom ; un projet programmé arrive en pause. Sa file par son nom.
+/// Projets, par nom ; un projet programmé arrive en pause. Sa file par son nom. Avec
+/// `project_dir`, chacun va dans un sous-dossier à son nom nettoyé de ce dossier, créé à
+/// l'écriture par `project.set` (`subDir`).
 async fn import_projects(
     ctx: &mut Ctx,
     doc: &Map<String, Value>,
     engine_queues: bool,
+    project_dir: Option<&str>,
     apply: bool,
     report: &mut Report,
 ) -> Result<(), RpcError> {
@@ -1189,7 +1254,14 @@ async fn import_projects(
             report.items.push(item.skip("INVALID", Some(e.message)));
             continue;
         }
-        if let Some(reason) = params
+        if let Some(dir) = project_dir {
+            let sub =
+                crate::net::filename::sanitize(&name, crate::net::filename::NameRules::native());
+            let path = Path::new(dir).join(&sub);
+            value["destDir"] = json!(path.to_string_lossy());
+            params.insert("destDir".into(), json!(dir));
+            params.insert("subDir".into(), json!(sub));
+        } else if let Some(reason) = params
             .get("destDir")
             .and_then(Value::as_str)
             .and_then(dir_refusal)

@@ -800,6 +800,103 @@ async fn bad_documents_and_other_scopes_are_refused() {
     crate::testing::stop(&b).await;
 }
 
+/// Import sous Android (SPEC §7.27, phase 10, étape 2) : règles et antivirus laissés
+/// (`without`), chaque projet rangé dans un sous-dossier à son nom nettoyé du dossier de
+/// l'appareil (`projectDir`), créé seulement à l'écriture ; paramètres faux refusés.
+#[tokio::test]
+async fn an_import_on_a_device_leaves_rules_and_scan_and_files_projects_by_name() {
+    use crate::net::filename::{NameRules, sanitize};
+    let downloads = tempfile::tempdir().unwrap();
+    let first = tempfile::tempdir().unwrap();
+    let a = engine(first.path());
+    let mut c = client(&a).await;
+    configure(&mut c, downloads.path()).await;
+    let mut doc = c.result("settings.export", json!({})).await["document"].clone();
+    crate::testing::stop(&a).await;
+    // Un nom qui n'est pas un nom de dossier tel quel, et un dossier de l'autre système.
+    let odd = "Veille : a/b";
+    let mut other = doc["projects"][0].clone();
+    other["name"] = json!(odd);
+    other["destDir"] = json!(if cfg!(windows) {
+        "/srv/data"
+    } else {
+        "C:\\Données"
+    });
+    other["schedule"] = Value::Null;
+    doc["projects"].as_array_mut().unwrap().push(other);
+
+    let second = tempfile::tempdir().unwrap();
+    let device = tempfile::tempdir().unwrap();
+    let b = engine(second.path());
+    let mut d = client(&b).await;
+    let params = json!({"document": doc, "projectDir": dir_text(device.path()),
+                        "without": ["rules", "scan"]});
+    let preview = d.result("settings.import", params.clone()).await;
+    for (kind, name) in [("rule", "Images"), ("rule", "Analyse"), ("scan", "scan")] {
+        let i = item(&preview, kind, name);
+        assert_eq!(i["action"], "skip", "{i}");
+        assert_eq!(i["reason"], "NOT_ON_THIS_DEVICE", "{i}");
+    }
+    let docs_dir = device.path().join("Docs");
+    let odd_dir = device.path().join(sanitize(odd, NameRules::native()));
+    let docs = item(&preview, "project", "Docs");
+    assert_eq!(docs["action"], "add");
+    assert_eq!(docs["value"]["destDir"], json!(dir_text(&docs_dir)));
+    assert_eq!(docs["warnings"], json!(["PAUSED"]));
+    let odd_item = item(&preview, "project", odd);
+    assert_eq!(odd_item["action"], "add", "{odd_item}");
+    assert_eq!(odd_item["value"]["destDir"], json!(dir_text(&odd_dir)));
+    assert!(!docs_dir.exists(), "aperçu sans dossier créé");
+
+    let done = d
+        .result(
+            "settings.import",
+            json!({"document": doc, "projectDir": dir_text(device.path()),
+                   "without": ["rules", "scan"], "apply": true}),
+        )
+        .await;
+    assert_eq!(item(&done, "project", "Docs")["action"], "add", "{done}");
+    assert_eq!(item(&done, "project", odd)["action"], "add", "{done}");
+    assert!(docs_dir.is_dir() && odd_dir.is_dir());
+    assert_eq!(d.result("rules.list", json!({})).await["rules"], json!([]));
+    let scan = d.result("scan.get", json!({})).await;
+    assert_ne!(scan["antivirus"], "custom", "{scan}");
+    let projects = d.result("project.list", json!({})).await["items"].clone();
+    let dir_of = |name: &str| {
+        projects
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == name)
+            .unwrap()["destDir"]
+            .clone()
+    };
+    assert_eq!(dir_of("Docs"), json!(dir_text(&docs_dir)));
+    assert_eq!(dir_of(odd), json!(dir_text(&odd_dir)));
+    // De nouveau : rien à changer.
+    let again = d.result("settings.import", params).await;
+    assert_eq!(item(&again, "project", "Docs")["action"], "same", "{again}");
+    assert_eq!(item(&again, "project", odd)["action"], "same", "{again}");
+
+    let missing = device.path().join("absent");
+    for (key, value) in [
+        ("projectDir", json!("relatif")),
+        ("projectDir", json!(dir_text(&missing))),
+        ("projectDir", json!(3)),
+        ("without", json!(["notify"])),
+        ("without", json!("rules")),
+    ] {
+        let mut p = json!({"document": doc});
+        p[key] = value.clone();
+        assert_eq!(
+            d.error_code("settings.import", p).await,
+            "INVALID_PARAMS",
+            "{key} {value}"
+        );
+    }
+    crate::testing::stop(&b).await;
+}
+
 /// Essai de migration de la porte de la phase 9 : deux copies d'un même fichier (même
 /// SHA-256, même adresse : l'élément d'un flux qui pointe vers un fichier déjà téléchargé)
 /// gardent chacune leurs tags. Avant le correctif, ceux de la copie annotée allaient vers la

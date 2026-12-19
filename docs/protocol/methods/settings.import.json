@@ -22,6 +22,20 @@
         "apply": {
           "description": "Faux par défaut : aperçu seulement.",
           "type": "boolean"
+        },
+        "projectDir": {
+          "description": "Dossier absolu de cet appareil, qui existe : chaque projet importé y va, dans un sous-dossier à son nom nettoyé (créé à l'import), à la place du dossier du fichier (Android, phase 10). Sinon INVALID_PARAMS.",
+          "type": "string"
+        },
+        "without": {
+          "description": "Ce que cet appareil n'importe pas : chaque élément rendu skip, raison NOT_ON_THIS_DEVICE (Android : règles et antivirus).",
+          "type": "array",
+          "items": {
+            "enum": [
+              "rules",
+              "scan"
+            ]
+          }
         }
       },
       "required": [
@@ -63,7 +77,7 @@
           ]
         },
         "reason": {
-          "description": "skip : INVALID, NOT_IMPORTED, UNKNOWN_SETTING, DIR_MISSING, PATH_OTHER_SYSTEM, PASSWORD_NEEDED, TOKEN_NEEDED, KEY_DIFFERENT, NOTE_KEPT, KEEP_DAYS_SHORTER (durée de conservation de la bibliothèque plus courte que celle de la machine) ; failed : le code d'erreur du moteur.",
+          "description": "skip : INVALID, NOT_IMPORTED, UNKNOWN_SETTING, DIR_MISSING, PATH_OTHER_SYSTEM, PASSWORD_NEEDED, TOKEN_NEEDED, KEY_DIFFERENT, NOTE_KEPT, KEEP_DAYS_SHORTER (durée de conservation de la bibliothèque plus courte que celle de la machine), NOT_ON_THIS_DEVICE (paramètre without) ; failed : le code d'erreur du moteur.",
           "type": [
             "string",
             "null"

@@ -42,6 +42,9 @@
     {"method": "settings.get", "params": {}},
     {"method": "settings.set", "params": {"values": {"torrent.ratioLimit": 1}}},
     {"method": "settings.set", "params": {"values": {"downloads.dir": "${dir}"}}},
+    {"method": "settings.export", "params": {}, "save": {"settings": "/document"}},
+    {"method": "settings.import", "params": {"document": "${settings}", "groups": ["engine", "rules", "accounts"], "projectDir": "${dir}", "without": ["rules", "scan"]}},
+    {"method": "settings.import", "params": {"document": "${settings}", "groups": ["rules"], "projectDir": "${dir}", "without": ["rules", "scan"], "apply": true}},
     {"method": "engine.setNetwork", "params": {"usable": false, "metered": false}}
   ]
 }
