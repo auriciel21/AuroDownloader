@@ -275,6 +275,71 @@ class AccessibilityTest {
     }
 
     /**
+     * Comptes et réglages (phase 10, étape 2, SPEC §4.4) : identifiants de sites et leur boîte,
+     * clés SSH, notifications et la boîte d'une destination, export et import des réglages avec
+     * l'aperçu d'un fichier (l'export de l'appareil lui-même).
+     */
+    @Test
+    fun comptesNotificationsEtReglages() {
+        val app = rule.activity.application as AuroApp
+        val site = "essai-${System.currentTimeMillis()}.example"
+        var loginId: String? = null
+        rule.runOnUiThread {
+            val params = JSONObject().put("site", site).put("username", "moi").put("password", "s3cr3t")
+            app.accounts.setLogin(params) { reply -> loginId = reply.getOrThrow().id }
+        }
+        rule.waitUntil(20_000) { loginId != null }
+        rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
+        val section = { title: Int ->
+            rule.onNode(hasText(text(title)) and hasClickAction()).performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+
+        section(R.string.logins_title)
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText(site)).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText(site) and hasText(text(R.string.login_password_saved), substring = true)).assertExists()
+        checkWholeScreen("identifiants de sites")
+        rule.onNode(hasText(site) and hasClickAction()).performScrollTo().performClick()
+        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+        assertButtonsNamed("identifiants d'un site")
+        rule.onNodeWithText(text(R.string.cancel)).performClick()
+        rule.onNode(hasText(text(R.string.login_add)) and hasClickAction()).performClick()
+        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+        assertButtonsNamed("nouveaux identifiants")
+        rule.onNodeWithText(text(R.string.cancel)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+
+        section(R.string.host_keys_title)
+        checkWholeScreen("clés SSH enregistrées")
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+
+        section(R.string.notify_title)
+        checkWholeScreen("notifications")
+        rule.onNode(hasText(text(R.string.notify_add)) and hasClickAction()).performClick()
+        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+        assertButtonsNamed("destination des notifications")
+        rule.onNodeWithText(text(R.string.cancel)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+
+        rule.runOnUiThread {
+            app.accounts.export { reply ->
+                app.importing.value = AuroApp.ImportFile("essai.json", reply.getOrThrow())
+            }
+        }
+        rule.waitUntil(20_000) { app.importing.value != null }
+        section(R.string.settings_file_title)
+        val preview = hasText(text(R.string.import_will_change))
+        rule.waitUntil(20_000) { rule.onAllNodes(preview).fetchSemanticsNodes().isNotEmpty() }
+        checkWholeScreen("export et import des réglages")
+        rule.runOnUiThread {
+            app.importing.value = null
+            app.accounts.deleteLogin(loginId!!) {}
+        }
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+    }
+
+    /**
      * Bibliothèque (phase 10, étape 1, SPEC §7.23) : onglet, aide de la recherche, puce,
      * fiche d'une entrée terminée et ses boîtes (tags et note, retrait), statistiques.
      */

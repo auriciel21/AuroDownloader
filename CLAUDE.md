@@ -578,7 +578,10 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `Format` ; bibliothèque (phase 10, étape 1) : `engine/Library.kt` (`Library`,
   `HistoryEntry`, `libraryParams`, `LibraryStats`), `engine/VaultKey.kt` (clé du coffre chiffrée par le Keystore, `files/vault.key`, phase 10,
   étape 2), `ui/Library.kt` (onglets `MainTabs`,
-  `LibraryScreen`, `EntryScreen`, `StatsScreen`) ; contenu d'une archive (étape 9.5c) :
+  `LibraryScreen`, `EntryScreen`, `StatsScreen`) ; comptes et réglages (phase 10, étape 2,
+  lot 3) : `engine/Accounts.kt` (identifiants, clés SSH, notifications, export et import),
+  `ui/Accounts.kt` (rubrique « Comptes et réglages », « À propos »), clés privées copiées
+  dans `files/keys/` (`AuroApp.copyKey`, `forgetKey`) ; contenu d'une archive (étape 9.5c) :
   `ui/Archive.kt` (`ArchiveScreen`,
   `ArchiveSource`, extensions comparées par `extension/tests/archive.test.cjs`), boutons
   « Voir le contenu » de l'ajout, des détails et des fichiers d'un torrent ; textes dans

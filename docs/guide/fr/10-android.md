@@ -102,3 +102,38 @@ notifications au premier téléchargement.
   connexion facturée au volume.
 
 Pour passer par un VPN, utilisez celui d'Android : il vaut pour toute l'application.
+
+### Comptes et réglages
+
+En bas des **Réglages**, la rubrique **Comptes et réglages** ouvre quatre écrans.
+
+- **Identifiants de sites** : un nom et un mot de passe pour un site qui en demande un (HTTP,
+  FTP, SFTP). **Ajouter des identifiants** ouvre la boîte : **Site** (`exemple.org` vaut aussi
+  pour ses sous-domaines ; `https://exemple.org/dossier` ne vaut que pour ce dossier), **Nom
+  d'utilisateur**, **Mot de passe**. Pour SFTP, **Choisir une clé privée…** copie une clé dans
+  l'application, qui la garde pour elle seule ; le mot de passe devient alors la phrase de passe
+  de la clé. **FTP : autoriser sans chiffrement** n'est utile que pour un serveur FTP sans TLS :
+  le mot de passe y passe en clair. Les mots de passe sont rangés dans le coffre de
+  l'application et ne sont jamais affichés ; une ligne marquée « mot de passe à saisir » attend
+  qu'on le saisisse de nouveau. Touchez une ligne pour la modifier ou **Retirer ces
+  identifiants…**.
+- **Clés SSH enregistrées** : les clés des serveurs SFTP que vous avez acceptées. **Retirer**
+  oublie une clé : elle sera montrée de nouveau à la prochaine connexion, à accepter dans les
+  détails du téléchargement.
+- **Notifications** : prévenir un service ntfy, Gotify ou une adresse web (webhook) quand un
+  téléchargement se termine, échoue, quand un flux a des nouveautés… (voir les
+  [notifications](08-options.md#notifications) de la version de bureau). **Ajouter une destination**, puis le service, l'adresse, le jeton (rangé dans
+  le coffre), les événements, la langue, **Discrète** (les nombres seulement). **Essayer**
+  envoie un message d'essai. Sous Android, les messages partent quand l'application tourne avec
+  le réseau.
+- **Exporter et importer les réglages** : **Exporter les réglages…** écrit un fichier, à
+  l'endroit choisi dans le sélecteur d'Android, sans aucun mot de passe, jeton ni clé.
+  **Importer des réglages…** lit un fichier exporté ici ou par l'application de bureau, et
+  montre d'abord **Ce qui changera**, groupe par groupe ; **Importer** applique ce qui est coché,
+  en ajoutant et en remplaçant, sans rien supprimer. Sous Android, les règles de rangement et
+  l'antivirus ne sont pas importés, et chaque projet va dans le dossier des téléchargements,
+  dans un sous-dossier à son nom ; une destination de notification arrive désactivée et un
+  projet programmé arrive en pause. Les secrets à fournir sont listés sous **À saisir après
+  l'import** : **Saisir…** ouvre la boîte des identifiants ou de la notification.
+
+La dernière ligne, **À propos**, donne la version de l'application et celle du moteur.

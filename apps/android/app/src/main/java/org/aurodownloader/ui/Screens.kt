@@ -85,6 +85,7 @@ import org.aurodownloader.AuroApp
 import org.aurodownloader.Destination
 import org.aurodownloader.R
 import org.aurodownloader.engine.Task
+import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
 import org.json.JSONObject
 import java.io.File
@@ -143,6 +144,11 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
     // Contenu d'une archive (SPEC §7.25, étape 5c) : ce qui est lu (`ArchiveSource.save`) et
     // où revenir (« add » : la boîte d'ajout ; sinon un écran).
     var archive by rememberSaveable { mutableStateOf<String?>(null) }
+    // Secret à saisir après un import (phase 10, étape 2) : identifiants (site, nom) ou
+    // destination des notifications (nom), ouverts une fois dans leur rubrique.
+    var enterSite by rememberSaveable { mutableStateOf<String?>(null) }
+    var enterUser by rememberSaveable { mutableStateOf<String?>(null) }
+    var enterNotify by rememberSaveable { mutableStateOf<String?>(null) }
     var archiveBack by rememberSaveable { mutableStateOf("list") }
     val showArchive: (ArchiveSource, String) -> Unit = { source, from ->
         archive = source.save()
@@ -186,6 +192,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             screen == "archive" -> closeArchive()
             screen.startsWith("entry:") || screen == "stats" -> screen = "library"
             screen == "settings" -> screen = settingsBack
+            screen in SETTINGS_SECTIONS -> screen = "settings"
             else -> screen = "list"
         }
     }
@@ -202,7 +209,40 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
         // Chaque écran montre les refus dans sa propre zone de messages (`snackbar`) : sans
         // elle, un refus dans les détails ou les réglages restait invisible (essai du
         // 2026-11-10).
-        screen == "settings" -> SettingsScreen(app, snackbar, back = { screen = settingsBack }, report = report)
+        screen == "settings" -> SettingsScreen(app, snackbar, back = { screen = settingsBack }, report = report, open = { screen = it })
+        screen == SCREEN_LOGINS -> LoginsScreen(
+            app,
+            snackbar,
+            back = { screen = "settings" },
+            prefill = enterSite?.let { ToEnter("login", null, it, enterUser) },
+            prefillUsed = {
+                enterSite = null
+                enterUser = null
+            },
+        )
+        screen == SCREEN_HOST_KEYS -> HostKeysScreen(app, snackbar, back = { screen = "settings" })
+        screen == SCREEN_NOTIFY -> NotifyScreen(
+            app,
+            snackbar,
+            back = { screen = "settings" },
+            openName = enterNotify,
+            openUsed = { enterNotify = null },
+        )
+        screen == SCREEN_SETTINGS_FILE -> SettingsFileScreen(
+            app,
+            snackbar,
+            back = { screen = "settings" },
+            enter = { secret ->
+                if (secret.kind == "login") {
+                    enterSite = secret.site
+                    enterUser = secret.username
+                    screen = SCREEN_LOGINS
+                } else {
+                    enterNotify = secret.name
+                    screen = SCREEN_NOTIFY
+                }
+            },
+        )
         screen == "library" -> LibraryScreen(
             app,
             snackbar,
@@ -746,7 +786,13 @@ private fun Fact(label: Int, value: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit, report: (Throwable?) -> Unit) {
+private fun SettingsScreen(
+    app: AuroApp,
+    snackbar: SnackbarHostState,
+    back: () -> Unit,
+    report: (Throwable?) -> Unit,
+    open: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = app.downloads.settings
@@ -887,9 +933,17 @@ private fun SettingsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -
                     Choice(label, selected = current == limit) { app.setUploadLimit(limit, report) }
                 }
             }
+            // Comptes et réglages du moteur (phase 10, étape 2, SPEC §4.4), puis « À propos ».
+            Spacer(Modifier.height(16.dp))
+            AccountRows(open)
+            Spacer(Modifier.height(16.dp))
+            AboutLines(app)
         }
     }
 }
+
+/** Rubriques ouvertes depuis les Réglages : « Retour » y revient. */
+private val SETTINGS_SECTIONS = setOf(SCREEN_LOGINS, SCREEN_HOST_KEYS, SCREEN_NOTIFY, SCREEN_SETTINGS_FILE)
 
 /** Un choix d'une liste à bouton radio. */
 @Composable

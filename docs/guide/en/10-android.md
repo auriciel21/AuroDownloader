@@ -92,3 +92,34 @@ A download goes on when the application is closed: a notification shows the prog
   connection.
 
 To go through a VPN, use Android's: it applies to the whole application.
+
+### Accounts and settings
+
+At the bottom of **Settings**, the **Accounts and settings** section opens four screens.
+
+- **Site logins**: a name and a password for a site that asks for one (HTTP, FTP, SFTP). **Add
+  a login** opens the dialog: **Site** (`example.org` also covers its subdomains;
+  `https://example.org/folder` only that folder), **User name**, **Password**. For SFTP,
+  **Choose a private key…** copies a key into the application, which keeps it to itself; the
+  password then becomes the key's passphrase. **FTP: allow without encryption** is only useful
+  for an FTP server without TLS: the password travels in clear text. Passwords are kept in the
+  application's vault and never shown; a line marked "password to enter" waits for it to be
+  entered again. Tap a line to change it or **Remove this login…**.
+- **Saved SSH keys**: the keys of the SFTP servers you accepted. **Remove** forgets a key: it
+  will be shown again at the next connection, to accept in the download's details.
+- **Notifications**: tell an ntfy or Gotify service, or a web address (webhook), when a download
+  finishes, fails, when a feed has new items… (see the desktop
+  version's [notifications](08-options.md#notifications)). **Add a
+  destination**, then the service, the address, the token (kept in the vault), the events, the
+  language, **Discreet** (numbers only). **Try** sends a test message. On Android, messages go
+  out while the application runs with the network.
+- **Export and import settings**: **Export settings…** writes a file, where you choose in
+  Android's picker, without any password, token or key. **Import settings…** reads a file
+  exported here or by the desktop application, and first shows **What will change**, group by
+  group; **Import** applies what is ticked, adding and replacing, never deleting. On Android,
+  filing rules and the antivirus are not imported, and each project goes into the downloads
+  folder, in a subfolder named after it; a notification destination arrives disabled and a
+  scheduled project arrives paused. The secrets to provide are listed under **To enter after
+  the import**: **Enter…** opens the login or notification dialog.
+
+The last line, **About**, gives the application's version and the engine's.

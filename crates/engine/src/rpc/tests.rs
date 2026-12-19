@@ -1535,11 +1535,15 @@ async fn task_update_moves_renames_and_replaces_the_address() {
     crate::testing::stop(&engine).await;
 }
 
-/// Identifiants de sites (SPEC §7.14) : portée `admin`, mot de passe jamais rendu.
+/// Identifiants de sites (SPEC §7.14) : portée `admin`, mot de passe jamais rendu ; sa
+/// présence au coffre seule (`hasPassword`, faux après un coffre mis de côté : SPEC §4.4).
 #[tokio::test]
 async fn site_logins_are_managed_by_admins_and_never_show_their_password() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = engine(dir.path());
+    let vault = crate::secrets::Vault::memory();
+    let mut config = engine_config(dir.path());
+    config.transfer.vault = vault.clone();
+    let engine = Engine::start(config).unwrap();
     let mut c = TestClient::connect(&engine);
     c.result("engine.hello", hello()).await;
     let saved = c
@@ -1550,6 +1554,7 @@ async fn site_logins_are_managed_by_admins_and_never_show_their_password() {
         .await;
     assert_eq!(saved["site"], "https://exemple.org");
     assert_eq!(saved["username"], "moi");
+    assert_eq!(saved["hasPassword"], true);
     let id = saved["loginId"].clone();
     let list = c.result("login.list", json!({})).await;
     assert_eq!(list["items"], json!([saved]));
@@ -1562,6 +1567,36 @@ async fn site_logins_are_managed_by_admins_and_never_show_their_password() {
         )
         .await;
     assert_eq!(renamed["site"], "exemple.org");
+    assert_eq!(renamed["hasPassword"], true);
+    // Le secret a quitté le coffre (coffre mis de côté) : à saisir, puis saisi.
+    let ns = {
+        let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+        crate::store::settings::vault_namespace(&conn).unwrap()
+    };
+    let scoped = vault.scoped(&ns);
+    for secret in scoped.ids().unwrap() {
+        scoped.delete(&secret).unwrap();
+    }
+    let list = c.result("login.list", json!({})).await;
+    assert_eq!(list["items"][0]["hasPassword"], false, "{list}");
+    let kept = c
+        .result(
+            "login.set",
+            json!({"loginId": id, "site": "exemple.org", "username": "toi"}),
+        )
+        .await;
+    assert_eq!(kept["hasPassword"], false);
+    let entered = c
+        .result(
+            "login.set",
+            json!({"loginId": id, "site": "exemple.org", "username": "toi", "password": "n0uveau"}),
+        )
+        .await;
+    assert_eq!(entered["hasPassword"], true);
+    assert_eq!(
+        c.result("login.list", json!({})).await["items"][0]["hasPassword"],
+        true
+    );
     assert_eq!(
         c.error_code("login.set", json!({"site": "exemple.org", "username": "x"}))
             .await,

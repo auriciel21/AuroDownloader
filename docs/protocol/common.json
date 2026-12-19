@@ -1034,6 +1034,10 @@
         "keyPath": {
           "description": "SFTP : fichier de clé privée ; le mot de passe est alors sa phrase de passe.",
           "type": ["string", "null"]
+        },
+        "hasPassword": {
+          "description": "Mot de passe présent au coffre (depuis le 2026-12-19) : faux s'il est à saisir de nouveau (coffre mis de côté, Android, SPEC 4.4) ; absent si le coffre ne se liste pas.",
+          "type": "boolean"
         }
       },
       "required": [

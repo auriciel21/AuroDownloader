@@ -17,6 +17,7 @@ import android.util.Base64
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.mutableStateOf
+import org.aurodownloader.engine.Accounts
 import org.aurodownloader.engine.Downloads
 import org.aurodownloader.engine.EngineClient
 import org.aurodownloader.engine.EngineError
@@ -25,6 +26,7 @@ import org.aurodownloader.engine.Library
 import org.aurodownloader.engine.LibraryStats
 import org.aurodownloader.engine.NativeEngine
 import org.aurodownloader.engine.Task
+import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
 import org.aurodownloader.engine.VaultKey
 import org.json.JSONArray
@@ -64,6 +66,8 @@ class AuroApp : Application() {
         private set
     lateinit var library: Library
         private set
+    lateinit var accounts: Accounts
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -86,6 +90,7 @@ class AuroApp : Application() {
         engine = EngineClient()
         downloads = Downloads(engine)
         library = Library(engine)
+        accounts = Accounts(engine)
         background = Background(this)
         downloads.onCompleted = { task ->
             index(task)
@@ -497,6 +502,138 @@ class AuroApp : Application() {
     fun defaultFolder(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AuroDownloader")
 
+    // ---------- Comptes et réglages (phase 10, étape 2, SPEC §4.4) ----------
+
+    /** Clés privées SSH copiées pour le moteur, qui ne lit pas un document. */
+    private val keysDir: File get() = filesDir.resolve("keys")
+
+    /**
+     * Copie la clé privée choisie par le sélecteur dans le dossier privé de l'application,
+     * sous un nom tiré au hasard ; [done] reçoit son chemin, sur le fil principal. Refusée
+     * au-delà de 1 Mio (une clé en fait quelques Kio).
+     */
+    fun copyKey(uri: Uri, done: (Result<String>) -> Unit) {
+        Thread {
+            val result = runCatching {
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        if (out.size() > MAX_KEY_FILE) error(getString(R.string.key_too_big))
+                    }
+                    out.toByteArray()
+                } ?: error(getString(R.string.key_unreadable))
+                if (bytes.isEmpty()) error(getString(R.string.key_unreadable))
+                if (!keysDir.isDirectory && !keysDir.mkdirs()) error(getString(R.string.key_unreadable))
+                val file = File(keysDir, java.util.UUID.randomUUID().toString())
+                val tmp = File(keysDir, file.name + ".tmp")
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(bytes)
+                    out.fd.sync()
+                }
+                if (!tmp.renameTo(file)) {
+                    tmp.delete()
+                    error(getString(R.string.key_unreadable))
+                }
+                file.path
+            }
+            main.post { done(result) }
+        }.start()
+    }
+
+    /** Efface une clé copiée par [copyKey] ; jamais un fichier hors de son dossier. */
+    fun forgetKey(path: String?) {
+        val file = File(path ?: return)
+        if (file.parentFile?.canonicalPath == keysDir.canonicalPath) file.delete()
+    }
+
+    /** Une clé copiée par l'application (et non un chemin écrit ailleurs). */
+    fun isCopiedKey(path: String?): Boolean =
+        path != null && File(path).parentFile?.canonicalPath == keysDir.canonicalPath
+
+    /**
+     * Dossier des projets importés (SPEC §4.4) : celui des téléchargements, ou
+     * `Download/AuroDownloader` si c'est une destination document ; créé au besoin.
+     */
+    fun projectDir(): String {
+        val path = downloads.settings["downloads.dir"]?.toString()?.takeIf { tree.value == null && it.isNotEmpty() }
+        val dir = path?.let(::File) ?: defaultFolder()
+        if (!dir.isDirectory && !dir.mkdirs()) Log.e(TAG, "dossier des projets impossible à créer")
+        return dir.path
+    }
+
+    /** Fichier de réglages choisi, en cours d'import : gardé quand l'écran se recrée. */
+    val importing = mutableStateOf<ImportFile?>(null)
+
+    /** Un fichier de réglages lu : son nom et son document. */
+    data class ImportFile(val name: String, val document: JSONObject)
+
+    /**
+     * Secrets à saisir après le dernier import (`toEnter`), jamais dans le fichier ; listés
+     * dans « Exporter et importer les réglages » jusqu'à leur saisie, ou la liste effacée ;
+     * jamais gardés ailleurs qu'en mémoire.
+     */
+    val toEnter = mutableStateOf<List<ToEnter>>(emptyList())
+
+    /** Le secret de [done] a été saisi : il quitte la liste. */
+    fun entered(done: (ToEnter) -> Boolean) {
+        toEnter.value = toEnter.value.filterNot(done)
+    }
+
+    /**
+     * Lit un fichier de réglages choisi (16 Mio au plus, comme le moteur) hors du fil
+     * principal ; [done] reçoit son nom et son document, ou la raison du refus.
+     */
+    fun readSettingsFile(uri: Uri, done: (Result<ImportFile>) -> Unit) {
+        Thread {
+            val result = runCatching {
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        if (out.size() > MAX_SETTINGS_FILE) error(getString(R.string.import_too_big))
+                    }
+                    out.toByteArray()
+                } ?: error(getString(R.string.import_unreadable))
+                val document = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }
+                    .getOrElse { error(getString(R.string.import_not_json)) }
+                if (document.optString("format") != "aurodownloader-settings") error(getString(R.string.import_not_settings))
+                if (document.optInt("version", 0) > 1) error(getString(R.string.import_newer))
+                val name = runCatching {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment ?: ""
+                ImportFile(name, document)
+            }
+            main.post { done(result) }
+        }.start()
+    }
+
+    /** Écrit le document exporté dans le fichier créé par le sélecteur, hors du fil principal. */
+    fun writeSettingsFile(uri: Uri, document: JSONObject, done: (Throwable?) -> Unit) {
+        Thread {
+            val error = runCatching {
+                // « wt » remplace un fichier existant ; certains fournisseurs ne connaissent que « w ».
+                val out = runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                    ?: contentResolver.openOutputStream(uri, "w")
+                    ?: error(getString(R.string.export_unwritable))
+                out.use { it.write(document.toString(2).toByteArray(Charsets.UTF_8)) }
+            }.exceptionOrNull()
+            main.post { done(error) }
+        }.start()
+    }
+
+    /** Version de l'application (« À propos »). */
+    fun appVersion(): String =
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
     // ---------- Choix d'un dossier (décisions de l'utilisateur du 2026-12-02 et du 2026-12-13) ----------
     //
     // Le sélecteur de dossiers du système (`ACTION_OPEN_DOCUMENT_TREE`) choisit ; le moteur
@@ -725,5 +862,11 @@ class AuroApp : Application() {
         /** Plus gros fichier `.torrent` lu : celui du moteur, comparé par les tests de
          *  l'application de bureau (`opened.rs`, audit C29). */
         const val MAX_TORRENT_FILE = 16 * 1024 * 1024
+
+        /** Plus gros fichier de réglages lu : la limite du moteur (`settings.import`). */
+        const val MAX_SETTINGS_FILE = 16 * 1024 * 1024
+
+        /** Plus grosse clé privée copiée. */
+        const val MAX_KEY_FILE = 1024 * 1024
     }
 }

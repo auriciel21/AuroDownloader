@@ -1475,13 +1475,17 @@ fn notify_change(p: &Params) -> Result<crate::scheduler::NotifyChange, RpcError>
 }
 
 fn login_json(l: &LoginView) -> Value {
-    json!({
+    let mut out = json!({
         "loginId": l.id,
         "site": l.site,
         "username": l.username,
         "allowPlain": l.allow_plain,
         "keyPath": l.key_path,
-    })
+    });
+    if let Some(has) = l.has_password {
+        out["hasPassword"] = json!(has);
+    }
+    out
 }
 
 /// `task.update` : limite de débit, empreinte (F-11), nouvelle adresse (SPEC §7.13), ou

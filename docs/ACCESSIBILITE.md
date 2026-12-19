@@ -348,6 +348,17 @@ Colonnes :
 - **Android, avis du coffre (phase 10, étape 2, lot 1, 2026-12-19).** « Mots de passe à saisir de
   nouveau » : boîte au titre et au texte lus, bouton « OK » nommé, montrée une fois
   (`AccessibilityTest.avisDuCoffreMisDeCote`, Accessibility Test Framework).
+- **Android, comptes et réglages (phase 10, étape 2, lot 3, 2026-12-19).** Rubrique « Comptes et
+  réglages » des Réglages : titre de section, quatre lignes nommées par leur titre et leur note,
+  rôle de bouton. Dans chaque écran, titre dans la barre du haut et retour nommé ; lignes des identifiants
+  nommées par le site, le nom et l'état du mot de passe (« mot de passe à saisir » aussi en
+  couleur d'erreur, jamais par la couleur seule) ; « Retirer » d'une clé SSH nommé par l'hôte
+  (« Retirer la clé de … »), « Essayer » d'une notification par son nom. Boîtes : champs nommés,
+  mot de passe et jeton masqués, cases et boutons radio sur toute leur ligne (`toggleable`,
+  `selectable`), erreur dans une zone annoncée créée d'avance dans la boîte ouverte, jamais en
+  la refermant ; retrait après confirmation. Aperçu de l'import : groupes cochables, lignes
+  lues en une phrase (« Projet « Docs » : ajout »). Test
+  `AccessibilityTest.comptesNotificationsEtReglages` ; TalkBack à l'essai réel (lot 5).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

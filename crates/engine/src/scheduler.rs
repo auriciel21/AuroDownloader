@@ -976,11 +976,16 @@ pub struct LoginView {
     pub allow_plain: bool,
     /// SFTP : fichier de clé privée (chemin choisi par l'utilisateur).
     pub key_path: Option<String>,
+    /// Mot de passe présent au coffre ; faux après un coffre mis de côté (Android, SPEC
+    /// §4.4) : à saisir de nouveau. `None` : coffre illisible, inconnu.
+    pub has_password: Option<bool>,
 }
 
-impl From<store::logins::LoginRow> for LoginView {
-    fn from(row: store::logins::LoginRow) -> Self {
+impl LoginView {
+    /// `present` : références des secrets du coffre, s'il a pu les lister.
+    fn of(row: store::logins::LoginRow, present: Option<&HashSet<String>>) -> Self {
         LoginView {
+            has_password: present.map(|ids| ids.contains(&row.secret_ref)),
             id: row.id,
             site: row.site,
             username: row.username,
@@ -4501,9 +4506,14 @@ impl Scheduler {
             }
             Command::Logins(reply) => {
                 let rows = store::logins::list(&self.conn);
+                let present = self.secret_ids();
                 let _ = reply.send(
-                    rows.map(|r| r.into_iter().map(LoginView::from).collect())
-                        .map_err(Into::into),
+                    rows.map(|r| {
+                        r.into_iter()
+                            .map(|row| LoginView::of(row, present.as_ref()))
+                            .collect()
+                    })
+                    .map_err(Into::into),
                 );
             }
             Command::SetLogin(change, reply) => {
@@ -5661,6 +5671,17 @@ impl Scheduler {
 
     /// Enregistre des identifiants (SPEC §7.14). Tout est vérifié avant le coffre ; le
     /// nouveau mot de passe est écrit avant sa référence, l'ancien effacé après (SPEC §5.1).
+    /// Références des secrets du coffre ; `None` s'il ne se liste pas (journalisé).
+    fn secret_ids(&self) -> Option<HashSet<String>> {
+        match self.vault().ids() {
+            Ok(ids) => Some(ids.into_iter().collect()),
+            Err(e) => {
+                tracing::warn!(error = %e, "coffre des secrets illisible");
+                None
+            }
+        }
+    }
+
     fn set_login(&mut self, change: LoginChange) -> Result<LoginView, EngineError> {
         let site = crate::net::auth::Site::parse(&change.site)
             .map_err(EngineError::BadRequest)?
@@ -5762,7 +5783,14 @@ impl Scheduler {
             }
         };
         self.vault().forget(replaced.into_iter().collect());
+        // Mot de passe donné : au coffre ; sinon, celui d'avant y est-il encore ?
+        let has_password = match (&secret, &existing) {
+            (Some(_), _) => Some(true),
+            (None, Some(row)) => self.secret_ids().map(|ids| ids.contains(&row.secret_ref)),
+            (None, None) => None,
+        };
         Ok(LoginView {
+            has_password,
             id,
             site,
             username: username.to_owned(),
