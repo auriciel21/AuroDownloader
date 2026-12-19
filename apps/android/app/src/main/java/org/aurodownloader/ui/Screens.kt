@@ -771,8 +771,8 @@ private fun TorrentFiles(app: AuroApp, task: Task, report: (Throwable?) -> Unit,
             val label = stringResource(R.string.archive_view_of, name)
             TextButton(
                 onClick = { viewArchive(ArchiveSource.ofTask(task.id, name, document = false, fileIndex = file.index)) },
-                modifier = Modifier.padding(start = 32.dp).semantics { contentDescription = label },
-            ) { Text(stringResource(R.string.archive_view)) }
+                modifier = Modifier.padding(start = 32.dp),
+            ) { Text(stringResource(R.string.archive_view), Modifier.semantics { contentDescription = label }) }
         }
     }
     if (editable && dirty) {

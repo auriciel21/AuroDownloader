@@ -122,6 +122,8 @@ data class ImportItem(
     val detail: String?,
     val changes: Int,
     val warnings: List<String>,
+    /** Dossier d'un projet, tel que l'import l'écrira. */
+    val folder: String? = null,
 ) {
     /** Ajouté ou remplacé : écrit par l'import. */
     val writes: Boolean get() = action == "add" || action == "replace"
@@ -138,6 +140,8 @@ data class ImportItem(
                 detail = o.optString("detail").takeUnless { o.isNull("detail") || it.isEmpty() },
                 changes = o.optJSONArray("changes")?.length() ?: 0,
                 warnings = (0 until warnings.length()).map { warnings.getString(it) },
+                folder = o.optJSONObject("value")?.takeIf { o.optString("kind") == "project" }
+                    ?.optString("destDir")?.takeIf { it.isNotEmpty() },
             )
         }
     }

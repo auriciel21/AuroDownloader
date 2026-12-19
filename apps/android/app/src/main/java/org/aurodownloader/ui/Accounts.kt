@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -46,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import org.aurodownloader.AuroApp
 import org.aurodownloader.R
@@ -210,6 +213,35 @@ internal fun RadioRow(label: String, selected: Boolean, choose: () -> Unit) {
     }
 }
 
+/**
+ * Boîte à champs de saisie : elle se rétrécit au-dessus du clavier (`safeDrawingPadding`),
+ * son contenu défile et ses boutons restent visibles ; sans cela, le clavier les couvrait
+ * (essai sur la tablette du 2026-12-19).
+ */
+internal val FORM_DIALOG = DialogProperties(decorFitsSystemWindows = false)
+
+/** Boîte ouverte des identifiants, gardée quand l'écran tourne (essai du 2026-12-19). */
+private val LOGIN_SAVER = Saver<SiteLogin?, ArrayList<Any?>>(
+    save = { it?.let { l -> arrayListOf(l.id, l.site, l.username, l.allowPlain, l.keyPath, l.hasPassword) } },
+    restore = { SiteLogin(it[0] as String, it[1] as String, it[2] as String, it[3] as Boolean, it[4] as String?, it[5] as Boolean?) },
+)
+
+/** Boîte ouverte d'une destination des notifications, gardée quand l'écran tourne. */
+private val NOTIFY_SAVER = Saver<NotifyTarget?, ArrayList<Any?>>(
+    save = {
+        it?.let { t ->
+            arrayListOf(t.id, t.name, t.kind, t.url, t.hasToken, ArrayList(t.events), t.discreet, t.enabled, t.language, t.lastOkAt, t.lastError)
+        }
+    },
+    restore = {
+        @Suppress("UNCHECKED_CAST")
+        NotifyTarget(
+            it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as Boolean,
+            (it[5] as List<String>).toSet(), it[6] as Boolean, it[7] as Boolean, it[8] as String, it[9] as Long?, it[10] as String?,
+        )
+    },
+)
+
 /** Une confirmation : [confirm] fait l'action, « Annuler » la laisse. */
 @Composable
 internal fun Confirm(title: String, text: String, confirm: String, dismiss: () -> Unit, accept: () -> Unit) {
@@ -236,7 +268,7 @@ fun LoginsScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit, pr
     var logins by remember { mutableStateOf<List<SiteLogin>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     // Boîte ouverte : identifiants modifiés, ou nouveaux (`id` nul).
-    var editing by remember { mutableStateOf<SiteLogin?>(null) }
+    var editing by rememberSaveable(stateSaver = LOGIN_SAVER) { mutableStateOf<SiteLogin?>(null) }
     LaunchedEffect(reload) {
         app.accounts.logins { reply ->
             reply.onSuccess { logins = it }.onFailure { say(context.getString(R.string.refused, it.message ?: "")) }
@@ -345,6 +377,8 @@ private fun LoginDialog(
     val hasKey = newKey != null || (login.keyPath != null && !dropKey)
     AlertDialog(
         onDismissRequest = close,
+        modifier = Modifier.safeDrawingPadding(),
+        properties = FORM_DIALOG,
         title = { Text(stringResource(R.string.login_dialog_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -486,10 +520,11 @@ fun HostKeysScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit) 
                     )
                 }
                 val label = stringResource(R.string.host_key_remove_of, key.address)
-                TextButton(
-                    onClick = { removing = key },
-                    modifier = Modifier.semantics { contentDescription = label },
-                ) { Text(stringResource(R.string.remove_short)) }
+                // Le nom sur le texte du bouton : posé sur le bouton, il n'arrive pas jusqu'à l'élément
+                // cliquable de l'arbre d'Android (AccessibilityTest) ; le texte y est fusionné.
+                TextButton(onClick = { removing = key }) {
+                    Text(stringResource(R.string.remove_short), Modifier.semantics { contentDescription = label })
+                }
             }
         }
     }
@@ -544,7 +579,7 @@ fun NotifyScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit, op
     var targets by remember { mutableStateOf<List<NotifyTarget>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     // Boîte ouverte : destination modifiée, ou nouvelle (`id` vide).
-    var editing by remember { mutableStateOf<NotifyTarget?>(null) }
+    var editing by rememberSaveable(stateSaver = NOTIFY_SAVER) { mutableStateOf<NotifyTarget?>(null) }
     LaunchedEffect(reload) {
         app.accounts.notifyTargets { reply ->
             reply.onSuccess { list ->
@@ -604,8 +639,7 @@ fun NotifyScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit, op
                             }.onFailure { say(context.getString(R.string.refused, it.message ?: "")) }
                         }
                     },
-                    modifier = Modifier.semantics { contentDescription = label },
-                ) { Text(stringResource(R.string.notify_test)) }
+                ) { Text(stringResource(R.string.notify_test), Modifier.semantics { contentDescription = label }) }
             }
         }
     }
@@ -654,6 +688,8 @@ private fun NotifyDialog(
     var confirmDelete by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = dismiss,
+        modifier = Modifier.safeDrawingPadding(),
+        properties = FORM_DIALOG,
         title = { Text(stringResource(R.string.notify_dialog_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -933,10 +969,9 @@ fun SettingsFileScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Un
                     Text(text)
                     if (secret.kind == "login" || secret.kind == "notifyToken") {
                         val label = stringResource(R.string.enter_of, text)
-                        TextButton(
-                            onClick = { enter(secret) },
-                            modifier = Modifier.semantics { contentDescription = label },
-                        ) { Text(stringResource(R.string.enter)) }
+                        TextButton(onClick = { enter(secret) }) {
+                            Text(stringResource(R.string.enter), Modifier.semantics { contentDescription = label })
+                        }
                     } else {
                         Note(stringResource(R.string.enter_proxy_note))
                     }
@@ -1031,16 +1066,17 @@ private fun ImportLine(item: ImportItem) {
     val notes = (listOfNotNull(item.reason) + item.warnings).map { code ->
         noteLabel(code)?.let { stringResource(it) } ?: code
     }
-    val head = stringResource(
-        R.string.import_line,
-        stringResource(itemKindLabel(item.kind)),
-        item.name,
-        stringResource(actionLabel(item.action)),
-    )
+    // Une règle peut n'avoir pas de nom : « Règle (sans nom) », jamais « Règle «  » ».
+    val head = if (item.name.isBlank()) {
+        stringResource(R.string.import_line_unnamed, stringResource(itemKindLabel(item.kind)), stringResource(actionLabel(item.action)))
+    } else {
+        stringResource(R.string.import_line, stringResource(itemKindLabel(item.kind)), item.name, stringResource(actionLabel(item.action)))
+    }
+    val folder = item.folder?.takeIf { item.writes }?.let { stringResource(R.string.project_folder, it) }
     val changes = if (item.action == "replace" && item.changes > 0) " " + stringResource(R.string.import_changes, item.changes) else ""
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Text(head + changes, style = MaterialTheme.typography.bodyMedium)
-        val detail = (notes + listOfNotNull(item.detail)).joinToString(" ; ")
+        val detail = (listOfNotNull(folder) + notes + listOfNotNull(item.detail)).joinToString(" ; ")
         if (detail.isNotEmpty()) {
             Text(
                 detail,

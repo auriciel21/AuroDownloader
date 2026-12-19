@@ -421,6 +421,7 @@
     <string name="import_no_change">Rien à importer : ce fichier ne change rien à cet appareil.</string>
     <string name="import_same">%1$d élément(s) identique(s), laissé(s) tel(s) quel(s)</string>
     <string name="import_line">%1$s « %2$s » : %3$s</string>
+    <string name="import_line_unnamed">%1$s (sans nom) : %2$s</string>
     <string name="import_run">Importer</string>
     <string name="import_tick_group">Cochez au moins un groupe.</string>
     <string name="import_forget">Abandonner ce fichier</string>
@@ -530,7 +531,6 @@
     <string name="project_types_note">Aucun type ni extension : tous les fichiers.</string>
     <string name="project_first">Éléments pris au premier passage (0 à 100)</string>
     <string name="project_depth">Profondeur</string>
-    <string name="project_depth_label">Pages suivies</string>
     <string name="project_depth_note">1 : les liens de la page seulement ; jusqu\'à 5 : les pages liées du même site, puis les leurs.</string>
     <string name="project_new_only">Nouveaux fichiers seulement</string>
     <string name="project_new_only_note">Un fichier pris par un passage précédent n\'est jamais redemandé.</string>

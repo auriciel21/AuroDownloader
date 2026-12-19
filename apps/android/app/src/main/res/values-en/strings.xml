@@ -405,6 +405,7 @@
     <string name="import_no_change">Nothing to import: this file changes nothing on this device.</string>
     <string name="import_same">%1$d identical item(s), left as they are</string>
     <string name="import_line">%1$s \"%2$s\": %3$s</string>
+    <string name="import_line_unnamed">%1$s (unnamed): %2$s</string>
     <string name="import_run">Import</string>
     <string name="import_tick_group">Tick at least one group.</string>
     <string name="import_forget">Drop this file</string>
@@ -514,7 +515,6 @@
     <string name="project_types_note">No type nor extension: all files.</string>
     <string name="project_first">Items taken at the first run (0 to 100)</string>
     <string name="project_depth">Depth</string>
-    <string name="project_depth_label">Pages followed</string>
     <string name="project_depth_note">1: the page\'s links only; up to 5: the linked pages of the same site, then theirs.</string>
     <string name="project_new_only">New files only</string>
     <string name="project_new_only_note">A file taken by an earlier run is never asked for again.</string>

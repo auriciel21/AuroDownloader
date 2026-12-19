@@ -109,6 +109,15 @@ class AccessibilityTest {
         assertTrue(faults.joinToString("\n"), faults.isEmpty())
     }
 
+    /** Retire les tâches d'essai de ce nom, fichiers compris : même après l'échec d'un test. */
+    private fun removeTasks(app: AuroApp, name: String) {
+        rule.runOnUiThread {
+            app.downloads.list().filter { it.name == name || it.fileName == name }.forEach {
+                app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
+            }
+        }
+    }
+
     @Before
     fun checks() {
         rule.enableAccessibilityChecks()
@@ -168,18 +177,22 @@ class AccessibilityTest {
         // Nom neuf à chaque passage : sur un appareil qui garde ses données (essais réels),
         // la tâche d'un passage précédent reste dans la liste.
         val name = "essai-accessibilite-${System.currentTimeMillis()}.iso"
-        rule.runOnUiThread { app.add("http://127.0.0.1:9/$name") }
-        rule.waitUntil(20_000) {
-            rule.onAllNodes(hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        root().tryPerformAccessibilityChecks()
-        assertButtonsNamed("liste avec une tâche")
+        try {
+            rule.runOnUiThread { app.add("http://127.0.0.1:9/$name") }
+            rule.waitUntil(20_000) {
+                rule.onAllNodes(hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            root().tryPerformAccessibilityChecks()
+            assertButtonsNamed("liste avec une tâche")
 
-        rule.onNodeWithText(name).performClick()
-        rule.waitForIdle()
-        root().tryPerformAccessibilityChecks()
-        assertButtonsNamed("détails")
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            rule.onNodeWithText(name).performClick()
+            rule.waitForIdle()
+            root().tryPerformAccessibilityChecks()
+            assertButtonsNamed("détails")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        } finally {
+            removeTasks(app, name)
+        }
     }
 
     /** Attend l'écran « Contenu de l'archive » lu (résumé « Archive ZIP, … »), puis le contrôle. */
@@ -201,28 +214,27 @@ class AccessibilityTest {
         val app = rule.activity.application as AuroApp
         Server(Bytes(essaiZip())).use { server ->
             val name = "essai-archive-${System.currentTimeMillis()}.zip"
-            val url = "http://127.0.0.1:${server.port}/$name"
-            rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
-            rule.onNode(hasSetTextAction()).performTextInput(url)
-            rule.onNode(hasText(text(R.string.archive_view)) and hasClickAction()).performClick()
-            assertArchiveRead("contenu d'une archive, avant le téléchargement")
-            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
-            rule.onNode(isDialog()).assertExists()
-            rule.onNode(hasText(url)).assertExists()
-            rule.onNodeWithText(text(R.string.cancel)).performClick()
+            try {
+                val url = "http://127.0.0.1:${server.port}/$name"
+                rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
+                rule.onNode(hasSetTextAction()).performTextInput(url)
+                rule.onNode(hasText(text(R.string.archive_view)) and hasClickAction()).performClick()
+                assertArchiveRead("contenu d'une archive, avant le téléchargement")
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+                rule.onNode(isDialog()).assertExists()
+                rule.onNode(hasText(url)).assertExists()
+                rule.onNodeWithText(text(R.string.cancel)).performClick()
 
-            rule.runOnUiThread { app.add(url) }
-            val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
-            rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
-            rule.onNode(done).performClick()
-            rule.onNode(hasText(text(R.string.archive_view)) and hasClickAction()).performScrollTo().performClick()
-            assertArchiveRead("contenu d'une archive, après le téléchargement")
-            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
-            rule.onNode(hasText(text(R.string.details))).assertExists()
-            rule.runOnUiThread {
-                app.downloads.list().filter { it.fileName == name }.forEach {
-                    app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
-                }
+                rule.runOnUiThread { app.add(url) }
+                val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(done).performClick()
+                rule.onNode(hasText(text(R.string.archive_view)) and hasClickAction()).performScrollTo().performClick()
+                assertArchiveRead("contenu d'une archive, après le téléchargement")
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+                rule.onNode(hasText(text(R.string.details))).assertExists()
+            } finally {
+                removeTasks(app, name)
             }
         }
     }
@@ -255,25 +267,28 @@ class AccessibilityTest {
         val app = rule.activity.application as AuroApp
         Server(Bytes(ByteArray(2048) { (it * 7).toByte() })).use { server ->
             val name = "essai-deja-${System.currentTimeMillis()}.bin"
-            val url = "http://127.0.0.1:${server.port}/$name"
-            rule.runOnUiThread { app.add(url) }
-            val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
-            rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+            try {
+                val url = "http://127.0.0.1:${server.port}/$name"
+                rule.runOnUiThread { app.add(url) }
+                val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
 
-            rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
-            rule.onNode(hasSetTextAction()).performTextInput(url)
-            rule.onNode(hasText(text(R.string.add)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-            val title = hasText(text(R.string.already_title))
-            rule.waitUntil(20_000) { rule.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
-            rule.onNode(hasText(name, substring = true) and hasAnyAncestor(isDialog())).assertExists()
-            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-            assertButtonsNamed("déjà téléchargé")
-            rule.onNodeWithText(text(R.string.cancel)).performClick()
-            rule.waitUntil(10_000) { rule.onAllNodes(title).fetchSemanticsNodes().isEmpty() }
-            rule.runOnUiThread {
-                val same = app.downloads.list().filter { it.fileName == name }
-                assertTrue("une seule tâche : ${same.size}", same.size == 1)
-                same.forEach { app.act("task.remove", it.id, JSONObject().put("deleteFiles", true)) }
+                rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
+                rule.onNode(hasSetTextAction()).performTextInput(url)
+                rule.onNode(hasText(text(R.string.add)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+                val title = hasText(text(R.string.already_title))
+                rule.waitUntil(20_000) { rule.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(hasText(name, substring = true) and hasAnyAncestor(isDialog())).assertExists()
+                rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                assertButtonsNamed("déjà téléchargé")
+                rule.onNodeWithText(text(R.string.cancel)).performClick()
+                rule.waitUntil(10_000) { rule.onAllNodes(title).fetchSemanticsNodes().isEmpty() }
+                rule.runOnUiThread {
+                    val same = app.downloads.list().filter { it.fileName == name }
+                    assertTrue("une seule tâche : ${same.size}", same.size == 1)
+                }
+            } finally {
+                removeTasks(app, name)
             }
         }
     }
@@ -293,54 +308,57 @@ class AccessibilityTest {
             app.accounts.setLogin(params) { reply -> loginId = reply.getOrThrow().id }
         }
         rule.waitUntil(20_000) { loginId != null }
-        rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
-        val section = { title: Int ->
-            rule.onNode(hasText(text(title)) and hasClickAction()).performScrollTo().performClick()
-            rule.waitForIdle()
-        }
+        try {
+            rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
+            val section = { title: Int ->
+                rule.onNode(hasText(text(title)) and hasClickAction()).performScrollTo().performClick()
+                rule.waitForIdle()
+            }
 
-        section(R.string.logins_title)
-        rule.waitUntil(20_000) { rule.onAllNodes(hasText(site)).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNode(hasText(site) and hasText(text(R.string.login_password_saved), substring = true)).assertExists()
-        checkWholeScreen("identifiants de sites")
-        rule.onNode(hasText(site) and hasClickAction()).performScrollTo().performClick()
-        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-        assertButtonsNamed("identifiants d'un site")
-        rule.onNodeWithText(text(R.string.cancel)).performClick()
-        rule.onNode(hasText(text(R.string.login_add)) and hasClickAction()).performClick()
-        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-        assertButtonsNamed("nouveaux identifiants")
-        rule.onNodeWithText(text(R.string.cancel)).performClick()
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            section(R.string.logins_title)
+            rule.waitUntil(20_000) { rule.onAllNodes(hasText(site)).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(hasText(site) and hasText(text(R.string.login_password_saved), substring = true)).assertExists()
+            checkWholeScreen("identifiants de sites")
+            rule.onNode(hasText(site) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("identifiants d'un site")
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+            rule.onNode(hasText(text(R.string.login_add)) and hasClickAction()).performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("nouveaux identifiants")
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
 
-        section(R.string.host_keys_title)
-        checkWholeScreen("clés SSH enregistrées")
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            section(R.string.host_keys_title)
+            checkWholeScreen("clés SSH enregistrées")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
 
-        section(R.string.notify_title)
-        checkWholeScreen("notifications")
-        rule.onNode(hasText(text(R.string.notify_add)) and hasClickAction()).performClick()
-        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-        assertButtonsNamed("destination des notifications")
-        rule.onNodeWithText(text(R.string.cancel)).performClick()
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            section(R.string.notify_title)
+            checkWholeScreen("notifications")
+            rule.onNode(hasText(text(R.string.notify_add)) and hasClickAction()).performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("destination des notifications")
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
 
-        rule.runOnUiThread {
-            app.accounts.export { reply ->
-                app.importing.value = AuroApp.ImportFile("essai.json", reply.getOrThrow())
+            rule.runOnUiThread {
+                app.accounts.export { reply ->
+                    app.importing.value = AuroApp.ImportFile("essai.json", reply.getOrThrow())
+                }
+            }
+            rule.waitUntil(20_000) { app.importing.value != null }
+            section(R.string.settings_file_title)
+            val preview = hasText(text(R.string.import_will_change))
+            rule.waitUntil(20_000) { rule.onAllNodes(preview).fetchSemanticsNodes().isNotEmpty() }
+            checkWholeScreen("export et import des réglages")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        } finally {
+            rule.runOnUiThread {
+                app.importing.value = null
+                app.accounts.deleteLogin(loginId!!) {}
             }
         }
-        rule.waitUntil(20_000) { app.importing.value != null }
-        section(R.string.settings_file_title)
-        val preview = hasText(text(R.string.import_will_change))
-        rule.waitUntil(20_000) { rule.onAllNodes(preview).fetchSemanticsNodes().isNotEmpty() }
-        checkWholeScreen("export et import des réglages")
-        rule.runOnUiThread {
-            app.importing.value = null
-            app.accounts.deleteLogin(loginId!!) {}
-        }
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
     }
 
     /**
@@ -359,27 +377,29 @@ class AccessibilityTest {
             app.projects.set(params) { reply -> id = reply.getOrThrow() }
         }
         rule.waitUntil(20_000) { id?.let { app.downloads.projects[it] } != null }
-        rule.onNode(hasText(text(R.string.tab_projects)) and hasClickAction()).performClick()
-        rule.waitUntil(20_000) { rule.onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty() }
-        checkWholeScreen("projets")
+        try {
+            rule.onNode(hasText(text(R.string.tab_projects)) and hasClickAction()).performClick()
+            rule.waitUntil(20_000) { rule.onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty() }
+            checkWholeScreen("projets")
 
-        rule.onNode(hasText(name) and hasClickAction()).performScrollTo().performClick()
-        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-        assertButtonsNamed("actions d'un projet")
-        rule.onNodeWithText(text(R.string.project_edit)).performClick()
-        rule.onNode(hasText(text(R.string.project_feed_url))).assertExists()
-        checkWholeScreen("éditeur d'un flux")
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            rule.onNode(hasText(name) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("actions d'un projet")
+            rule.onNodeWithText(text(R.string.project_edit)).performClick()
+            rule.onNode(hasText(text(R.string.project_feed_url))).assertExists()
+            checkWholeScreen("éditeur d'un flux")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
 
-        rule.onNode(hasText(text(R.string.project_new)) and hasClickAction()).performClick()
-        rule.onNode(hasText(text(R.string.save)) and hasClickAction()).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.project_err_name)).assertExists()
-        rule.onNode(hasText(text(R.string.schedule_mode_time)) and hasClickAction()).performScrollTo().performClick()
-        checkWholeScreen("nouveau projet, à heure fixe")
-        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
-
-        rule.runOnUiThread { app.projects.delete(id!!) {} }
-        rule.waitUntil(20_000) { app.downloads.projects[id!!] == null }
+            rule.onNode(hasText(text(R.string.project_new)) and hasClickAction()).performClick()
+            rule.onNode(hasText(text(R.string.save)) and hasClickAction()).performScrollTo().performClick()
+            rule.onNodeWithText(text(R.string.project_err_name)).assertExists()
+            rule.onNode(hasText(text(R.string.schedule_mode_time)) and hasClickAction()).performScrollTo().performClick()
+            checkWholeScreen("nouveau projet, à heure fixe")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        } finally {
+            rule.runOnUiThread { app.projects.delete(id!!) {} }
+            rule.waitUntil(20_000) { app.downloads.projects[id!!] == null }
+        }
         rule.onNode(hasText(text(R.string.tab_downloads)) and hasClickAction()).performClick()
     }
 
@@ -392,54 +412,53 @@ class AccessibilityTest {
         val app = rule.activity.application as AuroApp
         Server(Bytes(ByteArray(4096) { it.toByte() })).use { server ->
             val name = "essai-bibliotheque-${System.currentTimeMillis()}.bin"
-            rule.runOnUiThread { app.add("http://127.0.0.1:${server.port}/$name") }
-            val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
-            rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
-            val row = hasText(name, substring = true) and hasClickAction()
+            try {
+                rule.runOnUiThread { app.add("http://127.0.0.1:${server.port}/$name") }
+                val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+                val row = hasText(name, substring = true) and hasClickAction()
 
-            rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).performClick()
-            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
-            root().tryPerformAccessibilityChecks()
-            assertButtonsNamed("bibliothèque")
+                rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).performClick()
+                rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+                root().tryPerformAccessibilityChecks()
+                assertButtonsNamed("bibliothèque")
 
-            rule.onNodeWithContentDescription(text(R.string.search_help)).performClick()
-            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-            assertButtonsNamed("aide de la recherche")
-            rule.onNodeWithText(text(R.string.close)).performClick()
+                rule.onNodeWithContentDescription(text(R.string.search_help)).performClick()
+                rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                assertButtonsNamed("aide de la recherche")
+                rule.onNodeWithText(text(R.string.close)).performClick()
 
-            // Une puce : l'entrée de cette semaine reste.
-            rule.onNode(hasText(text(R.string.period_week)) and hasClickAction()).performClick()
-            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
-            root().tryPerformAccessibilityChecks()
+                // Une puce : l'entrée de cette semaine reste.
+                rule.onNode(hasText(text(R.string.period_week)) and hasClickAction()).performClick()
+                rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+                root().tryPerformAccessibilityChecks()
 
-            rule.onNode(row).performClick()
-            rule.onNode(hasText(text(R.string.share)) and hasClickAction()).assertExists()
-            checkWholeScreen("fiche")
+                rule.onNode(row).performClick()
+                rule.onNode(hasText(text(R.string.share)) and hasClickAction()).assertExists()
+                checkWholeScreen("fiche")
 
-            rule.onNode(hasText(text(R.string.tags_note)) and hasClickAction()).performScrollTo().performClick()
-            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-            assertButtonsNamed("tags et note")
-            rule.onNodeWithText(text(R.string.cancel)).performClick()
+                rule.onNode(hasText(text(R.string.tags_note)) and hasClickAction()).performScrollTo().performClick()
+                rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                assertButtonsNamed("tags et note")
+                rule.onNodeWithText(text(R.string.cancel)).performClick()
 
-            rule.onNode(hasText(text(R.string.remove_entry)) and hasClickAction()).performScrollTo().performClick()
-            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
-            assertButtonsNamed("retrait d'une entrée")
-            rule.onNodeWithText(text(R.string.remove_short)).performClick()
-            // Retirée : retour à la bibliothèque, sans elle.
-            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
-            rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).assertExists()
+                rule.onNode(hasText(text(R.string.remove_entry)) and hasClickAction()).performScrollTo().performClick()
+                rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                assertButtonsNamed("retrait d'une entrée")
+                rule.onNodeWithText(text(R.string.remove_short)).performClick()
+                // Retirée : retour à la bibliothèque, sans elle.
+                rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
+                rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).assertExists()
 
-            rule.onNode(hasText(text(R.string.stats)) and hasClickAction()).performClick()
-            rule.waitUntil(20_000) {
-                rule.onAllNodes(hasText(text(R.string.stats_loading))).fetchSemanticsNodes().isEmpty()
-            }
-            checkWholeScreen("statistiques")
-            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
-            rule.runOnUiThread {
-                app.library.days.value = null
-                app.downloads.list().filter { it.fileName == name }.forEach {
-                    app.act("task.remove", it.id, JSONObject().put("deleteFiles", true))
+                rule.onNode(hasText(text(R.string.stats)) and hasClickAction()).performClick()
+                rule.waitUntil(20_000) {
+                    rule.onAllNodes(hasText(text(R.string.stats_loading))).fetchSemanticsNodes().isEmpty()
                 }
+                checkWholeScreen("statistiques")
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            } finally {
+                rule.runOnUiThread { app.library.days.value = null }
+                removeTasks(app, name)
             }
         }
     }

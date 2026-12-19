@@ -264,13 +264,14 @@ fun LibraryScreen(
 
 /** Une rangée de puces qui défile de côté, précédée de son nom. */
 @Composable
-internal fun Chips(label: String, content: @Composable () -> Unit) {
+internal fun Chips(label: String?, inset: Boolean = true, content: @Composable () -> Unit) {
+    // `inset` : marge de la ligne, inutile dans un écran déjà décalé (SubScreen).
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = if (inset) 16.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        if (label != null) Text(label, style = MaterialTheme.typography.labelLarge)
         content()
     }
 }

@@ -369,6 +369,19 @@ Colonnes :
   ne réagit pas ; les puces portent maintenant leur texte seul. Test
   `AccessibilityTest.ongletProjetsEtEditeur` ; `checkWholeScreen` ne suit plus que le
   défilement vertical de l'écran (les rangées de puces défilent de côté).
+- **Android, essais réels de l'étape 2 (lot 5, 2026-12-19).** TalkBack sur la tablette :
+  onglet « Projets », boîte d'un projet, éditeur, « Comptes et réglages », « À propos », boîte
+  d'une destination : conformes. Constats corrigés : (1) dans les boîtes des identifiants et
+  des notifications, le clavier couvrait « Annuler » et « Enregistrer » (la boîte glissait vers
+  le haut au lieu de se réduire) : boîtes hors des marges du système
+  (`decorFitsSystemWindows = false`) et `safeDrawingPadding`, elles se réduisent au-dessus du
+  clavier et leur contenu défile ; (2) la boîte ouverte se perdait en tournant l'appareil :
+  gardée par `rememberSaveable` ; (3) « Essayer » d'une destination, « Retirer » d'une clé SSH,
+  « Saisir… » d'un secret et « Voir le contenu » d'un fichier de torrent portaient leur nom sur
+  le bouton, qui n'arrivait pas à l'élément cliquable de l'arbre d'Android (trouvé par
+  `comptesNotificationsEtReglages` dès qu'une destination existe) : nom posé sur le texte du
+  bouton, fusionné dans l'élément cliquable ; (4) puces de l'éditeur alignées sur le reste de
+  l'écran, sans libellé redondant après leur titre (« Jours » devient un titre).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

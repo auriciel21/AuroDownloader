@@ -292,7 +292,7 @@ fun ProjectEditScreen(app: AuroApp, snackbar: SnackbarHostState, id: String, bac
             modifier = Modifier.fillMaxWidth(),
         )
         Heading(stringResource(R.string.project_types))
-        Chips(stringResource(R.string.f_type)) {
+        Chips(null, inset = false) {
             for (type in LIBRARY_TYPES) {
                 val on = type in types
                 FilterChip(
@@ -321,8 +321,8 @@ fun ProjectEditScreen(app: AuroApp, snackbar: SnackbarHostState, id: String, bac
             )
         } else {
             Heading(stringResource(R.string.project_depth))
-            Chips(stringResource(R.string.project_depth_label)) {
-                // Le chiffre seul, lu après « Profondeur » : un nom posé sur la puce n'arrive pas
+            Chips(null, inset = false) {
+                // Le chiffre seul, lu après le titre « Profondeur » : un nom posé sur la puce n'arrive pas
                 // jusqu'à l'élément touché dans l'arbre d'Android (AccessibilityTest).
                 for (n in 1..5) {
                     FilterChip(selected = depth == n, onClick = { depth = n }, label = { Text(n.toString()) })
@@ -348,7 +348,8 @@ fun ProjectEditScreen(app: AuroApp, snackbar: SnackbarHostState, id: String, bac
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Chips(stringResource(R.string.project_days)) {
+                Heading(stringResource(R.string.project_days))
+                Chips(null, inset = false) {
                     for (day in 1..7) {
                         val on = day in days
                         FilterChip(
