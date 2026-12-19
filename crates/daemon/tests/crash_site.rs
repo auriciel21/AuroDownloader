@@ -405,7 +405,10 @@ impl Bench {
         }
     }
 
-    /// Moteur arrêté : met à jour à peu près une copie finie sur trois.
+    /// Moteur arrêté : met à jour à peu près une copie finie sur trois, et toujours la
+    /// première copie finie tant qu'aucune ne l'a été : sur une machine lente, peu de copies
+    /// finissent avant les derniers lancements, et le tirage seul pouvait n'en mettre à jour
+    /// aucune (version courte, CI Windows du 2026-12-19, graine 1797709480094682801).
     fn update_some(&mut self, rng: &mut Rng) {
         let mut conn = auro_engine::store::open(&self.db).unwrap();
         let done: Vec<String> = list_tasks(&conn)
@@ -415,7 +418,9 @@ impl Bench {
             .map(|t| t.id)
             .collect();
         for id in done {
-            if rng.below(3) == 0 {
+            // Le tirage a lieu dans tous les cas : la suite du hasard reste celle d'une graine.
+            let drawn = rng.below(3) == 0;
+            if drawn || self.updates == 0 {
                 site::begin_update(&mut conn, &id).unwrap();
                 self.updates += 1;
             }

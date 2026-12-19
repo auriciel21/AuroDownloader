@@ -1106,11 +1106,11 @@ mod auto {
 
 /// Limites de débit (SPEC §7.6) et espace disque (F-18).
 mod limits_and_space {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     use super::*;
     use crate::limit::{Bucket, Throttle};
-    use crate::testing::{Pace, same_as_served, serve_file_paced};
+    use crate::testing::{Pace, Request, file_handler, same_as_served, serve_paced};
 
     fn no_stop() -> watch::Receiver<bool> {
         watch::channel(false).1
@@ -1204,19 +1204,43 @@ mod limits_and_space {
     #[tokio::test]
     async fn a_disk_filling_up_stops_the_running_task_cleanly() {
         static FREE: AtomicU64 = AtomicU64::new(u64::MAX);
+        static SEEN_FULL: AtomicBool = AtomicBool::new(false);
         fn free(_: &Path) -> std::io::Result<u64> {
-            Ok(FREE.load(Ordering::SeqCst))
+            let free = FREE.load(Ordering::SeqCst);
+            if free == 0 {
+                SEEN_FULL.store(true, Ordering::SeqCst);
+            }
+            Ok(free)
         }
-        // 16 Mio à 3,2 Mo/s (4 connexions) : plus de 5 s. La place se mesure dans la boucle
-        // des points de contrôle, derrière leur vidage, qui peut prendre une seconde sous
-        // WSL : avec 4 Mio, tout était parfois reçu avant la mesure.
+        // 16 Mio à 3,2 Mo/s (4 connexions). La place se mesure dans la boucle des points de
+        // contrôle, derrière leur vidage, qui peut durer plusieurs secondes (WSL, machines
+        // de la CI sous Windows) : tout était parfois reçu avant la mesure. Les segments de
+        // la seconde moitié attendent donc que le disque ait été vu plein (20 s au plus).
         let len: usize = 16 * 1024 * 1024;
         let pace = Pace {
             chunk: 16 * 1024,
             delay: Duration::from_millis(20),
         };
         let site = Arc::new(Mutex::new(FileSite::new(len as u64)));
-        let server = serve_file_paced(site, Some(pace));
+        let files = file_handler(site);
+        let half = len as u64 / 2;
+        let server = serve_paced(
+            move |r: &Request| {
+                let start = r
+                    .header("range")
+                    .and_then(|v| v.strip_prefix("bytes="))
+                    .and_then(|v| v.split('-').next())
+                    .and_then(|v| v.parse::<u64>().ok());
+                if start.is_some_and(|s| s >= half) {
+                    let until = Instant::now() + Duration::from_secs(20);
+                    while !SEEN_FULL.load(Ordering::SeqCst) && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+                files(r)
+            },
+            Some(pace),
+        );
         let mut case = new_case(&server.url("/rempli.bin"));
         let opts = Options {
             free_space: free,
@@ -1224,6 +1248,17 @@ mod limits_and_space {
             ..opts()
         };
         let (outcome, ()) = tokio::join!(case.run_opts(&opts, no_stop()), async {
+            // Le disque se remplit une fois les premiers segments demandés : des octets sont
+            // alors reçus, même si la préparation a été lente.
+            while server
+                .requests()
+                .iter()
+                .filter(|r| r.header("range").is_some_and(|v| v != "bytes=0-0"))
+                .count()
+                < 2
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
             tokio::time::sleep(Duration::from_millis(300)).await;
             FREE.store(0, Ordering::SeqCst);
         });
