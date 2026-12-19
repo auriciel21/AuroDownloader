@@ -2,6 +2,7 @@ package org.aurodownloader
 
 import android.Manifest
 import android.os.Build
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -30,7 +31,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class StorageTest {
     @get:Rule
-    val permissions: TestRule = permissions()
+    val screen: TestRule = onScreen()
 
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AuroApp
 
@@ -104,5 +105,13 @@ class StorageTest {
                 GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
             else -> RuleChain.emptyRuleChain()
         }
+
+        /**
+         * Permissions accordées, puis l'application à l'écran pendant le test, comme quand
+         * l'utilisateur ajoute un téléchargement : sans fenêtre ni transfert protégé, le moteur
+         * ne télécharge pas (SPEC §7.15, `Background`). Avant, ces tests profitaient sans le
+         * dire de la protection laissée par une tâche d'un autre test restée à relancer.
+         */
+        fun onScreen(): TestRule = RuleChain.outerRule(permissions()).around(ActivityScenarioRule(MainActivity::class.java))
     }
 }

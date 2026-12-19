@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class DocumentsTest {
     @get:Rule
-    val permissions: TestRule = StorageTest.permissions()
+    val screen: TestRule = StorageTest.onScreen()
 
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AuroApp
 
