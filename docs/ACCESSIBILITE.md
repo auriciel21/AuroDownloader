@@ -359,6 +359,16 @@ Colonnes :
   la refermant ; retrait après confirmation. Aperçu de l'import : groupes cochables, lignes
   lues en une phrase (« Projet « Docs » : ajout »). Test
   `AccessibilityTest.comptesNotificationsEtReglages` ; TalkBack à l'essai réel (lot 5).
+- **Android, projets (phase 10, étape 2, lot 4, 2026-12-19).** Troisième onglet du bas,
+  « Projets », nommé par son texte. Lignes lues d'un tenant (nom, sorte et programme, état),
+  rôle de bouton ; actions dans une boîte, boutons nommés par leur texte, erreur dans une zone
+  annoncée de la boîte ; suppression après confirmation. Éditeur : titres de section, champs
+  nommés, boutons radio et cases sur toute leur ligne, puces de types, de profondeur et de
+  jours lues par leur texte (le nom du jour en entier). Constat corrigé avant le commit : un
+  nom posé sur une puce (« Profondeur 1 ») arrivait dans l'arbre d'Android sur un élément qui
+  ne réagit pas ; les puces portent maintenant leur texte seul. Test
+  `AccessibilityTest.ongletProjetsEtEditeur` ; `checkWholeScreen` ne suit plus que le
+  défilement vertical de l'écran (les rangées de puces défilent de côté).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

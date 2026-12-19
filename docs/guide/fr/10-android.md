@@ -70,6 +70,32 @@ dossier choisi par le sélecteur du système se lit s'il est sur l'appareil (mé
 carte SD) ; sur un stockage en ligne (Drive, Nextcloud…), l'écran le dit et rien n'est
 retéléchargé.
 
+## Projets
+
+L'onglet **Projets**, en bas de l'écran, montre les [projets](06-liens.md#projets--explorations-enregistrées-et-programmées)
+et les [flux](06-liens.md#flux-rss-atom-et-podcasts) de la version de bureau : ceux créés ici, et
+ceux ramenés par **Importer des réglages…**. Chaque ligne dit sa sorte, son programme, son
+dernier et son prochain passage. Touchez-la pour **Lancer maintenant**, **Mettre en pause**
+(ou **Reprendre**), **Modifier…** ou **Supprimer…** ; les fichiers déjà téléchargés restent.
+
+**Nouveau projet** crée l'une de deux sortes :
+
+- **Fichiers d'une page** : l'**Adresse de la page**, les **Types de fichiers** (puces) ou
+  **Autres extensions**, la **Profondeur** (1 : les liens de la page seulement ; jusqu'à 5 :
+  les pages liées du même site, puis les leurs) et **Nouveaux fichiers seulement**, pour
+  surveiller une page ;
+- **Flux RSS ou Atom** : l'adresse du flux (ou d'une page qui l'annonce), les types de
+  fichiers à prendre, et les **Éléments pris au premier passage**.
+
+Le **Programme** est **À la main**, **À heure fixe** (heure et jours ; aucun jour : une seule
+fois) ou **À intervalle** (de 15 minutes à 7 jours). Android ne réveille pas l'application :
+un projet passe quand elle tourne avec le réseau, ouverte ou pendant un téléchargement, une
+seule fois même s'il a manqué plusieurs passages. Un nouveau projet va dans le dossier des
+téléchargements, sous un sous-dossier à son nom (dans `Download/AuroDownloader` si ce dossier
+est sur une carte SD ou en ligne). Une copie complète d'un site, faite au bureau, se lance,
+se met en pause et se supprime ici ; elle se modifie au bureau. Un abonnement vidéo se lance
+seulement depuis le bureau.
+
 ## En arrière-plan
 
 Un téléchargement continue quand l'application est fermée : une notification montre

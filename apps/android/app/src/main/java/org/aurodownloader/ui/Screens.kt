@@ -135,7 +135,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
         return
     }
     var screen by rememberSaveable { mutableStateOf("list") }
-    // Écran où revenir en quittant les réglages : la liste ou la bibliothèque.
+    // Écran où revenir en quittant les réglages : la liste, la bibliothèque ou les projets.
     var settingsBack by rememberSaveable { mutableStateOf("list") }
     var adding by rememberSaveable { mutableStateOf(false) }
     // Adresse écrite dans la boîte d'ajout : gardée quand « Voir le contenu » la ferme, puis
@@ -193,15 +193,16 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             screen.startsWith("entry:") || screen == "stats" -> screen = "library"
             screen == "settings" -> screen = settingsBack
             screen in SETTINGS_SECTIONS -> screen = "settings"
+            screen.startsWith(SCREEN_PROJECT) -> screen = "projects"
             else -> screen = "list"
         }
     }
     // Onglets du bas : la bibliothèque est relue quand on y revient depuis la liste (des
     // téléchargements ont pu finir), pas au retour d'une fiche.
     val tabs: @Composable () -> Unit = {
-        MainTabs(library = screen == "library") { library ->
-            if (library && screen != "library") app.library.loadedKey = null
-            screen = if (library) "library" else "list"
+        MainTabs(current = screen) { tab ->
+            if (tab == "library" && screen != "library") app.library.loadedKey = null
+            screen = tab
         }
     }
 
@@ -263,6 +264,22 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             back = { screen = "library" },
         )
         screen == "stats" -> StatsScreen(app, back = { screen = "library" })
+        screen == "projects" -> ProjectsScreen(
+            app,
+            snackbar,
+            edit = { screen = SCREEN_PROJECT + it },
+            settings = {
+                settingsBack = "projects"
+                screen = "settings"
+            },
+            tabs = tabs,
+        )
+        screen.startsWith(SCREEN_PROJECT) -> ProjectEditScreen(
+            app,
+            snackbar,
+            screen.removePrefix(SCREEN_PROJECT),
+            back = { screen = "projects" },
+        )
         screen == "archive" && archive != null -> ArchiveScreen(app, ArchiveSource.load(archive!!), back = closeArchive)
         screen.startsWith("details:") -> DetailsScreen(
             app,

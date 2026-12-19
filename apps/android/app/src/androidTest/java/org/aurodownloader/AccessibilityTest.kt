@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -138,12 +140,14 @@ class AccessibilityTest {
     private fun checkWholeScreen(where: String) {
         rule.waitForIdle()
         // Un écran court ne défile pas : un seul contrôle.
-        if (rule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isEmpty()) {
+        // Le défilement de l'écran, pas celui d'une rangée de puces (de côté).
+        val vertical = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        if (rule.onAllNodes(vertical).fetchSemanticsNodes().isEmpty()) {
             root().tryPerformAccessibilityChecks()
             assertButtonsNamed(where)
             return
         }
-        val scroller = rule.onNode(hasScrollAction())
+        val scroller = rule.onNode(vertical)
         var view = 1
         while (true) {
             root().tryPerformAccessibilityChecks()
@@ -337,6 +341,46 @@ class AccessibilityTest {
         }
         rule.onNodeWithContentDescription(text(R.string.back)).performClick()
         rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+    }
+
+    /**
+     * Onglet « Projets » (phase 10, étape 2, lot 4, SPEC §4.4) : la liste, les actions d'un
+     * flux, son éditeur, puis celui d'un nouveau projet, son erreur et son programme.
+     */
+    @Test
+    fun ongletProjetsEtEditeur() {
+        val app = rule.activity.application as AuroApp
+        val name = "Essai ${System.currentTimeMillis()}"
+        var id: String? = null
+        rule.runOnUiThread {
+            val params = JSONObject().put("name", name).put("kind", "feed").put("pageUrl", "https://flux.invalid/rss")
+                .put("firstItems", 3).put("copySite", false).put("schedule", JSONObject.NULL)
+                .put("filters", JSONObject().put("extensions", JSONArray().put("mp3").put("ogg")))
+            app.projects.set(params) { reply -> id = reply.getOrThrow() }
+        }
+        rule.waitUntil(20_000) { id?.let { app.downloads.projects[it] } != null }
+        rule.onNode(hasText(text(R.string.tab_projects)) and hasClickAction()).performClick()
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText(name)).fetchSemanticsNodes().isNotEmpty() }
+        checkWholeScreen("projets")
+
+        rule.onNode(hasText(name) and hasClickAction()).performScrollTo().performClick()
+        rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+        assertButtonsNamed("actions d'un projet")
+        rule.onNodeWithText(text(R.string.project_edit)).performClick()
+        rule.onNode(hasText(text(R.string.project_feed_url))).assertExists()
+        checkWholeScreen("éditeur d'un flux")
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+
+        rule.onNode(hasText(text(R.string.project_new)) and hasClickAction()).performClick()
+        rule.onNode(hasText(text(R.string.save)) and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.project_err_name)).assertExists()
+        rule.onNode(hasText(text(R.string.schedule_mode_time)) and hasClickAction()).performScrollTo().performClick()
+        checkWholeScreen("nouveau projet, à heure fixe")
+        rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+
+        rule.runOnUiThread { app.projects.delete(id!!) {} }
+        rule.waitUntil(20_000) { app.downloads.projects[id!!] == null }
+        rule.onNode(hasText(text(R.string.tab_downloads)) and hasClickAction()).performClick()
     }
 
     /**

@@ -39,6 +39,18 @@ fn categories_are_those_of_the_page() {
             "extensions de {cat} différentes de ui/src/model.js"
         );
     }
+    // Types des projets d'Android (phase 10, étape 2) : mêmes extensions, en Kotlin.
+    let android = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/android/app/src/main/java/org/aurodownloader/engine/Projects.kt"),
+    )
+    .unwrap();
+    for (cat, list) in EXTENSIONS {
+        assert!(
+            android.contains(&format!("    \"{cat}\" to \"{list}\",")),
+            "extensions de {cat} différentes dans engine/Projects.kt d'Android"
+        );
+    }
     assert_eq!(category("film.MKV"), "video");
     assert_eq!(category("a.tar.gz"), "compressed");
     assert_eq!(category("archive.r01"), "compressed");

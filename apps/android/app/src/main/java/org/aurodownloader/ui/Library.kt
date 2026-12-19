@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -94,30 +95,36 @@ private val DownloadIcon: ImageVector = ImageVector.Builder("Download", 24.dp, 2
 }.build()
 
 /**
- * Onglets du bas (SPEC §7.23, « Bibliothèque sous Android », décision : onglets en bas) :
- * « Téléchargements » et « Bibliothèque ». Le texte nomme chaque onglet ; l'icône n'a pas
- * de nom à elle (essai TalkBack du 2026-11-18).
+ * Onglets du bas (SPEC §7.23, « Bibliothèque sous Android », décision : onglets en bas ;
+ * « Projets », phase 10, étape 2) : `list`, `library`, `projects`. Le texte nomme chaque
+ * onglet ; l'icône n'a pas de nom à elle (essai TalkBack du 2026-11-18).
  */
 @Composable
-fun MainTabs(library: Boolean, choose: (Boolean) -> Unit) {
+fun MainTabs(current: String, choose: (String) -> Unit) {
     NavigationBar {
         NavigationBarItem(
-            selected = !library,
-            onClick = { choose(false) },
+            selected = current == "list",
+            onClick = { choose("list") },
             icon = { Icon(DownloadIcon, contentDescription = null) },
             label = { Text(stringResource(R.string.tab_downloads)) },
         )
         NavigationBarItem(
-            selected = library,
-            onClick = { choose(true) },
+            selected = current == "library",
+            onClick = { choose("library") },
             icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
             label = { Text(stringResource(R.string.tab_library)) },
+        )
+        NavigationBarItem(
+            selected = current == "projects",
+            onClick = { choose("projects") },
+            icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+            label = { Text(stringResource(R.string.tab_projects)) },
         )
     }
 }
 
 /** Nom lisible d'un type de fichier (`rules::CATEGORIES`). */
-private fun Context.typeName(type: String?): String = when (type) {
+internal fun Context.typeName(type: String?): String = when (type) {
     "video" -> getString(R.string.type_video)
     "music" -> getString(R.string.type_music)
     "documents" -> getString(R.string.type_documents)
@@ -257,7 +264,7 @@ fun LibraryScreen(
 
 /** Une rangée de puces qui défile de côté, précédée de son nom. */
 @Composable
-private fun Chips(label: String, content: @Composable () -> Unit) {
+internal fun Chips(label: String, content: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -524,18 +531,6 @@ private fun Fact(label: String, value: String, mono: Boolean = false) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyMedium, fontFamily = if (mono) FontFamily.Monospace else null)
     }
-}
-
-/** Une confirmation : [confirm] fait l'action, « Annuler » la laisse. */
-@Composable
-private fun Confirm(title: String, text: String, confirm: String, dismiss: () -> Unit, accept: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = { Text(text) },
-        confirmButton = { TextButton(onClick = accept) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
-    )
 }
 
 /**

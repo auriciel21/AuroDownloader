@@ -25,6 +25,7 @@ import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Library
 import org.aurodownloader.engine.LibraryStats
 import org.aurodownloader.engine.NativeEngine
+import org.aurodownloader.engine.Projects
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
@@ -68,6 +69,8 @@ class AuroApp : Application() {
         private set
     lateinit var accounts: Accounts
         private set
+    lateinit var projects: Projects
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +94,7 @@ class AuroApp : Application() {
         downloads = Downloads(engine)
         library = Library(engine)
         accounts = Accounts(engine)
+        projects = Projects(engine)
         background = Background(this)
         downloads.onCompleted = { task ->
             index(task)

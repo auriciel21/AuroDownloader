@@ -64,6 +64,31 @@ The list shows 10,000 entries at most, without sorting or filter. A file saved i
 chosen with the system picker is read if it is on the device (internal storage, SD card); on
 online storage (Drive, Nextcloud…), the screen says so and nothing is downloaded again.
 
+## Projects
+
+The **Projects** tab, at the bottom of the screen, shows the desktop version's
+[projects](06-links.md#projects-saved-and-scheduled-explorations) and
+[feeds](06-links.md#rss-atom-and-podcast-feeds): those created here, and those brought by
+**Import settings…**. Each line gives its kind, its schedule, its last and next run. Tap it to
+**Run now**, **Pause** (or **Resume**), **Edit…** or **Delete…**; the files already downloaded
+stay.
+
+**New project** creates one of two kinds:
+
+- **Files of a page**: the **Address of the page**, the **File types** (chips) or **Other
+  extensions**, the **Depth** (1: the page's links only; up to 5: the linked pages of the same
+  site, then theirs) and **New files only**, to watch a page;
+- **RSS or Atom feed**: the address of the feed (or of a page that announces it), the file
+  types to take, and the **Items taken at the first run**.
+
+The **Schedule** is **By hand**, **At a set time** (time and days; no day: only once) or **At an
+interval** (from 15 minutes to 7 days). Android does not wake the application up: a project
+runs while it runs with the network, open or during a download, only once even if it missed
+several runs. A new project goes into the downloads folder, in a subfolder named after it (in
+`Download/AuroDownloader` if that folder is on an SD card or online). A full copy of a site,
+made on the desktop, runs, pauses and is deleted here; it is edited on the desktop. A video
+subscription runs only from the desktop.
+
 ## In the background
 
 A download goes on when the application is closed: a notification shows the progress, with

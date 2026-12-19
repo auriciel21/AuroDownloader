@@ -122,7 +122,7 @@ fun AboutLines(app: AuroApp) {
 
 /** Une ligne qui ouvre une rubrique : son titre et ce qu'elle contient, lus ensemble. */
 @Composable
-private fun NavRow(title: String, note: String, open: () -> Unit) {
+internal fun NavRow(title: String, note: String, open: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -138,7 +138,7 @@ private fun NavRow(title: String, note: String, open: () -> Unit) {
 /** Écran d'une rubrique : titre, retour, zone de messages, contenu qui défile. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubScreen(title: String, snackbar: SnackbarHostState, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SubScreen(title: String, snackbar: SnackbarHostState, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -163,13 +163,13 @@ private fun SubScreen(title: String, snackbar: SnackbarHostState, back: () -> Un
 
 /** Note sous un titre ou un champ. */
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Zone d'erreur d'une boîte : présente d'avance, vide sans refus, annoncée. */
 @Composable
-private fun ErrorZone(text: String) {
+internal fun ErrorZone(text: String) {
     Text(
         text,
         color = MaterialTheme.colorScheme.error,
@@ -180,7 +180,7 @@ private fun ErrorZone(text: String) {
 
 /** Case à cocher et son libellé, cible entière. */
 @Composable
-private fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+internal fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -196,7 +196,7 @@ private fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, c
 
 /** Un choix d'une liste à bouton radio. */
 @Composable
-private fun RadioRow(label: String, selected: Boolean, choose: () -> Unit) {
+internal fun RadioRow(label: String, selected: Boolean, choose: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -212,7 +212,7 @@ private fun RadioRow(label: String, selected: Boolean, choose: () -> Unit) {
 
 /** Une confirmation : [confirm] fait l'action, « Annuler » la laisse. */
 @Composable
-private fun Confirm(title: String, text: String, confirm: String, dismiss: () -> Unit, accept: () -> Unit) {
+internal fun Confirm(title: String, text: String, confirm: String, dismiss: () -> Unit, accept: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },

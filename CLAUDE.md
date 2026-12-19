@@ -581,7 +581,10 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `LibraryScreen`, `EntryScreen`, `StatsScreen`) ; comptes et réglages (phase 10, étape 2,
   lot 3) : `engine/Accounts.kt` (identifiants, clés SSH, notifications, export et import),
   `ui/Accounts.kt` (rubrique « Comptes et réglages », « À propos »), clés privées copiées
-  dans `files/keys/` (`AuroApp.copyKey`, `forgetKey`) ; contenu d'une archive (étape 9.5c) :
+  dans `files/keys/` (`AuroApp.copyKey`, `forgetKey`) ; projets (lot 4) : `engine/Projects.kt`
+  (`Project`, `projectParams` qui garde les champs non montrés, `TYPE_EXTENSIONS` et
+  `DEFAULT_EXCLUDE` comparés par des tests Rust), `ui/Projects.kt` (onglet « Projets », éditeur),
+  projets suivis par `Downloads` ; contenu d'une archive (étape 9.5c) :
   `ui/Archive.kt` (`ArchiveScreen`,
   `ArchiveSource`, extensions comparées par `extension/tests/archive.test.cjs`), boutons
   « Voir le contenu » de l'ajout, des détails et des fichiers d'un torrent ; textes dans

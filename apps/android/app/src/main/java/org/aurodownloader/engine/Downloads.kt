@@ -130,6 +130,8 @@ class Downloads(private val engine: EngineClient) {
     val downloadLimit = mutableStateOf<Long?>(null)
     /** Limite d'envoi globale des torrents, en octets par seconde ; `null` : aucune. */
     val uploadLimit = mutableStateOf<Long?>(null)
+    /** Projets enregistrés (SPEC §7.18 quater), par identifiant ; onglet « Projets ». */
+    val projects = mutableStateMapOf<String, Project>()
     /** Faux tant que le premier instantané n'est pas arrivé. */
     val loaded = mutableStateOf(false)
 
@@ -173,6 +175,12 @@ class Downloads(private val engine: EngineClient) {
         settings.clear()
         snapshot.optJSONObject("settings")?.let { values ->
             for (key in values.keys()) settings[key] = values.opt(key).takeUnless { it == JSONObject.NULL }
+        }
+        projects.clear()
+        val saved = snapshot.optJSONArray("projects") ?: JSONArray()
+        for (i in 0 until saved.length()) {
+            val project = Project(saved.getJSONObject(i))
+            projects[project.id] = project
         }
         downloadLimit.value = snapshot.optJSONObject("limits")?.long("downloadBps")
         uploadLimit.value = snapshot.optJSONObject("limits")?.long("uploadBps")
@@ -280,6 +288,10 @@ class Downloads(private val engine: EngineClient) {
                 tasks[task.id] = next
             }
             "task.removed" -> tasks.remove(params.optString("taskId"))
+            "project.updated" -> {
+                val project = params.optJSONObject("project")
+                if (project == null) projects.remove(params.optString("projectId")) else projects[params.optString("projectId")] = Project(project)
+            }
             "settings.updated" -> params.optJSONObject("values")?.let { values ->
                 for (key in values.keys()) settings[key] = values.opt(key).takeUnless { it == JSONObject.NULL }
             }
@@ -312,7 +324,7 @@ class Downloads(private val engine: EngineClient) {
         private val REVISED = setOf(
             "task.added", "task.stateChanged", "task.updated", "task.removed", "queue.updated",
             "limits.updated", "settings.updated", "schedule.updated", "schedule.removed",
-            "engine.endAction", "engine.network",
+            "engine.endAction", "engine.network", "project.updated",
             // Numérotées aussi (SPEC §6.10) ; oubliées, chacune faisait recharger l'état
             // (audit C18).
             "engine.torrentInterface", "media.tools", "engine.warning",

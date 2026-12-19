@@ -716,4 +716,16 @@ fn the_default_exclusion_is_that_of_the_page() {
         page.contains(&format!("id=\"l-exclude\" type=\"text\" spellcheck=\"false\" autocomplete=\"off\" value=\"{DEFAULT_EXCLUDE}\"")),
         "valeur de l-exclude différente dans ui/src/index.html"
     );
+    // Projets créés sous Android (phase 10, étape 2) : même valeur, recopiée en Kotlin.
+    let android = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/android/app/src/main/java/org/aurodownloader/engine/Projects.kt"),
+    )
+    .unwrap();
+    assert!(
+        android.contains(&format!(
+            "const val DEFAULT_EXCLUDE = \"{DEFAULT_EXCLUDE}\""
+        )),
+        "DEFAULT_EXCLUDE différent dans engine/Projects.kt d'Android"
+    );
 }
