@@ -513,6 +513,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Extrait une archive (ZIP, TAR, compressée ou non) dans un dossier neuf à côté d'elle
+    /// (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ;
+    /// chemins dangereux et liens jamais écrits, tout ou rien en cas d'erreur. Un fichier de
+    /// cette machine s'extrait sans le moteur
+    Extract {
+        /// Fichier d'archive de cette machine
+        #[arg(value_name = "FICHIER")]
+        target: String,
+        /// Extrait quand même une archive signalée comme bombe de décompression
+        #[arg(long)]
+        yes: bool,
+    },
     /// Analyse antivirus des fichiers téléchargés (Microsoft Defender, ClamAV ou un autre
     /// programme) : réglage, analyse de chaque fichier fini, analyse à la demande ; sans
     /// argument, montre les réglages
@@ -1686,6 +1698,12 @@ fn run() -> Result<()> {
             all,
             json,
         } if is_local_file(&file) => archive_local(Path::new(&file), all, json),
+        Command::Extract { target: file, yes } => {
+            if !is_local_file(&file) {
+                bail!("{file} : pas un fichier de cette machine");
+            }
+            extract_local(Path::new(&file), yes)
+        }
         command => runtime()?.block_on(engine_command(command, &target)),
     }
 }
@@ -1705,6 +1723,142 @@ fn archive_local(path: &Path, all: bool, json: bool) -> Result<()> {
     let listing = auro_engine::archive::list_file(path, free)
         .with_context(|| format!("contenu de {}", path.display()))?;
     remote::print_archive(&listing.to_json(usize::MAX), all, json)
+}
+
+/// `auro extract <fichier>` : extraction sur place, sans moteur (SPEC §7.28). Ctrl-C
+/// l'annule et efface le dossier temporaire.
+fn extract_local(path: &Path, yes: bool) -> Result<()> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    use auro_engine::extract;
+
+    let opts = extract::Options {
+        confirm: yes,
+        ..extract::Options::default()
+    };
+    let listing = extract::check(path, &opts).map_err(extract_error)?;
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_owned(),
+        _ => PathBuf::from("."),
+    };
+    let staging = extract::staging_dir(&dir, &format!("cli-{}", std::process::id()));
+    std::fs::create_dir(&staging)
+        .with_context(|| format!("dossier temporaire {}", staging.display()))?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let written = Arc::new(AtomicU64::new(0));
+    let total = listing.total_size;
+    let staged = runtime()?.block_on(async {
+        let (cancel2, written2) = (Arc::clone(&cancel), Arc::clone(&written));
+        let (archive, staging2) = (path.to_owned(), staging.clone());
+        let mut work = tokio::task::spawn_blocking(move || {
+            let progress = |n: u64| written2.store(n, Ordering::Relaxed);
+            let ctl = extract::Control {
+                cancel: &cancel2,
+                progress: &progress,
+            };
+            extract::stage(&archive, &listing, &staging2, &opts, &ctl)
+        });
+        let mut status = display::Status::new();
+        let line = |n: u64| match total {
+            Some(t) => format!("Extraction : {} / {}", display::size(n), display::size(t)),
+            None => format!("Extraction : {}", display::size(n)),
+        };
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
+        loop {
+            tokio::select! {
+                done = &mut work => {
+                    status.show(&[line(written.load(Ordering::Relaxed))]);
+                    status.finish();
+                    break done.map_err(anyhow::Error::from);
+                }
+                _ = tokio::signal::ctrl_c() => cancel.store(true, Ordering::Relaxed),
+                _ = tick.tick() => status.show(&[line(written.load(Ordering::Relaxed))]),
+            }
+        }
+    })?;
+    let staged = match staged {
+        Ok(s) => s,
+        Err(e) => {
+            if let Err(d) = extract::discard(&staging) {
+                eprintln!("dossier temporaire laissé ({}) : {d}", staging.display());
+            }
+            return Err(extract_error(e));
+        }
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dest = extract::place(&staging, &staged, &dir, &name).map_err(extract_error)?;
+    println!("Extrait : {}", dest.display());
+    print_extract_report(&staged.report);
+    Ok(())
+}
+
+/// Résultat d'une extraction, en clair.
+fn print_extract_report(r: &auro_engine::extract::Report) {
+    println!(
+        "{} fichier(s), {} dossier(s), {}",
+        r.files,
+        r.dirs,
+        display::size(r.bytes)
+    );
+    let notes = [
+        (
+            r.skipped_unsafe,
+            "chemin(s) dangereux ou lien(s) non écrit(s)",
+        ),
+        (r.skipped_encrypted, "fichier(s) chiffré(s) sauté(s)"),
+        (
+            r.skipped_method,
+            "fichier(s) d'une méthode de compression non prise en charge sauté(s)",
+        ),
+        (r.renamed, "nom(s) changé(s) ou numéroté(s)"),
+        (
+            r.executables,
+            "programme(s) : à ne lancer que si vous faites confiance à l'archive",
+        ),
+    ];
+    for (count, text) in notes {
+        if count > 0 {
+            println!("{count} {text}");
+        }
+    }
+}
+
+/// Erreur d'une extraction, avec son code (SPEC §7.28).
+fn extract_error(e: auro_engine::extract::ExtractError) -> anyhow::Error {
+    use auro_engine::archive::ArchiveError;
+    use auro_engine::extract::ExtractError;
+    match e {
+        ExtractError::Confirm(bomb) => {
+            let why = match bomb {
+                auro_engine::archive::Bomb::Ratio => "plus de 100 fois la taille de l'archive",
+                auro_engine::archive::Bomb::EntryRatio => {
+                    "un fichier à plus de 1 000 fois sa taille compressée"
+                }
+                auro_engine::archive::Bomb::FreeSpace => "plus grande que la place libre",
+            };
+            anyhow::anyhow!(
+                "bombe de décompression signalée ({why}) : --yes pour extraire quand même [EXTRACT_CONFIRM]"
+            )
+        }
+        ExtractError::PasswordNeeded => {
+            anyhow::anyhow!("liste protégée par mot de passe [EXTRACT_PASSWORD_NEEDED]")
+        }
+        ExtractError::Failed { cause, detail } => {
+            anyhow::anyhow!("{detail} [EXTRACT_FAILED : {cause}]")
+        }
+        ExtractError::Canceled => anyhow::anyhow!("extraction annulée"),
+        ExtractError::Archive(ArchiveError::Unsupported(what)) => {
+            anyhow::anyhow!("{what} [ARCHIVE_UNSUPPORTED]")
+        }
+        ExtractError::Archive(ArchiveError::Damaged(what)) => {
+            anyhow::anyhow!("archive abîmée : {what} [ARCHIVE_DAMAGED]")
+        }
+        ExtractError::Archive(other) => anyhow::Error::from(other),
+    }
 }
 
 async fn engine_command(command: Command, target: &Target) -> Result<()> {

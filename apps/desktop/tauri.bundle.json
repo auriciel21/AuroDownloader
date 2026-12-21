@@ -26,6 +26,7 @@
           "/usr/share/man/man1/auro-engine-status.1": "../../docs/man/auro-engine-status.1",
           "/usr/share/man/man1/auro-engine-stop.1": "../../docs/man/auro-engine-stop.1",
           "/usr/share/man/man1/auro-engine.1": "../../docs/man/auro-engine.1",
+          "/usr/share/man/man1/auro-extract.1": "../../docs/man/auro-extract.1",
           "/usr/share/man/man1/auro-files.1": "../../docs/man/auro-files.1",
           "/usr/share/man/man1/auro-get.1": "../../docs/man/auro-get.1",
           "/usr/share/man/man1/auro-history-edit.1": "../../docs/man/auro-history-edit.1",

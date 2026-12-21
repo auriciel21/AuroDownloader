@@ -16,7 +16,7 @@ const BLOCK: usize = 512;
 const MAX_META: u64 = 1 << 20;
 
 /// Le bloc ressemble à un en-tête TAR : somme de contrôle juste (ustar, GNU ou ancien).
-pub(super) fn is_header(block: &[u8]) -> bool {
+pub(crate) fn is_header(block: &[u8]) -> bool {
     block.len() >= BLOCK && block[..BLOCK].iter().any(|&b| b != 0) && checksum_ok(block)
 }
 
@@ -67,7 +67,7 @@ fn text(field: &[u8]) -> String {
 }
 
 /// Source lue par le TAR : sauter des données se fait par position, ou en lisant.
-pub(super) trait Skip: Read {
+pub(crate) trait Skip: Read {
     fn skip(&mut self, n: u64, deadline: Instant) -> Result<bool, ArchiveError> {
         let mut left = n;
         let mut buf = vec![0u8; 64 * 1024];
@@ -86,7 +86,7 @@ pub(super) trait Skip: Read {
 }
 
 /// Fichier TAR en clair : les données se sautent par position.
-pub(super) struct Seekable<R>(pub R);
+pub(crate) struct Seekable<R>(pub R);
 
 impl<R: Read> Read for Seekable<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -109,7 +109,7 @@ impl<R: Read + Seek> Skip for Seekable<R> {
 }
 
 /// Flux décompressé : les données se lisent pour être sautées.
-struct Stream<R>(R);
+pub(crate) struct Stream<R>(pub R);
 
 impl<R: Read> Read for Stream<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -133,7 +133,7 @@ fn block<R: Read>(r: &mut R) -> Result<Option<[u8; BLOCK]>, ArchiveError> {
     Ok(Some(buf))
 }
 
-fn padded(n: u64) -> u64 {
+pub(crate) fn padded(n: u64) -> u64 {
     n.div_ceil(BLOCK as u64) * BLOCK as u64
 }
 
@@ -195,99 +195,144 @@ pub(super) fn list<R: Skip>(
 }
 
 fn list_inner<R: Skip>(r: &mut R, b: &mut Builder, deadline: Instant) -> Result<(), ArchiveError> {
-    let mut long_name: Option<String> = None;
-    let mut long_link = false;
-    let mut pax_path: Option<String> = None;
-    let mut pax_size: Option<u64> = None;
-    let mut pax_mtime: Option<i64> = None;
-    let mut first = true;
-    loop {
-        if Instant::now() > deadline {
-            return Err(ArchiveError::Io(io::Error::from(io::ErrorKind::TimedOut)));
-        }
-        let Some(h) = block(r)? else {
-            return Ok(());
-        };
-        if h.iter().all(|&x| x == 0) {
-            // Fin de l'archive (deux blocs nuls ; un seul suffit ici).
+    let mut walker = Walker::default();
+    while let Some(h) = walker.next(r, deadline)? {
+        let data = h.data;
+        b.push(h.raw);
+        if data > 0 && !r.skip(padded(data), deadline)? {
             return Ok(());
         }
-        if !checksum_ok(&h) {
-            return Err(if first {
-                ArchiveError::Unsupported("pas un TAR".into())
-            } else {
-                damaged("en-tête TAR (somme de contrôle)")
-            });
-        }
-        first = false;
-        let size = octal(&h[124..136]).ok_or_else(|| damaged("taille TAR"))?;
-        let kind = h[156];
-        match kind {
-            // Nom long GNU, lien long GNU.
-            b'L' => {
-                long_name = Some(text(&meta(r, size)?));
-                continue;
+    }
+    Ok(())
+}
+
+/// Un en-tête d'entrée : ce que la liste montre, la sorte, et les octets de données qui
+/// suivent (à lire ou sauter, puis le bourrage jusqu'au bloc : [`padded`]).
+#[derive(Debug)]
+pub(crate) struct Header {
+    pub raw: RawEntry,
+    /// Octet de sorte de l'en-tête (`0` fichier, `5` dossier, `2` lien…).
+    pub kind: u8,
+    /// Octets de données qui suivent l'en-tête.
+    pub data: u64,
+}
+
+impl Header {
+    /// Fichier ordinaire, dont les données sont le contenu.
+    pub(crate) fn is_file(&self) -> bool {
+        !self.raw.dir && !self.raw.link && matches!(self.kind, b'0' | 0 | b'7')
+    }
+}
+
+/// Lecture des en-têtes un à un : les en-têtes de métadonnées (noms longs, pax) sont
+/// rattachés à l'entrée suivante.
+#[derive(Debug, Default)]
+pub(crate) struct Walker {
+    first_done: bool,
+}
+
+impl Walker {
+    /// En-tête suivant, `None` à la fin de l'archive. Les données de l'entrée rendue
+    /// restent à consommer par l'appelant avant l'appel suivant.
+    pub(crate) fn next<R: Read>(
+        &mut self,
+        r: &mut R,
+        deadline: Instant,
+    ) -> Result<Option<Header>, ArchiveError> {
+        let mut long_name: Option<String> = None;
+        let mut long_link = false;
+        let mut pax_path: Option<String> = None;
+        let mut pax_size: Option<u64> = None;
+        let mut pax_mtime: Option<i64> = None;
+        loop {
+            if Instant::now() > deadline {
+                return Err(ArchiveError::Io(io::Error::from(io::ErrorKind::TimedOut)));
             }
-            b'K' => {
-                meta(r, size)?;
-                long_link = true;
-                continue;
+            let Some(h) = block(r)? else {
+                return Ok(None);
+            };
+            if h.iter().all(|&x| x == 0) {
+                // Fin de l'archive (deux blocs nuls ; un seul suffit ici).
+                return Ok(None);
             }
-            // En-tête pax de l'entrée suivante.
-            b'x' => {
-                for (key, value) in pax(&meta(r, size)?) {
-                    let value = String::from_utf8_lossy(&value).into_owned();
-                    match key.as_str() {
-                        "path" => pax_path = Some(value),
-                        "size" => pax_size = value.parse().ok(),
-                        "mtime" => {
-                            pax_mtime = value
-                                .split('.')
-                                .next()
-                                .and_then(|s| s.parse::<i64>().ok())
-                                .and_then(unix_seconds);
-                        }
-                        _ => {}
-                    }
+            if !checksum_ok(&h) {
+                return Err(if self.first_done {
+                    damaged("en-tête TAR (somme de contrôle)")
+                } else {
+                    ArchiveError::Unsupported("pas un TAR".into())
+                });
+            }
+            self.first_done = true;
+            let size = octal(&h[124..136]).ok_or_else(|| damaged("taille TAR"))?;
+            let kind = h[156];
+            match kind {
+                // Nom long GNU, lien long GNU.
+                b'L' => {
+                    long_name = Some(text(&meta(r, size)?));
+                    continue;
                 }
-                continue;
+                b'K' => {
+                    meta(r, size)?;
+                    long_link = true;
+                    continue;
+                }
+                // En-tête pax de l'entrée suivante.
+                b'x' => {
+                    for (key, value) in pax(&meta(r, size)?) {
+                        let value = String::from_utf8_lossy(&value).into_owned();
+                        match key.as_str() {
+                            "path" => pax_path = Some(value),
+                            "size" => pax_size = value.parse().ok(),
+                            "mtime" => {
+                                pax_mtime = value
+                                    .split('.')
+                                    .next()
+                                    .and_then(|s| s.parse::<i64>().ok())
+                                    .and_then(unix_seconds);
+                            }
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
+                // En-tête pax global, sans entrée.
+                b'g' => {
+                    meta(r, size)?;
+                    continue;
+                }
+                _ => {}
             }
-            // En-tête pax global, sans entrée.
-            b'g' => {
-                meta(r, size)?;
-                continue;
+            let ustar = &h[257..262] == b"ustar";
+            let mut name = text(&h[..100]);
+            if ustar && h[345] != 0 && &h[257..263] == b"ustar\0" {
+                let prefix = text(&h[345..500]);
+                if !prefix.is_empty() {
+                    name = format!("{prefix}/{name}");
+                }
             }
-            _ => {}
-        }
-        let ustar = &h[257..262] == b"ustar";
-        let mut name = text(&h[..100]);
-        if ustar && h[345] != 0 && &h[257..263] == b"ustar\0" {
-            let prefix = text(&h[345..500]);
-            if !prefix.is_empty() {
-                name = format!("{prefix}/{name}");
-            }
-        }
-        let name = pax_path.take().or(long_name.take()).unwrap_or(name);
-        let size = pax_size.take().unwrap_or(size);
-        let modified = pax_mtime
-            .take()
-            .or_else(|| octal(&h[136..148]).and_then(|t| unix_seconds(i64::try_from(t).ok()?)));
-        let dir = kind == b'5' || (name.ends_with('/') && matches!(kind, b'0' | 0));
-        let link = matches!(kind, b'1' | b'2') || std::mem::take(&mut long_link);
-        // Liens, dossiers, périphériques : pas de données.
-        let has_data = matches!(kind, b'0' | 0 | b'7' | b'S') || !kind.is_ascii_digit();
-        b.push(RawEntry {
-            path: name,
-            dir,
-            size: (!dir && !link).then_some(if has_data { size } else { 0 }),
-            packed: None,
-            modified,
-            encrypted: false,
-            link,
-            local_time: false,
-        });
-        if has_data && size > 0 && !r.skip(padded(size), deadline)? {
-            return Ok(());
+            let name = pax_path.take().or(long_name.take()).unwrap_or(name);
+            let size = pax_size.take().unwrap_or(size);
+            let modified = pax_mtime
+                .take()
+                .or_else(|| octal(&h[136..148]).and_then(|t| unix_seconds(i64::try_from(t).ok()?)));
+            let dir = kind == b'5' || (name.ends_with('/') && matches!(kind, b'0' | 0));
+            let link = matches!(kind, b'1' | b'2') || std::mem::take(&mut long_link);
+            // Liens, dossiers, périphériques : pas de données.
+            let has_data = matches!(kind, b'0' | 0 | b'7' | b'S') || !kind.is_ascii_digit();
+            return Ok(Some(Header {
+                raw: RawEntry {
+                    path: name,
+                    dir,
+                    size: (!dir && !link).then_some(if has_data { size } else { 0 }),
+                    packed: None,
+                    modified,
+                    encrypted: false,
+                    link,
+                    local_time: false,
+                },
+                kind,
+                data: if has_data { size } else { 0 },
+            }));
         }
     }
 }
@@ -362,7 +407,7 @@ pub(super) fn list_compressed<R: Read>(
 }
 
 /// Nom d'origine d'un fichier gzip (champ `FNAME`), s'il est dans les premiers octets.
-fn gzip_name(head: &[u8]) -> Option<String> {
+pub(crate) fn gzip_name(head: &[u8]) -> Option<String> {
     let flags = *head.get(3)?;
     if flags & 0x08 == 0 {
         return None;
@@ -394,7 +439,7 @@ fn stream_error(e: ArchiveError) -> ArchiveError {
 }
 
 /// Nom d'un fichier compressé sans son extension (`notes.txt.gz` → `notes.txt`).
-fn strip_extension(name: &str) -> String {
+pub(crate) fn strip_extension(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
         _ => name.to_owned(),
@@ -402,13 +447,13 @@ fn strip_extension(name: &str) -> String {
 }
 
 /// Plusieurs trames zstd à la suite (comme `zstd -c a b`).
-struct Zstd<R: BufRead> {
+pub(crate) struct Zstd<R: BufRead> {
     inner: Option<R>,
     frame: Option<ruzstd::decoding::StreamingDecoder<R, ruzstd::decoding::FrameDecoder>>,
 }
 
 impl<R: BufRead> Zstd<R> {
-    fn new(inner: R) -> Self {
+    pub(crate) fn new(inner: R) -> Self {
         Zstd {
             inner: Some(inner),
             frame: None,

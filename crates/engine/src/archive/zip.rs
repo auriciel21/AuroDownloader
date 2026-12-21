@@ -7,9 +7,9 @@ use super::{ArchiveError, Builder, Cursor, RawEntry, damaged, dos_time, filetime
 
 /// Fin du fichier lue pour chercher la fin du répertoire (22 octets, un commentaire de
 /// 64 Kio au plus, le localisateur et l'enregistrement ZIP64).
-pub(super) const TAIL: u64 = 128 * 1024;
+pub(crate) const TAIL: u64 = 128 * 1024;
 /// Taille de l'enregistrement ZIP64 de fin, sans données d'extension.
-pub(super) const ZIP64_RECORD: u64 = 56;
+pub(crate) const ZIP64_RECORD: u64 = 56;
 
 const END: u32 = 0x0605_4b50;
 const LOCATOR: u32 = 0x0706_4b50;
@@ -20,18 +20,30 @@ const LOCATOR_LEN: usize = 20;
 
 /// Place du répertoire central.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Directory {
+pub(crate) struct Directory {
     pub start: u64,
     pub len: u64,
     /// Nombre d'entrées annoncé.
     pub entries: u64,
     /// Volume d'une archive en plusieurs volumes.
     pub multi: bool,
+    /// Position du répertoire que l'archive annonce : les positions des en-têtes locaux
+    /// sont comptées depuis le début de l'archive, que précède parfois un programme
+    /// (auto-extractible). Décalage : `start - declared`.
+    pub declared: u64,
+}
+
+impl Directory {
+    /// Octets avant le début de l'archive (programme d'un auto-extractible), à ajouter aux
+    /// positions des en-têtes locaux.
+    pub(crate) fn shift(&self) -> u64 {
+        self.start.saturating_sub(self.declared)
+    }
 }
 
 /// Ce que donne la fin du fichier.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum End {
+pub(crate) enum End {
     Ready(Directory),
     /// Enregistrement ZIP64 hors de la fin lue : à lire à cette position.
     Zip64(u64),
@@ -48,7 +60,7 @@ fn le16(b: &[u8], at: usize) -> u16 {
 /// Cherche la fin du répertoire dans `tail` (qui commence à `tail_at` d'un fichier de
 /// `len` octets) ; la dernière dont le commentaire finit le fichier, sinon la dernière
 /// qui tient.
-pub(super) fn find_end(tail: &[u8], tail_at: u64, len: u64) -> Result<End, ArchiveError> {
+pub(crate) fn find_end(tail: &[u8], tail_at: u64, len: u64) -> Result<End, ArchiveError> {
     if tail.len() < END_LEN {
         return Err(ArchiveError::Unsupported("pas de répertoire ZIP".into()));
     }
@@ -110,11 +122,12 @@ pub(super) fn find_end(tail: &[u8], tail_at: u64, len: u64) -> Result<End, Archi
         len: u64::from(cd_len),
         entries: u64::from(total),
         multi,
+        declared: u64::from(cd_offset),
     }))
 }
 
 /// Répertoire décrit par l'enregistrement ZIP64 de fin, lu à `at`.
-pub(super) fn zip64_directory(record: &[u8], at: u64) -> Result<Directory, ArchiveError> {
+pub(crate) fn zip64_directory(record: &[u8], at: u64) -> Result<Directory, ArchiveError> {
     let mut c = Cursor::new(record);
     if c.u32()? != END64 {
         return Err(damaged("enregistrement ZIP64 introuvable"));
@@ -127,7 +140,7 @@ pub(super) fn zip64_directory(record: &[u8], at: u64) -> Result<Directory, Archi
     let on_disk = c.u64()?;
     let total = c.u64()?;
     let cd_len = c.u64()?;
-    let _cd_offset = c.u64()?;
+    let cd_offset = c.u64()?;
     let multi = disk != 0 || cd_disk != 0 || on_disk != total;
     if multi && cd_disk != disk {
         return Err(ArchiveError::Unsupported(
@@ -142,7 +155,20 @@ pub(super) fn zip64_directory(record: &[u8], at: u64) -> Result<Directory, Archi
         len: cd_len,
         entries: total,
         multi,
+        declared: cd_offset,
     })
+}
+
+/// Une entrée du répertoire central, avec ce qu'il faut pour en lire les données.
+#[derive(Debug)]
+pub(crate) struct CentralEntry {
+    pub raw: RawEntry,
+    pub flags: u16,
+    pub method: u16,
+    pub crc: u32,
+    /// Position de l'en-tête local, comptée depuis le début de l'archive (voir
+    /// [`Directory::shift`]).
+    pub local_at: u64,
 }
 
 /// Lit les entrées du répertoire central `cd` (au plus `announced`, et pas au-delà de ses
@@ -151,6 +177,18 @@ pub(super) fn read_directory(
     cd: &[u8],
     announced: u64,
     b: &mut Builder,
+) -> Result<(), ArchiveError> {
+    for_each_entry(cd, announced, |e| {
+        b.push(e.raw);
+        Ok(())
+    })
+}
+
+/// Chaque entrée du répertoire central `cd`, dans l'ordre (au plus `announced`).
+pub(crate) fn for_each_entry(
+    cd: &[u8],
+    announced: u64,
+    mut each: impl FnMut(CentralEntry) -> Result<(), ArchiveError>,
 ) -> Result<(), ArchiveError> {
     let mut c = Cursor::new(cd);
     let mut read = 0u64;
@@ -161,10 +199,10 @@ pub(super) fn read_directory(
         let made_by = c.u16()?;
         let _needed = c.u16()?;
         let flags = c.u16()?;
-        let _method = c.u16()?;
+        let method = c.u16()?;
         let time = c.u16()?;
         let date = c.u16()?;
-        let _crc = c.u32()?;
+        let crc = c.u32()?;
         let mut packed = u64::from(c.u32()?);
         let mut size = u64::from(c.u32()?);
         let name_len = c.u16()?;
@@ -173,7 +211,7 @@ pub(super) fn read_directory(
         let _disk = c.u16()?;
         let _internal = c.u16()?;
         let external = c.u32()?;
-        let _offset = c.u32()?;
+        let mut local_at = u64::from(c.u32()?);
         let raw_name = c.take(u64::from(name_len))?;
         let extra = c.take(u64::from(extra_len))?;
         c.take(u64::from(comment_len))?;
@@ -195,12 +233,16 @@ pub(super) fn read_directory(
             };
             let mut d = Cursor::new(data);
             match id {
+                // Dans cet ordre, seulement les champs saturés de l'entrée.
                 0x0001 => {
                     if size == u64::from(u32::MAX) {
                         size = d.u64()?;
                     }
                     if packed == u64::from(u32::MAX) {
                         packed = d.u64()?;
+                    }
+                    if local_at == u64::from(u32::MAX) {
+                        local_at = d.u64()?;
                     }
                 }
                 0x7075 if d.u8()? == 1 => {
@@ -240,16 +282,22 @@ pub(super) fn read_directory(
             || (host == 0 && external & 0x10 != 0)
             || (unix && mode & 0o170_000 == 0o040_000);
         let link = unix && mode & 0o170_000 == 0o120_000;
-        b.push(RawEntry {
-            path: name,
-            dir,
-            size: Some(size),
-            packed: Some(packed),
-            modified,
-            encrypted: flags & 1 != 0,
-            link,
-            local_time,
-        });
+        each(CentralEntry {
+            raw: RawEntry {
+                path: name,
+                dir,
+                size: Some(size),
+                packed: Some(packed),
+                modified,
+                encrypted: flags & 1 != 0,
+                link,
+                local_time,
+            },
+            flags,
+            method,
+            crc,
+            local_at,
+        })?;
         read += 1;
     }
     if read < announced && read == 0 {
@@ -264,7 +312,7 @@ pub(super) fn cp437_for_tests(bytes: &[u8]) -> String {
 }
 
 /// Page de code 437 (noms ZIP sans le drapeau UTF-8, noms RAR 4 de MS-DOS et Windows).
-pub(super) fn cp437(bytes: &[u8]) -> String {
+pub(crate) fn cp437(bytes: &[u8]) -> String {
     const HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{A0}";
     let high: Vec<char> = HIGH.chars().collect();
     bytes

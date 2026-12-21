@@ -13,6 +13,7 @@
 pub mod archive;
 pub mod claims;
 pub mod export;
+pub mod extract;
 pub mod feed;
 pub mod io;
 pub mod launch;

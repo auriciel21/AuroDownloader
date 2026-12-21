@@ -8,11 +8,11 @@
 
 mod rar;
 mod remote;
-mod sevenz;
-mod tar;
+pub(crate) mod sevenz;
+pub(crate) mod tar;
 #[cfg(test)]
 mod tests;
-mod zip;
+pub(crate) mod zip;
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -30,7 +30,7 @@ pub const MAX_REMOTE_BYTES: u64 = 16 << 20;
 /// Requêtes par plage au plus avant le téléchargement.
 pub const MAX_REMOTE_REQUESTS: usize = 3;
 /// Répertoire central d'un ZIP lu sur le disque, au plus.
-const MAX_LOCAL_DIRECTORY: u64 = 64 << 20;
+pub(crate) const MAX_LOCAL_DIRECTORY: u64 = 64 << 20;
 /// En-tête 7z : compressé, puis décompressé, au plus.
 const MAX_7Z_HEADER: u64 = 16 << 20;
 const MAX_7Z_UNPACKED: u64 = 64 << 20;
@@ -43,11 +43,11 @@ pub const STREAM_TIME: Duration = Duration::from_secs(120);
 /// Bombe de décompression : taux de l'ensemble, taux d'un fichier, et taille
 /// décompressée en dessous de laquelle aucun taux n'alerte (de petits fichiers très
 /// répétitifs ne menacent rien).
-const BOMB_RATIO: u64 = 100;
+pub(crate) const BOMB_RATIO: u64 = 100;
 const BOMB_ENTRY_RATIO: u64 = 1_000;
-const BOMB_MIN: u64 = 256 << 20;
+pub(crate) const BOMB_MIN: u64 = 256 << 20;
 /// Mémoire au plus d'un décompresseur LZMA ou xz, en Kio.
-const LZMA_MEMORY_KB: u32 = 256 * 1024;
+pub(crate) const LZMA_MEMORY_KB: u32 = 256 * 1024;
 
 /// Extensions de programmes, de scripts, d'installateurs, de raccourcis et d'images de
 /// disque : recopiées de `files::EXECUTABLE` de l'application de bureau (SPEC §8.1),
@@ -291,23 +291,67 @@ pub enum ArchiveError {
     Net(NetError),
 }
 
-fn damaged(what: &str) -> ArchiveError {
+pub(crate) fn damaged(what: &str) -> ArchiveError {
     ArchiveError::Damaged(what.to_owned())
 }
 
 /// Une entrée lue par un format, avant le jugement.
 #[derive(Debug, Default)]
-struct RawEntry {
-    path: String,
-    dir: bool,
-    size: Option<u64>,
-    packed: Option<u64>,
-    modified: Option<i64>,
-    encrypted: bool,
-    link: bool,
+pub(crate) struct RawEntry {
+    pub path: String,
+    pub dir: bool,
+    pub size: Option<u64>,
+    pub packed: Option<u64>,
+    pub modified: Option<i64>,
+    pub encrypted: bool,
+    pub link: bool,
     /// `modified` est une heure MS-DOS, sans fuseau : celle du créateur, convertie depuis
     /// l'heure locale de la machine.
-    local_time: bool,
+    pub local_time: bool,
+}
+
+impl RawEntry {
+    /// Date de modification en UTC (heure MS-DOS convertie par `clock`).
+    pub(crate) fn modified_utc(&self, clock: &mut Clock) -> Option<i64> {
+        match self.modified {
+            Some(m) if self.local_time => Some(clock.local_to_utc(m)),
+            other => other,
+        }
+    }
+}
+
+/// Conversion des heures locales de la machine (heures MS-DOS) en UTC, par SQLite
+/// (changements d'heure compris), ouverte au premier besoin ; décalage gardé par heure.
+#[derive(Debug, Default)]
+pub(crate) struct Clock {
+    conn: Option<rusqlite::Connection>,
+    offsets: std::collections::HashMap<i64, i64>,
+}
+
+impl Clock {
+    /// Une heure locale (millisecondes « comme UTC ») en UTC ; inchangée si SQLite ne sait
+    /// pas.
+    pub(crate) fn local_to_utc(&mut self, naive: i64) -> i64 {
+        let hour = naive.div_euclid(3_600_000);
+        if let Some(offset) = self.offsets.get(&hour) {
+            return naive + offset;
+        }
+        if self.conn.is_none() {
+            self.conn = rusqlite::Connection::open_in_memory().ok();
+        }
+        let seconds = naive.div_euclid(1000);
+        let utc: Option<i64> = self.conn.as_ref().and_then(|c| {
+            c.query_row(
+                "SELECT CAST(strftime('%s', ?1, 'unixepoch', 'utc') AS INTEGER)",
+                [seconds],
+                |r| r.get(0),
+            )
+            .ok()
+        });
+        let offset = utc.map_or(0, |utc| (utc - seconds) * 1000);
+        self.offsets.insert(hour, offset);
+        naive + offset
+    }
 }
 
 /// Rassemble les entrées, juge chacune, compte au-delà de la limite.
@@ -322,10 +366,7 @@ struct Builder {
     complete: bool,
     list_encrypted: bool,
     multi_volume: bool,
-    /// Horloge de SQLite pour les heures MS-DOS, ouverte au premier besoin ; décalage par
-    /// heure locale.
-    clock: Option<rusqlite::Connection>,
-    offsets: std::collections::HashMap<i64, i64>,
+    clock: Clock,
 }
 
 impl Builder {
@@ -340,40 +381,12 @@ impl Builder {
             complete: true,
             list_encrypted: false,
             multi_volume: false,
-            clock: None,
-            offsets: std::collections::HashMap::new(),
+            clock: Clock::default(),
         }
-    }
-
-    /// Une heure locale de la machine (millisecondes « comme UTC ») en UTC, par SQLite
-    /// (changements d'heure compris) ; inchangée si SQLite ne sait pas.
-    fn local_to_utc(&mut self, naive: i64) -> i64 {
-        let hour = naive.div_euclid(3_600_000);
-        if let Some(offset) = self.offsets.get(&hour) {
-            return naive + offset;
-        }
-        if self.clock.is_none() {
-            self.clock = rusqlite::Connection::open_in_memory().ok();
-        }
-        let seconds = naive.div_euclid(1000);
-        let utc: Option<i64> = self.clock.as_ref().and_then(|c| {
-            c.query_row(
-                "SELECT CAST(strftime('%s', ?1, 'unixepoch', 'utc') AS INTEGER)",
-                [seconds],
-                |r| r.get(0),
-            )
-            .ok()
-        });
-        let offset = utc.map_or(0, |utc| (utc - seconds) * 1000);
-        self.offsets.insert(hour, offset);
-        naive + offset
     }
 
     fn push(&mut self, raw: RawEntry) {
-        let modified = match raw.modified {
-            Some(m) if raw.local_time => Some(self.local_to_utc(m)),
-            other => other,
-        };
+        let modified = raw.modified_utc(&mut self.clock);
         let unsafe_path = raw.link || is_unsafe_path(&raw.path);
         let executable = !raw.dir && is_executable(&raw.path);
         self.count += 1;
@@ -447,7 +460,7 @@ impl Builder {
 }
 
 /// Chemin absolu, lettre de lecteur, chemin UNC ou composant `..`.
-fn is_unsafe_path(path: &str) -> bool {
+pub(crate) fn is_unsafe_path(path: &str) -> bool {
     let path = path.replace('\\', "/");
     let bytes = path.as_bytes();
     path.starts_with('/')
@@ -456,7 +469,7 @@ fn is_unsafe_path(path: &str) -> bool {
 }
 
 /// L'extension du dernier composant désigne un programme ou un script.
-fn is_executable(path: &str) -> bool {
+pub(crate) fn is_executable(path: &str) -> bool {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let Some((stem, ext)) = name.rsplit_once('.') else {
         return false;
@@ -466,7 +479,7 @@ fn is_executable(path: &str) -> bool {
 
 /// Caractères de contrôle et de sens d'écriture (un nom « fdp.exe » écrit à l'envers)
 /// remplacés par U+FFFD.
-fn clean_name(name: &str) -> String {
+pub(crate) fn clean_name(name: &str) -> String {
     name.chars()
         .map(|c| {
             let bidi = matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}');
@@ -481,7 +494,7 @@ fn clean_name(name: &str) -> String {
 
 /// Ce que les premiers octets annoncent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Zip,
     SevenZ,
     Rar4,
@@ -496,9 +509,9 @@ enum Kind {
 }
 
 /// Octets du début regardés par [`sniff`].
-const HEAD: usize = 512;
+pub(crate) const HEAD: usize = 512;
 
-fn sniff(head: &[u8]) -> Kind {
+pub(crate) fn sniff(head: &[u8]) -> Kind {
     if head.starts_with(sevenz::SIGNATURE) {
         Kind::SevenZ
     } else if head.starts_with(rar::SIGNATURE5) {
@@ -523,7 +536,11 @@ fn sniff(head: &[u8]) -> Kind {
 }
 
 /// Lit `len` octets à `at`, au plus ce que le fichier contient.
-fn read_at<R: Read + Seek>(r: &mut R, at: u64, len: u64) -> Result<Vec<u8>, ArchiveError> {
+pub(crate) fn read_at<R: Read + Seek>(
+    r: &mut R,
+    at: u64,
+    len: u64,
+) -> Result<Vec<u8>, ArchiveError> {
     r.seek(SeekFrom::Start(at))?;
     let mut buf = Vec::with_capacity(usize::try_from(len.min(1 << 20)).unwrap_or(0));
     r.by_ref().take(len).read_to_end(&mut buf)?;
