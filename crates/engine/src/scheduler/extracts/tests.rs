@@ -1,0 +1,412 @@
+//! Extractions dans le moteur (SPEC §7.28) : archive téléchargée par une tâche, extraite à
+//! côté d'elle par la file des extractions ; numérotation, échec, annulation, arrêt du
+//! moteur, reprise au démarrage, connexion à jeton.
+
+use std::path::Path;
+use std::time::Duration;
+
+use tokio::sync::broadcast;
+use tokio::time::timeout;
+
+use super::super::{Config, DISK_RECHECK, Planning};
+use super::*;
+use crate::extract::tests::{ZipFile, zip_raw};
+use crate::net::Client;
+use crate::store::tasks::TaskState;
+use crate::testing::{self, serve_bytes};
+use crate::transfer::Options;
+
+const WAIT: Duration = Duration::from_secs(30);
+
+fn config(dir: &Path, pace: Duration) -> Config {
+    Config {
+        db_path: dir.join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            connections: Some(1),
+            extract_pace: pace,
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning::default(),
+    }
+}
+
+/// ZIP de deux fichiers sans dossier de tête.
+fn photos() -> Vec<u8> {
+    zip_raw(
+        &[],
+        &[
+            ZipFile::stored("a.txt", b"premier"),
+            ZipFile::stored("sous/b.txt", b"second"),
+        ],
+    )
+}
+
+/// ZIP de `count` fichiers de 1 Mio : quatre morceaux chacun, le temps d'agir.
+fn big(count: usize) -> Vec<u8> {
+    let files: Vec<ZipFile> = (0..count)
+        .map(|i| ZipFile::stored(&format!("f{i}.bin"), &vec![i as u8; 1 << 20]))
+        .collect();
+    zip_raw(&[], &files)
+}
+
+/// Télécharge `bytes` sous le nom `name` dans `dir` ; rend l'identifiant de la tâche.
+async fn downloaded(engine: &Engine, dir: &Path, bytes: Vec<u8>, name: &str) -> String {
+    let (server, _) = serve_bytes(bytes, true);
+    let mut events = engine.subscribe();
+    let id = engine
+        .add(super::super::AddTask {
+            url: server.url(&format!("/{name}")),
+            dest_dir: Some(dir.to_str().unwrap().to_owned()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Ok(Event::StateChanged { task_id, to, .. })
+                    if task_id == id && to == TaskState::Completed =>
+                {
+                    return;
+                }
+                Ok(Event::StateChanged { task_id, to, .. })
+                    if task_id == id && to == TaskState::Failed =>
+                {
+                    panic!("téléchargement en échec");
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("moteur arrêté"),
+            }
+        }
+    })
+    .await
+    .expect("téléchargement trop long");
+    id
+}
+
+fn of_task(id: &str) -> ExtractSource {
+    ExtractSource::Task {
+        id: id.to_owned(),
+        file_index: None,
+    }
+}
+
+/// Attend que l'extraction `id` atteigne l'état `state`.
+async fn wait_extract(
+    events: &mut broadcast::Receiver<Event>,
+    id: &str,
+    state: ExtractState,
+) -> Extraction {
+    timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Ok(Event::Extract { extraction, .. })
+                    if extraction.id == id && extraction.state == state =>
+                {
+                    return *extraction;
+                }
+                Ok(Event::Extract { extraction, .. })
+                    if extraction.id == id && extraction.state.is_final() =>
+                {
+                    panic!(
+                        "extraction finie {:?} : {:?}",
+                        extraction.state, extraction.error
+                    );
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("moteur arrêté"),
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("extraction jamais {state:?}"))
+}
+
+/// Ce qu'un dossier contient, noms triés (dossiers temporaires compris).
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n != "auro.db" && !n.starts_with("auro.db-") && n != "logs")
+        .collect();
+    names.sort();
+    names
+}
+
+fn claims_left(dir: &Path) -> i64 {
+    let conn = store::open(&dir.join("auro.db")).unwrap();
+    conn.query_row("SELECT COUNT(*) FROM name_claims", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// Archive d'une tâche extraite à côté d'elle, puis une seconde fois sous un nom
+/// numéroté ; seule la dernière extraction finie reste au journal, liée à la tâche et à
+/// son entrée de la bibliothèque.
+#[tokio::test]
+async fn an_archive_is_extracted_next_to_it_and_never_replaces_anything() {
+    let base = tempfile::tempdir().unwrap();
+    let downloads = base.path().join("dl");
+    std::fs::create_dir(&downloads).unwrap();
+    let engine = Engine::start(config(base.path(), Duration::ZERO)).unwrap();
+    let task = downloaded(&engine, &downloads, photos(), "photos.zip").await;
+    let mut events = engine.subscribe();
+
+    let first = engine.extract(of_task(&task), false).await.unwrap();
+    assert_eq!(first.state, ExtractState::Queued);
+    assert_eq!(first.task_id.as_deref(), Some(task.as_str()));
+    assert!(first.history_id.is_some(), "entrée de la bibliothèque liée");
+    let done = wait_extract(&mut events, &first.id, ExtractState::Done).await;
+    assert_eq!(done.dest_name.as_deref(), Some("photos"));
+    assert!(!done.is_file);
+    let report = done.report.as_ref().unwrap();
+    assert_eq!(report["files"], 2);
+    assert_eq!(report["bytes"], 13);
+    let folder = downloads.join("photos");
+    assert_eq!(std::fs::read(folder.join("a.txt")).unwrap(), b"premier");
+    assert_eq!(std::fs::read(folder.join("sous/b.txt")).unwrap(), b"second");
+
+    let second = engine.extract(of_task(&task), false).await.unwrap();
+    let done = wait_extract(&mut events, &second.id, ExtractState::Done).await;
+    assert_eq!(done.dest_name.as_deref(), Some("photos (1)"));
+    assert_eq!(
+        names(&downloads),
+        ["photos", "photos (1)", "photos.zip"],
+        "rien d'autre, pas de dossier temporaire"
+    );
+    assert!(engine.extractions().await.unwrap().is_empty());
+    assert!(engine.extraction(&first.id).await.unwrap().is_none());
+    assert_eq!(
+        engine.extraction(&second.id).await.unwrap().unwrap().state,
+        ExtractState::Done
+    );
+    let history = second.history_id.clone().unwrap();
+    {
+        let conn = store::open(&base.path().join("auro.db")).unwrap();
+        let latest = extractions::latest_for_history(&conn, &history)
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.id, second.id);
+    }
+    // Depuis la bibliothèque : même archive, même liaison.
+    let third = engine
+        .extract(ExtractSource::History(history), false)
+        .await
+        .unwrap();
+    assert_eq!(third.task_id.as_deref(), Some(task.as_str()));
+    let done = wait_extract(&mut events, &third.id, ExtractState::Done).await;
+    assert_eq!(done.dest_name.as_deref(), Some("photos (2)"));
+    assert_eq!(claims_left(base.path()), 0);
+    testing::stop(&engine).await;
+}
+
+/// Données abîmées : échec avec sa cause, rien ne reste ; RAR refusé avant toute
+/// écriture ; bombe sans confirmation refusée par la poignée ; extraction inconnue.
+#[tokio::test]
+async fn failures_leave_nothing_behind() {
+    let base = tempfile::tempdir().unwrap();
+    let downloads = base.path().join("dl");
+    std::fs::create_dir(&downloads).unwrap();
+    let engine = Engine::start(config(base.path(), Duration::ZERO)).unwrap();
+    let mut bad = ZipFile::stored("a.txt", b"premier");
+    bad.crc ^= 1;
+    let task = downloaded(&engine, &downloads, zip_raw(&[], &[bad]), "abime.zip").await;
+    let mut events = engine.subscribe();
+    let started = engine.extract(of_task(&task), false).await.unwrap();
+    let failed = wait_extract(&mut events, &started.id, ExtractState::Failed).await;
+    let error = failed.error.unwrap();
+    assert_eq!(error.code, "EXTRACT_FAILED");
+    assert_eq!(error.cause.as_deref(), Some("damaged"));
+    assert_eq!(names(&downloads), ["abime.zip"]);
+    assert_eq!(claims_left(base.path()), 0);
+
+    let mut rar = b"Rar!\x1A\x07\x01\x00".to_vec();
+    rar.extend(vec![0; 64]);
+    let task = downloaded(&engine, &downloads, rar, "x.rar").await;
+    let err = engine.extract(of_task(&task), false).await.unwrap_err();
+    assert!(
+        matches!(err, EngineError::Extract(ExtractError::Archive(_))),
+        "{err}"
+    );
+
+    let mut huge = ZipFile::stored("énorme.bin", b"");
+    huge.size = 3 << 30;
+    let task = downloaded(&engine, &downloads, zip_raw(&[], &[huge]), "bombe.zip").await;
+    let err = engine.extract(of_task(&task), false).await.unwrap_err();
+    assert!(
+        matches!(err, EngineError::Extract(ExtractError::Confirm(_))),
+        "{err}"
+    );
+    assert_eq!(crate::rpc::RpcError::from(err).data_code, "EXTRACT_CONFIRM");
+    assert!(matches!(
+        engine.cancel_extract("inconnue").await,
+        Err(EngineError::ExtractNotFound(_))
+    ));
+    assert!(engine.extractions().await.unwrap().is_empty());
+    testing::stop(&engine).await;
+}
+
+/// Deux extractions à la fois, la troisième attend ; annulée en attente ou en cours, rien
+/// ne reste ; l'avancement s'annonce.
+#[tokio::test]
+async fn extractions_wait_their_turn_and_can_be_canceled() {
+    let base = tempfile::tempdir().unwrap();
+    let downloads = base.path().join("dl");
+    std::fs::create_dir(&downloads).unwrap();
+    let engine = Engine::start(config(base.path(), Duration::from_millis(40))).unwrap();
+    let task = downloaded(&engine, &downloads, big(3), "lourd.zip").await;
+    let mut events = engine.subscribe();
+    let ids: Vec<String> = {
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            ids.push(engine.extract(of_task(&task), false).await.unwrap().id);
+        }
+        ids
+    };
+    wait_extract(&mut events, &ids[0], ExtractState::Running).await;
+    let listed = engine.extractions().await.unwrap();
+    assert_eq!(listed.len(), 3);
+    let states: Vec<ExtractState> = ids
+        .iter()
+        .map(|id| listed.iter().find(|e| &e.id == id).unwrap().state)
+        .collect();
+    assert_eq!(states[2], ExtractState::Queued, "{states:?}");
+
+    engine.cancel_extract(&ids[2]).await.unwrap();
+    wait_extract(&mut events, &ids[2], ExtractState::Canceled).await;
+    // L'avancement de la première, puis son annulation en cours.
+    timeout(WAIT, async {
+        loop {
+            if let Ok(Event::Extract { extraction, .. }) = events.recv().await
+                && extraction.id == ids[0]
+                && extraction.state == ExtractState::Running
+                && extraction.done_bytes > 0
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("avancement jamais annoncé");
+    engine.cancel_extract(&ids[0]).await.unwrap();
+    let canceled = wait_extract(&mut events, &ids[0], ExtractState::Canceled).await;
+    assert!(canceled.dest_name.is_none());
+    wait_extract(&mut events, &ids[1], ExtractState::Done).await;
+    assert_eq!(names(&downloads), ["lourd", "lourd.zip"]);
+    assert_eq!(claims_left(base.path()), 0);
+    testing::stop(&engine).await;
+}
+
+/// L'arrêt du moteur interrompt les extractions en cours et en attente, sans rien laisser.
+#[tokio::test]
+async fn shutdown_interrupts_extractions() {
+    let base = tempfile::tempdir().unwrap();
+    let downloads = base.path().join("dl");
+    std::fs::create_dir(&downloads).unwrap();
+    let engine = Engine::start(config(base.path(), Duration::from_millis(40))).unwrap();
+    let task = downloaded(&engine, &downloads, big(3), "lourd.zip").await;
+    let mut events = engine.subscribe();
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        ids.push(engine.extract(of_task(&task), false).await.unwrap().id);
+    }
+    wait_extract(&mut events, &ids[0], ExtractState::Running).await;
+    testing::stop(&engine).await;
+    assert_eq!(names(&downloads), ["lourd.zip"]);
+    // Seule la dernière finie reste au journal : l'une des deux en cours, finies après
+    // celle qui attendait.
+    let conn = store::open(&base.path().join("auro.db")).unwrap();
+    assert!(extractions::unfinished(&conn).unwrap().is_empty());
+    let kept = extractions::latest_for_task(&conn, &task).unwrap().unwrap();
+    assert!(kept.id == ids[0] || kept.id == ids[1], "{}", kept.id);
+    assert_eq!(kept.state, ExtractState::Interrupted);
+    assert_eq!(claims_left(base.path()), 0);
+}
+
+/// Au démarrage : une extraction arrêtée pendant l'écriture perd son dossier temporaire ;
+/// une autre arrêtée juste après son renommage est finie ; leurs réservations sont levées.
+#[tokio::test]
+async fn extractions_left_by_a_crash_are_settled_at_start() {
+    let base = tempfile::tempdir().unwrap();
+    let downloads = base.path().join("dl");
+    std::fs::create_dir(&downloads).unwrap();
+    let dest = downloads.to_str().unwrap();
+    {
+        let engine = Engine::start(config(base.path(), Duration::ZERO)).unwrap();
+        testing::stop(&engine).await;
+    }
+    {
+        let mut conn = store::open(&base.path().join("auro.db")).unwrap();
+        let archive = downloads.join("a.zip");
+        std::fs::write(&archive, photos()).unwrap();
+        let archive = archive.to_str().unwrap();
+        for (id, staging) in [("x1", ".auro-extract-x1"), ("x2", ".auro-extract-x2")] {
+            extractions::insert(
+                &conn,
+                &NewExtraction {
+                    id,
+                    task_id: None,
+                    history_id: None,
+                    file_index: None,
+                    archive,
+                    dest_dir: dest,
+                    staging,
+                    by_rule: false,
+                    confirm: false,
+                    total_bytes: Some(13),
+                },
+            )
+            .unwrap();
+            extractions::set_running(&conn, id).unwrap();
+        }
+        // x1 : arrêté pendant l'écriture.
+        std::fs::create_dir_all(downloads.join(".auro-extract-x1/sous")).unwrap();
+        std::fs::write(downloads.join(".auro-extract-x1/sous/b.txt"), b"sec").unwrap();
+        // x2 : renommé, mais la fin n'est pas notée.
+        let name = crate::claims::reserve(&conn, &downloads, "a", &[], false, "x2").unwrap();
+        assert_eq!(name, "a");
+        extractions::set_committing(&conn, "x2", "a", false, 13, &serde_json::json!({})).unwrap();
+        std::fs::create_dir(downloads.join("a")).unwrap();
+        std::fs::write(downloads.join("a/a.txt"), b"premier").unwrap();
+        recover(&mut conn).unwrap();
+        let x1 = extractions::get(&conn, "x1").unwrap().unwrap();
+        assert_eq!(x1.state, ExtractState::Interrupted);
+        let x2 = extractions::get(&conn, "x2").unwrap().unwrap();
+        assert_eq!(x2.state, ExtractState::Done);
+        assert_eq!(x2.dest_name.as_deref(), Some("a"));
+    }
+    assert_eq!(names(&downloads), ["a", "a.zip"]);
+    assert_eq!(claims_left(base.path()), 0);
+    // Le moteur démarre ensuite sans rien trouver à reprendre.
+    let engine = Engine::start(config(base.path(), Duration::ZERO)).unwrap();
+    assert!(engine.extractions().await.unwrap().is_empty());
+    testing::stop(&engine).await;
+    assert_eq!(names(&downloads), ["a", "a.zip"]);
+}
+
+/// Une connexion à jeton n'extrait qu'une archive sous le dossier des téléchargements.
+#[tokio::test]
+async fn a_token_extracts_only_under_the_download_folder() {
+    let base = tempfile::tempdir().unwrap();
+    let inside = base.path().join("dl");
+    let outside = base.path().join("ailleurs");
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    let engine = Engine::start(config(base.path(), Duration::ZERO)).unwrap();
+    engine
+        .set_download_dir(Some(inside.to_str().unwrap().to_owned()))
+        .await
+        .unwrap();
+    let out_task = downloaded(&engine, &outside, photos(), "dehors.zip").await;
+    let in_task = downloaded(&engine, &inside, photos(), "dedans.zip").await;
+    let remote = engine.restricted(true).unwrap();
+    let err = remote.extract(of_task(&out_task), false).await.unwrap_err();
+    assert!(matches!(err, EngineError::DestForbidden), "{err}");
+    let mut events = engine.subscribe();
+    let started = remote.extract(of_task(&in_task), false).await.unwrap();
+    wait_extract(&mut events, &started.id, ExtractState::Done).await;
+    assert!(inside.join("dedans/a.txt").is_file());
+    assert_eq!(names(&outside), ["dehors.zip"]);
+    testing::stop(&engine).await;
+}

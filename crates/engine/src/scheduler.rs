@@ -54,10 +54,13 @@ use crate::store::{self, StoreError, now_ms, schedules, settings};
 use crate::torrent::{self, Torrents};
 use crate::transfer::{self, LiveSegment, Options, Outcome, Progress, TransferError};
 
+mod extracts;
 mod planning;
 mod projects;
 #[cfg(test)]
 mod tests;
+
+pub use extracts::{EXTRACTIONS, ExtractSource};
 
 /// Nom de la file créée au premier démarrage.
 pub const DEFAULT_QUEUE: &str = "default";
@@ -294,6 +297,12 @@ pub enum Event {
         task_id: String,
         scan: Option<crate::store::scan::ScanView>,
         internal: bool,
+    },
+    /// Extraction d'une archive notée, commencée, avancée ou finie (SPEC §7.28) ; porte la
+    /// révision courante sans l'augmenter, comme l'avancement.
+    Extract {
+        rev: u64,
+        extraction: Box<crate::store::extractions::Extraction>,
     },
     QueueUpdated {
         rev: u64,
@@ -652,6 +661,14 @@ pub enum EngineError {
     /// Recherche sur VirusTotal en échec (SPEC §7.26).
     #[error(transparent)]
     VirusTotal(#[from] crate::scan::virustotal::VtError),
+
+    /// Extraction d'une archive refusée ou en échec (F-33, SPEC §7.28).
+    #[error(transparent)]
+    Extract(#[from] crate::extract::ExtractError),
+
+    /// Extraction inconnue (SPEC §7.28).
+    #[error("extraction inconnue : {0}")]
+    ExtractNotFound(String),
 }
 
 /// Tâche à ajouter.
@@ -1315,6 +1332,14 @@ enum Command {
     /// Secrets relevés dans le coffre au démarrage, pour le ramassage, et l'instant du
     /// démarrage (millisecondes Unix).
     CollectSecrets(Vec<String>, i64),
+    /// Extraction jugée par la poignée, à noter et mettre en attente (SPEC §7.28).
+    ExtractStart(
+        Box<extracts::ExtractJob>,
+        Reply<crate::store::extractions::Extraction>,
+    ),
+    ExtractCancel(String, Reply<()>),
+    Extractions(Reply<Vec<crate::store::extractions::Extraction>>),
+    Extraction(String, Reply<Option<crate::store::extractions::Extraction>>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -1378,6 +1403,9 @@ impl Engine {
         // Déplacements interrompus par un arrêt : finis ou annulés avant toute exécution
         // (SPEC §7.12).
         crate::moves::recover(&mut conn)?;
+        // Extractions laissées en route (SPEC §7.28) : finies ou leur dossier temporaire
+        // effacé, avant la reprise des noms réservés qui leur appartiennent.
+        extracts::recover(&mut conn)?;
         // Noms réservés sans être enregistrés, avant un arrêt (SPEC §5.6, règle 7).
         crate::claims::recover(&conn)?;
         // Durée active des tâches interrompues pendant `active` : inconnue (SPEC §7.23).
@@ -3712,6 +3740,8 @@ struct Scheduler {
     /// Les copies vers un autre volume (SPEC §7.12) y signalent leur fin.
     moved: mpsc::UnboundedSender<(String, std::io::Result<()>)>,
     moved_rx: Option<mpsc::UnboundedReceiver<(String, std::io::Result<()>)>>,
+    /// Extractions des archives en attente et en cours (SPEC §7.28).
+    extracts: extracts::Extracts,
     /// Le réseau convient aux téléchargements (SPEC §7.15) : faux, aucune tâche ne démarre
     /// et celles en cours retournent en file. Dit par l'application (Android : réseau
     /// perdu, ou facturé avec « Wi-Fi seulement ») ; vrai au démarrage.
@@ -3820,6 +3850,7 @@ impl Scheduler {
             feeds_done,
             moved,
             moved_rx: Some(moved_rx),
+            extracts: extracts::Extracts::new(),
             network_usable,
             network_shared: Arc::new(AtomicBool::new(network_usable)),
             network_metered: false,
@@ -3843,6 +3874,7 @@ impl Scheduler {
             .moved_rx
             .take()
             .expect("la boucle ne tourne qu'une fois");
+        let mut extracted = self.extracts.take_done();
         loop {
             if self.shutdown.is_none() {
                 self.recheck_disk();
@@ -3853,7 +3885,9 @@ impl Scheduler {
                 self.purge_history();
                 self.retry_requeues();
                 self.start_runnable();
-            } else if self.running.is_empty() {
+                self.start_extracts();
+                self.extract_progress();
+            } else if self.running.is_empty() && self.extracts.idle() {
                 break;
             }
             let wake = self.next_wake();
@@ -3883,6 +3917,7 @@ impl Scheduler {
                 }
                 Some((number, note)) = prepared.recv() => self.noted(number, note),
                 Some((task_id, result)) = moved.recv() => self.moved(&task_id, result),
+                Some((id, result)) = extracted.recv() => self.extracted(&id, result),
                 _ = tokio::time::sleep(wake), if self.shutdown.is_none() => {}
             }
         }
@@ -3906,6 +3941,11 @@ impl Scheduler {
         // L'interface des torrents se surveille tant qu'il y en a une.
         let cap = match self.iface_name {
             Some(_) => cap.min(self.next_iface_check.saturating_duration_since(now)),
+            None => cap,
+        };
+        // L'avancement des extractions en cours.
+        let cap = match self.extracts.wake(now) {
+            Some(wake) => cap.min(wake),
             None => cap,
         };
         // Nouvelles tentatives : seulement celles qui échoient après la dernière recherche
@@ -4780,6 +4820,18 @@ impl Scheduler {
             }
             Command::SetDownloadDir(dir, reply) => {
                 let _ = reply.send(self.set_download_dir(dir));
+            }
+            Command::ExtractStart(job, reply) => {
+                let _ = reply.send(self.extract_start(*job));
+            }
+            Command::ExtractCancel(id, reply) => {
+                let _ = reply.send(self.cancel_extract(&id));
+            }
+            Command::Extractions(reply) => {
+                let _ = reply.send(self.extractions());
+            }
+            Command::Extraction(id, reply) => {
+                let _ = reply.send(self.extraction(&id));
             }
             Command::Shutdown(done) => self.begin_shutdown(Some(done)),
         }
@@ -7263,6 +7315,7 @@ impl Scheduler {
             }
             let _ = run.stop.send(true);
         }
+        self.stop_extracts();
         // Une seconde demande d'arrêt attend la même fin que la première.
         self.shutdown = Some(match (self.shutdown.take(), done) {
             (_, Some(done)) => done,

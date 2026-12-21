@@ -287,6 +287,17 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<HistoryRow>, StoreError
     row.map(|raw| finish_row(conn, raw)).transpose()
 }
 
+/// L'entrée la plus récente d'une tâche, s'il y en a une.
+pub fn id_for_task(conn: &Connection, task_id: &str) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM history WHERE task_id = ?1 ORDER BY finished_at DESC, id DESC LIMIT 1",
+            [task_id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 const SELECT: &str = "SELECT id, task_id, display_name, final_path, total_bytes, source_host,
                              final_state, sha256, finished_at, url, page_url, note, kind,
                              CASE WHEN scan_state IS NULL THEN NULL

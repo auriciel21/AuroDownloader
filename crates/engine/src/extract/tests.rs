@@ -15,19 +15,19 @@ mod sevenz;
 // --- Fabrication ------------------------------------------------------------------------
 
 /// Une entrée d'un ZIP écrit à la main : données déjà compressées par `method`.
-struct ZipFile {
+pub(crate) struct ZipFile {
     name: String,
     method: u16,
     data: Vec<u8>,
-    size: u64,
-    crc: u32,
+    pub(crate) size: u64,
+    pub(crate) crc: u32,
     flags: u16,
     made_by: u16,
     external: u32,
 }
 
 impl ZipFile {
-    fn stored(name: &str, content: &[u8]) -> Self {
+    pub(crate) fn stored(name: &str, content: &[u8]) -> Self {
         ZipFile::packed(name, 0, content.to_vec(), content)
     }
 
@@ -55,7 +55,7 @@ impl ZipFile {
 
 /// ZIP complet : en-têtes locaux, données, répertoire central, fin ; `prefix` devant (un
 /// programme d'auto-extractible), les positions comptées depuis la fin du préfixe.
-fn zip_raw(prefix: &[u8], files: &[ZipFile]) -> Vec<u8> {
+pub(crate) fn zip_raw(prefix: &[u8], files: &[ZipFile]) -> Vec<u8> {
     let mut body = Vec::new();
     let mut offsets = Vec::new();
     for f in files {

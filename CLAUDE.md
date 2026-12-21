@@ -161,6 +161,16 @@ téléchargement.
   (`Engine::list_document_archive`, `ArchiveFile` ; fournisseur en ligne :
   `ARCHIVE_UNSUPPORTED`) ; message `archive` du relais (2 000 entrées, réponse coupée sous
   1 Mio par `relay::fit_listing`) ; serveur d'octets des tests `testing::serve_bytes`.
+  Extraction des archives (phase 10, étape 3, F-33, SPEC §7.28, lots 1a à 1c le 2026-12-21) :
+  `extract` (jugement `check`, dossier temporaire caché `.auro-extract-<id>`, écriture `stage`,
+  nom final `commit`, `discard` ; `extract::zip`, `extract::tar` (TAR compressé et fichier
+  compressé seul), `extract::sevenz` (en-tête par `archive::sevenz::load` et `parse_header`) ;
+  tout ou rien, CRC contrôlés, garde-fous de la §7.25 ; fuzzing par proptest), CLI
+  `auro extract <fichier>` sans moteur ; moteur : migration 36 (`extractions`,
+  `store::extractions`, dernière extraction finie seulement), `claims::reserve` (nom final
+  réservé sans rien créer), `scheduler::extracts` (file de 2, `Engine::extract`,
+  `cancel_extract`, `Event::Extract` à la révision courante sans l'augmenter, reprise au
+  démarrage avant `claims::recover` ; `transfer::Options::extract_pace` pour les essais).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

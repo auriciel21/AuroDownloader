@@ -22,7 +22,7 @@
 mod sevenz;
 mod tar;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod zip;
 
 use std::collections::HashMap;
@@ -102,6 +102,24 @@ pub enum ExtractError {
     Canceled,
 }
 
+impl ExtractError {
+    /// Code du protocole (SPEC §7.28) et, pour `EXTRACT_FAILED`, sa cause.
+    pub fn code(&self) -> (&'static str, Option<&'static str>) {
+        match self {
+            ExtractError::Archive(ArchiveError::Damaged(_)) => ("ARCHIVE_DAMAGED", None),
+            ExtractError::Archive(ArchiveError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                ("FILE_MISSING", None)
+            }
+            ExtractError::Archive(ArchiveError::Io(_)) => ("EXTRACT_FAILED", Some("io")),
+            ExtractError::Archive(_) => ("ARCHIVE_UNSUPPORTED", None),
+            ExtractError::Failed { cause, .. } => ("EXTRACT_FAILED", Some(cause.as_str())),
+            ExtractError::Confirm(_) => ("EXTRACT_CONFIRM", None),
+            ExtractError::PasswordNeeded => ("EXTRACT_PASSWORD_NEEDED", None),
+            ExtractError::Canceled => ("EXTRACT_CANCELED", None),
+        }
+    }
+}
+
 fn failed(cause: Cause, detail: impl Into<String>) -> ExtractError {
     ExtractError::Failed {
         cause,
@@ -115,7 +133,7 @@ fn damaged(detail: impl Into<String>) -> ExtractError {
 }
 
 /// Écriture refusée par le système : disque plein, ou autre.
-fn write_failed(e: &io::Error) -> ExtractError {
+pub(crate) fn write_failed(e: &io::Error) -> ExtractError {
     if e.kind() == io::ErrorKind::StorageFull {
         failed(Cause::DiskFull, "disque plein")
     } else {

@@ -11,6 +11,7 @@
 use serde_json::{Value, json};
 
 use crate::archive::ArchiveError;
+use crate::extract::ExtractError;
 use crate::io::checksum::Checksum;
 use crate::net::NetError;
 use crate::scan::virustotal::VtError;
@@ -56,6 +57,14 @@ impl RpcError {
             message: message.into(),
             extra: None,
         }
+    }
+
+    /// Ajoute un champ à `data`.
+    pub fn with(mut self, key: &str, value: Value) -> Self {
+        self.extra
+            .get_or_insert_with(serde_json::Map::new)
+            .insert(key.to_owned(), value);
+        self
     }
 
     pub fn parse(message: impl Into<String>) -> Self {
@@ -166,6 +175,20 @@ impl From<EngineError> for RpcError {
                 VtError::Net(e) => Self::from(EngineError::SourceUnreachable(e)),
                 VtError::Failed(_) => Self::new(-32028, "SOURCE_UNREACHABLE", message),
             },
+            // Extraction (SPEC §7.28).
+            EngineError::Extract(e) => match e {
+                ExtractError::Archive(e) => Self::from(EngineError::Archive(e)),
+                ExtractError::Failed { cause, .. } => Self::new(-32050, "EXTRACT_FAILED", message)
+                    .with("cause", json!(cause.as_str())),
+                ExtractError::Confirm(bomb) => {
+                    Self::new(-32051, "EXTRACT_CONFIRM", message).with("bomb", json!(bomb.as_str()))
+                }
+                ExtractError::PasswordNeeded => {
+                    Self::new(-32053, "EXTRACT_PASSWORD_NEEDED", message)
+                }
+                ExtractError::Canceled => Self::new(-32011, "INVALID_STATE", message),
+            },
+            EngineError::ExtractNotFound(_) => Self::new(-32054, "EXTRACT_NOT_FOUND", message),
             EngineError::Store(_) | EngineError::DeleteFile { .. } | EngineError::Stopped => {
                 Self::internal(message)
             }

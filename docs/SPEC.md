@@ -1062,6 +1062,40 @@ ALTER TABLE history ADD COLUMN scan_antivirus TEXT;
 -- lancement est recalculé. Un projet programmé ajouté par un import arrive en pause.
 ALTER TABLE projects ADD COLUMN paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1));
 
+-- Migration 0036 (2026-12-21, section 7.28, « Extraction des archives ») : journal des
+-- extractions, écrit avant de toucher au disque. Dossier temporaire caché `staging` dans
+-- `dest_dir` (le dossier de l'archive), nom final `dest_name` réservé dans `name_claims` au
+-- nom de l'extraction avant le renommage (`committing`), réservation levée par la
+-- transaction qui la termine. Sans clé étrangère : le résultat survit au retrait de la
+-- tâche ; seule la dernière extraction finie d'une même archive est gardée.
+CREATE TABLE extractions (
+  id            TEXT PRIMARY KEY,
+  task_id       TEXT,
+  history_id    TEXT,
+  file_index    INTEGER,
+  archive       TEXT NOT NULL,
+  dest_dir      TEXT NOT NULL,
+  staging       TEXT NOT NULL,
+  state         TEXT NOT NULL CHECK (state IN
+                  ('queued', 'running', 'committing', 'done', 'failed', 'canceled',
+                   'interrupted', 'refused')),
+  origin        TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual', 'rule')),
+  confirm       INTEGER NOT NULL DEFAULT 0 CHECK (confirm IN (0, 1)),
+  dest_name     TEXT,
+  is_file       INTEGER NOT NULL DEFAULT 0 CHECK (is_file IN (0, 1)),
+  total_bytes   INTEGER,
+  done_bytes    INTEGER NOT NULL DEFAULT 0,
+  report        TEXT,
+  error_code    TEXT,
+  error_cause   TEXT,
+  error_message TEXT,
+  created_at    INTEGER NOT NULL,
+  finished_at   INTEGER
+);
+CREATE INDEX extractions_by_task ON extractions (task_id, created_at);
+CREATE INDEX extractions_by_history ON extractions (history_id, created_at);
+CREATE INDEX extractions_by_state ON extractions (state);
+
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
 CREATE INDEX idx_sources_task      ON sources (task_id, rank);
@@ -2845,7 +2879,8 @@ Extraire une archive téléchargée dans un dossier neuf, à la demande ou par u
 - **Lots** (choix par défaut) : 1. moteur et CLI : extraction (ZIP, 7z, TAR, fichier seul), garde-fous, dossier temporaire et journal (migration 36), méthodes `extract.*`, `auro extract`, banc `crash_extract` ; 2. mots de passe ; 3. règles : action et chaîne analyse, extraction, commande ; 4. page (bureau et distante) et guide ; 5. Android ; 6. essais réels.
 - **Précisions de l'écriture (lot 1a, 2026-12-21)** : un nom d'entrée qui commence par une lettre suivie de `:` (`a:b.txt`) est une lettre de lecteur, donc un chemin dangereux (règle de la section 7.25) ; les composants se nettoient depuis le chemin brut de l'archive (un caractère de sens d'écriture est retiré, et le nom compte comme changé) ; sous Linux, un seul `syncfs` du volume à la fin remplace le vidage de chaque fichier (Windows et Android : chaque fichier vidé, puis, sous Android, chaque dossier) ; date des dossiers non posée ; dans un ZIP, les positions des en-têtes locaux d'un auto-extractible sont décalées comme son répertoire. La lecture de la liste (`check`) précède toute écriture : la bombe s'y juge, et le total qu'elle annonce borne l'écriture ; sans total (lecture coupée) et sans confirmation, l'écriture s'arrête à 100 fois la taille de l'archive (256 Mio au moins).
 - **Précisions de l'écriture (lot 1b, 2026-12-21)** : un 7z s'extrait bloc par bloc, chaque bloc décodé une seule fois d'un bout à l'autre (un accès au fichier par flux compressé : quatre pour BCJ2) ; un fichier qui ne s'écrit pas (chemin dangereux, lien) est lu sans être écrit, pour atteindre les suivants du bloc ; CRC de chaque fichier, puis du bloc entier, contrôlés ; les fichiers d'un bloc doivent remplir exactement sa sortie. Un bloc chiffré (AES) ou à un codeur inconnu (PPMd, Deflate64…), ou dont le dictionnaire LZMA dépasse la limite de mémoire de la section 7.25 (256 Mio, borné par la taille de sa sortie), voit ses fichiers sautés et comptés ; un codeur à plusieurs sorties, plus de 8 codeurs, ou des liaisons qui bouclent ou partagent une sortie : archive abîmée. La lecture de l'en-tête 7z (liste et extraction) ne cherche plus les liaisons d'un bloc entrée par entrée (coût quadratique sur un en-tête hostile).
-- **État** : conception du 2026-12-21. Lot 1a écrit le 2026-12-21 : module `extract` (jugement par `check`, dossier temporaire `staging_dir`, écriture `stage`, nom final `commit` ou `place`, `discard` ; ZIP par `extract::zip`, TAR, TAR compressé et fichier compressé seul par `extract::tar` ; lecteurs de `archive` partagés : `zip::for_each_entry`, `tar::Walker`, `Clock`), CLI `auro extract <fichier>` sans moteur (Ctrl-C : annulée, dossier temporaire effacé), pages de manuel, guide. Essai sur des archives faites par Python (ZIP, `.tar.xz`) : contenu identique à la source, fichiers cachés gardés, dates et marque du Web posées. Lot 1b écrit le 2026-12-21 : 7z par `extract::sevenz` (en-tête lu par `archive::sevenz::load` et `parse_header`, communs avec la liste ; liaisons, flux compressés et CRC des sous-flux gardés) ; essai sur des archives faites par 7-Zip 26.02 sous Windows (solide, non solide, BCJ2, Deflate, BZip2, Delta, ARM64, copie, en-tête en clair) : contenu identique à la source, dates gardées ; PPMd et AES sautés et comptés, liste chiffrée : `EXTRACT_PASSWORD_NEEDED`. Restent : moteur et protocole (1c), banc `crash_extract` (1d).
+- **Précisions de l'écriture (lot 1c, moteur, 2026-12-21)** : le dossier temporaire s'appelle `.auro-extract-<identifiant de l'extraction>`, unique ; il n'est pas réservé par `claims::claim` (écart avec le paragraphe « Intégrité et reprise ») : le journal le désigne, noté `running` avant sa création, et la reprise du démarrage (`scheduler::extracts::recover`, avant celle des noms réservés) l'efface. Le nom final, lui, est réservé dans `name_claims` (`claims::reserve`, sans rien créer : le renommage le crée), au nom de l'extraction, avant le renommage ; une extraction `committing` dont le nom final existe et dont le dossier temporaire est vide ou absent est finie au démarrage (`done`), sinon son dossier temporaire est effacé (`interrupted`). États : `queued`, `running`, `committing`, `done`, `failed`, `canceled`, `interrupted` (arrêt du moteur, en cours ou en attente), `refused` (règle, lot 3). La liste se lit et la bombe se juge hors de la boucle, avant la mise en attente : une archive illisible ou une bombe sans `confirm` est refusée par `extract.start` lui-même, sans ligne au journal. Seule la dernière extraction finie d'une même tâche (et fichier) ou entrée de la bibliothèque reste au journal ; tâche et entrée sont liées l'une à l'autre à la mise en attente. Les annonces d'une extraction portent la révision courante sans l'augmenter, comme l'avancement (section 6.10) : les extractions ne font pas partie de l'instantané des tâches et des files ; leur état se lit par `extract.list` et le champ `extract`. Avancement annoncé au plus toutes les 500 ms. Code nouveau `EXTRACT_NOT_FOUND` (`-32054`) : extraction inconnue de `extract.cancel`. Corbeille (`trash` de `extract.start`) : reportée à un lot suivant (bureau seulement, crate `trash`).
+- **État** : conception du 2026-12-21. Lot 1a écrit le 2026-12-21 : module `extract` (jugement par `check`, dossier temporaire `staging_dir`, écriture `stage`, nom final `commit` ou `place`, `discard` ; ZIP par `extract::zip`, TAR, TAR compressé et fichier compressé seul par `extract::tar` ; lecteurs de `archive` partagés : `zip::for_each_entry`, `tar::Walker`, `Clock`), CLI `auro extract <fichier>` sans moteur (Ctrl-C : annulée, dossier temporaire effacé), pages de manuel, guide. Essai sur des archives faites par Python (ZIP, `.tar.xz`) : contenu identique à la source, fichiers cachés gardés, dates et marque du Web posées. Lot 1b écrit le 2026-12-21 : 7z par `extract::sevenz` (en-tête lu par `archive::sevenz::load` et `parse_header`, communs avec la liste ; liaisons, flux compressés et CRC des sous-flux gardés) ; essai sur des archives faites par 7-Zip 26.02 sous Windows (solide, non solide, BCJ2, Deflate, BZip2, Delta, ARM64, copie, en-tête en clair) : contenu identique à la source, dates gardées ; PPMd et AES sautés et comptés, liste chiffrée : `EXTRACT_PASSWORD_NEEDED`. Lot 1c, partie moteur, écrite le 2026-12-21 : migration 36, `store::extractions` (journal), `claims::reserve`, `scheduler::extracts` (file de 2, `Engine::extract`, `cancel_extract`, `extractions`, `extraction`, `Event::Extract`, reprise au démarrage), `EngineError::Extract` et `ExtractNotFound` ; tests du moteur (extraction et numérotation, liaison tâche et bibliothèque, échecs sans reste, attente et annulation, arrêt du moteur, reprise après un arrêt brutal, connexion à jeton). Restent : protocole et CLI par le moteur (1c, seconde partie), banc `crash_extract` (1d).
 
 ## 8. Sécurité, vie privée et cadre légal
 

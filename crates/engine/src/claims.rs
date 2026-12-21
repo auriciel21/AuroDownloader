@@ -106,6 +106,32 @@ pub fn claim(
         .into())
 }
 
+/// Réserve un nom libre proche de `wanted` dans `dir` pour `owner`, sans rien créer : ce
+/// qui prendra le nom y arrive par un renommage (extraction d'une archive, SPEC §7.28).
+/// La réservation tient le nom face aux autres réservations, et `reserved` (noms des
+/// tâches pas encore finies) est évité. Le propriétaire reprend ses réservations par son
+/// propre journal, au démarrage, avant [`recover`] (qui ne toucherait qu'un dossier vide :
+/// réservation notée comme [`ClaimKind::Dir`]).
+pub fn reserve(
+    conn: &Connection,
+    dir: &Path,
+    wanted: &str,
+    reserved: &[String],
+    is_file: bool,
+    owner: &str,
+) -> Result<String, ClaimError> {
+    let dir_text = dir.to_string_lossy().into_owned();
+    let mut skip = reserved.to_vec();
+    for _ in 0..1000 {
+        let candidate = available_name_as(dir, wanted, &skip, is_file);
+        if claims::insert(conn, &dir_text, &candidate, ClaimKind::Dir, owner)? {
+            return Ok(candidate);
+        }
+        skip.push(candidate);
+    }
+    Err(io::Error::other("aucun nom libre").into())
+}
+
 /// Au démarrage, avant toute exécution : efface ce que les réservations restantes
 /// désignent (un `.part` ou un dossier vides ; pour un sous-titre, son fichier), puis les
 /// réservations. Rend le nombre de réservations reprises.

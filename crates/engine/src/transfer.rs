@@ -128,6 +128,9 @@ pub struct Options {
     /// Temps entre deux débuts de lecture d'une copie de site sur un même hôte (SPEC
     /// §7.18 ter : 250 ms ; plus court dans les tests).
     pub site_spacing: Duration,
+    /// Essais seulement : pause après chaque morceau écrit par une extraction d'archive
+    /// (SPEC §7.28), le temps d'agir sur une extraction en cours ; nulle par défaut.
+    pub extract_pace: Duration,
     /// Essais seulement : la page de départ d'une copie de site, ou l'adresse du flux d'un
     /// projet, comptée comme publique, pour exercer la garde du réseau local sur un serveur
     /// de test local (audits G1 et S1).
@@ -189,6 +192,7 @@ impl Default for Options {
             torrent: crate::torrent::Options::default(),
             media: crate::media::Options::default(),
             site_spacing: crate::linkscan::crawl::SPACING,
+            extract_pace: Duration::ZERO,
             site_start_public: false,
             file_sha256: true,
             stop_cause: StopCause::default(),

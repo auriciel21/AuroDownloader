@@ -15,6 +15,7 @@ use crate::segmenter::CoverageError;
 
 pub mod claims;
 pub mod exports;
+pub mod extractions;
 pub mod headers;
 pub mod history;
 pub mod host_keys;
@@ -270,6 +271,12 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 35,
         name: "project_pause",
         sql: include_str!("../migrations/0035_project_pause.sql"),
+        rebuild: None,
+    },
+    Migration {
+        version: 36,
+        name: "extractions",
+        sql: include_str!("../migrations/0036_extractions.sql"),
         rebuild: None,
     },
 ];
@@ -627,8 +634,9 @@ pub fn now_ms() -> i64 {
 pub(crate) mod tests {
     use super::*;
 
-    const EXPECTED_TABLES: [&str; 30] = [
+    const EXPECTED_TABLES: [&str; 31] = [
         "event_log",
+        "extractions",
         "feed_items",
         "file_moves",
         "history",
@@ -702,7 +710,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn migrations_create_the_30_tables_of_the_spec() {
+    fn migrations_create_the_31_tables_of_the_spec() {
         let conn = open_in_memory().unwrap();
         assert_eq!(table_names(&conn), EXPECTED_TABLES);
         assert_eq!(current_version(&conn).unwrap(), latest());
@@ -822,11 +830,14 @@ pub(crate) mod tests {
         assert_eq!(current_version(&conn).unwrap(), latest());
         assert!(dir.path().join("auro.db.bak-v24").exists());
         // Tables venues après la 25 (vides) : `feed_items` (migration 27), `task_exports`
-        // (migration 30), `notify_targets` (migration 33).
+        // (migration 30), `notify_targets` (migration 33), `extractions` (migration 36).
         let after_rows: Vec<_> = rows_of_every_table(&conn)
             .into_iter()
             .filter(|(t, _)| {
-                !matches!(t.as_str(), "feed_items" | "task_exports" | "notify_targets")
+                !matches!(
+                    t.as_str(),
+                    "feed_items" | "task_exports" | "notify_targets" | "extractions"
+                )
             })
             .collect();
         assert_eq!(after_rows, before_rows);
@@ -1090,6 +1101,7 @@ pub(crate) mod tests {
                         | "feed_items"
                         | "task_exports"
                         | "notify_targets"
+                        | "extractions"
                 )
             })
             .collect();
