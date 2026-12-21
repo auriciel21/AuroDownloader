@@ -10,6 +10,8 @@ use proptest::prelude::*;
 
 use super::*;
 
+mod sevenz;
+
 // --- Fabrication ------------------------------------------------------------------------
 
 /// Une entrée d'un ZIP écrit à la main : données déjà compressées par `method`.
@@ -683,7 +685,7 @@ fn folder_names_drop_the_archive_extension() {
 
 fn samples() -> Vec<(Vec<u8>, &'static str)> {
     let text = b"abcabcabc".repeat(50);
-    vec![
+    let mut samples = vec![
         (
             zip_raw(
                 &[],
@@ -699,7 +701,9 @@ fn samples() -> Vec<(Vec<u8>, &'static str)> {
         (make_tar(), "f.tar"),
         (bzip(&make_tar()), "f.tar.bz2"),
         (zstd(&text), "f.zst"),
-    ]
+    ];
+    samples.extend(sevenz::samples().into_iter().map(|b| (b, "f.7z")));
+    samples
 }
 
 proptest! {
@@ -709,7 +713,7 @@ proptest! {
     /// du dossier des téléchargements ni à moitié sous un nom final.
     #[test]
     fn damaged_archives_never_escape(
-        sample in 0usize..4,
+        sample in 0usize..6,
         changes in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..12),
         cut in any::<usize>(),
     ) {

@@ -19,6 +19,7 @@
 //! Cette partie ne connaît ni la base ni le moteur : le moteur y ajoute le journal et les
 //! réservations de noms, la CLI s'en sert telle quelle pour un fichier de la machine.
 
+mod sevenz;
 mod tar;
 #[cfg(test)]
 mod tests;
@@ -325,10 +326,8 @@ pub fn stage(
             tar::extract(archive, listing.format, single_name, &mut sink)?
         }
         Format::SevenZ => {
-            return Err(ArchiveError::Unsupported(
-                "les archives 7z ne s'extraient pas encore".into(),
-            )
-            .into());
+            sevenz::extract(archive, &mut sink)?;
+            None
         }
         Format::Rar => {
             return Err(

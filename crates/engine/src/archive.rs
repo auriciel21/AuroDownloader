@@ -617,25 +617,9 @@ fn list_seekable<R: Read + Seek>(
             Format::Zip
         }
         Kind::SevenZ => {
-            let (at, size) = sevenz::start_header(&head, len)?;
-            let mut bytes = read_at(&mut r, at, size)?;
-            sevenz::check_next_header(&head, &bytes)?;
-            for _ in 0..sevenz::MAX_ENCODED_LEVELS {
-                match sevenz::read_top(&bytes)? {
-                    sevenz::Top::Header => {
-                        sevenz::read_header(&bytes, &mut b)?;
-                        break;
-                    }
-                    sevenz::Top::Encrypted => {
-                        b.list_encrypted = true;
-                        break;
-                    }
-                    sevenz::Top::Encoded(packed) => {
-                        packed.fits(max_7z_header)?;
-                        let (at, size) = packed.location(len)?;
-                        bytes = packed.decode(&read_at(&mut r, at, size)?)?;
-                    }
-                }
+            match sevenz::load(&mut r, &head, len, max_7z_header)? {
+                Some(bytes) => sevenz::read_header(&bytes, &mut b)?,
+                None => b.list_encrypted = true,
             }
             Format::SevenZ
         }

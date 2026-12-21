@@ -10,7 +10,7 @@ use super::{
 };
 
 pub(super) const SIGNATURE: &[u8] = &[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C];
-const START_LEN: u64 = 32;
+pub(crate) const START_LEN: u64 = 32;
 /// En-têtes compressés l'un dans l'autre, au plus.
 pub(super) const MAX_ENCODED_LEVELS: usize = 4;
 
@@ -36,9 +36,9 @@ const WIN_ATTRIBUTES: u8 = 0x15;
 const ENCODED_HEADER: u8 = 0x17;
 const DUMMY: u8 = 0x19;
 
-const COPY: &[u8] = &[0x00];
-const LZMA: &[u8] = &[0x03, 0x01, 0x01];
-const LZMA2: &[u8] = &[0x21];
+pub(crate) const COPY: &[u8] = &[0x00];
+pub(crate) const LZMA: &[u8] = &[0x03, 0x01, 0x01];
+pub(crate) const LZMA2: &[u8] = &[0x21];
 const AES: &[u8] = &[0x06, 0xF1, 0x07, 0x01];
 
 /// Nombre d'éléments au plus d'une liste de l'en-tête (fichiers, blocs, flux) : borne
@@ -247,36 +247,40 @@ fn defined(c: &mut Cursor<'_>, n: usize) -> Result<Vec<bool>, ArchiveError> {
     }
 }
 
-/// Un codeur d'un bloc.
+/// Un codeur d'un bloc : entrées (côté compressé) et sorties (côté décompressé).
 #[derive(Debug, Clone, Default)]
-struct Coder {
-    id: Vec<u8>,
-    props: Vec<u8>,
-    ins: u64,
-    outs: u64,
+pub(crate) struct Coder {
+    pub(crate) id: Vec<u8>,
+    pub(crate) props: Vec<u8>,
+    pub(crate) ins: u64,
+    pub(crate) outs: u64,
 }
 
-/// Un bloc (« folder ») : codeurs, tailles de sortie, CRC.
+/// Un bloc (« folder ») : codeurs, liaisons, tailles de sortie, CRC.
 #[derive(Debug, Clone, Default)]
-struct Folder {
-    coders: Vec<Coder>,
-    /// Sortie du bloc : celle qui n'est liée à aucune entrée.
-    unpack_sizes: Vec<u64>,
-    bound_outs: Vec<u64>,
-    packed_streams: u64,
-    crc: Option<u32>,
+pub(crate) struct Folder {
+    pub(crate) coders: Vec<Coder>,
+    /// Taille de chaque sortie de codeur, dans l'ordre des codeurs.
+    pub(crate) unpack_sizes: Vec<u64>,
+    /// Liaisons (entrée, sortie) : l'entrée numéro `entrée` du bloc lit la sortie numéro
+    /// `sortie`. Sortie du bloc : celle qui n'est liée à aucune entrée.
+    pub(crate) binds: Vec<(u64, u64)>,
+    /// Première sortie liée à aucune entrée.
+    main_out: Option<usize>,
+    pub(crate) packed_streams: u64,
+    /// Entrées lues dans les flux compressés du fichier, dans l'ordre de ces flux.
+    pub(crate) packed: Vec<u64>,
+    pub(crate) crc: Option<u32>,
 }
 
 impl Folder {
-    fn unpack_size(&self) -> u64 {
-        let outs = self.unpack_sizes.len() as u64;
-        (0..outs)
-            .find(|i| !self.bound_outs.contains(i))
-            .and_then(|i| self.unpack_sizes.get(to_usize(i).ok()?).copied())
+    pub(crate) fn unpack_size(&self) -> u64 {
+        self.main_out
+            .and_then(|i| self.unpack_sizes.get(i).copied())
             .unwrap_or(0)
     }
 
-    fn encrypted(&self) -> bool {
+    pub(crate) fn encrypted(&self) -> bool {
         self.coders.iter().any(|c| c.id == AES)
     }
 }
@@ -320,31 +324,50 @@ fn read_folder(c: &mut Cursor<'_>) -> Result<Folder, ArchiveError> {
     if outs == 0 {
         return Err(damaged("bloc 7z sans sortie"));
     }
+    // Au plus 64 × 64 entrées et sorties : marquées une fois (jamais de recherche dans la
+    // liste des liaisons pour chacune, quadratique sur un en-tête hostile).
+    let mut bound_ins = vec![false; to_usize(ins)?];
+    let mut bound_outs = vec![false; to_usize(outs)?];
     for _ in 0..outs - 1 {
-        let _in_index = number(c)?;
-        folder.bound_outs.push(number(c)?);
+        let in_index = number(c)?;
+        let out_index = number(c)?;
+        folder.binds.push((in_index, out_index));
+        for (marks, i) in [(&mut bound_ins, in_index), (&mut bound_outs, out_index)] {
+            if let Some(m) = usize::try_from(i).ok().and_then(|i| marks.get_mut(i)) {
+                *m = true;
+            }
+        }
     }
+    folder.main_out = bound_outs.iter().position(|b| !b);
     folder.packed_streams = ins
         .checked_sub(outs - 1)
         .ok_or_else(|| damaged("liaisons d'un bloc 7z"))?;
     if folder.packed_streams > 1 {
         for _ in 0..folder.packed_streams {
-            number(c)?;
+            folder.packed.push(number(c)?);
         }
+    } else if folder.packed_streams == 1 {
+        // La seule entrée sans liaison.
+        folder
+            .packed
+            .extend(bound_ins.iter().position(|b| !b).map(|i| i as u64));
     }
     Ok(folder)
 }
 
 /// Flux d'un en-tête : places, blocs, sous-flux.
 #[derive(Debug, Default)]
-struct Streams {
-    pack_pos: u64,
-    pack_sizes: Vec<u64>,
-    folders: Vec<Folder>,
+pub(crate) struct Streams {
+    /// Place du premier flux compressé, après l'en-tête de départ.
+    pub(crate) pack_pos: u64,
+    pub(crate) pack_sizes: Vec<u64>,
+    pub(crate) folders: Vec<Folder>,
     /// Tailles des fichiers non vides, dans l'ordre.
-    sizes: Vec<u64>,
+    pub(crate) sizes: Vec<u64>,
     /// Bloc de chacun d'eux.
-    folder_of: Vec<usize>,
+    pub(crate) folder_of: Vec<usize>,
+    /// CRC de chacun d'eux, s'il est connu.
+    pub(crate) crcs: Vec<Option<u32>>,
 }
 
 fn skip_digests(c: &mut Cursor<'_>, n: usize) -> Result<Vec<Option<u32>>, ArchiveError> {
@@ -438,22 +461,34 @@ fn read_streams(c: &mut Cursor<'_>) -> Result<Streams, ArchiveError> {
                 if id == SIZE {
                     id = c.u8()?;
                 }
+                // Un sous-flux seul dans un bloc au CRC connu a ce CRC ; les autres ont le
+                // leur dans la liste qui suit, s'il y en a une.
+                let mut crcs: Vec<Option<u32>> = Vec::with_capacity(sizes.len());
+                let mut listed = Vec::new();
+                for (&n, f) in counts.iter().zip(&s.folders) {
+                    let own = n == 1 && f.crc.is_some();
+                    for _ in 0..n {
+                        if own {
+                            crcs.push(f.crc);
+                        } else {
+                            listed.push(crcs.len());
+                            crcs.push(None);
+                        }
+                    }
+                }
                 while id != END {
                     if id != CRC {
                         return Err(damaged("sous-flux 7z"));
                     }
-                    // Un CRC par sous-flux sans CRC de bloc connu (approximation sûre :
-                    // tous ; les CRC ne servent pas ici).
-                    let n = counts
-                        .iter()
-                        .zip(&s.folders)
-                        .map(|(&n, f)| if n == 1 && f.crc.is_some() { 0 } else { n })
-                        .sum::<u64>();
-                    skip_digests(c, to_usize(n)?)?;
+                    let digests = skip_digests(c, listed.len())?;
+                    for (&at, crc) in listed.iter().zip(digests) {
+                        crcs[at] = crc;
+                    }
                     id = c.u8()?;
                 }
                 s.sizes = sizes;
                 s.folder_of = folder_of;
+                s.crcs = crcs;
                 unpack_counts = Some(counts);
             }
             _ => return Err(damaged("flux 7z")),
@@ -463,6 +498,7 @@ fn read_streams(c: &mut Cursor<'_>) -> Result<Streams, ArchiveError> {
         // Sans sous-flux : un fichier par bloc.
         s.sizes = s.folders.iter().map(Folder::unpack_size).collect();
         s.folder_of = (0..s.folders.len()).collect();
+        s.crcs = s.folders.iter().map(|f| f.crc).collect();
     }
     Ok(s)
 }
@@ -502,8 +538,65 @@ pub(super) fn read_top(bytes: &[u8]) -> Result<Top, ArchiveError> {
     }
 }
 
-/// Lit l'en-tête en clair : flux, puis fichiers.
+/// En-tête de fin du fichier : en clair, après décompression de ses niveaux ; `None` s'il
+/// est chiffré. `max_header` : taille décompressée au-delà de laquelle le contenu attend
+/// le téléchargement (lecture à distance).
+pub(crate) fn load<R: std::io::Read + std::io::Seek>(
+    r: &mut R,
+    head: &[u8],
+    len: u64,
+    max_header: u64,
+) -> Result<Option<Vec<u8>>, ArchiveError> {
+    let (at, size) = start_header(head, len)?;
+    let mut bytes = super::read_at(r, at, size)?;
+    check_next_header(head, &bytes)?;
+    for _ in 0..MAX_ENCODED_LEVELS {
+        match read_top(&bytes)? {
+            Top::Header => return Ok(Some(bytes)),
+            Top::Encrypted => return Ok(None),
+            Top::Encoded(packed) => {
+                packed.fits(max_header)?;
+                let (at, size) = packed.location(len)?;
+                bytes = packed.decode(&super::read_at(r, at, size)?)?;
+            }
+        }
+    }
+    Err(damaged("en-tête 7z compressé trop de fois"))
+}
+
+/// Un élément de la liste des fichiers.
+#[derive(Debug)]
+pub(crate) struct Item {
+    pub(crate) raw: RawEntry,
+    /// Des données dans un flux (sinon dossier ou fichier vide).
+    pub(crate) has_stream: bool,
+}
+
+/// En-tête en clair lu : flux et fichiers, dans l'ordre de l'archive.
+#[derive(Debug)]
+pub(crate) struct Header {
+    pub(crate) streams: Streams,
+    pub(crate) items: Vec<Item>,
+}
+
+/// Ajoute à la liste les entrées de l'en-tête en clair.
 pub(super) fn read_header(bytes: &[u8], b: &mut Builder) -> Result<(), ArchiveError> {
+    let header = parse_header(bytes)?;
+    let streams = &header.streams;
+    for (i, f) in streams.folders.iter().enumerate() {
+        let packed = streams.pack_sizes.get(i).copied().unwrap_or(0);
+        if f.packed_streams == 1 {
+            b.block_ratio(f.unpack_size(), packed);
+        }
+    }
+    for item in header.items {
+        b.push(item.raw);
+    }
+    Ok(())
+}
+
+/// Lit l'en-tête en clair : flux, puis fichiers.
+pub(crate) fn parse_header(bytes: &[u8]) -> Result<Header, ArchiveError> {
     let mut c = Cursor::new(bytes);
     if c.u8()? != HEADER {
         return Err(damaged("en-tête 7z"));
@@ -529,14 +622,11 @@ pub(super) fn read_header(bytes: &[u8], b: &mut Builder) -> Result<(), ArchiveEr
         streams = read_streams(&mut c)?;
         id = c.u8()?;
     }
-    for (i, f) in streams.folders.iter().enumerate() {
-        let packed = streams.pack_sizes.get(i).copied().unwrap_or(0);
-        if f.packed_streams == 1 {
-            b.block_ratio(f.unpack_size(), packed);
-        }
-    }
     if id == END {
-        return Ok(());
+        return Ok(Header {
+            streams,
+            items: Vec::new(),
+        });
     }
     if id != FILES_INFO {
         return Err(damaged("liste des fichiers 7z attendue"));
@@ -605,6 +695,7 @@ pub(super) fn read_header(bytes: &[u8], b: &mut Builder) -> Result<(), ArchiveEr
     }
     let mut stream = 0usize;
     let mut empty_index = 0usize;
+    let mut items = Vec::new();
     for i in 0..n {
         let attr = attributes[i];
         let (dir, size, encrypted) = if empty_stream[i] {
@@ -626,16 +717,19 @@ pub(super) fn read_header(bytes: &[u8], b: &mut Builder) -> Result<(), ArchiveEr
         let link = attr.is_some_and(|a| {
             (a & 0x8000 != 0 && (a >> 16) & 0o170_000 == 0o120_000) || a & 0x400 != 0
         });
-        b.push(RawEntry {
-            path: names.get(i).cloned().unwrap_or_default(),
-            dir,
-            size: if dir { None } else { size },
-            packed: None,
-            modified: mtimes[i],
-            encrypted,
-            link,
-            local_time: false,
+        items.push(Item {
+            raw: RawEntry {
+                path: names.get(i).cloned().unwrap_or_default(),
+                dir,
+                size: if dir { None } else { size },
+                packed: None,
+                modified: mtimes[i],
+                encrypted,
+                link,
+                local_time: false,
+            },
+            has_stream: !empty_stream[i],
         });
     }
-    Ok(())
+    Ok(Header { streams, items })
 }
