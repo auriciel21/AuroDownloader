@@ -1156,7 +1156,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   par les choix de détail de l'utilisateur, écrits dans la SPEC avant le code. Étape 1 terminée le
   2026-12-18 (essais réels sur la tablette et le téléphone, TalkBack) ; **version 0.3.1 publiée le
   même jour** (étiquette `v0.3.1`, commit be2bed9 ; mise à jour réussie depuis la 0.3.0, sans
-  migration ; `docs/PUBLICATION.md`, section 6 decies).
+  migration ; `docs/PUBLICATION.md`, section 6 decies). Étape 2 terminée le 2026-12-19 (essais
+  réels sur la tablette et le téléphone, TalkBack) ; **version 0.3.2 publiée le même jour**
+  (étiquette `v0.3.2`, commit c885866, tests stabilisés par 020a1fd ; mise à jour réussie depuis
+  la 0.3.1, sans migration ; `docs/PUBLICATION.md`, section 6 undecies).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,

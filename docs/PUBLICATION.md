@@ -440,6 +440,39 @@ Mise à jour depuis l'installation 0.3.0 du mainteneur (Windows x64), proposée 
 « Nouvelle version » au lancement : Options › À propos montre « AuroDownloader 0.3.1, moteur
 0.3.1 » ; journal du moteur : démarrage en 0.3.1, sans avertissement.
 
+## 6 undecies. Version 0.3.2 (2026-12-19)
+
+Phase 10, étape 2 : projets, comptes et réglages sous Android (onglet « Projets »,
+identifiants de sites, clés SSH, notifications, export et import des réglages, « À propos »),
+coffre des secrets par le Keystore, boîtes au-dessus du clavier. Sans migration de la base.
+Publiée après les essais réels de l'étape (tablette Android 15 et téléphone Android 17,
+TalkBack ; correctifs d045486 et aa85e8a), selon la décision du 2026-12-18 : une 0.3.x après
+l'étape, passée par la CI et une mise à jour essayée, sans campagne longue (SPEC 9.3).
+Version portée par le commit c885866. Étiquette `v0.3.2` avec les notes en français et en
+anglais.
+
+La CI de c885866 a échoué sous Windows (travail « moteur (windows-latest) ») sur deux tests
+instables, sans défaut du produit : la version courte du banc `crash_site`, dont le tirage
+pouvait ne mettre à jour aucune copie finie sur une machine lente, et
+`a_disk_filling_up_stops_the_running_task_cleanly`, où tout le fichier pouvait arriver avant
+la mesure de la place. Corrigés dans les tests seuls par le commit 020a1fd (CI verte : les
+20 travaux, ARM64, Docker et émulateurs Android compris). Les paquets de c885866 sont gardés :
+020a1fd ne touche pas au code livré.
+
+Workflow réussi du premier coup (36 minutes) : 17 fichiers, `.xpi` signé par Mozilla. Publiée
+après la CI verte de 020a1fd, avec « Release label » à « Latest » ; publication immuable.
+
+Vérifié après la publication : les 12 empreintes de `SHA256SUMS` égales à celles que GitHub
+a calculées ; `latest.json` de la dernière version annonce 0.3.2, ses quatre paquets
+pointent vers `v0.3.2` et chaque signature est celle de son `.sig` ; `_firefox.xpi` en
+version 0.3.2, signé, son `manifest.json` égal à celui du dépôt en JSON (Mozilla le réécrit à
+la signature) ; APK en `versionCode` 302, signatures v2 et v3 valides, certificat inchangé
+depuis la 0.3.0.
+
+Mise à jour depuis l'installation 0.3.1 du mainteneur (Windows x64), proposée par la boîte
+« Nouvelle version » au lancement : Options › À propos montre « AuroDownloader 0.3.2, moteur
+0.3.2 » ; journal du moteur : démarrage en 0.3.2, sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
