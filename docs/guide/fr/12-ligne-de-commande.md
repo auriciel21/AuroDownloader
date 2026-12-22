@@ -67,6 +67,8 @@ auro extract 4f2a9c1e ; auro extract 4f2a9c1e --history   # tâche terminée ou 
 auro extract protege.7z   # archive chiffrée : mot de passe demandé sans écho (vide : chiffrés sautés)
 auro extract protege.7z --password-stdin < mdp.txt ; auro extract lot.zip --no-password   # scripts
 auro extract --list ; auro extract --cancel <extraction>   # en attente et en cours ; annuler
+auro extract lot.zip --trash   # puis l'archive à la corbeille (jamais un fichier d'un torrent)
+auro rules add --type compressed --extract --trash-archive   # chaque archive téléchargée extraite par une règle
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapitre 8)
 auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # clé sans écho

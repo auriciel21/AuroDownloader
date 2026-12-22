@@ -8,7 +8,7 @@ auro\-rules\-add \- Ajoute une règle (à la fin, ou au rang \-\-at). Critères 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro rules add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-name\fR] [\fB\-\-type\fR] [\fB\-\-domain\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-url\-regex\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-name\-regex\fR] [\fB\-o\fR|\fB\-\-folder\fR] [\fB\-\-rename\fR] [\fB\-\-exec\fR] [\fB\-\-arg\fR] [\fB\-\-timeout\fR] [\fB\-\-at\fR] [\fB\-\-disabled\fR] 
+\fBauro rules add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-name\fR] [\fB\-\-type\fR] [\fB\-\-domain\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-url\-regex\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-name\-regex\fR] [\fB\-o\fR|\fB\-\-folder\fR] [\fB\-\-rename\fR] [\fB\-\-exec\fR] [\fB\-\-arg\fR] [\fB\-\-timeout\fR] [\fB\-\-extract\fR] [\fB\-\-trash\-archive\fR] [\fB\-\-at\fR] [\fB\-\-disabled\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -54,10 +54,16 @@ Modèle de nom : {nom}, {ext}, {hôte}, {date} (ou {name}, {host}) ; pas pour un
 Commande de fin : un programme en chemin absolu, lancé sans shell quand la tâche est terminée (Windows et Linux)
 .TP
 \fB\-\-arg\fR \fI<ARGUMENT>\fR
-Argument de la commande, à répéter : {chemin}, {dossier}, {nom}, {taille}, {sha256}, {id}
+Argument de la commande, à répéter : {chemin}, {dossier}, {nom}, {taille}, {sha256}, {id}, {extrait} (dossier ou fichier extrait par \-\-extract)
 .TP
 \fB\-\-timeout\fR \fI<SECONDES>\fR
 Délai de la commande en secondes (600 par défaut) : au\-delà, la tâche échoue
+.TP
+\fB\-\-extract\fR
+Extrait l\*(Aqarchive téléchargée à côté d\*(Aqelle, avant la commande (ZIP, 7z, TAR, fichier compressé ; RAR non) ; une archive protégée ou une bombe est refusée
+.TP
+\fB\-\-trash\-archive\fR
+Met l\*(Aqarchive à la corbeille après son extraction (pas un torrent)
 .TP
 \fB\-\-at\fR \fI<AT>\fR
 Rang de la nouvelle règle (1 : la première)

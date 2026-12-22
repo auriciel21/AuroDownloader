@@ -540,11 +540,15 @@ enum Command {
         /// Ne demande pas de mot de passe : fichiers chiffrés sautés
         #[arg(long)]
         no_password: bool,
+        /// Met l'archive à la corbeille après une extraction réussie (jamais un fichier d'un
+        /// torrent ; pas sous Android)
+        #[arg(long)]
+        trash: bool,
         /// Extractions du moteur en attente et en cours
-        #[arg(long, conflicts_with_all = ["target", "cancel", "file", "history", "yes", "password_stdin", "no_password"])]
+        #[arg(long, conflicts_with_all = ["target", "cancel", "file", "history", "yes", "password_stdin", "no_password", "trash"])]
         list: bool,
         /// Annule une extraction du moteur (identifiant donné par --list)
-        #[arg(long, value_name = "EXTRACTION", conflicts_with_all = ["target", "file", "history", "yes", "password_stdin", "no_password"])]
+        #[arg(long, value_name = "EXTRACTION", conflicts_with_all = ["target", "file", "history", "yes", "password_stdin", "no_password", "trash"])]
         cancel: Option<String>,
     },
     /// Analyse antivirus des fichiers téléchargés (Microsoft Defender, ClamAV ou un autre
@@ -560,7 +564,7 @@ enum Command {
         #[command(subcommand)]
         action: Option<ProxyAction>,
     },
-    /// Règles de rangement : dossier, nom et commande de fin des tâches ajoutées sans
+    /// Règles de rangement : dossier, nom, extraction et commande de fin des tâches ajoutées sans
     /// dossier (--auto, extension, page) ; la première règle activée qui correspond
     /// l'emporte. Sans argument, les montre
     Rules {
@@ -1385,7 +1389,7 @@ struct RuleArgs {
     #[arg(long, value_name = "PROGRAMME")]
     exec: Option<String>,
     /// Argument de la commande, à répéter : {chemin}, {dossier}, {nom}, {taille},
-    /// {sha256}, {id}
+    /// {sha256}, {id}, {extrait} (dossier ou fichier extrait par --extract)
     #[arg(
         long = "arg",
         value_name = "ARGUMENT",
@@ -1396,6 +1400,13 @@ struct RuleArgs {
     /// Délai de la commande en secondes (600 par défaut) : au-delà, la tâche échoue
     #[arg(long, value_name = "SECONDES", requires = "exec")]
     timeout: Option<u32>,
+    /// Extrait l'archive téléchargée à côté d'elle, avant la commande (ZIP, 7z, TAR,
+    /// fichier compressé ; RAR non) ; une archive protégée ou une bombe est refusée
+    #[arg(long)]
+    extract: bool,
+    /// Met l'archive à la corbeille après son extraction (pas un torrent)
+    #[arg(long, requires = "extract")]
+    trash_archive: bool,
     /// Rang de la nouvelle règle (1 : la première)
     #[arg(long)]
     at: Option<usize>,
@@ -1728,11 +1739,13 @@ fn run() -> Result<()> {
             yes,
             password_stdin,
             no_password,
+            trash,
             ..
         } if is_local_file(&file) => extract_local(
             Path::new(&file),
             yes,
             remote::PasswordMode::from_flags(password_stdin, no_password),
+            trash,
         ),
         command => runtime()?.block_on(engine_command(command, &target)),
     }
@@ -1757,7 +1770,12 @@ fn archive_local(path: &Path, all: bool, json: bool) -> Result<()> {
 
 /// `auro extract <fichier>` : extraction sur place, sans moteur (SPEC §7.28). Ctrl-C
 /// l'annule et efface le dossier temporaire.
-fn extract_local(path: &Path, yes: bool, password: remote::PasswordMode) -> Result<()> {
+fn extract_local(
+    path: &Path,
+    yes: bool,
+    password: remote::PasswordMode,
+    trash: bool,
+) -> Result<()> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -1849,6 +1867,15 @@ fn extract_local(path: &Path, yes: bool, password: remote::PasswordMode) -> Resu
     let dest = extract::place(&staging, &staged, &dir, &name).map_err(extract_error)?;
     println!("Extrait : {}", dest.display());
     print!("{}", remote::extract_report_text(&staged.report.to_json()));
+    if trash {
+        // Corbeille du système, ou dossier d'essai d'`AURO_FAKE_TRASH` (SPEC §7.28, lot 3) ;
+        // un échec garde l'archive sans faire échouer l'extraction.
+        let archive = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        match auro_engine::recycle::Recycle::from_env().put(&archive) {
+            Ok(()) => println!("Archive mise à la corbeille."),
+            Err(e) => println!("Archive gardée : {e}"),
+        }
+    }
     Ok(())
 }
 
@@ -2227,10 +2254,11 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     yes,
                     password_stdin,
                     no_password,
+                    trash,
                     ..
                 } => {
                     let password = remote::PasswordMode::from_flags(password_stdin, no_password);
-                    remote::extract(&mut rpc, &target, file, history, yes, password).await
+                    remote::extract(&mut rpc, &target, file, history, yes, password, trash).await
                 }
                 Command::Stats { query, json } => {
                     remote::stats(&mut rpc, search_text(&query), json).await
@@ -2250,6 +2278,8 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             exec,
                             args,
                             timeout,
+                            extract,
+                            trash_archive,
                             at,
                             disabled,
                         } = *rule;
@@ -2273,7 +2303,12 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                                 "urlRegex": url_regex,
                                 "nameRegex": name_regex,
                             },
-                            "actions": {"folder": folder, "rename": rename, "command": command},
+                            "actions": {
+                                "folder": folder,
+                                "rename": rename,
+                                "command": command,
+                                "extract": extract.then(|| json!({"trash": trash_archive})),
+                            },
                         });
                         remote::rules_add(&mut rpc, rule, at).await
                     }

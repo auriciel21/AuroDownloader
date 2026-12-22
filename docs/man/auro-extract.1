@@ -8,7 +8,7 @@ auro\-extract \- Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro extract\fR [\fB\-\-file\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-history\fR] [\fB\-\-endpoint\fR] [\fB\-\-yes\fR] [\fB\-\-no\-start\fR] [\fB\-\-password\-stdin\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-no\-password\fR] [\fB\-\-list\fR] [\fB\-\-cancel\fR] [\fICIBLE\fR] 
+\fBauro extract\fR [\fB\-\-file\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-history\fR] [\fB\-\-endpoint\fR] [\fB\-\-yes\fR] [\fB\-\-no\-start\fR] [\fB\-\-password\-stdin\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-no\-password\fR] [\fB\-\-trash\fR] [\fB\-\-list\fR] [\fB\-\-cancel\fR] [\fICIBLE\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -43,6 +43,9 @@ Autorités de certification à ajouter à celles du système (fichier PEM) : pou
 .TP
 \fB\-\-no\-password\fR
 Ne demande pas de mot de passe : fichiers chiffrés sautés
+.TP
+\fB\-\-trash\fR
+Met l\*(Aqarchive à la corbeille après une extraction réussie (jamais un fichier d\*(Aqun torrent ; pas sous Android)
 .TP
 \fB\-\-list\fR
 Extractions du moteur en attente et en cours

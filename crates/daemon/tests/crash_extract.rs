@@ -16,6 +16,14 @@
 //! la fin, le dossier ne contient plus que les cinq archives, intactes, et aucun nom n'est
 //! réservé.
 //!
+//! Second banc (lot 3) : les mêmes archives, ajoutées sans dossier, sont extraites par une
+//! règle (action `extract`, archive mise à la corbeille d'essai d'`AURO_FAKE_TRASH`) pendant
+//! la fin de leur tâche (`post_processing`) ; `aurod` est tué pendant le téléchargement,
+//! l'extraction, le renommage ou la corbeille. Après chaque arrêt : jamais de résultat
+//! partiel ni de second résultat pour une même archive ; une tâche terminée a son résultat
+//! entier et juste, et son archive dans la corbeille (jamais dans les deux, jamais perdue) ;
+//! puis le banc vérifie, efface et relance la tâche (`task.restart`).
+//!
 //! Réglages, par variables d'environnement :
 //! - `AURO_CRASH_CYCLES` : lancements d'`aurod` (défaut 8) ;
 //! - `AURO_CRASH_SIZE` : octets extraits de chaque archive (défaut 4 Mio) ;
@@ -279,6 +287,8 @@ struct Counts {
 struct Bench {
     dir: tempfile::TempDir,
     downloads: PathBuf,
+    /// Corbeille d'essai (`AURO_FAKE_TRASH`) : jamais celle de l'utilisateur.
+    trash: PathBuf,
     db: PathBuf,
     endpoint: String,
     log: PathBuf,
@@ -304,6 +314,7 @@ impl Bench {
             dir.path().join("aurod.sock").to_string_lossy().into_owned()
         };
         Bench {
+            trash: dir.path().join("corbeille"),
             db: dir.path().join("auro.db"),
             log: dir.path().join("aurod.log"),
             downloads,
@@ -329,6 +340,7 @@ impl Bench {
             .arg(&self.db)
             .args(["--endpoint", &self.endpoint])
             .args(["--extract-pace-ms", &self.pace_ms.to_string()])
+            .env(auro_engine::recycle::FAKE_ENV, &self.trash)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)
@@ -626,8 +638,8 @@ impl Bench {
     }
 }
 
-#[test]
-fn killed_engine_never_leaves_a_partial_extraction() {
+/// Cycles, taille, durée visée et graine du banc (variables d'environnement).
+fn settings() -> (u64, u64, f64, u64) {
     let cycles = env_f64("AURO_CRASH_CYCLES", 8.0) as u64;
     let size = env_f64("AURO_CRASH_SIZE", (4 * MIB) as f64) as u64;
     let seconds = env_f64("AURO_CRASH_SECONDS", 2.0);
@@ -641,6 +653,12 @@ fn killed_engine_never_leaves_a_partial_extraction() {
                 .as_nanos() as u64
                 | 1
         });
+    (cycles, size, seconds, seed)
+}
+
+#[test]
+fn killed_engine_never_leaves_a_partial_extraction() {
+    let (cycles, size, seconds, seed) = settings();
     eprintln!(
         "banc de reprise des extractions : {cycles} cycles, 5 archives de {size} octets, \
          {seconds} s, graine {seed}"
@@ -757,5 +775,371 @@ fn killed_engine_never_leaves_a_partial_extraction() {
     assert!(
         cycles < 50 || c.writing > 0,
         "aucun arrêt pendant une extraction"
+    );
+}
+
+/// Ce que le second banc a constaté.
+#[derive(Default)]
+struct RuleCounts {
+    /// Tâches terminées vérifiées (résultat, corbeille), puis relancées.
+    verified: u64,
+    /// Arrêts constatés pendant le téléchargement d'une archive.
+    downloading: u64,
+    /// Arrêts constatés pendant la fin d'une tâche (extraction, renommage, corbeille).
+    finishing: u64,
+    /// Arrêts brutaux pendant l'écriture d'une extraction par une règle (dossier
+    /// temporaire présent) : interrompue au démarrage suivant, puis refaite.
+    writing: u64,
+    /// Arrêts entre la réservation du nom final et la fin enregistrée.
+    committing: u64,
+    /// Archive déjà dans la corbeille quand l'arrêt a empêché de le noter : la relance
+    /// dit `trashError` (fichier introuvable), sans rien perdre.
+    trash_unnoted: u64,
+}
+
+impl Bench {
+    /// Moteur en marche : relance les tâches vérifiées (`again`) ; l'archive sera
+    /// téléchargée et extraite de nouveau par la règle.
+    fn restart_verified(&mut self, again: &mut [bool]) {
+        for (slot, again) in self.slots.iter().zip(again.iter_mut()) {
+            if !*again {
+                continue;
+            }
+            call(
+                &self.endpoint,
+                "task.restart",
+                json!({"taskIds": [slot.task_id], "deleteFiles": true}),
+            )
+            .expect("task.restart");
+            *again = false;
+        }
+    }
+
+    /// Moteur arrêté : contrôle des tâches à règle, de leurs extractions, du dossier et de
+    /// la corbeille. Une tâche terminée est vérifiée, puis son résultat et son archive mise
+    /// à la corbeille sont effacés ; `again` la désigne pour une relance.
+    fn check_rules(&mut self, counts: &mut RuleCounts, again: &mut [bool]) {
+        let conn = auro_engine::store::open(&self.db).unwrap();
+        let mut allowed: HashSet<String> = HashSet::new();
+        let mut claimers: HashSet<String> = HashSet::new();
+        for i in 0..self.slots.len() {
+            let archive = &self.archives[self.slots[i].archive];
+            let task_id = self.slots[i].task_id.clone();
+            let state: String = conn
+                .query_row("SELECT state FROM tasks WHERE id = ?1", [&task_id], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id FROM extractions WHERE task_id = ?1 AND origin = 'rule'
+                     ORDER BY created_at, rowid",
+                )
+                .unwrap();
+            let ids: Vec<String> = stmt
+                .query_map([&task_id], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let rows: Vec<Extraction> = ids
+                .iter()
+                .map(|id| extractions::get(&conn, id).unwrap().expect("extraction"))
+                .collect();
+            // Une seule extraction finie (sa fin la reprend), jamais en échec ni refusée.
+            let mut done = None;
+            for row in &rows {
+                match row.state {
+                    ExtractState::Done => {
+                        assert!(done.is_none(), "{task_id} : deux extractions finies");
+                        done = Some(row);
+                    }
+                    ExtractState::Interrupted => {}
+                    ExtractState::Running | ExtractState::Queued => {
+                        if row.staging_path().exists() {
+                            counts.writing += 1;
+                        }
+                        allowed.insert(file_name(&row.staging_path()));
+                    }
+                    ExtractState::Committing => {
+                        counts.committing += 1;
+                        claimers.insert(row.id.clone());
+                        allowed.insert(file_name(&row.staging_path()));
+                        if let Some(path) = row.result_path().filter(|p| p.exists()) {
+                            // Renommage fait : entier ; la reprise finira l'extraction.
+                            self.compare(i, &path, &row.id);
+                            allowed.insert(file_name(&path));
+                        }
+                    }
+                    other => panic!(
+                        "{task_id} : extraction {} {other:?} : {:?}\n{}",
+                        row.id,
+                        row.error,
+                        self.log_tail()
+                    ),
+                }
+            }
+            if let Some(row) = done {
+                let path = row.result_path().expect("nom du résultat");
+                assert!(path.exists(), "{} finie, résultat absent", row.id);
+                assert!(
+                    !row.staging_path().exists(),
+                    "{} finie, dossier laissé",
+                    row.id
+                );
+                self.compare(i, &path, &row.id);
+                allowed.insert(file_name(&path));
+            }
+            let in_downloads = self.downloads.join(archive.name).exists();
+            let in_trash = self.trash.join(archive.name).exists();
+            assert!(
+                !(in_downloads && in_trash),
+                "{} : dans le dossier et dans la corbeille",
+                archive.name
+            );
+            if in_trash {
+                assert!(
+                    done.is_some(),
+                    "{} à la corbeille avant son extraction",
+                    archive.name
+                );
+                let bytes = std::fs::read(self.trash.join(archive.name)).unwrap();
+                assert!(
+                    bytes == archive.bytes,
+                    "{} abîmée dans la corbeille",
+                    archive.name
+                );
+            }
+            match state.as_str() {
+                "completed" => {
+                    let row = done.unwrap_or_else(|| {
+                        panic!(
+                            "{task_id} terminée sans extraction finie\n{}",
+                            self.log_tail()
+                        )
+                    });
+                    assert!(
+                        in_trash,
+                        "{} terminée, archive pas à la corbeille",
+                        archive.name
+                    );
+                    let report = row.report.clone().unwrap_or_default();
+                    if report["trashed"] != true {
+                        assert!(
+                            report["trashError"].is_string(),
+                            "{} : corbeille non notée : {report}",
+                            row.id
+                        );
+                        counts.trash_unnoted += 1;
+                    }
+                    let path = row.result_path().unwrap();
+                    if path.is_dir() {
+                        std::fs::remove_dir_all(&path).unwrap();
+                    } else {
+                        std::fs::remove_file(&path).unwrap();
+                    }
+                    std::fs::remove_file(self.trash.join(archive.name)).unwrap();
+                    allowed.remove(&file_name(&path));
+                    counts.verified += 1;
+                    again[i] = true;
+                }
+                "post_processing" => {
+                    counts.finishing += 1;
+                    claimers.insert(task_id.clone());
+                    assert!(
+                        in_downloads || in_trash,
+                        "{} : archive perdue pendant la fin",
+                        archive.name
+                    );
+                    allowed.insert(archive.name.to_owned());
+                }
+                "failed" | "canceled" => {
+                    panic!("{task_id} {state} : {}\n{}", archive.name, self.log_tail())
+                }
+                _ => {
+                    // Téléchargement en cours ou à reprendre : l'archive est encore un `.part`.
+                    counts.downloading += 1;
+                    claimers.insert(task_id.clone());
+                    assert!(
+                        done.is_none(),
+                        "{task_id} {state} avec une extraction finie"
+                    );
+                    allowed.insert(archive.name.to_owned());
+                    allowed.insert(format!("{}.part", archive.name));
+                }
+            }
+        }
+        // Un nom réservé ne l'est que par une tâche pas encore terminée ou une extraction en
+        // train d'être nommée.
+        let mut stmt = conn.prepare("SELECT task_id FROM name_claims").unwrap();
+        let owners: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for owner in owners {
+            assert!(claimers.contains(&owner), "nom réservé par {owner}");
+        }
+        // Rien d'autre : ni résultat partiel ou en double, ni dossier temporaire orphelin.
+        let mut strays: Vec<String> = std::fs::read_dir(&self.downloads)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| !allowed.contains(n))
+            .collect();
+        strays.sort();
+        assert!(
+            strays.is_empty(),
+            "en trop : {strays:?}\n{}",
+            self.log_tail()
+        );
+        // Corbeille : seulement les archives des tâches pas encore vérifiées.
+        if let Ok(entries) = std::fs::read_dir(&self.trash) {
+            for entry in entries {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                assert!(
+                    self.archives.iter().any(|a| a.name == name),
+                    "corbeille : {name} en trop"
+                );
+            }
+        }
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+#[test]
+fn killed_engine_never_leaves_a_rule_extraction_half_done() {
+    let (cycles, size, seconds, seed) = settings();
+    eprintln!(
+        "banc de reprise des extractions par une règle : {cycles} cycles, 5 archives de \
+         {size} octets, {seconds} s, graine {seed}"
+    );
+    let chunks = size.div_ceil(CHUNK).max(1);
+    let pace_ms = ((seconds * 1000.0) as u64 / chunks).max(1);
+    let mut bench = Bench::new(size, pace_ms);
+    let servers: Vec<Server> = bench
+        .archives
+        .iter()
+        .map(|a| serve_bytes(a.bytes.clone(), true).0)
+        .collect();
+
+    // La règle, le dossier des téléchargements, puis les tâches ajoutées sans dossier.
+    let mut child = bench.start();
+    let dest = bench.downloads.to_string_lossy().into_owned();
+    call(
+        &bench.endpoint,
+        "settings.set",
+        json!({"values": {"downloads.dir": dest}}),
+    )
+    .expect("settings.set");
+    call(
+        &bench.endpoint,
+        "rules.set",
+        json!({"rules": [{
+            "name": "Archives",
+            "enabled": true,
+            "match": {"categories": ["compressed"]},
+            "actions": {"extract": {"trash": true}},
+        }]}),
+    )
+    .expect("rules.set");
+    for (i, (archive, server)) in bench.archives.iter().zip(&servers).enumerate() {
+        let url = server.url(&format!("/{}", archive.name));
+        let added = call(
+            &bench.endpoint,
+            "task.add",
+            json!({"sources": [{"url": url}]}),
+        )
+        .expect("task.add");
+        bench.slots.push(Slot {
+            archive: i,
+            task_id: added["taskId"].as_str().unwrap().to_owned(),
+            pending: None,
+        });
+    }
+    bench.shutdown(&mut child);
+
+    let mut rng = Rng(seed);
+    let mut counts = RuleCounts::default();
+    let mut again = vec![false; bench.slots.len()];
+    let horizon_ms = (seconds * 3_000.0) as u64;
+    let (mut kills, mut shutdowns) = (0, 0);
+    for cycle in 0..cycles {
+        let mut child = bench.start();
+        bench.restart_verified(&mut again);
+        thread::sleep(Duration::from_millis(rng.below(horizon_ms)));
+        if cycle % 5 == 4 {
+            bench.shutdown(&mut child);
+            shutdowns += 1;
+        } else {
+            let _ = child.kill();
+            child.wait().unwrap();
+            kills += 1;
+        }
+        bench.check_rules(&mut counts, &mut again);
+    }
+
+    // Fin : sans arrêt, chaque tâche se termine, extraite et mise à la corbeille.
+    let mut child = bench.start();
+    bench.restart_verified(&mut again);
+    let start = Instant::now();
+    loop {
+        let snapshot = call(&bench.endpoint, "sync.snapshot", json!({})).expect("moteur");
+        let tasks = snapshot["tasks"].as_array().unwrap();
+        assert!(
+            tasks.iter().all(|t| t["state"] != "failed"),
+            "tâche en échec : {tasks:?}\n{}",
+            bench.log_tail()
+        );
+        if tasks.iter().all(|t| t["state"] == "completed") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs_f64(60.0 + seconds * 20.0),
+            "tâches inachevées\n{}",
+            bench.log_tail()
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    bench.shutdown(&mut child);
+    let before = counts.verified;
+    bench.check_rules(&mut counts, &mut again);
+    assert_eq!(
+        counts.verified - before,
+        bench.slots.len() as u64,
+        "tâches vérifiées à la fin"
+    );
+
+    // Tout vérifié puis effacé : dossier et corbeille vides, aucun nom réservé.
+    let left: Vec<String> = std::fs::read_dir(&bench.downloads)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(left.is_empty(), "dossier à la fin : {left:?}");
+    let trash_left = std::fs::read_dir(&bench.trash).map_or(0, |e| e.count());
+    assert_eq!(trash_left, 0, "corbeille à la fin");
+    let conn = auro_engine::store::open(&bench.db).unwrap();
+    let claims: i64 = conn
+        .query_row("SELECT COUNT(*) FROM name_claims", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(claims, 0, "noms encore réservés");
+
+    eprintln!(
+        "{kills} arrêts brutaux, {shutdowns} arrêts demandés, {} tâches terminées vérifiées \
+         (résultat fichier par fichier, archive à la corbeille) ; arrêts constatés pendant le \
+         téléchargement : {}, pendant la fin : {} (dont l'écriture d'une extraction : {}, son \
+         renommage : {}) ; archive à la corbeille non notée : {} (dossier {})",
+        counts.verified,
+        counts.downloading,
+        counts.finishing,
+        counts.writing,
+        counts.committing,
+        counts.trash_unnoted,
+        bench.dir.path().display()
+    );
+    assert!(
+        cycles < 50 || counts.writing > 0,
+        "aucun arrêt pendant une extraction par la règle"
     );
 }

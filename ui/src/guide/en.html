@@ -333,6 +333,8 @@ auro extract 4f2a9c1e ; auro extract 4f2a9c1e --history   # finished task or ent
 auro extract locked.7z   # encrypted archive: password asked without echo (empty: encrypted skipped)
 auro extract locked.7z --password-stdin &lt; pw.txt ; auro extract set.zip --no-password   # scripts
 auro extract --list ; auro extract --cancel &lt;extraction&gt;   # waiting and running; cancel
+auro extract set.zip --trash   # then the archive to the recycle bin (never a torrent's file)
+auro rules add --type compressed --extract --trash-archive   # each downloaded archive extracted by a rule
 auro config history.keepDays 365 ; auro config history.enabled false   # no history
 auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapter 8)
 auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # key without echo

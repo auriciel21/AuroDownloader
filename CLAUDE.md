@@ -195,7 +195,10 @@ téléchargement.
   Android ; dans les tests du moteur, la corbeille du système fait paniquer : toujours
   `Recycle::Folder`), `transfer::Options::recycle`, `trash` d'`extract.start`
   (`scheduler::ExtractAsk`, canal local seulement, jamais un fichier d'un torrent ; résultat
-  `report.trashed`, `trashError` : `store::extractions::set_trash`).
+  `report.trashed`, `trashError` : `store::extractions::set_trash`). Lot 3b : CLI `auro rules add
+  --extract [--trash-archive]`, `auro extract … --trash` (moteur, ou `Recycle::from_env` sans
+  moteur) ; tests de la CLI : `AURO_FAKE_TRASH` toujours posé (`spare_trash`, `auro_trash`) ;
+  second banc de `crash_extract` (extractions par une règle, corbeille d'essai).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict
@@ -787,7 +790,8 @@ AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_site -- -
 # téléchargement et la copie ; documents servis par un dossier : aurod --fake-documents) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_export -- --nocapture
 # Banc de reprise des extractions (aurod tué pendant l'écriture, le renommage et la fin ;
-# résultats comparés aux archives, jamais de résultat partiel ; aurod --extract-pace-ms) :
+# résultats comparés aux archives, jamais de résultat partiel ; aurod --extract-pace-ms ;
+# second banc : extractions par une règle et corbeille d'essai, AURO_FAKE_TRASH) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_extract -- --nocapture
 # Disque vraiment plein (Linux, WSL) : tmpfs de 8 Mio monté sans root, puis le test ignoré :
 D=$(mktemp -d); unshare -rm sh -c "mount -t tmpfs -o size=8m tmpfs $D && \

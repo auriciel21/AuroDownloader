@@ -1613,7 +1613,11 @@ impl Follow {
                     (_, "post_processing") if t.kind == "site" => {
                         format!("{name:<32}  réécriture des liens")
                     }
-                    (_, "post_processing") => format!("{name:<32}  assemblage des flux (ffmpeg)"),
+                    (_, "post_processing") if t.kind == "media" => {
+                        format!("{name:<32}  assemblage des flux (ffmpeg)")
+                    }
+                    // Analyse antivirus, extraction par une règle, commande de fin.
+                    (_, "post_processing") => format!("{name:<32}  traitement de fin"),
                     (line, "verifying") => {
                         let total = line.as_ref().and_then(|l| l.total).filter(|&n| n > 0);
                         match (t.checked, total) {
@@ -2513,6 +2517,13 @@ fn print_rules(rules: &Value) {
         }
         if let Some(r) = a["rename"].as_str() {
             then.push(format!("nom {r}"));
+        }
+        if let Some(e) = a["extract"].as_object() {
+            then.push(if e.get("trash") == Some(&Value::Bool(true)) {
+                "extraire l'archive, puis la mettre à la corbeille".to_owned()
+            } else {
+                "extraire l'archive".to_owned()
+            });
         }
         if let Some(c) = a["command"].as_object() {
             let args = texts(c.get("args").unwrap_or(&Value::Null));
@@ -4058,7 +4069,8 @@ pub async fn plugin_add(
 }
 
 /// `auro extract <id>` : extraction par le moteur (SPEC §7.28), suivie jusqu'à sa fin ;
-/// Ctrl-C l'annule.
+/// Ctrl-C l'annule. Avec `trash` (lot 3), l'archive va ensuite à la corbeille : le
+/// résultat est attendu, puis dit.
 pub async fn extract(
     rpc: &mut Rpc,
     id: &str,
@@ -4066,6 +4078,7 @@ pub async fn extract(
     history: bool,
     yes: bool,
     password: PasswordMode,
+    trash: bool,
 ) -> Result<()> {
     let mut source = if history {
         if file.is_some() {
@@ -4089,6 +4102,9 @@ pub async fn extract(
     let mut params = source;
     if yes {
         params["confirm"] = json!(true);
+    }
+    if trash {
+        params["trash"] = json!(true);
     }
     // Abonné avant le départ : aucune annonce perdue.
     rpc.call("events.subscribe", json!({"topics": ["tasks"]}))
@@ -4151,6 +4167,10 @@ pub async fn extract(
         "done" => {
             println!("Extrait : {}", last["path"].as_str().unwrap_or_default());
             print!("{}", extract_report_text(&last["report"]));
+            if trash {
+                let report = trash_outcome(rpc, &extract_id, last).await?;
+                println!("{}", trash_text(&report));
+            }
             Ok(())
         }
         "canceled" => bail!("extraction annulée"),
@@ -4167,6 +4187,46 @@ pub async fn extract(
                 error["message"].as_str().unwrap_or("extraction en échec")
             )
         }
+    }
+}
+
+/// Le bilan d'une extraction finie, une fois la corbeille passée (`report.trashed` ou
+/// `trashError`) ; deux minutes au plus : la corbeille du système peut être lente.
+async fn trash_outcome(rpc: &mut Rpc, id: &str, mut last: Value) -> Result<Value> {
+    let noted =
+        |e: &Value| !e["report"]["trashed"].is_null() || !e["report"]["trashError"].is_null();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !noted(&last) {
+        let event = tokio::select! {
+            n = rpc.notification() => Some(n?),
+            _ = tokio::time::sleep_until(deadline) => None,
+        };
+        let Some((method, params)) = event else {
+            break;
+        };
+        match method.as_str() {
+            "extract.updated" if params["extraction"]["extractId"] == id => {
+                last = params["extraction"].clone();
+            }
+            "engine.warning" if params["code"] == "EVENTS_LOST" => {
+                if let Some(found) = find_extraction(rpc, id, &last).await? {
+                    last = found;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(last["report"].clone())
+}
+
+/// Ce qu'est devenue l'archive après son extraction (`trash`).
+fn trash_text(report: &Value) -> String {
+    if report["trashed"] == true {
+        "Archive mise à la corbeille.".to_owned()
+    } else if let Some(error) = report["trashError"].as_str() {
+        format!("Archive gardée : {error}")
+    } else {
+        "Archive : mise à la corbeille sans réponse du moteur en deux minutes".to_owned()
     }
 }
 

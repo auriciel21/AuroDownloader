@@ -51,12 +51,24 @@ async fn serve(dir: &Path, name: &str, transfer: Options) -> (Engine, String) {
     (engine, endpoint)
 }
 
+/// Corbeille d'essai commune (SPEC §7.28, lot 3) : la CLI n'envoie jamais rien à la
+/// corbeille de l'utilisateur, même par un test qui oublierait la sienne.
+fn spare_trash() -> PathBuf {
+    std::env::temp_dir().join("auro-cli-tests-corbeille")
+}
+
 /// `auro --endpoint <essai> --no-start <args>`.
 async fn auro(endpoint: &str, args: &[&str]) -> Output {
+    auro_trash(endpoint, args, &spare_trash()).await
+}
+
+/// Comme [`auro`], avec `trash` pour corbeille (`AURO_FAKE_TRASH`).
+async fn auro_trash(endpoint: &str, args: &[&str], trash: &Path) -> Output {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_auro"));
     command
         .args(["--endpoint", endpoint, "--no-start"])
-        .args(args);
+        .args(args)
+        .env(auro_engine::recycle::FAKE_ENV, trash);
     tokio::task::spawn_blocking(move || command.output().unwrap())
         .await
         .unwrap()
@@ -69,6 +81,7 @@ async fn auro_input(endpoint: &str, args: &[&str], input: &str) -> Output {
     command
         .args(["--endpoint", endpoint, "--no-start"])
         .args(args)
+        .env(auro_engine::recycle::FAKE_ENV, spare_trash())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -1262,6 +1275,144 @@ async fn archives_are_extracted_by_the_engine() {
     assert_eq!(out.status.code(), Some(1));
     let out = auro(&ep, &["extract"]).await;
     assert_eq!(out.status.code(), Some(2), "cible exigée");
+    auro_engine::testing::stop(&engine).await;
+}
+
+/// Petite archive ZIP de deux fichiers.
+fn two_file_zip() -> Vec<u8> {
+    use std::io::Write as _;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("a.txt", options).unwrap();
+    w.write_all(b"premier").unwrap();
+    w.start_file("sous/b.txt", options).unwrap();
+    w.write_all(b"second").unwrap();
+    w.finish().unwrap().into_inner()
+}
+
+/// Noms des fichiers d'un dossier, triés ; vide s'il n'existe pas.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// `auro rules add --extract --trash-archive` (SPEC §7.28, lot 3) : une archive ajoutée
+/// avec --auto est extraite puis mise à la corbeille par sa règle ; `auro extract --trash`
+/// par le moteur et sans moteur. Corbeilles d'essai seulement.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_extracts_and_extract_trashes_the_archive() {
+    let (server, _) = auro_engine::testing::serve_bytes(two_file_zip(), true);
+    let dir = tempfile::tempdir().unwrap();
+    let engine_trash = dir.path().join("corbeille-moteur");
+    let options = Options {
+        recycle: auro_engine::recycle::Recycle::Folder(engine_trash.clone()),
+        ..Options::default()
+    };
+    let (engine, ep) = serve(dir.path(), "regle-extraction", options).await;
+    let downloads = dir.path().join("dl");
+    std::fs::create_dir_all(&downloads).unwrap();
+    ok(&ep, &["dir", downloads.to_str().unwrap()]).await;
+
+    let out = auro(&ep, &["rules", "add", "--trash-archive"]).await;
+    assert_eq!(out.status.code(), Some(2), "--trash-archive sans --extract");
+    let added = ok(
+        &ep,
+        &[
+            "rules",
+            "add",
+            "--name",
+            "Archives",
+            "--type",
+            "compressed",
+            "--extract",
+            "--trash-archive",
+        ],
+    )
+    .await;
+    assert!(
+        added.contains("extraire l'archive, puis la mettre à la corbeille"),
+        "{added}"
+    );
+    // Déplacer la règle la reprend telle quelle (`rules.set` reçoit `extract`).
+    ok(&ep, &["rules", "disable", "Archives"]).await;
+    let shown = ok(&ep, &["rules", "enable", "Archives"]).await;
+    assert!(shown.contains("puis la mettre à la corbeille"), "{shown}");
+
+    let got = ok(&ep, &["get", &server.url("/photos.zip"), "--auto"]).await;
+    assert_eq!(
+        std::fs::read(downloads.join("photos").join("sous").join("b.txt")).unwrap(),
+        b"second",
+        "{got}"
+    );
+    assert!(!downloads.join("photos.zip").exists());
+    assert_eq!(names_in(&engine_trash), ["photos.zip"]);
+
+    // À la demande, par le moteur : règle retirée, archive gardée puis mise à la corbeille.
+    ok(&ep, &["rules", "remove", "Archives"]).await;
+    let here = dir.path().join("ici");
+    std::fs::create_dir_all(&here).unwrap();
+    ok(
+        &ep,
+        &[
+            "get",
+            &server.url("/autre.zip"),
+            "-o",
+            here.to_str().unwrap(),
+            "--force",
+        ],
+    )
+    .await;
+    assert!(here.join("autre.zip").is_file());
+    let task = engine
+        .history(auro_engine::store::history::HistoryFilter::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|h| h.display_name == "autre.zip")
+        .and_then(|h| h.task_id)
+        .unwrap();
+    let shown = ok(&ep, &["extract", &task, "--trash"]).await;
+    assert!(shown.contains("Archive mise à la corbeille."), "{shown}");
+    assert!(here.join("autre").join("a.txt").is_file());
+    assert!(!here.join("autre.zip").exists());
+    assert_eq!(names_in(&engine_trash), ["autre.zip", "photos.zip"]);
+
+    // Sans moteur : la corbeille d'essai donnée à la CLI.
+    let cli_trash = dir.path().join("corbeille-cli");
+    let local = dir.path().join("local.zip");
+    std::fs::write(&local, two_file_zip()).unwrap();
+    let out = auro_trash(
+        &ep,
+        &["extract", local.to_str().unwrap(), "--trash"],
+        &cli_trash,
+    )
+    .await;
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("Archive mise à la corbeille."), "{stdout}");
+    assert!(
+        dir.path()
+            .join("local")
+            .join("sous")
+            .join("b.txt")
+            .is_file()
+    );
+    assert_eq!(names_in(&cli_trash), ["local.zip"]);
+
+    for bad in [
+        &["extract", "--list", "--trash"][..],
+        &["extract", "--cancel", "x", "--trash"],
+    ] {
+        assert_eq!(auro(&ep, bad).await.status.code(), Some(2), "{bad:?}");
+    }
     auro_engine::testing::stop(&engine).await;
 }
 
