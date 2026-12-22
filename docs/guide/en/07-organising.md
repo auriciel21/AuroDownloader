@@ -49,9 +49,20 @@ The "Filing rule" box has a **Name** and an **Enabled** box, then:
     missing;
   - a **file name**, a template with `{name}` (without the extension), `{ext}`, `{host}` and
     `{date}` (day added): for example `{date} {name}.{ext}`;
+  - **Downloaded archive**: **Extract the archive**, and **then move it to the recycle bin**.
+    An archive (ZIP, 7z, TAR, single compressed file) is extracted into a new folder next to
+    it, before the command, as with [Extracting an
+    archive](03-downloads.md#extracting-an-archive); the archive is recognized by its
+    contents, but a document, an image, music, a program or a video is never extracted, even
+    in ZIP format (`.docx`, `.epub`, `.apk`). A suspect archive, a password-protected one or
+    one flagged as a decompression bomb is not extracted, and the command does not run; a
+    damaged archive fails the download. The recycle bin only takes the archive after the
+    command succeeds (or without a command), never for a torrent; the outcome shows in "Last
+    extraction" in Properties and in the library;
   - a **Command when the download ends**: "Program (full path)", "Arguments, one per line",
     and "Time limit (seconds)". Variables: `{path}` (the file), `{dir}`, `{name}`, `{size}`, `{sha256}`,
-    `{id}`. For example, an antivirus with `{path}`. The command never goes through a shell;
+    `{id}`, and `{extracted}` for what the rule extracted (also in the `AURO_EXTRACTED`
+    environment variable). For example, an antivirus with `{path}`. The command never goes through a shell;
     the download stays "Finishing" while it runs, then fails if it fails or runs past its time
     limit ("Resume" runs it again).
 
@@ -108,7 +119,9 @@ address, the page where the link was found, its location and its SHA-256 checksu
 - A file moved or deleted outside AuroDownloader is marked "(missing)".
 - **Show more**: the next entries, page by page.
 - Clicking a name (or Enter) shows its **Details**: Address, Source page, Location, SHA-256,
-  Antivirus scan, and the buttons:
+  Antivirus scan, the archive's **Last extraction** (on request or by a rule: its date, the
+  path, the counts, the recycle bin, or why it failed or was refused, with "Show the result in
+  its folder"), and the buttons:
   - **Open** (never a suspect file), **Show in folder**;
   - **Analyse**, **Look up on VirusTotal** (see [Antivirus](08-options.md#antivirus));
   - **Show contents** (archive): the list of its files, with its warnings (see [Archive

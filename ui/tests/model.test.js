@@ -772,8 +772,12 @@ test("règles : champs de la boîte, résumé, ordre (SPEC §7.21)", () => {
   assert.deepEqual(rule, {
     name: "Images", enabled: true,
     match: { categories: ["images"], extensions: ["iso"], domains: [], urlRegex: null, nameRegex: " ^photo" },
-    actions: { folder: "Rangées/Images", rename: null, command: null },
+    actions: { folder: "Rangées/Images", rename: null, command: null, extract: null },
   });
+  // Extraction (SPEC §7.28, lot 4b) : la corbeille seulement avec elle.
+  assert.deepEqual(ruleFromFields({ extract: true }).actions.extract, { trash: false });
+  assert.deepEqual(ruleFromFields({ extract: true, trash: true }).actions.extract, { trash: true });
+  assert.equal(ruleFromFields({ extract: false, trash: true }).actions.extract, null);
   const withCommand = ruleFromFields({ ruleId: "r1", enabled: false, program: "/usr/bin/clamscan", args: "{chemin}", timeout: "30" });
   assert.equal(withCommand.ruleId, "r1");
   assert.equal(withCommand.enabled, false);
@@ -787,6 +791,11 @@ test("règles : champs de la boîte, résumé, ordre (SPEC §7.21)", () => {
     then: [["folder", "F"], ["hasCommand", true]],
   });
   assert.deepEqual(ruleSummary({ match: {}, actions: {} }), { when: [], then: [] });
+  // L'extraction garde sa place dans la chaîne (avant la commande) ; ruleForSet la rend telle quelle.
+  const extracting = { ...listed, actions: { folder: null, rename: null, hasCommand: true, extract: { trash: true } } };
+  assert.deepEqual(ruleSummary(extracting).then, [["extract", true], ["hasCommand", true]]);
+  assert.deepEqual(ruleSummary({ match: {}, actions: { extract: { trash: false } } }).then, [["extract", false]]);
+  assert.deepEqual(ruleForSet(extracting).actions, { folder: null, rename: null, extract: { trash: true } });
 
   const list = ["a", "b", "c"];
   assert.deepEqual(moveRule(list, 1, -1), ["b", "a", "c"]);
@@ -804,6 +813,11 @@ test("une erreur du moteur sur une règle nomme son champ sans chemin technique"
     ruleError("rules[2] : actions.command.args : trop d'arguments"),
     { field: "rule-args", text: "trop d'arguments" },
   );
+  assert.deepEqual(
+    ruleError("rules[0] : actions.extract.trash : vrai ou faux"),
+    { field: "rule-trash", text: "vrai ou faux" },
+  );
+  assert.equal(ruleError("rules[0] : actions.extract : un objet").field, "rule-extract");
   // Champ sans case dans la boîte : le message seul.
   assert.deepEqual(
     ruleError("rules[1] : match.categories : type inconnu \"x\""),
@@ -1256,6 +1270,51 @@ test("extraction : noms extraits, champs de la boîte, paramètres, refus, éche
     assert.ok(text in EN, text);
   }
   assert.deepEqual(extractReport(undefined), []);
+});
+
+test("dernière extraction : résumé pour les Propriétés et la bibliothèque (lot 4b)", async () => {
+  const { extractionSummary } = await import("../src/model.js");
+  const { EN } = await import("../src/i18n.js");
+  assert.equal(extractionSummary(null), null);
+  assert.equal(extractionSummary({}), null);
+  const base = { extractId: "x", taskId: "t", historyId: null, byRule: false, createdAt: 1000, finishedAt: 2000, path: null, report: null, error: null };
+  const done = extractionSummary({
+    ...base, state: "done", path: "/d/a",
+    report: { files: 3, dirs: 1, bytes: 10, skippedUnsafe: 0, skippedEncrypted: 2, skippedMethod: 0, renamed: 0, executables: 0, trashed: true },
+  });
+  assert.equal(done.head, "Extraite le {0}.");
+  assert.equal(done.at, 2000);
+  assert.equal(done.path, "/d/a");
+  assert.deepEqual(done.counts, { files: 3, dirs: 1, bytes: 10 });
+  assert.deepEqual(done.notes.map((n) => n.key), ["skippedEncrypted"]);
+  assert.equal(done.trash, "done");
+  assert.equal(extractionSummary({ ...base, state: "done", byRule: true, report: {} }).head, "Extraite par une règle le {0}.");
+  // Corbeille refusée : la raison du système, gardée.
+  const kept = extractionSummary({ ...base, state: "done", report: { trashError: "trop grand" } });
+  assert.deepEqual([kept.trash, kept.trashError], ["error", "trop grand"]);
+  // Échec : la cause traduite, sinon le message du moteur ; jamais de chemin ni de bilan.
+  const failed = extractionSummary({ ...base, state: "failed", path: "/d/a", error: { code: "EXTRACT_FAILED", cause: "damaged", message: "m" } });
+  assert.equal(failed.reason, "Archive abîmée : extraction arrêtée, rien n'a été gardé.");
+  assert.deepEqual([failed.message, failed.path, failed.counts, failed.notes], [null, null, null, []]);
+  const odd = extractionSummary({ ...base, state: "failed", error: { code: "AUTRE", cause: null, message: "texte du moteur" } });
+  assert.deepEqual([odd.reason, odd.message], [null, "texte du moteur"]);
+  // Refus d'une règle : rien à cocher ni à taper, une phrase à part.
+  const bomb = extractionSummary({ ...base, state: "refused", byRule: true, error: { code: "EXTRACT_CONFIRM", cause: "ratio", message: "m" } });
+  assert.equal(bomb.head, "Pas extraite par la règle le {0}.");
+  assert.equal(bomb.reason, "Bombe de décompression possible : rien n'a été extrait.");
+  assert.equal(extractionSummary({ ...base, state: "refused", error: { code: "EXTRACT_PASSWORD_NEEDED" } }).reason,
+    "Archive protégée par mot de passe : rien n'a été extrait.");
+  // En cours : la date de création, pas encore de fin.
+  const running = extractionSummary({ ...base, state: "running", finishedAt: null });
+  assert.deepEqual([running.head, running.at], ["Extraction en cours.", 1000]);
+  // Toutes les phrases sont traduites.
+  for (const state of ["queued", "running", "committing", "done", "failed", "canceled", "interrupted", "refused"]) {
+    for (const byRule of [false, true]) {
+      const s = extractionSummary({ ...base, state, byRule, error: { code: "EXTRACT_CONFIRM" } });
+      assert.ok(s.head in EN, s.head);
+      if (s.reason) assert.ok(s.reason in EN, s.reason);
+    }
+  }
 });
 
 test("antivirus : champs, paramètres de scan.set et scan.test, suspect, erreurs de VirusTotal (SPEC 7.26)", async () => {

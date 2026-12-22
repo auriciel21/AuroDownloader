@@ -205,6 +205,12 @@ téléchargement.
   `hd-extract`, `ar-extract`, bouton « Extraire… » des fichiers d'un torrent ; aides de
   `model.js` (`isExtractableName`, `extractFields`, `extractParams`, `extractRefusal`,
   `extractFailure`, `extractReport`) ; corbeille `data-needs="app control"`.
+  Lot 4b : cases `rule-extract` et `rule-trash` de la boîte d'une règle (`data-needs="app"`,
+  comme la commande ; `actions.extract` de `ruleFromFields`, `ruleSummary`), sections
+  « Dernière extraction » `d-extract` (Propriétés, `renderExtractSection`, champ `extract` de
+  `task.get`) et `hd-extract-box` (fiche de la Bibliothèque), tenues à jour par
+  `onExtractUpdated` ; `extractionSummary` de `model.js` ; corpus de la page (`extract.*`,
+  `rules.set` avec `extract`).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

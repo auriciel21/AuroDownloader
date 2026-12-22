@@ -1608,6 +1608,8 @@ export function ruleFromFields(f) {
       command: program
         ? { program, args: splitArgs(f.args), ...(Number.isFinite(timeout) ? { timeoutS: timeout } : {}) }
         : null,
+      // Extraction de l'archive téléchargée (SPEC §7.28, lot 3) ; la corbeille seulement avec elle.
+      extract: f.extract ? { trash: Boolean(f.trash) } : null,
     },
   };
 }
@@ -1620,7 +1622,8 @@ export function ruleForSet(rule) {
 
 /// Résumé d'une règle pour la liste : `{when, then}`, des listes de morceaux
 /// `[clé, valeur]` que la page traduit (`type`, `domain`, `url`, `name` ; `folder`,
-/// `rename`, `command`, `hasCommand`). `when` vide : toute tâche.
+/// `rename`, `extract` (valeur : la corbeille), `command`, `hasCommand`). `when` vide : toute
+/// tâche.
 export function ruleSummary(rule) {
   const m = rule.match ?? {};
   const a = rule.actions ?? {};
@@ -1633,6 +1636,8 @@ export function ruleSummary(rule) {
   const then = [];
   if (a.folder) then.push(["folder", a.folder]);
   if (a.rename) then.push(["rename", a.rename]);
+  // Dans l'ordre de la chaîne : l'extraction passe avant la commande (SPEC §7.28).
+  if (a.extract) then.push(["extract", a.extract.trash === true]);
   if (a.command) then.push(["command", a.command.program]);
   else if (a.hasCommand) then.push(["hasCommand", true]);
   return { when, then };
@@ -1650,6 +1655,8 @@ const RULE_FIELDS = {
   "actions.command.program": "rule-program",
   "actions.command.args": "rule-args",
   "actions.command.timeoutS": "rule-timeout",
+  "actions.extract": "rule-extract",
+  "actions.extract.trash": "rule-trash",
 };
 
 /// Erreur du moteur sur une règle (`rules[0] : actions.folder : …`) : `text`, le message
@@ -1907,6 +1914,47 @@ export function extractReport(report) {
     ["executables", "{0} programme(s) ou script(s) : à n'ouvrir que si la source est sûre."],
   ];
   return notes.filter(([key]) => (report?.[key] ?? 0) > 0).map(([key, text]) => ({ key, count: report[key], text }));
+}
+
+/// Dernière extraction d'une tâche ou d'une entrée de la bibliothèque (champ `extract` de
+/// `task.get` et de `history.list`), pour les Propriétés et la fiche : `head` (clé à traduire,
+/// `{0}` : la date `at`), `reason` (clé à traduire) ou `message` (texte du moteur) d'un échec
+/// ou d'un refus, `path` et `counts` d'une extraction finie, `notes` (bilan, comme la boîte),
+/// `trash` (`done`, `error` avec `trashError`, ou null). null sans extraction.
+export function extractionSummary(e) {
+  if (!e?.state) return null;
+  const heads = {
+    queued: "Extraction en attente.",
+    running: "Extraction en cours.",
+    committing: "Extraction en cours.",
+    done: e.byRule ? "Extraite par une règle le {0}." : "Extraite le {0}.",
+    failed: e.byRule ? "Extraction par une règle en échec le {0}." : "Extraction en échec le {0}.",
+    canceled: "Extraction annulée le {0}.",
+    interrupted: "Extraction interrompue par l'arrêt du moteur le {0}.",
+    refused: e.byRule ? "Pas extraite par la règle le {0}." : "Extraction refusée le {0}.",
+  };
+  let reason = null;
+  if (e.state === "failed") reason = extractFailure(e.error);
+  else if (e.state === "refused") {
+    // Refus d'une règle : rien à cocher ni à taper ici, la phrase de la boîte ne convient pas.
+    reason = {
+      EXTRACT_CONFIRM: "Bombe de décompression possible : rien n'a été extrait.",
+      EXTRACT_PASSWORD_NEEDED: "Archive protégée par mot de passe : rien n'a été extrait.",
+    }[e.error?.code] ?? extractFailure(e.error);
+  }
+  const report = e.report ?? {};
+  const done = e.state === "done";
+  return {
+    head: heads[e.state] ?? "Extraction en cours.",
+    at: e.finishedAt ?? e.createdAt ?? null,
+    reason,
+    message: reason || !["failed", "refused"].includes(e.state) ? null : e.error?.message ?? null,
+    path: done ? e.path ?? null : null,
+    counts: done ? { files: report.files ?? 0, dirs: report.dirs ?? 0, bytes: report.bytes ?? 0 } : null,
+    notes: done ? extractReport(report) : [],
+    trash: report.trashed === true ? "done" : report.trashError ? "error" : null,
+    trashError: report.trashError ?? null,
+  };
 }
 
 // ---------- Export et import des réglages (phase 9, SPEC §7.27, étape 7, lot 2) ----------

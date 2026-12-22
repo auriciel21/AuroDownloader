@@ -53,9 +53,20 @@ La boîte « Règle de rangement » a un **Nom** et une case **Activée**, puis 
     (`Vidéos/Conférences`), créé s'il manque ;
   - un **nom du fichier**, modèle avec `{nom}` (sans l'extension), `{ext}`, `{hôte}` et
     `{date}` (jour de l'ajout) : par exemple `{date} {nom}.{ext}` ;
+  - **Archive téléchargée** : **Extraire l'archive**, et **puis la mettre à la corbeille**.
+    Une archive (ZIP, 7z, TAR, fichier compressé seul) s'extrait dans un dossier neuf à côté
+    d'elle, avant la commande, comme avec [Extraire une
+    archive](03-telechargements.md#extraire-une-archive) ; l'archive est reconnue par son
+    contenu, mais un document, une image, une musique, un programme ou une vidéo n'est jamais
+    extrait, même au format ZIP (`.docx`, `.epub`, `.apk`). Une archive suspecte, protégée par
+    mot de passe ou signalée comme bombe de décompression n'est pas extraite, et la commande
+    ne se lance pas ; une archive abîmée met le téléchargement en échec. La corbeille ne prend
+    l'archive qu'après la commande réussie (ou sans commande), jamais pour un torrent ; le
+    résultat se lit dans « Dernière extraction » des Propriétés et de la bibliothèque ;
   - une **Commande à la fin du téléchargement** : « Programme (chemin complet) »,
     « Arguments, un par ligne », et « Délai (secondes) ». Variables : `{chemin}` (le fichier), `{dossier}`,
-    `{nom}`, `{taille}`, `{sha256}`, `{id}`. Par exemple, un antivirus avec `{chemin}`. La
+    `{nom}`, `{taille}`, `{sha256}`, `{id}`, et `{extrait}` pour ce que la règle a extrait
+    (aussi dans la variable d'environnement `AURO_EXTRACTED`). Par exemple, un antivirus avec `{chemin}`. La
     commande ne passe jamais par un shell ; le téléchargement reste en « Finition » tant
     qu'elle tourne, puis échoue si elle échoue ou dépasse son délai (« Reprendre » la
     refait).
@@ -116,7 +127,9 @@ SHA-256.
 - Un fichier déplacé ou effacé hors d'AuroDownloader est marqué « (introuvable) ».
 - **Afficher plus** : les entrées suivantes, par pages.
 - Cliquer sur un nom (ou Entrée) montre ses **Détails** : Adresse, Page source, Emplacement,
-  SHA-256, Analyse antivirus, et les boutons :
+  SHA-256, Analyse antivirus, la **Dernière extraction** de l'archive (à la demande ou par une
+  règle : sa date, le chemin, les nombres, la corbeille, ou la raison d'un échec ou d'un refus,
+  avec « Afficher le résultat dans le dossier »), et les boutons :
   - **Ouvrir** (jamais un fichier suspect), **Afficher dans le dossier** ;
   - **Analyser**, **Chercher sur VirusTotal** (voir [Antivirus](08-options.md#antivirus)) ;
   - **Voir le contenu** (archive) : la liste de ses fichiers, avec ses alertes (voir [Contenu

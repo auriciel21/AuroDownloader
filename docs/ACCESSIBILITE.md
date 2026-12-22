@@ -397,6 +397,14 @@ Colonnes :
   (« Bilan »). Boutons « Extraire… » des fichiers d'un torrent nommés par le fichier
   (« Extraire Lot/sources.tar.xz »). Contrôlée par axe et les tests de la page vivante ; essai
   avec un lecteur d'écran réel au lot 6.
+  Lot 4b : cases « Extraire l'archive » et « puis la mettre à la corbeille » de la boîte d'une
+  règle, groupées sous la légende « Archive téléchargée » et décrites par la même note ; la
+  seconde est désactivée (et dite indisponible) tant que la première n'est pas cochée ; une
+  erreur du moteur sur l'une d'elles est liée à sa case. Section « Dernière extraction » des
+  Propriétés (titre de niveau 3) et de la fiche de la Bibliothèque (niveau 4) : une liste nommée
+  par son titre (date et état, raison d'un échec ou d'un refus, chemin, nombres, bilan,
+  corbeille), tenue à jour par les annonces sans être dite (pas de zone `aria-live` : la boîte
+  d'extraction annonce déjà), et « Afficher le résultat dans le dossier ».
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

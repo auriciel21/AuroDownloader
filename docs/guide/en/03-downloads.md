@@ -81,6 +81,10 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   "Extract…" extracts it (never to the recycle bin).
 - **Archive contents** (finished archive): "Show the contents", and "Extract…" (see
   [Extracting an archive](#extracting-an-archive)).
+- **Last extraction** (archive already extracted, on request or by a
+  [rule](07-organising.md#filing-rules)): its date, the path of the result, the number of
+  files and what was skipped, the recycle bin, or why it failed or was refused; "Show the
+  result in its folder".
 - **Antivirus scan** (finished file): the verdict (Clean, Suspect and the threat's name, Not
   scanned and why), the antivirus and the time; "Analyse" has it scanned now, "Look up on
   VirusTotal" asks VirusTotal about its checksum (see [Antivirus](08-options.md#antivirus)),
@@ -155,7 +159,9 @@ at once: a canceled extraction, a failed one (damaged archive, not enough space)
 interrupted by the engine stopping leaves nothing. Closing the box does not stop it. At the
 end, the box gives the path, the number of files, what was skipped (dangerous paths, links,
 protected files, unsupported compression method), renamed, and the programs; **Open the
-folder** shows it.
+folder** shows it. This outcome then stays in "Last extraction" in Properties and in the
+library (the latest only). A [rule](07-organising.md#filing-rules) can also extract each
+archive when its download ends.
 
 ## FTP, FTPS and SFTP
 

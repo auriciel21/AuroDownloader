@@ -86,6 +86,10 @@ téléchargement.
   montre ce qu'elle contient, « Extraire… » l'extrait (jamais à la corbeille).
 - **Contenu de l'archive** (archive terminée) : « Afficher le contenu », et « Extraire… » (voir
   [Extraire une archive](#extraire-une-archive)).
+- **Dernière extraction** (archive déjà extraite, à la demande ou par une
+  [règle](07-organisation.md#règles-de-rangement)) : sa date, le chemin du résultat, le nombre
+  de fichiers et ce qui a été sauté, la corbeille, ou la raison d'un échec ou d'un refus ;
+  « Afficher le résultat dans le dossier ».
 - **Analyse antivirus** (fichier terminé) : le verdict (Sain, Suspect et le nom de la menace,
   Non analysé et sa raison), l'antivirus et l'heure ; « Analyser » le fait analyser
   maintenant, « Chercher sur VirusTotal » demande l'avis de VirusTotal sur son empreinte (voir
@@ -166,7 +170,10 @@ prend son nom d'un coup : une extraction annulée, en échec (archive abîmée, 
 insuffisante) ou interrompue par l'arrêt du moteur ne laisse rien. Fermer la boîte ne l'arrête
 pas. À la fin, la boîte donne le chemin, le nombre de fichiers, ce qui a été sauté (chemins
 dangereux, liens, fichiers protégés, méthode de compression non prise en charge), renommé, et
-les programmes ; **Ouvrir le dossier** le montre.
+les programmes ; **Ouvrir le dossier** le montre. Ce résultat reste ensuite dans « Dernière
+extraction » des Propriétés et de la bibliothèque (la dernière seulement). Une
+[règle](07-organisation.md#règles-de-rangement) peut aussi extraire chaque archive à la fin de
+son téléchargement.
 
 ## FTP, FTPS et SFTP
 

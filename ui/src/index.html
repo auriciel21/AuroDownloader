@@ -510,6 +510,12 @@
           <dt>SHA-256</dt><dd id="hd-sha"></dd>
           <dt data-i18n="Analyse antivirus">Analyse antivirus</dt><dd id="hd-scan"></dd>
         </dl>
+        <!-- Dernière extraction de l'entrée (SPEC §7.28, lot 4b) : champ extract de history.list. -->
+        <div id="hd-extract-box" hidden>
+          <h4 id="hd-extract-title" data-i18n="Dernière extraction">Dernière extraction</h4>
+          <ul id="hd-extract-lines" class="already-list" aria-labelledby="hd-extract-title"></ul>
+          <p class="row"><button type="button" id="hd-extract-reveal" data-needs="files" data-i18n="Afficher le résultat dans le dossier">Afficher le résultat dans le dossier</button></p>
+        </div>
         <!-- Même SHA-256 ailleurs dans la bibliothèque (F-46, étape 8.4b). -->
         <div id="hd-copies-box" hidden>
           <h4 id="hd-copies-title" data-i18n="Autres copies (même empreinte)">Autres copies (même empreinte)</h4>
@@ -977,6 +983,12 @@
         <div class="row"><button type="button" id="d-archive-show" data-i18n="Afficher le contenu">Afficher le contenu</button>
           <button type="button" id="d-archive-extract" data-needs="control" data-i18n="Extraire…">Extraire…</button></div>
       </section>
+      <!-- Dernière extraction de ses archives (SPEC §7.28, lot 4b) : champ extract de task.get. -->
+      <section id="d-extract" class="hostkey-section" aria-labelledby="d-extract-title" data-needs="read" hidden>
+        <h3 id="d-extract-title" data-i18n="Dernière extraction">Dernière extraction</h3>
+        <ul id="d-extract-lines" class="already-list" aria-labelledby="d-extract-title"></ul>
+        <div class="row"><button type="button" id="d-extract-reveal" data-needs="files" data-i18n="Afficher le résultat dans le dossier">Afficher le résultat dans le dossier</button></div>
+      </section>
       <!-- Analyse antivirus du fichier (SPEC 7.26, étape 6, lot 3). -->
       <section id="d-scan" class="hostkey-section" aria-labelledby="d-scan-title" data-needs="read" hidden>
         <h3 id="d-scan-title" data-i18n="Analyse antivirus">Analyse antivirus</h3>
@@ -1274,6 +1286,15 @@
           <input id="rule-rename" type="text" spellcheck="false" autocomplete="off" aria-describedby="rule-rename-note">
         </label>
         <p class="note flush" id="rule-rename-note" data-i18n="Vide : le nom d'origine. Sinon un modèle : {nom} (sans l'extension), {ext}, {hôte}, {date} ; par exemple {date} {nom}.{ext}. Pas pour un torrent.">Vide : le nom d'origine. Sinon un modèle : {nom} (sans l'extension), {ext}, {hôte}, {date} ; par exemple {date} {nom}.{ext}. Pas pour un torrent.</p>
+        <!-- Extraction par la règle (SPEC §7.28, lot 4b) : bureau seulement, comme la commande. -->
+        <fieldset class="plain" data-needs="app">
+          <legend data-i18n="Archive téléchargée">Archive téléchargée</legend>
+          <label class="check"><input type="checkbox" id="rule-extract" aria-describedby="rule-extract-note">
+            <span data-i18n="Extraire l'archive">Extraire l'archive</span></label>
+          <label class="check"><input type="checkbox" id="rule-trash" disabled aria-describedby="rule-extract-note">
+            <span data-i18n="puis la mettre à la corbeille">puis la mettre à la corbeille</span></label>
+          <p class="note flush" id="rule-extract-note" data-i18n="Dans un dossier neuf à côté d'elle, avant la commande. Une archive suspecte, chiffrée ou trop grosse une fois décompressée n'est pas extraite, ni un document, une image, une musique, un programme ou une vidéo, même au format ZIP. La corbeille seulement après la commande réussie, jamais pour un torrent.">Dans un dossier neuf à côté d'elle, avant la commande. Une archive suspecte, chiffrée ou trop grosse une fois décompressée n'est pas extraite, ni un document, une image, une musique, un programme ou une vidéo, même au format ZIP. La corbeille seulement après la commande réussie, jamais pour un torrent.</p>
+        </fieldset>
         <fieldset class="plain" data-needs="app">
           <legend data-i18n="Commande à la fin du téléchargement">Commande à la fin du téléchargement</legend>
           <label class="field">
@@ -1284,7 +1305,7 @@
             <span data-i18n="Arguments, un par ligne">Arguments, un par ligne</span>
             <textarea id="rule-args" rows="3" spellcheck="false" aria-describedby="rule-args-note"></textarea>
           </label>
-          <p class="note flush" id="rule-args-note" data-i18n="Lancé sans shell, une fois le fichier à son nom. Variables : {chemin}, {dossier}, {nom}, {taille}, {sha256}, {id}. Un échec ou un délai dépassé met le téléchargement en échec, fichier gardé ; le reprendre relance la commande.">Lancé sans shell, une fois le fichier à son nom. Variables : {chemin}, {dossier}, {nom}, {taille}, {sha256}, {id}. Un échec ou un délai dépassé met le téléchargement en échec, fichier gardé ; le reprendre relance la commande.</p>
+          <p class="note flush" id="rule-args-note" data-i18n="Lancé sans shell, une fois le fichier à son nom. Variables : {chemin}, {dossier}, {nom}, {taille}, {sha256}, {id}, et {extrait} pour ce que la règle a extrait (aussi dans AURO_EXTRACTED). Un échec ou un délai dépassé met le téléchargement en échec, fichier gardé ; le reprendre relance la commande.">Lancé sans shell, une fois le fichier à son nom. Variables : {chemin}, {dossier}, {nom}, {taille}, {sha256}, {id}, et {extrait} pour ce que la règle a extrait (aussi dans AURO_EXTRACTED). Un échec ou un délai dépassé met le téléchargement en échec, fichier gardé ; le reprendre relance la commande.</p>
           <label class="field">
             <span data-i18n="Délai (secondes)">Délai (secondes)</span>
             <input id="rule-timeout" type="number" min="1" max="86400" step="1" placeholder="600">

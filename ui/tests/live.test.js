@@ -2937,3 +2937,144 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
     await settle();
   }
 });
+
+test("règle qui extrait, dernière extraction dans les Propriétés et la bibliothèque (SPEC 7.28, lot 4b)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const lines = (id) => [...$(id).children].map((li) => li.textContent);
+  const extraction = (over = {}) => ({
+    extractId: "e1", taskId: "arch", historyId: null, fileIndex: null, archive: "/dl/arch.zip", destDir: "/dl",
+    state: "done", byRule: true, totalBytes: 3 * MIB, doneBytes: 3 * MIB, path: "/dl/arch", isFile: false,
+    report: { files: 2, dirs: 1, bytes: 3 * MIB, skippedUnsafe: 0, skippedEncrypted: 1, skippedMethod: 0, renamed: 0, executables: 0, trashed: true },
+    error: null, createdAt: NOW, finishedAt: NOW, ...over,
+  });
+  const note = (over) => listeners.engine({
+    payload: { kind: "message", message: { method: "extract.updated", params: { rev, extraction: extraction(over) } } },
+  });
+  const original = { list: ENGINE["rules.list"], get: ENGINE["task.get"], history: ENGINE["history.list"] };
+  let saved = [{
+    ruleId: "r1", name: "Archives", enabled: true,
+    match: { categories: [], extensions: ["zip"], domains: [], urlRegex: null, nameRegex: null },
+    actions: { folder: null, rename: null, command: null, extract: { trash: true } },
+  }];
+  const sent = [];
+  ENGINE["rules.list"] = () => ({ rules: saved });
+  ENGINE["rules.set"] = (params) => {
+    sent.push(params);
+    saved = params.rules.map((r, i) => ({ ...r, ruleId: r.ruleId ?? `r${i + 1}` }));
+    return { rules: saved };
+  };
+  try {
+    // Options › Règles : l'action se lit dans le résumé, dans l'ordre de la chaîne.
+    $("tb-settings").click();
+    await settle();
+    $("tab-rules").click();
+    await settle();
+    assert.equal($("rule-summary").textContent, "Si type .zip, alors extraire l'archive, puis la mettre à la corbeille.");
+    $("rule-edit").click();
+    await settle();
+    assert.ok($("rule-dialog").open);
+    assert.equal($("rule-extract").checked, true);
+    assert.equal($("rule-trash").checked, true);
+    assert.equal($("rule-trash").disabled, false);
+    assert.match($("rule-args-note").textContent, /\{extrait\}.*AURO_EXTRACTED/);
+    assert.deepEqual(await audit($("rule-dialog")), []);
+    // Sans extraction, la corbeille ne vaut rien : grisée, et pas envoyée.
+    $("rule-extract").checked = false;
+    $("rule-extract").dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal($("rule-trash").disabled, true);
+    $("rule-save").click();
+    await settle();
+    assert.equal($("rule-dialog").open, false);
+    assert.equal(sent.at(-1).rules[0].actions.extract, null);
+    assert.equal($("rule-summary").textContent, "Si type .zip, alors rien.");
+    // De nouveau : extraire sans corbeille.
+    $("rule-edit").click();
+    await settle();
+    assert.equal($("rule-extract").checked, false);
+    assert.equal($("rule-trash").disabled, true);
+    $("rule-extract").checked = true;
+    $("rule-extract").dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal($("rule-trash").disabled, false);
+    assert.equal($("rule-trash").checked, false);
+    $("rule-save").click();
+    await settle();
+    assert.deepEqual(sent.at(-1).rules[0].actions.extract, { trash: false });
+    assert.equal($("rule-summary").textContent, "Si type .zip, alors extraire l'archive.");
+    await closeAll();
+
+    // Propriétés : la dernière extraction (par la règle), puis une annonce qui la remplace.
+    const arch = task("arch", "completed", { fileName: "arch.zip", displayName: "arch.zip", doneBytes: 3 * MIB, finishedAt: NOW });
+    const plain = task("plain", "completed", { fileName: "plain.zip", displayName: "plain.zip", doneBytes: MIB, finishedAt: NOW });
+    ENGINE["task.get"] = ({ taskId }) => (taskId === "arch"
+      ? { ...arch, ...DETAILS, extract: extraction() }
+      : taskId === "plain" ? { ...plain, ...DETAILS, extract: null } : original.get({ taskId }));
+    notify("task.added", { task: arch });
+    notify("task.added", { task: plain });
+    await settle();
+    row("plain").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-extract").hidden, true, "jamais extraite : pas de section");
+    await closeAll();
+    row("arch").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-extract").hidden, false);
+    const shown = lines("d-extract-lines");
+    assert.match(shown[0], /^Extraite par une règle le .+\.$/);
+    assert.equal(shown[1], "/dl/arch");
+    assert.match(shown[2], /^2 fichier\(s\), 1 dossier\(s\), 3[,.]0 Mio\.$/);
+    assert.deepEqual(shown.slice(3), ["1 fichier(s) protégé(s) par mot de passe sauté(s).", "Archive mise à la corbeille."]);
+    assert.equal($("d-extract-reveal").hidden, false);
+    assert.deepEqual(await audit($("details")), []);
+    const before = calls.length;
+    $("d-extract-reveal").click();
+    await settle();
+    assert.ok(calls.slice(before).includes("reveal_file"));
+    note({ extractId: "e2", byRule: false, state: "failed", path: null, report: null, error: { code: "EXTRACT_FAILED", cause: "io", message: "accès refusé" } });
+    await settle();
+    assert.match(lines("d-extract-lines")[0], /^Extraction en échec le .+\.$/);
+    assert.equal(lines("d-extract-lines")[1], "Écriture refusée par le système : rien n'a été gardé.");
+    assert.equal($("d-extract-reveal").hidden, true);
+    await closeAll();
+
+    // Bibliothèque : refus d'une règle (archive chiffrée), puis extraite à la demande.
+    const items = [
+      libraryEntry({ displayName: "arch.zip", finalPath: "/dl/arch.zip", taskId: "arch",
+        extract: extraction({ state: "refused", path: null, report: null, error: { code: "EXTRACT_PASSWORD_NEEDED", cause: null, message: "m" } }) }),
+      libraryEntry({ historyId: "h2", displayName: "autre.zip", finalPath: "/dl/autre.zip", extract: null }),
+    ];
+    ENGINE["history.list"] = () => ({ items, nextCursor: null });
+    $("tb-history").click();
+    await settle();
+    const picks = () => [...document.querySelectorAll("#h-table button.pick")];
+    picks()[0].click();
+    await settle();
+    assert.equal($("hd-extract-box").hidden, false);
+    assert.match(lines("hd-extract-lines")[0], /^Pas extraite par la règle le .+\.$/);
+    assert.equal(lines("hd-extract-lines")[1], "Archive protégée par mot de passe : rien n'a été extrait.");
+    assert.equal($("hd-extract-reveal").hidden, true);
+    assert.deepEqual(await audit($("h-details")), []);
+    // Une extraction partie de la tâche de l'entrée vaut pour elle (comme history.list).
+    note({ extractId: "e3", byRule: false, report: { files: 1, dirs: 0, bytes: MIB } });
+    await settle();
+    assert.match(lines("hd-extract-lines")[0], /^Extraite le .+\.$/);
+    assert.equal(lines("hd-extract-lines")[1], "/dl/arch");
+    assert.equal($("hd-extract-reveal").hidden, false);
+    const mark = calls.length;
+    $("hd-extract-reveal").click();
+    await settle();
+    assert.ok(calls.slice(mark).includes("reveal_file"));
+    picks()[1].click();
+    await settle();
+    assert.equal($("hd-extract-box").hidden, true, "jamais extraite");
+  } finally {
+    ENGINE["rules.list"] = original.list;
+    delete ENGINE["rules.set"];
+    ENGINE["task.get"] = original.get;
+    ENGINE["history.list"] = original.history;
+    await closeAll();
+    notify("task.removed", { taskIds: ["arch", "plain"] });
+    await settle();
+  }
+});

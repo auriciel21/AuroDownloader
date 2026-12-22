@@ -17,6 +17,7 @@ import {
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
   isExtractableName, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
+  extractionSummary,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
   importDetails, detailValue, IMPORT_FIELD_LABELS,
@@ -1332,6 +1333,7 @@ function renderDetails() {
   renderHostKey(task);
   renderDuplicate(task);
   renderArchiveSection(task);
+  renderExtractSection(task);
   renderScanSection(task);
   renderSite(task);
 }
@@ -4296,6 +4298,11 @@ function renderHistoryDetails() {
   $("hd-note").value = entry.note ?? "";
   if (historyCopies.for !== entry.historyId) loadCopies(entry);
   renderCopies();
+  // Dernière extraction (SPEC §7.28, lot 4b).
+  const extracted = extractionLines(entry.extract);
+  $("hd-extract-box").hidden = !extracted.length;
+  fillLines($("hd-extract-lines"), extracted);
+  $("hd-extract-reveal").hidden = !(entry.extract?.state === "done" && entry.extract.path);
 }
 
 /// Autres copies de l'entrée choisie : même SHA-256 ailleurs dans la bibliothèque (F-46),
@@ -4607,6 +4614,56 @@ function renderArchiveSection(task) {
   // Extraire (SPEC §7.28) : pas un RAR, seulement listé.
   $("d-archive-extract").hidden = !canExtract(task);
   $("d-archive-extract").disabled = !connected;
+}
+
+/// Lignes de la dernière extraction (SPEC §7.28, lot 4b), pour les Propriétés et la fiche de
+/// la bibliothèque ; vide sans extraction.
+function extractionLines(extraction) {
+  const s = extractionSummary(extraction);
+  if (!s) return [];
+  const lines = [t(s.head, dateText(s.at))];
+  if (s.reason) lines.push(t(s.reason));
+  else if (s.message) lines.push(s.message);
+  if (s.path) lines.push(s.path);
+  if (s.counts) lines.push(t("{0} fichier(s), {1} dossier(s), {2}.", s.counts.files, s.counts.dirs, bytes(s.counts.bytes, lang, t)));
+  for (const { count, text } of s.notes) lines.push(t(text, count));
+  if (s.trash === "done") lines.push(t("Archive mise à la corbeille."));
+  else if (s.trash === "error") lines.push(t("Archive gardée : la corbeille l'a refusée ({0}).", s.trashError));
+  return lines;
+}
+
+function fillLines(list, lines) {
+  list.replaceChildren(...lines.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+}
+
+/// Dernière extraction connue : celle de `task.get`, ou celle qu'une annonce a apportée depuis.
+function detailsExtraction(task) {
+  return detailsFull?.taskId === task.taskId ? detailsFull.extract ?? null : null;
+}
+
+/// Section « Dernière extraction » des Propriétés : seulement s'il y en a eu une.
+function renderExtractSection(task) {
+  const extraction = detailsExtraction(task);
+  const lines = extractionLines(extraction);
+  $("d-extract").hidden = !lines.length;
+  if (!lines.length) return;
+  fillLines($("d-extract-lines"), lines);
+  $("d-extract-reveal").hidden = !extraction.path || extraction.state !== "done";
+}
+
+/// Montre le résultat d'une extraction dans son dossier (dossier extrait ou fichier seul).
+async function revealPath(path) {
+  if (!path) return;
+  const { dir, name } = splitPath(path);
+  try {
+    await host.revealFile(dir, name);
+  } catch (e) {
+    showError(refused(e));
+  }
 }
 
 /// Ouvre la boîte par-dessus ce qui est ouvert et lit le contenu (`archive.list`) : d'une
@@ -4927,6 +4984,23 @@ function onExtractUpdated(extraction) {
   if (!extraction?.extractId) return;
   extractSeen.set(extraction.extractId, extraction);
   if (extraction.extractId === extractView.extractId && $("extract-dialog").open) renderExtraction(extraction);
+  // La plus récente remplace la dernière connue (comme `task.get` et `history.list`) : une
+  // extraction partie de la tâche vaut aussi pour son entrée, et l'inverse.
+  if (extraction.taskId && detailsFull?.taskId === extraction.taskId) {
+    detailsFull.extract = extraction;
+    const task = store.tasks.get(detailsTask);
+    if (task && $("details").open) renderExtractSection(task);
+  }
+  let shown = false;
+  for (const entry of historyItems) {
+    const same = extraction.historyId
+      ? entry.historyId === extraction.historyId
+      : extraction.taskId != null && entry.taskId === extraction.taskId;
+    if (!same) continue;
+    entry.extract = extraction;
+    shown ||= entry === chosenEntry();
+  }
+  if (shown && $("history-dialog").open) renderHistoryDetails();
 }
 
 /// Avancement, puis résultat ou échec. Les changements d'étape s'annoncent ; les octets non.
@@ -5001,18 +5075,6 @@ function renderExtractResult(e, ending) {
     (reveal.hidden || reveal.classList.contains("lacks") ? $("xt-close") : reveal).focus();
   } else if (trashText) {
     speak($("xt-summary"), trashText);
-  }
-}
-
-/// « Ouvrir le dossier » : le dossier extrait (ou le fichier) montré dans son dossier.
-async function revealExtracted() {
-  const path = $("xt-path").textContent;
-  if (!path) return;
-  const { dir, name } = splitPath(path);
-  try {
-    await host.revealFile(dir, name);
-  } catch (e) {
-    showError(refused(e));
   }
 }
 
@@ -5994,6 +6056,7 @@ function ruleText(rule) {
     name: (v) => t("nom ~ {0}", v),
     folder: (v) => t("dossier {0}", v),
     rename: (v) => t("nom {0}", v),
+    extract: (trash) => (trash ? t("extraire l'archive, puis la mettre à la corbeille") : t("extraire l'archive")),
     command: (v) => t("commande {0}", v),
     hasCommand: () => t("une commande de fin"),
   };
@@ -6066,6 +6129,9 @@ function openRule(rule) {
   $("rule-program").value = a.command?.program ?? "";
   $("rule-args").value = (a.command?.args ?? []).join("\n");
   $("rule-timeout").value = a.command?.timeoutS ?? "";
+  $("rule-extract").checked = Boolean(a.extract);
+  $("rule-trash").checked = a.extract?.trash === true;
+  $("rule-trash").disabled = !a.extract;
   $("rule-error").hidden = true;
   const dialog = $("rule-dialog");
   dialog.returnValue = "";
@@ -6088,6 +6154,8 @@ async function saveRule() {
     program: $("rule-program").value,
     args: $("rule-args").value,
     timeout: $("rule-timeout").value,
+    extract: $("rule-extract").checked,
+    trash: $("rule-trash").checked,
   };
   const rule = ruleFromFields(fields);
   const at = rules.findIndex((r) => r.ruleId === editingRule);
@@ -7437,6 +7505,10 @@ function wire() {
   $("rule-down").addEventListener("click", () => moveChosenRule(1));
   $("rule-toggle").addEventListener("click", toggleChosenRule);
   $("rule-delete").addEventListener("click", deleteChosenRule);
+  // La corbeille ne vaut qu'avec l'extraction.
+  $("rule-extract").addEventListener("change", () => {
+    $("rule-trash").disabled = !$("rule-extract").checked;
+  });
   $("rule-folder-pick").addEventListener("click", async () => {
     const folder = await host.pickFolder($("rule-folder").value || undefined).catch(() => null);
     if (folder) $("rule-folder").value = folder;
@@ -7635,6 +7707,11 @@ function wire() {
     const task = store.tasks.get(detailsTask);
     if (task) openExtract({ taskId: task.taskId }, taskName(task), { returnTo: $("d-archive-extract") });
   });
+  $("d-extract-reveal").addEventListener("click", () => {
+    const task = store.tasks.get(detailsTask);
+    revealPath(task ? detailsExtraction(task)?.path : null);
+  });
+  $("hd-extract-reveal").addEventListener("click", () => revealPath(chosenEntry()?.extract?.path));
   $("hd-extract").addEventListener("click", () => {
     const entry = chosenEntry();
     if (entry) {
@@ -7653,7 +7730,8 @@ function wire() {
   });
   $("xt-go").addEventListener("click", startExtract);
   $("xt-stop").addEventListener("click", stopExtract);
-  $("xt-reveal").addEventListener("click", revealExtracted);
+  // « Ouvrir le dossier » : le dossier extrait (ou le fichier) montré dans son dossier.
+  $("xt-reveal").addEventListener("click", () => revealPath($("xt-path").textContent));
   $("xt-form").addEventListener("keydown", (event) => {
     // Entrée fermerait la boîte (envoi implicite du formulaire) : elle extrait.
     if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;
