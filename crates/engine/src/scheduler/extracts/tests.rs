@@ -238,7 +238,9 @@ async fn failures_leave_nothing_behind() {
         matches!(err, EngineError::Extract(ExtractError::Confirm(_))),
         "{err}"
     );
-    assert_eq!(crate::rpc::RpcError::from(err).data_code, "EXTRACT_CONFIRM");
+    let refused = crate::rpc::RpcError::from(err);
+    assert_eq!(refused.data_code, "EXTRACT_CONFIRM");
+    assert_eq!(refused.extra.unwrap()["bomb"], "ratio");
     assert!(matches!(
         engine.cancel_extract("inconnue").await,
         Err(EngineError::ExtractNotFound(_))

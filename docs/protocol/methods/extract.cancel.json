@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/extract.cancel.json",
+  "title": "extract.cancel",
+  "description": "Annule une extraction en attente ou en cours (SPEC 7.28, depuis le 2026-12-22) : son dossier temporaire est effacé, rien ne prend de nom ; la fin s'annonce par extract.updated (canceled). Sans effet sur une extraction finie. Erreur : EXTRACT_NOT_FOUND. Portée control.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "extractId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "extractId"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "extractId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "extractId"
+      ]
+    }
+  }
+}

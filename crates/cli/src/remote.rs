@@ -4057,6 +4057,214 @@ pub async fn plugin_add(
     Ok(())
 }
 
+/// `auro extract <id>` : extraction par le moteur (SPEC §7.28), suivie jusqu'à sa fin ;
+/// Ctrl-C l'annule.
+pub async fn extract(
+    rpc: &mut Rpc,
+    id: &str,
+    file: Option<u32>,
+    history: bool,
+    yes: bool,
+) -> Result<()> {
+    let mut params = if history {
+        if file.is_some() {
+            bail!("--file : seulement avec l'identifiant d'une tâche");
+        }
+        json!({"historyId": id})
+    } else {
+        json!({"taskId": id})
+    };
+    if let Some(index) = file {
+        params["fileIndex"] = json!(index);
+    }
+    if yes {
+        params["confirm"] = json!(true);
+    }
+    // Abonné avant le départ : aucune annonce perdue.
+    rpc.call("events.subscribe", json!({"topics": ["tasks"]}))
+        .await?;
+    let started = rpc
+        .call("extract.start", params)
+        .await
+        .map_err(extract_hint)?;
+    let extract_id = started["extractId"].as_str().unwrap_or_default().to_owned();
+    let mut status = Status::new();
+    let mut last = started;
+    let mut canceling = false;
+    loop {
+        status.show(&[extract_line(&last)]);
+        if is_final_extraction(&last) {
+            break;
+        }
+        let event = tokio::select! {
+            n = rpc.notification() => Some(n?),
+            _ = tokio::signal::ctrl_c() => None,
+        };
+        let Some((method, params)) = event else {
+            if canceling {
+                status.finish();
+                bail!("suivi arrêté ; l'annulation est en cours (auro extract --list)");
+            }
+            canceling = true;
+            eprintln!("\nAnnulation… (Ctrl-C de nouveau pour quitter sans attendre)");
+            rpc.call("extract.cancel", json!({"extractId": extract_id}))
+                .await?;
+            continue;
+        };
+        match method.as_str() {
+            "extract.updated" if params["extraction"]["extractId"] == extract_id.as_str() => {
+                last = params["extraction"].clone();
+            }
+            // Annonces perdues : l'état relu.
+            "engine.warning" if params["code"] == "EVENTS_LOST" => {
+                if let Some(found) = find_extraction(rpc, &extract_id, &last).await? {
+                    last = found;
+                }
+            }
+            _ => {}
+        }
+    }
+    status.finish();
+    match last["state"].as_str().unwrap_or_default() {
+        "done" => {
+            println!("Extrait : {}", last["path"].as_str().unwrap_or_default());
+            print!("{}", extract_report_text(&last["report"]));
+            Ok(())
+        }
+        "canceled" => bail!("extraction annulée"),
+        "interrupted" => bail!("extraction interrompue par l'arrêt du moteur : à relancer"),
+        _ => {
+            let error = &last["error"];
+            let code = error["code"].as_str().unwrap_or("INTERNAL_ERROR");
+            let code = match error["cause"].as_str() {
+                Some(cause) => format!("{code} : {cause}"),
+                None => code.to_owned(),
+            };
+            bail!(
+                "{} [{code}]",
+                error["message"].as_str().unwrap_or("extraction en échec")
+            )
+        }
+    }
+}
+
+/// `auro extract --list` : extractions en attente et en cours.
+pub async fn extract_list(rpc: &mut Rpc) -> Result<()> {
+    let reply = rpc.call("extract.list", json!({})).await?;
+    let items = reply["items"].as_array().cloned().unwrap_or_default();
+    if items.is_empty() {
+        println!("Aucune extraction en cours.");
+    }
+    for item in &items {
+        println!(
+            "{}  {}  {}",
+            item["extractId"].as_str().unwrap_or_default(),
+            extract_line(item),
+            item["archive"].as_str().unwrap_or_default()
+        );
+    }
+    Ok(())
+}
+
+/// `auro extract --cancel <id>` : annule une extraction.
+pub async fn extract_cancel(rpc: &mut Rpc, id: &str) -> Result<()> {
+    rpc.call("extract.cancel", json!({"extractId": id})).await?;
+    println!("Annulation demandée.");
+    Ok(())
+}
+
+fn is_final_extraction(e: &Value) -> bool {
+    !matches!(
+        e["state"].as_str().unwrap_or_default(),
+        "queued" | "running" | "committing"
+    )
+}
+
+/// L'extraction relue après des annonces perdues : en cours, ou finie (`task.get`).
+async fn find_extraction(rpc: &mut Rpc, id: &str, last: &Value) -> Result<Option<Value>> {
+    let listed = rpc.call("extract.list", json!({})).await?;
+    if let Some(found) = listed["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|e| e["extractId"] == id))
+    {
+        return Ok(Some(found.clone()));
+    }
+    let Some(task) = last["taskId"].as_str() else {
+        return Ok(None);
+    };
+    let task = rpc.call("task.get", json!({"taskId": task})).await?;
+    Ok((task["extract"]["extractId"] == id).then(|| task["extract"].clone()))
+}
+
+/// Une ligne d'état d'une extraction.
+fn extract_line(e: &Value) -> String {
+    let done = e["doneBytes"].as_u64().unwrap_or_default();
+    let written = match e["totalBytes"].as_u64() {
+        Some(total) => format!("{} / {}", size(done), size(total)),
+        None => size(done),
+    };
+    match e["state"].as_str().unwrap_or_default() {
+        "queued" => "Extraction en attente".to_owned(),
+        "running" => format!("Extraction : {written}"),
+        "committing" => "Extraction : renommage".to_owned(),
+        "done" => format!("Extraction finie : {written}"),
+        "failed" => "Extraction en échec".to_owned(),
+        "canceled" => "Extraction annulée".to_owned(),
+        "interrupted" => "Extraction interrompue".to_owned(),
+        other => format!("Extraction : {other}"),
+    }
+}
+
+/// Bilan d'une extraction (`report`), en clair.
+pub fn extract_report_text(r: &Value) -> String {
+    let n = |k: &str| r[k].as_u64().unwrap_or_default();
+    let mut out = format!(
+        "{} fichier(s), {} dossier(s), {}\n",
+        n("files"),
+        n("dirs"),
+        size(n("bytes"))
+    );
+    let notes = [
+        (
+            "skippedUnsafe",
+            "chemin(s) dangereux ou lien(s) non écrit(s)",
+        ),
+        ("skippedEncrypted", "fichier(s) chiffré(s) sauté(s)"),
+        (
+            "skippedMethod",
+            "fichier(s) d'une méthode de compression non prise en charge sauté(s)",
+        ),
+        ("renamed", "nom(s) changé(s) ou numéroté(s)"),
+        (
+            "executables",
+            "programme(s) : à ne lancer que si vous faites confiance à l'archive",
+        ),
+    ];
+    for (key, text) in notes {
+        if n(key) > 0 {
+            out.push_str(&format!("{} {text}\n", n(key)));
+        }
+    }
+    out
+}
+
+/// Un refus d'`extract.start` dit quoi faire.
+fn extract_hint(e: anyhow::Error) -> anyhow::Error {
+    match e.downcast_ref::<EngineRefused>() {
+        Some(r) if r.code == "EXTRACT_CONFIRM" => {
+            let why = match r.data["bomb"].as_str() {
+                Some("ratio") => "plus de 100 fois la taille de l'archive",
+                Some("entryRatio") => "un fichier à plus de 1 000 fois sa taille compressée",
+                _ => "plus grande que la place libre",
+            };
+            anyhow::anyhow!(
+                "bombe de décompression signalée ({why}) : --yes pour extraire quand même [EXTRACT_CONFIRM]"
+            )
+        }
+        _ => e,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

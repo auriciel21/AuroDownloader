@@ -6428,3 +6428,147 @@ async fn archive_contents_are_listed_by_task_history_or_address() {
     );
     crate::testing::stop(&engine).await;
 }
+
+/// Extraction (SPEC §7.28) : `extract.start` depuis une tâche, avancement et fin par
+/// `extract.updated`, résultat lu dans `task.get` et `history.list` ; paramètres refusés,
+/// portées, et jeton limité au dossier des téléchargements.
+#[tokio::test]
+async fn archives_are_extracted_through_the_protocol() {
+    use std::io::Write as _;
+    let zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for name in ["lisez-moi.txt", "setup.exe", "../dehors.txt"] {
+            w.start_file(name, options).unwrap();
+            w.write_all(b"contenu").unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    };
+    let (server, _) = crate::testing::serve_bytes(zip, true);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    let greeted = c.result("engine.hello", hello()).await;
+    assert!(
+        greeted["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("extract"))
+    );
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let added = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": server.url("/lot.zip")}], "destDir": dir_text(dir.path())}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    c.notification("task.stateChanged", |p| p["to"] == "completed")
+        .await;
+    let before = c.result("task.get", json!({"taskId": id})).await;
+    assert_eq!(before["extract"], Value::Null);
+    let rev = before_rev(&mut c).await;
+
+    let started = c.result("extract.start", json!({"taskId": id})).await;
+    assert_eq!(started["state"], "queued");
+    assert_eq!(started["taskId"], id.as_str());
+    let extract_id = started["extractId"].as_str().unwrap().to_owned();
+    let done = c
+        .notification("extract.updated", |p| {
+            p["extraction"]["extractId"] == extract_id.as_str()
+                && p["extraction"]["state"] == "done"
+        })
+        .await;
+    // Révision courante, sans l'augmenter.
+    assert_eq!(done["rev"], json!(rev));
+    let extraction = &done["extraction"];
+    assert_eq!(
+        Path::new(extraction["path"].as_str().unwrap()),
+        dir.path().join("lot")
+    );
+    assert_eq!(extraction["report"]["files"], 2);
+    assert_eq!(extraction["report"]["skippedUnsafe"], 1);
+    assert_eq!(extraction["report"]["executables"], 1);
+    assert!(dir.path().join("lot").join("setup.exe").is_file());
+    assert!(!dir.path().join("dehors.txt").exists());
+
+    let task = c.result("task.get", json!({"taskId": id})).await;
+    assert_eq!(task["extract"]["extractId"], extract_id.as_str());
+    let history = c.result("history.list", json!({})).await;
+    assert_eq!(
+        history["items"][0]["extract"]["extractId"],
+        extract_id.as_str()
+    );
+    assert_eq!(
+        c.result("extract.list", json!({})).await["items"],
+        json!([])
+    );
+    assert_eq!(
+        c.error_code("extract.cancel", json!({"extractId": "inconnue"}))
+            .await,
+        "EXTRACT_NOT_FOUND"
+    );
+    let entry = history["items"][0]["historyId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for bad in [
+        json!({}),
+        json!({"taskId": id, "historyId": entry}),
+        json!({"historyId": entry, "fileIndex": 0}),
+    ] {
+        assert_eq!(c.error_code("extract.start", bad).await, "INVALID_PARAMS");
+    }
+    assert_eq!(
+        c.error_code("extract.start", json!({"taskId": id, "password": "x"}))
+            .await,
+        "CAPABILITY_MISSING"
+    );
+    assert_eq!(
+        c.error_code("extract.start", json!({"taskId": "inconnue"}))
+            .await,
+        "TASK_NOT_FOUND"
+    );
+
+    // Lecture seule : la liste, pas l'extraction.
+    let mut reader = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("read");
+    reader.result("engine.hello", params).await;
+    reader.result("extract.list", json!({})).await;
+    assert_eq!(
+        reader
+            .error_code("extract.start", json!({"taskId": id}))
+            .await,
+        "UNAUTHORIZED"
+    );
+
+    // Un jeton : seulement une archive sous le dossier des téléchargements.
+    let elsewhere = dir.path().join("ailleurs");
+    std::fs::create_dir(&elsewhere).unwrap();
+    engine
+        .set_download_dir(Some(dir_text(&elsewhere)))
+        .await
+        .unwrap();
+    let token = c
+        .result("token.create", json!({"name": "tél", "scope": "control"}))
+        .await;
+    let peer = super::Peer::token(token["id"].as_str().unwrap(), super::Scope::Control);
+    let mut remote = TestClient::connect_as(&engine, peer);
+    remote.result("engine.hello", hello()).await;
+    assert_eq!(
+        remote
+            .error_code("extract.start", json!({"taskId": id}))
+            .await,
+        "DEST_FORBIDDEN"
+    );
+    crate::testing::stop(&engine).await;
+
+    /// La révision courante, lue par l'instantané.
+    async fn before_rev(c: &mut TestClient) -> u64 {
+        c.result("sync.snapshot", json!({})).await["rev"]
+            .as_u64()
+            .unwrap()
+    }
+}

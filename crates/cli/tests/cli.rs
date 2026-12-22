@@ -1166,6 +1166,74 @@ async fn already_downloaded_files_are_refused_unless_forced() {
     auro_engine::testing::stop(&engine).await;
 }
 
+/// `auro extract` par le moteur (SPEC §7.28) : l'archive d'une tâche, puis celle d'une
+/// entrée de la bibliothèque, extraites à côté d'elles sans rien remplacer ; liste et
+/// annulation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn archives_are_extracted_by_the_engine() {
+    use std::io::Write as _;
+
+    let zip = {
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        w.start_file("a.txt", options).unwrap();
+        w.write_all(b"premier").unwrap();
+        w.start_file("sous/b.txt", options).unwrap();
+        w.write_all(b"second").unwrap();
+        w.finish().unwrap().into_inner()
+    };
+    let (server, _) = auro_engine::testing::serve_bytes(zip, true);
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, ep) = serve(dir.path(), "extraction", Options::default()).await;
+    let dest = dir.path().join("dl");
+    std::fs::create_dir_all(&dest).unwrap();
+    ok(
+        &ep,
+        &[
+            "get",
+            &server.url("/photos.zip"),
+            "-o",
+            dest.to_str().unwrap(),
+        ],
+    )
+    .await;
+    let entry = engine
+        .history(auro_engine::store::history::HistoryFilter::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|h| h.display_name == "photos.zip")
+        .unwrap();
+    let task = entry.task_id.clone().unwrap();
+
+    let shown = ok(&ep, &["extract", &task]).await;
+    assert!(
+        shown.contains("Extrait : ") && shown.contains("photos"),
+        "{shown}"
+    );
+    assert!(shown.contains("2 fichier(s)"), "{shown}");
+    assert_eq!(
+        std::fs::read(dest.join("photos").join("sous").join("b.txt")).unwrap(),
+        b"second"
+    );
+    let shown = ok(&ep, &["extract", &entry.id, "--history"]).await;
+    assert!(shown.contains("photos (1)"), "{shown}");
+    assert!(dest.join("photos (1)").join("a.txt").is_file());
+    let shown = ok(&ep, &["extract", "--list"]).await;
+    assert!(shown.contains("Aucune extraction"), "{shown}");
+
+    let out = auro(&ep, &["extract", "--cancel", "inconnue"]).await;
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("EXTRACT_NOT_FOUND"), "{stderr}");
+    let out = auro(&ep, &["extract", &task, "--history", "--file", "0"]).await;
+    assert_eq!(out.status.code(), Some(1));
+    let out = auro(&ep, &["extract"]).await;
+    assert_eq!(out.status.code(), Some(2), "cible exigée");
+    auro_engine::testing::stop(&engine).await;
+}
+
 /// `auro watch <id>` lancé à part, sa sortie d'erreur gardée.
 fn watcher(ep: &str, id: &str) -> std::process::Child {
     std::process::Command::new(env!("CARGO_BIN_EXE_auro"))

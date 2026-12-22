@@ -271,6 +271,37 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
     })
 }
 
+/// Une extraction d'archive (SPEC §7.28) : `path`, le dossier ou le fichier extrait, une
+/// fois l'extraction finie.
+pub fn extraction_json(e: &crate::store::extractions::Extraction) -> Value {
+    use crate::store::extractions::ExtractState;
+    json!({
+        "extractId": e.id,
+        "taskId": e.task_id,
+        "historyId": e.history_id,
+        "fileIndex": e.file_index,
+        "archive": e.archive,
+        "destDir": e.dest_dir,
+        "state": e.state.as_sql(),
+        "byRule": e.by_rule,
+        "totalBytes": e.total_bytes,
+        "doneBytes": e.done_bytes,
+        "path": (e.state == ExtractState::Done)
+            .then(|| e.result_path())
+            .flatten()
+            .map(|p| p.to_string_lossy().into_owned()),
+        "isFile": e.is_file,
+        "report": e.report,
+        "error": e.error.as_ref().map(|f| json!({
+            "code": f.code,
+            "cause": f.cause,
+            "message": f.message,
+        })),
+        "createdAt": e.created_at,
+        "finishedAt": e.finished_at,
+    })
+}
+
 /// Une tâche telle que le protocole la décrit (noms en casse mixte, SPEC §6.1).
 pub fn task_json(t: &TaskRow) -> Value {
     json!({

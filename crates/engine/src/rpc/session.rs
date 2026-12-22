@@ -535,6 +535,11 @@ async fn describe(
             }
             Some(notification("task.updated", params))
         }
+        // Extraction d'une archive (SPEC §7.28) : révision courante, sans l'augmenter.
+        Event::Extract { rev, extraction } if topics.tasks => Some(notification(
+            "extract.updated",
+            json!({"rev": rev, "extraction": super::extraction_json(&extraction)}),
+        )),
         // Verdict de l'analyse antivirus (SPEC §7.26).
         Event::Scanned {
             rev,

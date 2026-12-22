@@ -212,6 +212,19 @@ impl Engine {
         let id = id.to_owned();
         self.ask(|reply| Command::Extraction(id, reply)).await
     }
+
+    /// Dernière extraction de chaque source, avec son avancement : d'une tâche (toutes ses
+    /// archives confondues, `file_index` ignoré), ou d'une entrée de la bibliothèque.
+    pub async fn latest_extractions(
+        &self,
+        sources: Vec<ExtractSource>,
+    ) -> Result<Vec<Option<Extraction>>, EngineError> {
+        if sources.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.ask(|reply| Command::LatestExtractions(sources, reply))
+            .await
+    }
 }
 
 impl Scheduler {
@@ -479,6 +492,23 @@ impl Scheduler {
             .into_iter()
             .map(|row| self.with_progress(row))
             .collect())
+    }
+
+    /// Dernière extraction de chaque source (`Command::LatestExtractions`).
+    pub(super) fn latest_extractions(
+        &self,
+        sources: &[ExtractSource],
+    ) -> Result<Vec<Option<Extraction>>, EngineError> {
+        sources
+            .iter()
+            .map(|source| {
+                let row = match source {
+                    ExtractSource::Task { id, .. } => extractions::latest_for_task(&self.conn, id)?,
+                    ExtractSource::History(id) => extractions::latest_for_history(&self.conn, id)?,
+                };
+                Ok(row.map(|row| self.with_progress(row)))
+            })
+            .collect()
     }
 
     fn with_progress(&self, row: Extraction) -> Extraction {

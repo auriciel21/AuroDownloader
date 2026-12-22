@@ -4,27 +4,36 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-auro\-extract \- Extrait une archive (ZIP, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur
+auro\-extract \- Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur ; le fichier d\*(Aqune tâche terminée ou d\*(Aqune entrée de la bibliothèque, par le moteur (Ctrl\-C : annulée)
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro extract\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-yes\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fIFICHIER\fR> 
+\fBauro extract\fR [\fB\-\-file\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-history\fR] [\fB\-\-endpoint\fR] [\fB\-\-yes\fR] [\fB\-\-list\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-cancel\fR] [\fICIBLE\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
-Extrait une archive (ZIP, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur
+Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur ; le fichier d\*(Aqune tâche terminée ou d\*(Aqune entrée de la bibliothèque, par le moteur (Ctrl\-C : annulée)
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH OPTIONS
 .TP
+\fB\-\-file\fR \fI<RANG>\fR
+Rang du fichier d\*(Aqun torrent à plusieurs fichiers (voir auro files)
+.TP
 \fB\-h\fR, \fB\-\-help\fR
 Affiche l\*(Aqaide (\-h : résumé)
+.TP
+\fB\-\-history\fR
+La cible est l\*(Aqidentifiant d\*(Aqune entrée de la bibliothèque (auro history)
+.TP
+\fB\-\-endpoint\fR \fI<NOM>\fR
+Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
 .TP
 \fB\-\-yes\fR
 Extrait quand même une archive signalée comme bombe de décompression
 .TP
-\fB\-\-endpoint\fR \fI<NOM>\fR
-Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
+\fB\-\-list\fR
+Extractions du moteur en attente et en cours
 .TP
 \fB\-\-no\-start\fR
 Ne pas démarrer le moteur s\*(Aqil ne tourne pas
@@ -32,5 +41,8 @@ Ne pas démarrer le moteur s\*(Aqil ne tourne pas
 \fB\-\-ca\-cert\fR \fI<FICHIER>\fR
 Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
 .TP
-<\fIFICHIER\fR>
-Fichier d\*(Aqarchive de cette machine
+\fB\-\-cancel\fR \fI<EXTRACTION>\fR
+Annule une extraction du moteur (identifiant donné par \-\-list)
+.TP
+[\fICIBLE\fR]
+Fichier d\*(Aqarchive de cette machine, ou identifiant d\*(Aqune tâche terminée (d\*(Aqune entrée de la bibliothèque avec \-\-history)

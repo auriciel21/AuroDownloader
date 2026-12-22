@@ -513,17 +513,31 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Extrait une archive (ZIP, TAR, compressée ou non) dans un dossier neuf à côté d'elle
-    /// (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ;
-    /// chemins dangereux et liens jamais écrits, tout ou rien en cas d'erreur. Un fichier de
-    /// cette machine s'extrait sans le moteur
+    /// Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté
+    /// d'elle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un
+    /// fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d'erreur. Un
+    /// fichier de cette machine s'extrait sans le moteur ; le fichier d'une tâche terminée
+    /// ou d'une entrée de la bibliothèque, par le moteur (Ctrl-C : annulée)
     Extract {
-        /// Fichier d'archive de cette machine
-        #[arg(value_name = "FICHIER")]
-        target: String,
+        /// Fichier d'archive de cette machine, ou identifiant d'une tâche terminée (d'une
+        /// entrée de la bibliothèque avec --history)
+        #[arg(value_name = "CIBLE", required_unless_present_any = ["list", "cancel"])]
+        target: Option<String>,
+        /// Rang du fichier d'un torrent à plusieurs fichiers (voir auro files)
+        #[arg(long, value_name = "RANG")]
+        file: Option<u32>,
+        /// La cible est l'identifiant d'une entrée de la bibliothèque (auro history)
+        #[arg(long)]
+        history: bool,
         /// Extrait quand même une archive signalée comme bombe de décompression
         #[arg(long)]
         yes: bool,
+        /// Extractions du moteur en attente et en cours
+        #[arg(long, conflicts_with_all = ["target", "cancel", "file", "history", "yes"])]
+        list: bool,
+        /// Annule une extraction du moteur (identifiant donné par --list)
+        #[arg(long, value_name = "EXTRACTION", conflicts_with_all = ["target", "file", "history", "yes"])]
+        cancel: Option<String>,
     },
     /// Analyse antivirus des fichiers téléchargés (Microsoft Defender, ClamAV ou un autre
     /// programme) : réglage, analyse de chaque fichier fini, analyse à la demande ; sans
@@ -1698,12 +1712,14 @@ fn run() -> Result<()> {
             all,
             json,
         } if is_local_file(&file) => archive_local(Path::new(&file), all, json),
-        Command::Extract { target: file, yes } => {
-            if !is_local_file(&file) {
-                bail!("{file} : pas un fichier de cette machine");
-            }
-            extract_local(Path::new(&file), yes)
-        }
+        // Fichier de cette machine : extrait par la bibliothèque, sans moteur (SPEC §7.28).
+        Command::Extract {
+            target: Some(file),
+            file: None,
+            history: false,
+            yes,
+            ..
+        } if is_local_file(&file) => extract_local(Path::new(&file), yes),
         command => runtime()?.block_on(engine_command(command, &target)),
     }
 }
@@ -1792,39 +1808,8 @@ fn extract_local(path: &Path, yes: bool) -> Result<()> {
         .unwrap_or_default();
     let dest = extract::place(&staging, &staged, &dir, &name).map_err(extract_error)?;
     println!("Extrait : {}", dest.display());
-    print_extract_report(&staged.report);
+    print!("{}", remote::extract_report_text(&staged.report.to_json()));
     Ok(())
-}
-
-/// Résultat d'une extraction, en clair.
-fn print_extract_report(r: &auro_engine::extract::Report) {
-    println!(
-        "{} fichier(s), {} dossier(s), {}",
-        r.files,
-        r.dirs,
-        display::size(r.bytes)
-    );
-    let notes = [
-        (
-            r.skipped_unsafe,
-            "chemin(s) dangereux ou lien(s) non écrit(s)",
-        ),
-        (r.skipped_encrypted, "fichier(s) chiffré(s) sauté(s)"),
-        (
-            r.skipped_method,
-            "fichier(s) d'une méthode de compression non prise en charge sauté(s)",
-        ),
-        (r.renamed, "nom(s) changé(s) ou numéroté(s)"),
-        (
-            r.executables,
-            "programme(s) : à ne lancer que si vous faites confiance à l'archive",
-        ),
-    ];
-    for (count, text) in notes {
-        if count > 0 {
-            println!("{count} {text}");
-        }
-    }
 }
 
 /// Erreur d'une extraction, avec son code (SPEC §7.28).
@@ -2188,6 +2173,17 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     all,
                     json,
                 } => remote::archive(&mut rpc, &target, file, all, json).await,
+                Command::Extract { list: true, .. } => remote::extract_list(&mut rpc).await,
+                Command::Extract {
+                    cancel: Some(id), ..
+                } => remote::extract_cancel(&mut rpc, &id).await,
+                Command::Extract {
+                    target: Some(target),
+                    file,
+                    history,
+                    yes,
+                    ..
+                } => remote::extract(&mut rpc, &target, file, history, yes).await,
                 Command::Stats { query, json } => {
                     remote::stats(&mut rpc, search_text(&query), json).await
                 }

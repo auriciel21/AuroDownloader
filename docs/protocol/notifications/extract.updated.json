@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/notifications/extract.updated.json",
+  "title": "extract.updated",
+  "description": "Une extraction notée, commencée, avancée (au plus toutes les 500 ms) ou finie (sujet tasks, SPEC 7.28, depuis le 2026-12-22). rev : la révision courante, sans l'augmenter, comme task.progress : les extractions ne font pas partie de l'instantané.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "rev": {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/rev"
+        },
+        "extraction": {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extraction"
+        }
+      },
+      "required": [
+        "rev",
+        "extraction"
+      ]
+    }
+  }
+}

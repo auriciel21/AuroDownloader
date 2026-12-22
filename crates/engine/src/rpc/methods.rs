@@ -16,8 +16,8 @@ use crate::io::checksum::Checksum;
 use crate::metalink::Metalink;
 use crate::schedule::Rules;
 use crate::scheduler::{
-    AddTask, ArchiveSource, EngineError, ExportRequest, Include, LoginChange, LoginView,
-    MediaRequest, MetalinkSource, QueueChange, SiteRequest, TaskDetails, TaskUpdate,
+    AddTask, ArchiveSource, EngineError, ExportRequest, ExtractSource, Include, LoginChange,
+    LoginView, MediaRequest, MetalinkSource, QueueChange, SiteRequest, TaskDetails, TaskUpdate,
 };
 use crate::store::history::{self, Cursor, HistoryFilter, HistoryRow};
 use crate::store::settings::{
@@ -626,6 +626,35 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 None => usize::MAX,
             };
             Ok(ctx.engine.list_archive(source).await?.to_json(limit))
+        }
+        // Extraction d'une archive (SPEC §7.28).
+        "extract.start" => {
+            for later in ["password", "trash"] {
+                if p.get(later).is_some() {
+                    return Err(RpcError::capability_missing(format!(
+                        "extract.start : {later} pas encore pris en charge"
+                    )));
+                }
+            }
+            let source = extract_source(&p, "extract.start")?;
+            let confirm = p.bool("confirm")?;
+            let started = ctx.engine.extract(source, confirm).await?;
+            Ok(super::extraction_json(&started))
+        }
+        "extract.cancel" => {
+            let id = p.required_str("extractId")?;
+            ctx.engine.cancel_extract(&id).await?;
+            Ok(json!({"extractId": id}))
+        }
+        "extract.list" => {
+            let items: Vec<Value> = ctx
+                .engine
+                .extractions()
+                .await?
+                .iter()
+                .map(super::extraction_json)
+                .collect();
+            Ok(json!({"items": items}))
         }
         // Vidéo d'une page (SPEC §7.17).
         "media.probe" => {
@@ -1254,14 +1283,15 @@ fn hello(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
 /// Analyse de liens (SPEC §7.18) et Metalink : depuis le 2026-11-11. Exploration d'un site
 /// (§7.18 bis) et copie d'un site (§7.18 ter) : 2026-11-26. Projets (§7.18 quater) :
 /// 2026-11-27. Destinations documents (§7.5 bis) : selon l'hôte, depuis le 2026-12-13.
-/// Contenu des archives (§7.25) : depuis le 2026-12-15.
+/// Contenu des archives (§7.25) : depuis le 2026-12-15. Extraction (§7.28) : depuis le
+/// 2026-12-22.
 fn capabilities(documents: bool) -> Value {
     let mut all = vec!["torrent"];
     if crate::media::SUPPORTED {
         all.push("media");
     }
     all.extend([
-        "linkscan", "metalink", "crawl", "site", "projects", "archive",
+        "linkscan", "metalink", "crawl", "site", "projects", "archive", "extract",
     ]);
     if documents {
         all.push("documents");
@@ -2480,6 +2510,18 @@ async fn task_get(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
             .map(|row| row.name);
         task["plugin"] = json!({"page": page, "pluginId": plugin_id, "name": name});
     }
+    // Dernière extraction de ses archives (SPEC §7.28, depuis le 2026-12-22).
+    let latest = ctx
+        .engine
+        .latest_extractions(vec![ExtractSource::Task {
+            id: task_id,
+            file_index: None,
+        }])
+        .await?;
+    task["extract"] = latest
+        .first()
+        .and_then(Option::as_ref)
+        .map_or(Value::Null, super::extraction_json);
     Ok(task)
 }
 
@@ -2641,6 +2683,20 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         _ => None,
     };
     let mut items: Vec<Value> = rows.iter().map(history_json).collect();
+    // Dernière extraction de chaque entrée (SPEC §7.28, depuis le 2026-12-22).
+    let latest = ctx
+        .engine
+        .latest_extractions(
+            rows.iter()
+                .map(|h| ExtractSource::History(h.id.clone()))
+                .collect(),
+        )
+        .await?;
+    for (item, extraction) in items.iter_mut().zip(latest) {
+        item["extract"] = extraction
+            .as_ref()
+            .map_or(Value::Null, super::extraction_json);
+    }
     // Fichiers copiés vers un document (SPEC §7.5 bis) : leur présence demandée à l'hôte.
     let documents: Vec<(usize, String)> = rows
         .iter()
@@ -2734,6 +2790,25 @@ fn history_filter(p: &Params) -> Result<HistoryFilter, RpcError> {
         cursor: None,
         limit: None,
     })
+}
+
+/// L'archive d'une extraction : `taskId` (et `fileIndex` pour un fichier d'un torrent) ou
+/// `historyId`.
+fn extract_source(p: &Params, method: &str) -> Result<ExtractSource, RpcError> {
+    match (p.str("taskId")?, p.str("historyId")?) {
+        (Some(id), None) => Ok(ExtractSource::Task {
+            id,
+            file_index: p
+                .u64("fileIndex")?
+                .map(u32::try_from)
+                .transpose()
+                .map_err(|_| Params::wrong("fileIndex", "rang d'un fichier"))?,
+        }),
+        (None, Some(id)) if p.get("fileIndex").is_none() => Ok(ExtractSource::History(id)),
+        _ => Err(RpcError::invalid_params(format!(
+            "{method} : une source, et une seule, parmi taskId et historyId"
+        ))),
+    }
 }
 
 fn history_json(h: &HistoryRow) -> Value {

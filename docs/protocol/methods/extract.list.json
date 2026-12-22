@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/extract.list.json",
+  "title": "extract.list",
+  "description": "Extractions en attente et en cours, des plus anciennes aux plus récentes, avec leur avancement (SPEC 7.28, depuis le 2026-12-22). Portée read.",
+  "$defs": {
+    "params": {
+      "type": "object"
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extraction"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/extract.start.json",
+  "title": "extract.start",
+  "description": "Extrait une archive à côté d'elle (SPEC 7.28, depuis le 2026-12-22) : le fichier d'une tâche terminée ou en partage (taskId ; fileIndex pour un fichier d'un torrent) ou d'une entrée de la bibliothèque (historyId). La liste est lue et jugée avant la mise en attente ; l'extraction rendue est en attente (queued), son avancement et sa fin s'annoncent par extract.updated. Dossier neuf au nom de l'archive (un seul dossier de tête : son nom ; fichier compressé seul : un fichier), numéroté si le nom est pris ; jamais rien de remplacé. confirm : extraire une bombe de décompression signalée. Erreurs : EXTRACT_CONFIRM (data.bomb : ratio, entryRatio, freeSpace), EXTRACT_PASSWORD_NEEDED (liste chiffrée), ARCHIVE_UNSUPPORTED (RAR, volumes, format inconnu), ARCHIVE_DAMAGED, FILE_MISSING, INVALID_STATE, INVALID_PARAMS, TASK_NOT_FOUND, DEST_FORBIDDEN (jeton : archive hors du dossier des téléchargements), CAPABILITY_MISSING (password, trash : pas encore). Portée control.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "fileIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "historyId": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "taskId"
+          ]
+        },
+        {
+          "required": [
+            "historyId"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extraction"
+    }
+  }
+}

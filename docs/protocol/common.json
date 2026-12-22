@@ -238,6 +238,10 @@
         "scan": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
         },
+        "extract": {
+          "description": "task.get seulement : dernière extraction de ses archives (SPEC 7.28, depuis le 2026-12-22).",
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extractionOrNull"
+        },
         "export": {
           "description": "Destination document (SPEC 7.5 bis, Android, depuis le 2026-12-13) : la tâche se télécharge dans le dossier d'attente (destDir), puis le moteur la copie dans un document du dossier choisi. null pour une tâche ordinaire. state : waiting (téléchargement, ou copie à refaire), copying, done. documentUri et documentName : le document, une fois copié (documentName : son nom réel, « (1) » ajouté si le nom était pris).",
           "type": [
@@ -727,6 +731,10 @@
         },
         "scan": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
+        },
+        "extract": {
+          "description": "history.list seulement : dernière extraction de l'entrée (SPEC 7.28, depuis le 2026-12-22).",
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extractionOrNull"
         }
       },
       "required": [
@@ -759,6 +767,56 @@
       },
       "required": ["state", "detail", "at", "antivirus"],
       "additionalProperties": false
+    },
+    "extraction": {
+      "description": "Une extraction d'archive (SPEC 7.28, depuis le 2026-12-22). state : queued (en attente, 2 extractions à la fois), running, committing (renommage), done, failed, canceled, interrupted (arrêt du moteur), refused (règle). archive : chemin de l'archive ; destDir : son dossier, où l'extraction prend place. path : le dossier, ou le fichier pour un fichier compressé seul (isFile), une fois l'extraction finie (done), sinon null. totalBytes : total annoncé par la liste (null s'il n'est pas connu) ; doneBytes : octets écrits. report : nombres de fichiers et de dossiers écrits, octets, entrées sautées (skippedUnsafe : chemins dangereux et liens ; skippedEncrypted ; skippedMethod : méthode inconnue), noms changés (renamed), programmes (executables). error : code (EXTRACT_FAILED, ARCHIVE_DAMAGED, ARCHIVE_UNSUPPORTED, FILE_MISSING, INTERNAL_ERROR…), cause d'EXTRACT_FAILED (damaged, size, disk_full, entries, io) et message.",
+      "type": "object",
+      "properties": {
+        "extractId": {"type": "string"},
+        "taskId": {"type": ["string", "null"]},
+        "historyId": {"type": ["string", "null"]},
+        "fileIndex": {"type": ["integer", "null"], "minimum": 0},
+        "archive": {"type": "string"},
+        "destDir": {"type": "string"},
+        "state": {"enum": ["queued", "running", "committing", "done", "failed", "canceled", "interrupted", "refused"]},
+        "byRule": {"type": "boolean"},
+        "totalBytes": {"type": ["integer", "null"], "minimum": 0},
+        "doneBytes": {"type": "integer", "minimum": 0},
+        "path": {"type": ["string", "null"]},
+        "isFile": {"type": "boolean"},
+        "report": {
+          "type": ["object", "null"],
+          "properties": {
+            "files": {"type": "integer", "minimum": 0},
+            "dirs": {"type": "integer", "minimum": 0},
+            "bytes": {"type": "integer", "minimum": 0},
+            "skippedUnsafe": {"type": "integer", "minimum": 0},
+            "skippedEncrypted": {"type": "integer", "minimum": 0},
+            "skippedMethod": {"type": "integer", "minimum": 0},
+            "renamed": {"type": "integer", "minimum": 0},
+            "executables": {"type": "integer", "minimum": 0}
+          }
+        },
+        "error": {
+          "type": ["object", "null"],
+          "properties": {
+            "code": {"type": "string"},
+            "cause": {"type": ["string", "null"]},
+            "message": {"type": "string"}
+          },
+          "required": ["code", "cause", "message"]
+        },
+        "createdAt": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ms"},
+        "finishedAt": {"type": ["integer", "null"]}
+      },
+      "required": ["extractId", "taskId", "historyId", "fileIndex", "archive", "destDir", "state", "byRule", "totalBytes", "doneBytes", "path", "isFile", "report", "error", "createdAt", "finishedAt"]
+    },
+    "extractionOrNull": {
+      "description": "Dernière extraction (SPEC 7.28, depuis le 2026-12-22), ou null : jamais extraite.",
+      "oneOf": [
+        {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extraction"},
+        {"type": "null"}
+      ]
     },
     "scanSettings": {
       "description": "Réglages de l'analyse antivirus (SPEC 7.26) : enabled (analyser chaque fichier fini), antivirus (defender, clamav, custom ou null), program et args (antivirus custom : chemin absolu, sans shell ; variables {chemin} {dossier} {nom}, ou path, dir, name), timeoutSeconds (60 à 7200). hasVirustotalKey : une clé VirusTotal est au coffre (jamais rendue ; depuis le 2026-12-16).",

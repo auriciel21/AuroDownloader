@@ -62,7 +62,9 @@ auro history --duplicates   # fichiers de même empreinte téléchargés plusieu
 auro stats ; auro stats site:debian.org depuis:1a   # par mois, type et site ; --json
 auro archive https://exemple.org/lot.zip   # contenu d'un ZIP ou d'un 7z avant le téléchargement
 auro archive lot.rar ; auro archive 4f2a9c1e --all   # fichier, ou tâche terminée ; --json
-auro extract lot.zip   # extrait dans un dossier neuf à côté (ZIP, TAR ; --yes : bombe signalée)
+auro extract lot.zip   # extrait dans un dossier neuf à côté (ZIP, 7z, TAR ; --yes : bombe signalée)
+auro extract 4f2a9c1e ; auro extract 4f2a9c1e --history   # tâche terminée ou entrée, par le moteur
+auro extract --list ; auro extract --cancel <extraction>   # en attente et en cours ; annuler
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapitre 8)
 auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # clé sans écho

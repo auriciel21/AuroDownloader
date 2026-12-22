@@ -1340,6 +1340,10 @@ enum Command {
     ExtractCancel(String, Reply<()>),
     Extractions(Reply<Vec<crate::store::extractions::Extraction>>),
     Extraction(String, Reply<Option<crate::store::extractions::Extraction>>),
+    LatestExtractions(
+        Vec<ExtractSource>,
+        Reply<Vec<Option<crate::store::extractions::Extraction>>>,
+    ),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -4832,6 +4836,9 @@ impl Scheduler {
             }
             Command::Extraction(id, reply) => {
                 let _ = reply.send(self.extraction(&id));
+            }
+            Command::LatestExtractions(sources, reply) => {
+                let _ = reply.send(self.latest_extractions(&sources));
             }
             Command::Shutdown(done) => self.begin_shutdown(Some(done)),
         }
