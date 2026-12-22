@@ -330,6 +330,8 @@ auro archive https://example.org/set.zip   # contents of a ZIP or 7z before down
 auro archive set.rar ; auro archive 4f2a9c1e --all   # a file, or a finished task; --json
 auro extract set.zip   # extracts into a new folder next to it (ZIP, 7z, TAR; --yes: flagged bomb)
 auro extract 4f2a9c1e ; auro extract 4f2a9c1e --history   # finished task or entry, by the engine
+auro extract locked.7z   # encrypted archive: password asked without echo (empty: encrypted skipped)
+auro extract locked.7z --password-stdin &lt; pw.txt ; auro extract set.zip --no-password   # scripts
 auro extract --list ; auro extract --cancel &lt;extraction&gt;   # waiting and running; cancel
 auro config history.keepDays 365 ; auro config history.enabled false   # no history
 auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapter 8)

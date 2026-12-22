@@ -4,15 +4,15 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-auro\-extract \- Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur ; le fichier d\*(Aqune tâche terminée ou d\*(Aqune entrée de la bibliothèque, par le moteur (Ctrl\-C : annulée)
+auro\-extract \- Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur ; le fichier d\*(Aqune tâche terminée ou d\*(Aqune entrée de la bibliothèque, par le moteur (Ctrl\-C : annulée). Archive chiffrée (ZIP, 7z) : mot de passe demandé sans écho, trois essais ; sans terminal, fichiers chiffrés sautés
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro extract\fR [\fB\-\-file\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-history\fR] [\fB\-\-endpoint\fR] [\fB\-\-yes\fR] [\fB\-\-list\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-cancel\fR] [\fICIBLE\fR] 
+\fBauro extract\fR [\fB\-\-file\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-history\fR] [\fB\-\-endpoint\fR] [\fB\-\-yes\fR] [\fB\-\-no\-start\fR] [\fB\-\-password\-stdin\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-no\-password\fR] [\fB\-\-list\fR] [\fB\-\-cancel\fR] [\fICIBLE\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
-Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur ; le fichier d\*(Aqune tâche terminée ou d\*(Aqune entrée de la bibliothèque, par le moteur (Ctrl\-C : annulée)
+Extrait une archive (ZIP, 7z, TAR, compressée ou non) dans un dossier neuf à côté d\*(Aqelle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d\*(Aqerreur. Un fichier de cette machine s\*(Aqextrait sans le moteur ; le fichier d\*(Aqune tâche terminée ou d\*(Aqune entrée de la bibliothèque, par le moteur (Ctrl\-C : annulée). Archive chiffrée (ZIP, 7z) : mot de passe demandé sans écho, trois essais ; sans terminal, fichiers chiffrés sautés
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH OPTIONS
@@ -32,14 +32,20 @@ Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
 \fB\-\-yes\fR
 Extrait quand même une archive signalée comme bombe de décompression
 .TP
-\fB\-\-list\fR
-Extractions du moteur en attente et en cours
-.TP
 \fB\-\-no\-start\fR
 Ne pas démarrer le moteur s\*(Aqil ne tourne pas
 .TP
+\fB\-\-password\-stdin\fR
+Lit le mot de passe de l\*(Aqarchive sur l\*(Aqentrée standard (une ligne ; scripts)
+.TP
 \fB\-\-ca\-cert\fR \fI<FICHIER>\fR
 Autorités de certification à ajouter à celles du système (fichier PEM) : pour `probe`, `direct` et le moteur démarré par cette commande. La validation des certificats reste stricte
+.TP
+\fB\-\-no\-password\fR
+Ne demande pas de mot de passe : fichiers chiffrés sautés
+.TP
+\fB\-\-list\fR
+Extractions du moteur en attente et en cours
 .TP
 \fB\-\-cancel\fR \fI<EXTRACTION>\fR
 Annule une extraction du moteur (identifiant donné par \-\-list)

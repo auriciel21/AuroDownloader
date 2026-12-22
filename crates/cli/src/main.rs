@@ -517,7 +517,9 @@ enum Command {
     /// d'elle (un fichier compressé seul : un fichier à côté), sans jamais remplacer un
     /// fichier ; chemins dangereux et liens jamais écrits, tout ou rien en cas d'erreur. Un
     /// fichier de cette machine s'extrait sans le moteur ; le fichier d'une tâche terminée
-    /// ou d'une entrée de la bibliothèque, par le moteur (Ctrl-C : annulée)
+    /// ou d'une entrée de la bibliothèque, par le moteur (Ctrl-C : annulée). Archive
+    /// chiffrée (ZIP, 7z) : mot de passe demandé sans écho, trois essais ; sans terminal,
+    /// fichiers chiffrés sautés
     Extract {
         /// Fichier d'archive de cette machine, ou identifiant d'une tâche terminée (d'une
         /// entrée de la bibliothèque avec --history)
@@ -532,11 +534,17 @@ enum Command {
         /// Extrait quand même une archive signalée comme bombe de décompression
         #[arg(long)]
         yes: bool,
+        /// Lit le mot de passe de l'archive sur l'entrée standard (une ligne ; scripts)
+        #[arg(long, conflicts_with = "no_password")]
+        password_stdin: bool,
+        /// Ne demande pas de mot de passe : fichiers chiffrés sautés
+        #[arg(long)]
+        no_password: bool,
         /// Extractions du moteur en attente et en cours
-        #[arg(long, conflicts_with_all = ["target", "cancel", "file", "history", "yes"])]
+        #[arg(long, conflicts_with_all = ["target", "cancel", "file", "history", "yes", "password_stdin", "no_password"])]
         list: bool,
         /// Annule une extraction du moteur (identifiant donné par --list)
-        #[arg(long, value_name = "EXTRACTION", conflicts_with_all = ["target", "file", "history", "yes"])]
+        #[arg(long, value_name = "EXTRACTION", conflicts_with_all = ["target", "file", "history", "yes", "password_stdin", "no_password"])]
         cancel: Option<String>,
     },
     /// Analyse antivirus des fichiers téléchargés (Microsoft Defender, ClamAV ou un autre
@@ -1718,8 +1726,14 @@ fn run() -> Result<()> {
             file: None,
             history: false,
             yes,
+            password_stdin,
+            no_password,
             ..
-        } if is_local_file(&file) => extract_local(Path::new(&file), yes),
+        } if is_local_file(&file) => extract_local(
+            Path::new(&file),
+            yes,
+            remote::PasswordMode::from_flags(password_stdin, no_password),
+        ),
         command => runtime()?.block_on(engine_command(command, &target)),
     }
 }
@@ -1743,17 +1757,43 @@ fn archive_local(path: &Path, all: bool, json: bool) -> Result<()> {
 
 /// `auro extract <fichier>` : extraction sur place, sans moteur (SPEC §7.28). Ctrl-C
 /// l'annule et efface le dossier temporaire.
-fn extract_local(path: &Path, yes: bool) -> Result<()> {
+fn extract_local(path: &Path, yes: bool, password: remote::PasswordMode) -> Result<()> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-    use auro_engine::extract;
+    use auro_engine::archive::{ArchiveError, Password};
+    use auro_engine::extract::{self, ExtractError};
 
-    let opts = extract::Options {
+    let plain = extract::Options {
         confirm: yes,
         ..extract::Options::default()
     };
-    let listing = extract::check(path, &opts).map_err(extract_error)?;
+    // La liste d'abord (SPEC §7.28, lot 2) : des fichiers chiffrés, ou une liste chiffrée,
+    // font demander le mot de passe, vérifié avant toute écriture.
+    let first = extract::check(path, &plain);
+    let protected = match &first {
+        Ok(listing) => listing.alerts.encrypted > 0,
+        Err(e) => matches!(e, ExtractError::PasswordNeeded),
+    };
+    let (listing, opts) = if protected {
+        let mut attempt = 1;
+        loop {
+            let Some(text) = password.next(attempt)? else {
+                break (first.map_err(extract_error)?, plain);
+            };
+            let opts = extract::Options {
+                password: Some(Password::from(text.as_str())),
+                ..plain.clone()
+            };
+            match extract::check(path, &opts) {
+                Ok(listing) => break (listing, opts),
+                Err(ExtractError::Archive(ArchiveError::BadPassword)) => attempt += 1,
+                Err(e) => return Err(extract_error(e)),
+            }
+        }
+    } else {
+        (first.map_err(extract_error)?, plain)
+    };
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_owned(),
         _ => PathBuf::from("."),
@@ -1830,7 +1870,7 @@ fn extract_error(e: auro_engine::extract::ExtractError) -> anyhow::Error {
             )
         }
         ExtractError::PasswordNeeded => {
-            anyhow::anyhow!("liste protégée par mot de passe [EXTRACT_PASSWORD_NEEDED]")
+            anyhow::anyhow!("{} [EXTRACT_PASSWORD_NEEDED]", remote::PASSWORD_NEEDED)
         }
         ExtractError::Failed { cause, detail } => {
             anyhow::anyhow!("{detail} [EXTRACT_FAILED : {cause}]")
@@ -1841,6 +1881,9 @@ fn extract_error(e: auro_engine::extract::ExtractError) -> anyhow::Error {
         }
         ExtractError::Archive(ArchiveError::Damaged(what)) => {
             anyhow::anyhow!("archive abîmée : {what} [ARCHIVE_DAMAGED]")
+        }
+        ExtractError::Archive(ArchiveError::BadPassword) => {
+            anyhow::anyhow!("mot de passe faux, ou fichier chiffré abîmé [EXTRACT_BAD_PASSWORD]")
         }
         ExtractError::Archive(other) => anyhow::Error::from(other),
     }
@@ -2182,8 +2225,13 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     file,
                     history,
                     yes,
+                    password_stdin,
+                    no_password,
                     ..
-                } => remote::extract(&mut rpc, &target, file, history, yes).await,
+                } => {
+                    let password = remote::PasswordMode::from_flags(password_stdin, no_password);
+                    remote::extract(&mut rpc, &target, file, history, yes, password).await
+                }
                 Command::Stats { query, json } => {
                     remote::stats(&mut rpc, search_text(&query), json).await
                 }

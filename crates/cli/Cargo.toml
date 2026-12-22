@@ -34,6 +34,9 @@ rusqlite = "0.43.0"
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["io-std", "io-util", "macros", "rt", "signal", "time"] }
+# Mot de passe d'une archive effacé de la mémoire après usage (`auro extract`, SPEC §7.28) ;
+# déjà tirée par le moteur.
+zeroize = "1.9"
 
 [dev-dependencies]
 auro-engine = { path = "../engine", features = ["testing"] }

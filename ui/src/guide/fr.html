@@ -330,6 +330,8 @@ auro archive https://exemple.org/lot.zip   # contenu d'un ZIP ou d'un 7z avant l
 auro archive lot.rar ; auro archive 4f2a9c1e --all   # fichier, ou tâche terminée ; --json
 auro extract lot.zip   # extrait dans un dossier neuf à côté (ZIP, 7z, TAR ; --yes : bombe signalée)
 auro extract 4f2a9c1e ; auro extract 4f2a9c1e --history   # tâche terminée ou entrée, par le moteur
+auro extract protege.7z   # archive chiffrée : mot de passe demandé sans écho (vide : chiffrés sautés)
+auro extract protege.7z --password-stdin &lt; mdp.txt ; auro extract lot.zip --no-password   # scripts
 auro extract --list ; auro extract --cancel &lt;extraction&gt;   # en attente et en cours ; annuler
 auro config history.keepDays 365 ; auro config history.enabled false   # sans historique
 auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapitre 8)

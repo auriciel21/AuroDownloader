@@ -180,6 +180,9 @@ téléchargement.
   chiffrée (`sevenz::Packed::decode`), `extract::verify_password` avant écriture,
   `EXTRACT_BAD_PASSWORD`, `password` d'`archive.list` (`Engine::list_archive_with`) ;
   archives d'essai de 7-Zip dans `extract/tests/chiffrees` (mot de passe `secret-auro`).
+  Lot 2b : `password` d'`extract.start` (`Engine::extract_with`, file `Waiting` en mémoire,
+  jamais au journal) ; CLI `remote::PasswordMode` (demande sans écho, trois essais,
+  `--password-stdin`, `--no-password`).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict
@@ -718,6 +721,7 @@ cargo run -p auro-cli -- history 'site:debian.org ext:iso >1G depuis:30j -brouil
 cargo run -p auro-cli -- stats ; stats 'site:debian.org depuis:1a' --json   # statistiques de la bibliothèque
 cargo run -p auro-cli -- archive <adresse|fichier|id> [--all] [--json]   # contenu d'une archive
 cargo run -p auro-cli -- extract <fichier|id> [--history] [--yes] ; extract --list ; extract --cancel <id>   # extraction
+cargo run -p auro-cli -- extract <fichier|id> --password-stdin < mdp.txt ; extract <fichier> --no-password   # chiffrée
 cargo run -p auro-cli -- scan use clamav ; scan on ; scan ; scan run <id> ; scan run <id> --history ; scan off   # antivirus
 cargo run -p auro-cli -- scan use custom --exec <programme> --arg {chemin} --timeout 600
 cargo run -p auro-cli -- scan key ; scan virustotal <id> ; scan virustotal <id> --history ; scan key --clear

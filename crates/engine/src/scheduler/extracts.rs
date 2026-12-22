@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::{ArchiveFile, Command, Engine, EngineError, Event, Scheduler};
-use crate::archive::Listing;
+use crate::archive::{Listing, Password};
 use crate::extract::{self, ExtractError, Staged};
 use crate::store::extractions::{self, ExtractFailure, ExtractState, Extraction, NewExtraction};
 use crate::store::{self, StoreError, history, tasks};
@@ -54,8 +54,18 @@ pub struct ExtractJob {
     archive: PathBuf,
     listing: Listing,
     confirm: bool,
+    /// Mot de passe (SPEC §7.28, lot 2) : en mémoire seulement, jamais au journal ;
+    /// effacé avec l'extraction.
+    password: Option<Password>,
     /// Demandée par une connexion à jeton : archive sous le dossier des téléchargements.
     remote: bool,
+}
+
+/// Une extraction en attente, avec la liste lue par la poignée et son mot de passe.
+struct Waiting {
+    id: String,
+    listing: Listing,
+    password: Option<Password>,
 }
 
 /// Fin de l'écriture d'une extraction, rendue à la boucle.
@@ -63,8 +73,8 @@ type Done = (String, Result<Staged, ExtractError>);
 
 /// Extractions en attente et en cours, tenues par la boucle.
 pub(super) struct Extracts {
-    /// En attente, avec la liste lue par la poignée.
-    waiting: VecDeque<(String, Listing)>,
+    /// En attente, dans l'ordre.
+    waiting: VecDeque<Waiting>,
     running: HashMap<String, Live>,
     done: mpsc::UnboundedSender<Done>,
     done_rx: Option<mpsc::UnboundedReceiver<Done>>,
@@ -120,13 +130,25 @@ fn failure(e: &ExtractError) -> ExtractFailure {
 }
 
 impl Engine {
-    /// Extrait une archive (SPEC §7.28) : la lit et la juge (RAR, volumes, liste chiffrée,
-    /// bombe sans `confirm`), puis la met en attente ; rend l'extraction notée. Son
-    /// avancement et sa fin s'annoncent par [`Event::Extract`].
+    /// Extrait une archive sans mot de passe : voir [`Engine::extract_with`].
     pub async fn extract(
         &self,
         source: ExtractSource,
         confirm: bool,
+    ) -> Result<Extraction, EngineError> {
+        self.extract_with(source, confirm, None).await
+    }
+
+    /// Extrait une archive (SPEC §7.28) : la lit et la juge (RAR, volumes, archive protégée
+    /// sans `password`, mot de passe faux, bombe sans `confirm`), puis la met en attente ;
+    /// rend l'extraction notée. Son avancement et sa fin s'annoncent par
+    /// [`Event::Extract`]. Le mot de passe reste en mémoire le temps de l'extraction : un
+    /// arrêt du moteur l'interrompt, à relancer.
+    pub async fn extract_with(
+        &self,
+        source: ExtractSource,
+        confirm: bool,
+        password: Option<Password>,
     ) -> Result<Extraction, EngineError> {
         let (task_id, history_id, file_index, file) = match source {
             ExtractSource::Task { id, file_index } => {
@@ -176,6 +198,7 @@ impl Engine {
             let path = archive.clone();
             let opts = extract::Options {
                 confirm,
+                password: password.clone(),
                 ..extract::Options::default()
             };
             tokio::task::spawn_blocking(move || extract::check(&path, &opts))
@@ -189,6 +212,7 @@ impl Engine {
             archive,
             listing,
             confirm,
+            password,
             remote: self.remote,
         };
         self.ask(|reply| Command::ExtractStart(Box::new(job), reply))
@@ -269,7 +293,11 @@ impl Scheduler {
             },
         )?;
         tracing::info!(extraction = %id, "extraction en attente");
-        self.extracts.waiting.push_back((id.clone(), job.listing));
+        self.extracts.waiting.push_back(Waiting {
+            id: id.clone(),
+            listing: job.listing,
+            password: job.password,
+        });
         let row = extractions::get(&self.conn, &id)?
             .ok_or_else(|| EngineError::BadRequest("extraction perdue".into()))?;
         self.announce_extraction(&row);
@@ -279,10 +307,15 @@ impl Scheduler {
     /// Lance les extractions en attente, tant qu'il y a de la place.
     pub(super) fn start_extracts(&mut self) {
         while self.extracts.running.len() < EXTRACTIONS {
-            let Some((id, listing)) = self.extracts.waiting.pop_front() else {
+            let Some(Waiting {
+                id,
+                listing,
+                password,
+            }) = self.extracts.waiting.pop_front()
+            else {
                 return;
             };
-            if let Err(e) = self.launch_extract(&id, listing) {
+            if let Err(e) = self.launch_extract(&id, listing, password) {
                 tracing::error!(extraction = %id, erreur = %e, "extraction non lancée");
                 let failure = ExtractFailure {
                     code: "INTERNAL_ERROR".into(),
@@ -294,7 +327,12 @@ impl Scheduler {
         }
     }
 
-    fn launch_extract(&mut self, id: &str, listing: Listing) -> Result<(), EngineError> {
+    fn launch_extract(
+        &mut self,
+        id: &str,
+        listing: Listing,
+        password: Option<Password>,
+    ) -> Result<(), EngineError> {
         let row = extractions::get(&self.conn, id)?
             .ok_or_else(|| EngineError::BadRequest("extraction perdue".into()))?;
         // Noté avant de créer le dossier temporaire : un arrêt brutal le fera effacer.
@@ -319,6 +357,7 @@ impl Scheduler {
         let staging = row.staging_path();
         let opts = extract::Options {
             confirm: row.confirm,
+            password,
             ..extract::Options::default()
         };
         let done = self.extracts.done.clone();
@@ -418,21 +457,27 @@ impl Scheduler {
             Err(e) => return Err(internal(e.to_string())),
         };
         let staging = row.staging_path();
+        // Réservation et `committing` dans une même transaction : un nom réservé l'est
+        // toujours par une extraction en train d'être nommée (arrêt brutal entre les deux,
+        // vu par le banc `crash_extract` sous Linux le 2026-12-22).
         let named = (|| {
             let dir = Path::new(&row.dest_dir);
             let wanted = staged.wanted_name(row.archive_name());
-            let reserved = tasks::reserved_names(&self.conn, &row.dest_dir, "")?;
-            let name =
-                crate::claims::reserve(&self.conn, dir, &wanted, &reserved, staged.is_file(), id)
-                    .map_err(|e| StoreError::BadValue(e.to_string()))?;
+            let tx = self
+                .conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let reserved = tasks::reserved_names(&tx, &row.dest_dir, "")?;
+            let name = crate::claims::reserve(&tx, dir, &wanted, &reserved, staged.is_file(), id)
+                .map_err(|e| StoreError::BadValue(e.to_string()))?;
             extractions::set_committing(
-                &self.conn,
+                &tx,
                 id,
                 &name,
                 staged.is_file(),
                 staged.report.bytes,
                 &staged.report.to_json(),
             )?;
+            tx.commit()?;
             Ok::<_, StoreError>(dir.join(name))
         })();
         let result = match named {
@@ -465,7 +510,7 @@ impl Scheduler {
 
     /// Annule une extraction (`Command::ExtractCancel`).
     pub(super) fn cancel_extract(&mut self, id: &str) -> Result<(), EngineError> {
-        if let Some(at) = self.extracts.waiting.iter().position(|(w, _)| w == id) {
+        if let Some(at) = self.extracts.waiting.iter().position(|w| w.id == id) {
             self.extracts.waiting.remove(at);
             tracing::info!(extraction = %id, "extraction annulée avant de commencer");
             self.end_extract(id, ExtractState::Canceled, None, None);
@@ -527,7 +572,7 @@ impl Scheduler {
         for live in self.extracts.running.values() {
             live.cancel.store(true, Ordering::Relaxed);
         }
-        while let Some((id, _)) = self.extracts.waiting.pop_front() {
+        while let Some(Waiting { id, .. }) = self.extracts.waiting.pop_front() {
             self.end_extract(&id, ExtractState::Interrupted, None, None);
         }
     }

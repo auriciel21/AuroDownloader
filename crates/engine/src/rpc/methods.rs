@@ -642,16 +642,17 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         }
         // Extraction d'une archive (SPEC §7.28).
         "extract.start" => {
-            for later in ["password", "trash"] {
-                if p.get(later).is_some() {
-                    return Err(RpcError::capability_missing(format!(
-                        "extract.start : {later} pas encore pris en charge"
-                    )));
-                }
+            if p.get("trash").is_some() {
+                return Err(RpcError::capability_missing(
+                    "extract.start : trash pas encore pris en charge",
+                ));
             }
             let source = extract_source(&p, "extract.start")?;
             let confirm = p.bool("confirm")?;
-            let started = ctx.engine.extract(source, confirm).await?;
+            // Mot de passe (SPEC §7.28, lot 2) : en mémoire le temps de l'extraction,
+            // jamais rendu ni noté.
+            let password = archive_password(&p)?;
+            let started = ctx.engine.extract_with(source, confirm, password).await?;
             Ok(super::extraction_json(&started))
         }
         "extract.cancel" => {

@@ -4065,8 +4065,9 @@ pub async fn extract(
     file: Option<u32>,
     history: bool,
     yes: bool,
+    password: PasswordMode,
 ) -> Result<()> {
-    let mut params = if history {
+    let mut source = if history {
         if file.is_some() {
             bail!("--file : seulement avec l'identifiant d'une tâche");
         }
@@ -4075,18 +4076,39 @@ pub async fn extract(
         json!({"taskId": id})
     };
     if let Some(index) = file {
-        params["fileIndex"] = json!(index);
+        source["fileIndex"] = json!(index);
     }
+    // La liste d'abord (SPEC §7.28, lot 2) : des fichiers chiffrés, ou une liste chiffrée,
+    // font demander le mot de passe. Une liste illisible : `extract.start` dira pourquoi.
+    let mut listed = source.clone();
+    listed["limit"] = json!(1);
+    let protected = match rpc.call("archive.list", listed).await {
+        Ok(l) => l["listEncrypted"] == true || l["alerts"]["encrypted"].as_u64().unwrap_or(0) > 0,
+        Err(_) => false,
+    };
+    let mut params = source;
     if yes {
         params["confirm"] = json!(true);
     }
     // Abonné avant le départ : aucune annonce perdue.
     rpc.call("events.subscribe", json!({"topics": ["tasks"]}))
         .await?;
-    let started = rpc
-        .call("extract.start", params)
-        .await
-        .map_err(extract_hint)?;
+    let mut attempt = 1;
+    let started = loop {
+        let given = match protected {
+            true => password.next(attempt)?,
+            false => None,
+        };
+        let mut params = params.clone();
+        if let Some(text) = &given {
+            params["password"] = json!(text.as_str());
+        }
+        match rpc.call("extract.start", params).await {
+            Ok(started) => break started,
+            Err(e) if given.is_some() && refused_as(&e, "EXTRACT_BAD_PASSWORD") => attempt += 1,
+            Err(e) => return Err(extract_hint(e)),
+        }
+    };
     let extract_id = started["extractId"].as_str().unwrap_or_default().to_owned();
     let mut status = Status::new();
     let mut last = started;
@@ -4249,8 +4271,79 @@ pub fn extract_report_text(r: &Value) -> String {
 }
 
 /// Un refus d'`extract.start` dit quoi faire.
+/// Archive protégée sans mot de passe donné.
+pub const PASSWORD_NEEDED: &str = "archive protégée par mot de passe (tous ses fichiers, ou sa liste) : le taper dans un terminal, ou --password-stdin";
+
+/// Erreur `code` du moteur.
+fn refused_as(e: &anyhow::Error, code: &str) -> bool {
+    e.downcast_ref::<EngineRefused>()
+        .is_some_and(|r| r.code == code)
+}
+
+/// Le mot de passe d'une archive chiffrée (SPEC §7.28, lot 2) : demandé sans écho dans un
+/// terminal (trois essais), lu une fois sur l'entrée standard (`--password-stdin`), ou
+/// jamais (`--no-password` ; sans terminal) : les fichiers chiffrés sont alors sautés.
+/// Jamais en argument : il resterait dans l'historique du shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordMode {
+    Ask,
+    Stdin,
+    Without,
+}
+
+/// Essais d'un mot de passe tapé.
+const PASSWORD_TRIES: u32 = 3;
+
+impl PasswordMode {
+    pub fn from_flags(stdin: bool, without: bool) -> Self {
+        match (stdin, without) {
+            (true, _) => PasswordMode::Stdin,
+            (false, true) => PasswordMode::Without,
+            (false, false) => PasswordMode::Ask,
+        }
+    }
+
+    /// Le mot de passe de l'essai `attempt` (à partir de 1, les précédents faux) ; `None` :
+    /// sans mot de passe, fichiers chiffrés sautés.
+    pub fn next(self, attempt: u32) -> Result<Option<zeroize::Zeroizing<String>>> {
+        use std::io::IsTerminal as _;
+        match self {
+            PasswordMode::Without => Ok(None),
+            PasswordMode::Stdin if attempt > 1 => {
+                bail!("mot de passe faux [EXTRACT_BAD_PASSWORD]")
+            }
+            PasswordMode::Stdin => {
+                let text = zeroize::Zeroizing::new(display::read_line_stdin()?);
+                if text.is_empty() {
+                    bail!("--password-stdin : mot de passe vide");
+                }
+                Ok(Some(text))
+            }
+            PasswordMode::Ask if !std::io::stdin().is_terminal() => Ok(None),
+            PasswordMode::Ask if attempt > PASSWORD_TRIES => {
+                bail!("mot de passe faux, {PASSWORD_TRIES} essais [EXTRACT_BAD_PASSWORD]")
+            }
+            PasswordMode::Ask => {
+                if attempt > 1 {
+                    eprintln!("Mot de passe faux.");
+                }
+                let text = zeroize::Zeroizing::new(
+                    rpassword::prompt_password(
+                        "Mot de passe de l'archive (vide : fichiers chiffrés sautés) : ",
+                    )
+                    .context("lecture du mot de passe")?,
+                );
+                Ok((!text.is_empty()).then_some(text))
+            }
+        }
+    }
+}
+
 fn extract_hint(e: anyhow::Error) -> anyhow::Error {
     match e.downcast_ref::<EngineRefused>() {
+        Some(r) if r.code == "EXTRACT_PASSWORD_NEEDED" => {
+            anyhow::anyhow!("{PASSWORD_NEEDED} [EXTRACT_PASSWORD_NEEDED]")
+        }
         Some(r) if r.code == "EXTRACT_CONFIRM" => {
             let why = match r.data["bomb"].as_str() {
                 Some("ratio") => "plus de 100 fois la taille de l'archive",

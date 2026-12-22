@@ -62,6 +62,37 @@ async fn auro(endpoint: &str, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// Comme [`auro`], avec `input` sur l'entrée standard.
+async fn auro_input(endpoint: &str, args: &[&str], input: &str) -> Output {
+    use std::io::Write as _;
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_auro"));
+    command
+        .args(["--endpoint", endpoint, "--no-start"])
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+        .await
+        .unwrap()
+}
+
+/// Archive chiffrée faite par 7-Zip, rangée avec les tests du moteur (mot de passe d'essai
+/// `secret-auro`).
+fn encrypted_fixture(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../engine/src/extract/tests/chiffrees")
+        .join(name);
+    std::fs::read(path).unwrap()
+}
+
 fn text(out: &Output) -> (String, String) {
     (
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -1231,6 +1262,154 @@ async fn archives_are_extracted_by_the_engine() {
     assert_eq!(out.status.code(), Some(1));
     let out = auro(&ep, &["extract"]).await;
     assert_eq!(out.status.code(), Some(2), "cible exigée");
+    auro_engine::testing::stop(&engine).await;
+}
+
+/// `auro extract` d'une archive chiffrée sans moteur (SPEC §7.28, lot 2) : mot de passe par
+/// l'entrée standard ; faux : rien d'écrit ; sans terminal ni option, ou `--no-password` :
+/// fichiers chiffrés sautés, archive toute chiffrée refusée ; options incompatibles.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_archives_are_extracted_with_their_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let ep = endpoint(dir.path(), "chiffree");
+    let seven = dir.path().join("protege.7z");
+    std::fs::write(&seven, encrypted_fixture("header.7z")).unwrap();
+    let mixed = dir.path().join("melange.zip");
+    std::fs::write(&mixed, encrypted_fixture("mixed.zip")).unwrap();
+    let seven = seven.to_str().unwrap();
+    let mixed = mixed.to_str().unwrap();
+    let leftovers = || {
+        std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".auro-extract")
+            })
+            .count()
+    };
+
+    let out = auro_input(&ep, &["extract", seven, "--password-stdin"], "pas-le-bon\n").await;
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stderr.contains("EXTRACT_BAD_PASSWORD"), "{stderr}");
+    assert!(!stderr.contains("pas-le-bon") && !stdout.contains("pas-le-bon"));
+    assert!(!dir.path().join("protege").exists());
+    // Sans terminal ni option : tout est chiffré, refus.
+    let out = auro(&ep, &["extract", seven]).await;
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("EXTRACT_PASSWORD_NEEDED"), "{stderr}");
+    assert!(stderr.contains("--password-stdin"), "{stderr}");
+
+    let out = auro_input(
+        &ep,
+        &["extract", seven, "--password-stdin"],
+        "secret-auro\n",
+    )
+    .await;
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.contains("secret-auro") && !stderr.contains("secret-auro"));
+    let text_file =
+        std::fs::read_to_string(dir.path().join("protege").join("lisez-moi.txt")).unwrap();
+    assert!(text_file.starts_with("Ligne 1 : AuroDownloader"));
+
+    // Un fichier en clair, un chiffré : sans mot de passe, le chiffré est sauté.
+    for args in [
+        vec!["extract", mixed],
+        vec!["extract", mixed, "--no-password"],
+    ] {
+        let shown = ok(&ep, &args).await;
+        assert!(
+            shown.contains("1 fichier(s) chiffré(s) sauté(s)"),
+            "{shown}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(dir.path().join("melange").join("clair.txt")).unwrap(),
+        b"en clair\n"
+    );
+    assert!(!dir.path().join("melange").join("lisez-moi.txt").exists());
+    let out = auro_input(
+        &ep,
+        &["extract", mixed, "--password-stdin"],
+        "secret-auro\n",
+    )
+    .await;
+    assert!(out.status.success(), "{:?}", text(&out));
+    assert!(
+        dir.path()
+            .join("melange (2)")
+            .join("lisez-moi.txt")
+            .is_file()
+    );
+
+    let out = auro_input(&ep, &["extract", mixed, "--password-stdin"], "\n").await;
+    assert_eq!(out.status.code(), Some(1), "mot de passe vide");
+    let out = auro(
+        &ep,
+        &["extract", mixed, "--password-stdin", "--no-password"],
+    )
+    .await;
+    assert_eq!(out.status.code(), Some(2), "options incompatibles");
+    assert_eq!(leftovers(), 0, "dossier temporaire laissé");
+}
+
+/// `auro extract <tâche>` d'une archive chiffrée par le moteur (SPEC §7.28, lot 2) : mot de
+/// passe par l'entrée standard, faux puis juste ; sans lui, refus.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_archives_are_extracted_by_the_engine() {
+    let (server, _) = auro_engine::testing::serve_bytes(encrypted_fixture("header.7z"), true);
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, ep) = serve(dir.path(), "chiffree-moteur", Options::default()).await;
+    let dest = dir.path().join("dl");
+    std::fs::create_dir_all(&dest).unwrap();
+    ok(
+        &ep,
+        &[
+            "get",
+            &server.url("/protege.7z"),
+            "-o",
+            dest.to_str().unwrap(),
+        ],
+    )
+    .await;
+    let entry = engine
+        .history(auro_engine::store::history::HistoryFilter::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|h| h.display_name == "protege.7z")
+        .unwrap();
+    let task = entry.task_id.clone().unwrap();
+
+    let out = auro(&ep, &["extract", &task]).await;
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("EXTRACT_PASSWORD_NEEDED"), "{stderr}");
+    let out = auro_input(&ep, &["extract", &task, "--password-stdin"], "pas-le-bon\n").await;
+    let (_, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("EXTRACT_BAD_PASSWORD"), "{stderr}");
+    assert!(!dest.join("protege").exists());
+    let out = auro_input(
+        &ep,
+        &["extract", &entry.id, "--history", "--password-stdin"],
+        "secret-auro\n",
+    )
+    .await;
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("Extrait : "), "{stdout}");
+    assert!(
+        dest.join("protege")
+            .join("docs")
+            .join("petit.bin")
+            .is_file()
+    );
     auro_engine::testing::stop(&engine).await;
 }
 

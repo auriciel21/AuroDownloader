@@ -6517,6 +6517,101 @@ async fn an_encrypted_archive_list_is_read_with_its_password() {
     crate::testing::stop(&engine).await;
 }
 
+/// Mot de passe d'une extraction (SPEC §7.28, lot 2) : sans lui, une archive protégée est
+/// refusée ; faux, refusé avant toute écriture et sans ligne au journal ; juste, l'archive
+/// s'extrait. Le mot de passe ne figure dans aucune réponse, aucune annonce ni la base.
+#[tokio::test]
+async fn an_encrypted_archive_is_extracted_with_its_password() {
+    let seven = include_bytes!("../extract/tests/chiffrees/header.7z").to_vec();
+    let (server, _) = crate::testing::serve_bytes(seven, true);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let added = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": server.url("/protege.7z")}], "destDir": dir_text(dir.path())}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    c.notification("task.stateChanged", |p| p["to"] == "completed")
+        .await;
+
+    assert_eq!(
+        c.error_code("extract.start", json!({"taskId": id})).await,
+        "EXTRACT_PASSWORD_NEEDED"
+    );
+    let wrong = c
+        .call(
+            "extract.start",
+            json!({"taskId": id, "password": "pas-le-bon"}),
+        )
+        .await;
+    assert_eq!(wrong["error"]["data"]["code"], "EXTRACT_BAD_PASSWORD");
+    assert!(!wrong.to_string().contains("pas-le-bon"));
+    for bad in [
+        json!({"taskId": id, "password": ""}),
+        json!({"taskId": id, "password": 3}),
+    ] {
+        assert_eq!(c.error_code("extract.start", bad).await, "INVALID_PARAMS");
+    }
+    // Rien d'écrit, rien au journal.
+    let task = c.result("task.get", json!({"taskId": id})).await;
+    assert_eq!(task["extract"], Value::Null);
+    assert!(!dir.path().join("protege").exists());
+
+    let started = c
+        .result(
+            "extract.start",
+            json!({"taskId": id, "password": "secret-auro"}),
+        )
+        .await;
+    assert!(!started.to_string().contains("secret-auro"));
+    let extract_id = started["extractId"].as_str().unwrap().to_owned();
+    let done = c
+        .notification("extract.updated", |p| {
+            p["extraction"]["extractId"] == extract_id.as_str()
+                && p["extraction"]["state"] != "queued"
+                && p["extraction"]["state"] != "running"
+        })
+        .await;
+    assert_eq!(done["extraction"]["state"], "done", "{done}");
+    assert!(!done.to_string().contains("secret-auro"));
+    let out = std::path::PathBuf::from(done["extraction"]["path"].as_str().unwrap());
+    let text = std::fs::read_to_string(out.join("lisez-moi.txt")).unwrap();
+    assert!(text.starts_with("Ligne 1 : AuroDownloader"), "{text}");
+    assert_eq!(
+        std::fs::read(out.join("docs").join("petit.bin")).unwrap(),
+        b"binaire\x00\x01\x02\xff"
+    );
+    assert_eq!(done["extraction"]["report"]["skippedEncrypted"], 0);
+    let task = c.result("task.get", json!({"taskId": id})).await;
+    assert!(!task.to_string().contains("secret-auro"));
+    crate::testing::stop(&engine).await;
+
+    // Ni la base ni son journal ne gardent le mot de passe.
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let bytes = std::fs::read(&path).unwrap();
+            let utf16: Vec<u8> = "secret-auro"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            for needle in [b"secret-auro".as_slice(), utf16.as_slice()] {
+                assert!(
+                    !bytes.windows(needle.len()).any(|w| w == needle),
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
 /// Extraction (SPEC §7.28) : `extract.start` depuis une tâche, avancement et fin par
 /// `extract.updated`, résultat lu dans `task.get` et `history.list` ; paramètres refusés,
 /// portées, et jeton limité au dossier des téléchargements.
@@ -6609,7 +6704,7 @@ async fn archives_are_extracted_through_the_protocol() {
         assert_eq!(c.error_code("extract.start", bad).await, "INVALID_PARAMS");
     }
     assert_eq!(
-        c.error_code("extract.start", json!({"taskId": id, "password": "x"}))
+        c.error_code("extract.start", json!({"taskId": id, "trash": true}))
             .await,
         "CAPABILITY_MISSING"
     );
