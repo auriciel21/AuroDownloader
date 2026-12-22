@@ -24,3 +24,6 @@ packaging/docker/** text eol=lf
 Dockerfile          text eol=lf
 .dockerignore       text eol=lf
 compose.yaml        text eol=lf
+# Archives d'essai (extraction chiffrée, SPEC §7.28) : jamais converties.
+*.zip       binary
+*.7z        binary

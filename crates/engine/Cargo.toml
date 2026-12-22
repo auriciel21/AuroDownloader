@@ -81,6 +81,16 @@ flate2 = "1.1.11"
 lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 bzip2 = "0.6.1"
+# Archives protégées par mot de passe (phase 10, SPEC §7.28, lot 2, `archive::crypto`) :
+# AES de WinZip (AES en mode compteur petit-boutiste, PBKDF2-HMAC-SHA1) et de 7z (AES-256
+# en CBC) ; RustCrypto en Rust pur, aussi pour Android, versions déjà tirées par russh :
+# aucune licence nouvelle. SHA-1 0.11 sous un autre nom (la 0.10 sert aux empreintes).
+aes = "0.9.2"
+ctr = { version = "0.10.1", features = ["zeroize"] }
+cbc = { version = "0.2.1", features = ["zeroize"] }
+hmac = { version = "0.13.0", features = ["zeroize"] }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"] }
+sha1-mac = { package = "sha1", version = "0.11.0" }
 # Journaux (N-12, phase 7) : événements en lignes JSON, fichiers tournants (`logs`).
 # Recherche à syntaxe (phase 9, SPEC §7.23, module `search`) : comparaison sans accents,
 # comme `fold` de la page (décomposition NFD, marques retirées ; décision du 2026-12-14).

@@ -162,6 +162,8 @@ impl From<EngineError> for RpcError {
                     Self::new(-32025, "FILE_MISSING", message)
                 }
                 ArchiveError::Io(_) => Self::internal(message),
+                // Mots de passe des archives (SPEC §7.28, lot 2).
+                ArchiveError::BadPassword => Self::new(-32052, "EXTRACT_BAD_PASSWORD", message),
                 ArchiveError::Net(
                     e @ (NetError::InvalidUrl(_) | NetError::UnsupportedScheme(_)),
                 ) => Self::from(EngineError::Url(e)),

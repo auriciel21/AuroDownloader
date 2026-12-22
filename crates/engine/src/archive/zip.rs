@@ -166,6 +166,10 @@ pub(crate) struct CentralEntry {
     pub flags: u16,
     pub method: u16,
     pub crc: u32,
+    /// Heure MS-DOS brute : valeur de contrôle de ZipCrypto quand le CRC suit les données.
+    pub dos_time: u16,
+    /// Champ `0x9901` d'un fichier chiffré par AES de WinZip.
+    pub aes: Option<super::crypto::WinZipAes>,
     /// Position de l'en-tête local, comptée depuis le début de l'archive (voir
     /// [`Directory::shift`]).
     pub local_at: u64,
@@ -223,6 +227,7 @@ pub(crate) fn for_each_entry(
         };
         let mut modified = dos_time(date, time);
         let mut local_time = modified.is_some();
+        let mut aes = None;
         // Champs d'extension : ZIP64, nom Unicode, dates précises.
         let mut e = Cursor::new(extra);
         while e.left() >= 4 {
@@ -245,6 +250,7 @@ pub(crate) fn for_each_entry(
                         local_at = d.u64()?;
                     }
                 }
+                0x9901 => aes = super::crypto::WinZipAes::parse(data),
                 0x7075 if d.u8()? == 1 => {
                     let _crc = d.u32()?;
                     name = String::from_utf8_lossy(&data[5..]).into_owned();
@@ -296,6 +302,8 @@ pub(crate) fn for_each_entry(
             flags,
             method,
             crc,
+            dos_time: time,
+            aes,
             local_at,
         })?;
         read += 1;

@@ -4,16 +4,21 @@
 //! le bloc entier par le sien.
 //!
 //! Codeurs : Copy, LZMA, LZMA2, Deflate, BZip2, filtres BCJ (x86, ARM, ARM64, ARM Thumb,
-//! PowerPC, SPARC, IA-64, RISC-V), BCJ2 (quatre entrées) et Delta. Un bloc chiffré (AES)
-//! ou à un autre codeur (PPMd, Deflate64…) voit ses fichiers sautés et comptés.
+//! PowerPC, SPARC, IA-64, RISC-V), BCJ2 (quatre entrées), Delta, et AES-256 avec le mot de
+//! passe de l'extraction (SPEC §7.28, lot 2). Un bloc chiffré sans mot de passe, ou à un
+//! autre codeur (PPMd, Deflate64…), voit ses fichiers sautés et comptés. AES de 7z n'a pas
+//! de code d'authentification : dans un bloc chiffré, des données illisibles ou un CRC faux
+//! donnent [`ArchiveError::BadPassword`] (« mot de passe faux ou fichier abîmé ») ; le mot
+//! de passe a été vérifié avant l'écriture sur le premier fichier chiffré ([`verify`]).
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use super::{ExtractError, Sink, damaged, read_failed};
-use crate::archive::sevenz::{self, Folder, Item, Streams};
-use crate::archive::{ArchiveError, HEAD, LZMA_MEMORY_KB, read_at};
+use super::{ExtractError, Sink, VERIFY_BYTES, bad_password_if_damaged, damaged, read_failed};
+use crate::archive::crypto::{self, CbcReader, SevenZKeys};
+use crate::archive::sevenz::{self, Folder, Header, Item, Streams};
+use crate::archive::{ArchiveError, HEAD, LZMA_MEMORY_KB, Password, read_at};
 
 /// En-tête décompressé au plus (comme la liste d'un fichier de la machine).
 const MAX_HEADER: u64 = 64 << 20;
@@ -42,8 +47,11 @@ enum Skip {
     Method,
 }
 
-/// Extrait tous les fichiers du 7z `path` dans `sink`.
-pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractError> {
+/// En-tête lu (et déchiffré avec `keys`) du 7z `path`, et ses flux compressés.
+fn open<'a>(
+    path: &'a Path,
+    keys: Option<&mut SevenZKeys>,
+) -> Result<(Header, Packs<'a>), ExtractError> {
     let file = File::open(path).map_err(|e| read_failed(ArchiveError::Io(e)))?;
     let len = file
         .metadata()
@@ -51,15 +59,22 @@ pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractErr
         .len();
     let mut r = BufReader::new(file);
     let head = read_at(&mut r, 0, len.min(HEAD as u64)).map_err(read_failed)?;
-    let Some(bytes) = sevenz::load(&mut r, &head, len, MAX_HEADER)? else {
+    let Some(bytes) = sevenz::load(&mut r, &head, len, MAX_HEADER, keys)? else {
         return Err(ExtractError::PasswordNeeded);
     };
     drop(r);
     let header = sevenz::parse_header(&bytes)?;
     drop(bytes);
     let packs = Packs::new(path, len, &header.streams)?;
+    check_sizes(&header.streams)?;
+    Ok((header, packs))
+}
+
+/// Extrait tous les fichiers du 7z `path` dans `sink`.
+pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractError> {
+    let mut keys = sink.opts.password.as_ref().map(SevenZKeys::new);
+    let (header, packs) = open(path, keys.as_mut())?;
     let streams = &header.streams;
-    check_sizes(streams)?;
     let mut stream = 0usize;
     let mut current: Option<Block> = None;
     for item in &header.items {
@@ -76,11 +91,20 @@ pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractErr
             .ok_or_else(|| damaged("fichier sans flux"))?;
         let size = streams.sizes[k];
         let crc = streams.crcs.get(k).copied().flatten();
+        // Dans un bloc chiffré, une erreur de lecture peut venir du mot de passe.
+        let encrypted = streams.folders[folder].encrypted();
+        let wrong = |e: ExtractError| {
+            if encrypted {
+                bad_password_if_damaged(e)
+            } else {
+                e
+            }
+        };
         if current.as_ref().is_none_or(|b| b.folder != folder) {
             if let Some(done) = current.take() {
                 done.close()?;
             }
-            current = Some(Block::open(&packs, streams, folder)?);
+            current = Some(Block::open(&packs, streams, folder, keys.as_mut()).map_err(wrong)?);
         }
         let block = current.as_mut().expect("bloc ouvert");
         let reader = match &mut block.reader {
@@ -97,9 +121,10 @@ pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractErr
         let mut data = reader.by_ref().take(size);
         match sink.judge(&item.raw) {
             Some(components) if !components.is_empty() && !item.raw.dir => {
-                sink.write_file(&item.raw, &components, &mut data, Some(size), crc)?;
+                sink.write_file(&item.raw, &components, &mut data, Some(size), crc)
+                    .map_err(wrong)?;
             }
-            _ => pass_over(&mut data, size, sink)?,
+            _ => pass_over(&mut data, size, sink).map_err(wrong)?,
         }
     }
     if stream != streams.sizes.len() {
@@ -109,6 +134,62 @@ pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractErr
         done.close()?;
     }
     Ok(())
+}
+
+/// Vérifie `password` sur le premier fichier d'un bloc chiffré, sans rien écrire : son
+/// début décodé ([`VERIFY_BYTES`] au plus), son CRC s'il tient dedans (voir
+/// [`super::verify_password`]). Une liste chiffrée l'a déjà été en se déchiffrant.
+pub(super) fn verify(path: &Path, password: &Password) -> Result<(), ExtractError> {
+    let mut keys = SevenZKeys::new(password);
+    let (header, packs) = open(path, Some(&mut keys))?;
+    let streams = &header.streams;
+    let first = streams
+        .folder_of
+        .iter()
+        .position(|&f| streams.folders.get(f).is_some_and(Folder::encrypted));
+    let Some(k) = first else {
+        return Ok(());
+    };
+    let folder = streams.folder_of[k];
+    // Le premier fichier du bloc : celui qui le commence.
+    let k = streams
+        .folder_of
+        .iter()
+        .position(|&f| f == folder)
+        .unwrap_or(k);
+    let size = streams.sizes[k];
+    let crc = streams.crcs.get(k).copied().flatten();
+    let mut check = || -> Result<(), ExtractError> {
+        let block = Block::open(&packs, streams, folder, Some(&mut keys))?;
+        let Ok(mut reader) = block.reader else {
+            // Bloc qui ne se décode pas ici (codeur inconnu) : rien à vérifier.
+            return Ok(());
+        };
+        let want = size.min(VERIFY_BYTES);
+        let mut hasher = flate2::Crc::new();
+        let mut buf = vec![0u8; super::CHUNK];
+        let mut limited = reader.by_ref().take(want);
+        let mut done = 0u64;
+        loop {
+            match limited.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    hasher.update(&buf[..n]);
+                    done += n as u64;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(damaged(format!("données illisibles : {e}"))),
+            }
+        }
+        if done != want {
+            return Err(damaged("fichier plus court qu'annoncé"));
+        }
+        if want == size && crc.is_some_and(|c| c != hasher.sum()) {
+            return Err(damaged("CRC différent"));
+        }
+        Ok(())
+    };
+    check().map_err(bad_password_if_damaged)
 }
 
 /// Dossier ou fichier vide.
@@ -244,12 +325,17 @@ impl Read for Counted {
 }
 
 impl Block {
-    fn open(packs: &Packs<'_>, streams: &Streams, folder: usize) -> Result<Self, ExtractError> {
+    fn open(
+        packs: &Packs<'_>,
+        streams: &Streams,
+        folder: usize,
+        keys: Option<&mut SevenZKeys>,
+    ) -> Result<Self, ExtractError> {
         let f = &streams.folders[folder];
-        let reader = match judge(f) {
+        let reader = match judge(f, keys.is_some()) {
             Err(skip) => Err(skip),
             Ok(()) => Ok(Counted {
-                inner: Chain::new(packs, folder, f).build()?,
+                inner: Chain::new(packs, folder, f, keys).build()?,
                 crc: flate2::Crc::new(),
                 amount: 0,
             }),
@@ -277,9 +363,10 @@ impl Block {
     }
 }
 
-/// Le bloc se décode-t-il ? Chiffré, codeur inconnu, dictionnaire trop grand : non.
-fn judge(f: &Folder) -> Result<(), Skip> {
-    if f.encrypted() {
+/// Le bloc se décode-t-il ? Chiffré sans mot de passe (`keys`), codeur inconnu,
+/// dictionnaire trop grand : non.
+fn judge(f: &Folder, keys: bool) -> Result<(), Skip> {
+    if f.encrypted() && !keys {
         return Err(Skip::Encrypted);
     }
     if f.coders.is_empty() || f.coders.len() > MAX_CODERS {
@@ -293,6 +380,7 @@ fn judge(f: &Folder) -> Result<(), Skip> {
         let fits = match c.id.as_slice() {
             BCJ2 => c.ins == 4,
             _ if c.ins != 1 => false,
+            crypto::SEVENZ_AES => keys,
             sevenz::LZMA => lzma_dict(c.props.as_slice(), size).is_some_and(|(props, dict)| {
                 lzma_rust2::lzma_get_memory_usage_by_props(dict, props)
                     .is_ok_and(|kb| kb <= LZMA_MEMORY_KB)
@@ -356,18 +444,25 @@ fn start_pos(props: &[u8]) -> usize {
 
 /// Assemblage des codeurs d'un bloc : chaque entrée lit un flux compressé ou la sortie
 /// d'un autre codeur, chacun une seule fois.
-struct Chain<'p, 'f> {
+struct Chain<'p, 'f, 'k> {
     packs: &'p Packs<'p>,
     folder: usize,
     f: &'f Folder,
+    /// Clés AES de l'archive, avec le mot de passe.
+    keys: Option<&'k mut SevenZKeys>,
     /// Première entrée de chaque codeur, dans la numérotation du bloc.
     first_in: Vec<u64>,
     used_coders: Vec<bool>,
     used_packs: Vec<bool>,
 }
 
-impl<'p, 'f> Chain<'p, 'f> {
-    fn new(packs: &'p Packs<'p>, folder: usize, f: &'f Folder) -> Self {
+impl<'p, 'f, 'k> Chain<'p, 'f, 'k> {
+    fn new(
+        packs: &'p Packs<'p>,
+        folder: usize,
+        f: &'f Folder,
+        keys: Option<&'k mut SevenZKeys>,
+    ) -> Self {
         let mut first_in = Vec::with_capacity(f.coders.len());
         let mut next = 0u64;
         for c in &f.coders {
@@ -378,6 +473,7 @@ impl<'p, 'f> Chain<'p, 'f> {
             packs,
             folder,
             f,
+            keys,
             first_in,
             used_coders: vec![false; f.coders.len()],
             used_packs: vec![false; f.packed.len()],
@@ -423,6 +519,13 @@ impl<'p, 'f> Chain<'p, 'f> {
                     .ok_or_else(|| damaged("codeur 7z sans entrée"))?;
                 match id {
                     sevenz::COPY => input,
+                    crypto::SEVENZ_AES => {
+                        let keys = self
+                            .keys
+                            .as_deref_mut()
+                            .ok_or_else(|| damaged("bloc chiffré sans mot de passe"))?;
+                        Box::new(CbcReader::new(input, keys.decryptor(props)?))
+                    }
                     sevenz::LZMA => {
                         let (p, dict) = lzma_dict(props, size).ok_or_else(|| damaged("LZMA"))?;
                         Box::new(

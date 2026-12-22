@@ -145,14 +145,14 @@ pub async fn list_remote(
                         sevenz::read_header(&bytes, &mut b)?;
                         break;
                     }
-                    sevenz::Top::Encrypted => {
+                    sevenz::Top::Encrypted(_) => {
                         b.list_encrypted = true;
                         break;
                     }
                     sevenz::Top::Encoded(packed) => {
                         packed.fits(MAX_REMOTE_7Z_UNPACKED)?;
                         let (at, size) = packed.location(total)?;
-                        bytes = packed.decode(&f.fetch(at, size).await?)?;
+                        bytes = packed.decode(&f.fetch(at, size).await?, None)?;
                     }
                 }
             }

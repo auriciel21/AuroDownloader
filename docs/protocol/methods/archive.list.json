@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/archive.list.json",
   "title": "archive.list",
-  "description": "Contenu d'une archive sans extraction (SPEC 7.25, depuis le 2026-12-15) : à son adresse avant le téléchargement (ZIP et 7z, par plage ; portée add), ou depuis le fichier d'une tâche terminée ou d'une entrée de la bibliothèque (ZIP, 7z, RAR, TAR et fichiers compressés ; portée read). Une seule source parmi url, taskId et historyId.",
+  "description": "Contenu d'une archive sans extraction (SPEC 7.25, depuis le 2026-12-15) : à son adresse avant le téléchargement (ZIP et 7z, par plage ; portée add), ou depuis le fichier d'une tâche terminée ou d'une entrée de la bibliothèque (ZIP, 7z, RAR, TAR et fichiers compressés ; portée read). Une seule source parmi url, taskId et historyId. Depuis le 2026-12-22 (SPEC 7.28, lot 2) : password, pour une archive déjà sur l'appareil (taskId, historyId ; avec url : INVALID_PARAMS) ; la liste chiffrée d'un 7z se déchiffre (listEncrypted faux), et le mot de passe se vérifie sur le premier fichier chiffré ; faux : EXTRACT_BAD_PASSWORD. Le mot de passe n'est jamais rendu ni gardé.",
   "$defs": {
     "params": {
       "type": "object",
@@ -31,6 +31,12 @@
         },
         "historyId": {
           "type": "string"
+        },
+        "password": {
+          "description": "Mot de passe d'une archive chiffrée déjà sur l'appareil (taskId, historyId), 1 à 1 024 caractères ; gardé en mémoire le temps de la lecture.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         },
         "limit": {
           "description": "Entrées rendues au plus (10 000 par défaut, et au plus) ; au-delà, truncated.",

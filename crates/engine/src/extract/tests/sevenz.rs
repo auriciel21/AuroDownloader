@@ -622,3 +622,153 @@ pub(super) fn samples() -> Vec<Vec<u8>> {
         Archive7::new(&[], vec![copy7(&[("x", &small)]), bcj2_7(&[("p", code)])]).bytes(),
     ]
 }
+
+// --- Mots de passe (SPEC §7.28, lot 2) --------------------------------------------------
+
+const PASSWORD: &str = "secret-auro";
+
+/// `data` chiffré par AES de 7z (2^4 tours : rapide) : flux et propriétés du codeur.
+fn aes_seal(data: &[u8], cycles: u8) -> (Vec<u8>, Vec<u8>) {
+    crate::archive::crypto::sevenz_encrypt(
+        &Password::from(PASSWORD),
+        cycles,
+        &[7, 7, 7, 7],
+        &[3; 16],
+        data,
+    )
+}
+
+/// Bloc chiffré seul (comme 7-Zip sans compression : AES lit le flux).
+fn aes7(files: &[(&str, &[u8])]) -> Block7 {
+    let mut b = copy7(files);
+    let (sealed, props) = aes_seal(&b.content(), 4);
+    b.coders = vec![Coder7::new(AES, props)];
+    b.packs = vec![sealed];
+    b
+}
+
+/// LZMA2 au-dessus d'AES : l'entrée 0 (LZMA2) lit la sortie d'AES (codeur 1), qui lit le
+/// flux.
+fn lzma2_aes7(files: &[(&str, &[u8])]) -> Block7 {
+    let mut b = lzma2_7(files);
+    let compressed = b.packs[0].clone();
+    let (sealed, props) = aes_seal(&compressed, 4);
+    b.coders.push(Coder7::new(AES, props));
+    b.binds = vec![(0, 1)];
+    b.packed_ins = vec![1];
+    b.packs = vec![sealed];
+    b.unpack_sizes.push(compressed.len() as u64);
+    b
+}
+
+fn with_password(password: &str) -> Options {
+    Options {
+        password: Some(Password::from(password)),
+        ..Options::default()
+    }
+}
+
+/// Blocs chiffrés, seuls ou sous LZMA2, à côté d'un bloc en clair : tout s'extrait avec le
+/// mot de passe ; sans lui, seul le bloc en clair ; faux : refusé avant d'écrire.
+#[test]
+fn encrypted_7z_blocks_open_with_the_password() {
+    let (text, code, small) = sample_content();
+    let archive = Archive7::new(
+        &[],
+        vec![
+            aes7(&[("a.txt", &text), ("b.txt", &small)]),
+            lzma2_aes7(&[("c.bin", &code), ("d.txt", &text)]),
+            copy7(&[("clair.txt", b"en clair")]),
+        ],
+    );
+    let bytes = archive.bytes();
+    let case = Case::new(&bytes, "chiffre.7z");
+    let (dest, report) = case
+        .extract_with(&with_password(PASSWORD), &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(
+        tree(&dest),
+        [
+            ("a.txt".to_owned(), text.clone()),
+            ("b.txt".to_owned(), small.clone()),
+            ("c.bin".to_owned(), code.clone()),
+            ("clair.txt".to_owned(), b"en clair".to_vec()),
+            ("d.txt".to_owned(), text.clone()),
+        ]
+    );
+    assert_eq!(report.skipped_encrypted, 0);
+
+    let case = Case::new(&bytes, "chiffre.7z");
+    let (dest, report) = case.extract().unwrap();
+    assert_eq!(files_of(&dest), ["clair.txt"]);
+    assert_eq!(report.skipped_encrypted, 4);
+
+    let case = Case::new(&bytes, "chiffre.7z");
+    let err = case
+        .extract_with(&with_password("faux"), &AtomicBool::new(false))
+        .unwrap_err();
+    assert_eq!(err.code().0, "EXTRACT_BAD_PASSWORD", "{err}");
+    assert!(case.names().is_empty());
+}
+
+/// Un bloc chiffré abîmé après le premier fichier vérifié : « mot de passe faux ou fichier
+/// abîmé », rien ne reste. Trop de tours de dérivation : archive refusée.
+#[test]
+fn a_damaged_encrypted_block_or_too_many_rounds_leave_nothing() {
+    let (text, code, _) = sample_content();
+    let mut second = lzma2_aes7(&[("c.bin", &code)]);
+    let n = second.packs[0].len();
+    second.packs[0][n - 40] ^= 0x01;
+    second.folder_crc = true;
+    let archive = Archive7::new(&[], vec![aes7(&[("a.txt", &text)]), second]);
+    let case = Case::new(&archive.bytes(), "abime.7z");
+    let err = case
+        .extract_with(&with_password(PASSWORD), &AtomicBool::new(false))
+        .unwrap_err();
+    assert_eq!(err.code().0, "EXTRACT_BAD_PASSWORD", "{err}");
+    assert!(case.names().is_empty());
+
+    let mut slow = aes7(&[("a.txt", &text)]);
+    slow.coders[0].props[0] = 0xC0 | 30;
+    let case = Case::new(&Archive7::new(&[], vec![slow]).bytes(), "lent.7z");
+    let err = case
+        .extract_with(&with_password(PASSWORD), &AtomicBool::new(false))
+        .unwrap_err();
+    assert_eq!(err.code().0, "ARCHIVE_UNSUPPORTED", "{err}");
+    assert!(case.names().is_empty());
+}
+
+/// Liste chiffrée écrite ici (AES seul, CRC de l'en-tête) : lue avec le mot de passe ;
+/// faux, refusé.
+#[test]
+fn an_encrypted_7z_header_is_decrypted() {
+    let header = Archive7::new(&["dossier/", "vide.txt"], Vec::new()).header();
+    let (sealed, props) = aes_seal(&header, 4);
+    let mut locked = copy7(&[("h", &header)]);
+    locked.coders = vec![Coder7::new(AES, props)];
+    locked.packs = vec![sealed];
+    locked.folder_crc = true;
+    let mut next = vec![0x17];
+    next.extend(streams7(std::slice::from_ref(&locked)));
+    let bytes = seven_z(&locked.packs[0], &next);
+    let case = Case::new(&bytes, "liste.7z");
+    let password = Password::from(PASSWORD);
+    let listing = archive::list_file_with(&case.archive, None, Some(&password)).unwrap();
+    let names: Vec<&str> = listing.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(names, ["dossier", "vide.txt"]);
+    let (dest, _) = case
+        .extract_with(&with_password(PASSWORD), &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(
+        tree(&dest),
+        [
+            ("dossier/".to_owned(), Vec::new()),
+            ("vide.txt".to_owned(), Vec::new())
+        ]
+    );
+    let wrong = Password::from("faux");
+    assert!(matches!(
+        archive::list_file_with(&case.archive, None, Some(&wrong)),
+        Err(ArchiveError::BadPassword)
+    ));
+}

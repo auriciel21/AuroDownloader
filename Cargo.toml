@@ -16,3 +16,8 @@ license = "GPL-3.0-or-later"
 [patch.crates-io]
 librqbit = { path = "third_party/librqbit" }
 librqbit-dualstack-sockets = { path = "third_party/librqbit-dualstack-sockets" }
+
+# Clé d'un 7z chiffré (SPEC §7.28, lot 2) : 2^19 tours de SHA-256, une à deux secondes sans
+# optimisation ; optimisé aussi dans les essais (`cargo test`).
+[profile.dev.package.sha2]
+opt-level = 3

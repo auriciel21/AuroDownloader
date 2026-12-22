@@ -6429,6 +6429,94 @@ async fn archive_contents_are_listed_by_task_history_or_address() {
     crate::testing::stop(&engine).await;
 }
 
+/// Liste chiffrée (SPEC §7.28, lot 2) : `password` lit la liste d'un 7z téléchargé, par la
+/// tâche et par la bibliothèque ; mot de passe faux refusé ; vide, ou avec `url`, refusé.
+#[tokio::test]
+async fn an_encrypted_archive_list_is_read_with_its_password() {
+    let seven = include_bytes!("../extract/tests/chiffrees/header.7z").to_vec();
+    let len = seven.len().to_string();
+    let server = crate::testing::serve(move |r| {
+        let body: &[u8] = if r.method == "HEAD" { b"" } else { &seven };
+        crate::testing::reply(
+            "200 OK",
+            &[
+                ("Content-Type", "application/x-7z-compressed"),
+                ("Content-Length", len.as_str()),
+            ],
+            body,
+        )
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let url = server.url("/protege.7z");
+    let added = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": url}], "destDir": dir_text(dir.path())}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    c.notification("task.stateChanged", |p| p["to"] == "completed")
+        .await;
+
+    let locked = c.result("archive.list", json!({"taskId": id})).await;
+    assert_eq!(locked["listEncrypted"], true);
+    assert_eq!(locked["entries"].as_array().unwrap().len(), 0);
+
+    let open = c
+        .result(
+            "archive.list",
+            json!({"taskId": id, "password": "secret-auro"}),
+        )
+        .await;
+    assert_eq!(open["listEncrypted"], false);
+    let paths: Vec<&str> = open["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["path"].as_str())
+        .collect();
+    assert!(paths.contains(&"lisez-moi.txt"), "{paths:?}");
+    assert!(paths.iter().any(|p| p.ends_with("petit.bin")), "{paths:?}");
+    // Rien du mot de passe dans la réponse.
+    assert!(!open.to_string().contains("secret-auro"));
+
+    let history = c.result("history.list", json!({})).await;
+    let entry = history["items"][0]["historyId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let from_library = c
+        .result(
+            "archive.list",
+            json!({"historyId": entry, "password": "secret-auro"}),
+        )
+        .await;
+    assert_eq!(from_library["entries"], open["entries"]);
+
+    let wrong = c
+        .call(
+            "archive.list",
+            json!({"taskId": id, "password": "pas-le-bon"}),
+        )
+        .await;
+    assert_eq!(wrong["error"]["data"]["code"], "EXTRACT_BAD_PASSWORD");
+    assert!(!wrong.to_string().contains("pas-le-bon"));
+
+    for bad in [
+        json!({"taskId": id, "password": ""}),
+        json!({"taskId": id, "password": "x".repeat(1025)}),
+        json!({"url": url, "password": "secret-auro"}),
+    ] {
+        assert_eq!(c.error_code("archive.list", bad).await, "INVALID_PARAMS");
+    }
+    crate::testing::stop(&engine).await;
+}
+
 /// Extraction (SPEC §7.28) : `extract.start` depuis une tâche, avancement et fin par
 /// `extract.updated`, résultat lu dans `task.get` et `history.list` ; paramètres refusés,
 /// portées, et jeton limité au dossier des téléchargements.

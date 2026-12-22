@@ -6,6 +6,7 @@
 //! jugée (programme, chemin dangereux, chiffrée) et l'ensemble aussi (bombe de
 //! décompression).
 
+pub(crate) mod crypto;
 mod rar;
 mod remote;
 pub(crate) mod sevenz;
@@ -19,6 +20,7 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+pub use crypto::Password;
 pub use remote::list_remote;
 
 use crate::net::NetError;
@@ -231,6 +233,9 @@ pub struct Listing {
     /// Volume d'une archive en plusieurs volumes : liste incomplète.
     pub multi_volume: bool,
     pub alerts: Alerts,
+    /// Fichiers (ni dossiers ni liens) comptés, au-delà des entrées gardées : tous chiffrés
+    /// quand `alerts.encrypted` les égale (SPEC §7.28, lot 2).
+    pub files: u64,
 }
 
 impl Listing {
@@ -289,6 +294,10 @@ pub enum ArchiveError {
     Io(#[from] io::Error),
     #[error(transparent)]
     Net(NetError),
+    /// Mot de passe faux (liste chiffrée d'un 7z, premier fichier chiffré), ou fichier
+    /// chiffré abîmé quand le format ne permet pas de les distinguer (SPEC §7.28, lot 2).
+    #[error("mot de passe faux (ou fichier chiffré abîmé)")]
+    BadPassword,
 }
 
 pub(crate) fn damaged(what: &str) -> ArchiveError {
@@ -367,6 +376,7 @@ struct Builder {
     list_encrypted: bool,
     multi_volume: bool,
     clock: Clock,
+    files: u64,
 }
 
 impl Builder {
@@ -382,6 +392,7 @@ impl Builder {
             list_encrypted: false,
             multi_volume: false,
             clock: Clock::default(),
+            files: 0,
         }
     }
 
@@ -395,6 +406,7 @@ impl Builder {
         self.alerts.encrypted += u64::from(raw.encrypted && !raw.dir);
         // Un lien ne s'extrait pas en données : seuls les fichiers ordinaires comptent.
         if !raw.dir && !raw.link {
+            self.files += 1;
             self.total = match (self.total, raw.size) {
                 (Some(total), Some(size)) => Some(total.saturating_add(size)),
                 _ => None,
@@ -455,6 +467,7 @@ impl Builder {
             list_encrypted: self.list_encrypted,
             multi_volume: self.multi_volume,
             alerts: self.alerts,
+            files: self.files,
         }
     }
 }
@@ -553,11 +566,22 @@ pub(crate) fn read_at<R: Read + Seek>(
 /// Contenu d'un fichier sur le disque. `name` sert au nom d'un fichier compressé seul ;
 /// `free_space` à l'alerte de place libre. Bloquant : à lancer hors de la boucle.
 pub fn list_file(path: &Path, free_space: Option<u64>) -> Result<Listing, ArchiveError> {
+    list_file_with(path, free_space, None)
+}
+
+/// [`list_file`], avec le mot de passe d'une liste chiffrée (7z, SPEC §7.28, lot 2) : la
+/// liste se déchiffre ; mot de passe faux : [`ArchiveError::BadPassword`]. Le mot de passe
+/// des fichiers eux-mêmes se vérifie à part (`extract::verify_password`).
+pub fn list_file_with(
+    path: &Path,
+    free_space: Option<u64>,
+    password: Option<&Password>,
+) -> Result<Listing, ArchiveError> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    list_open_file(File::open(path)?, &name, free_space)
+    list_open_file_with(File::open(path)?, &name, free_space, password)
 }
 
 /// Contenu d'un fichier déjà ouvert : un fichier du disque, ou un document que l'hôte a
@@ -567,17 +591,28 @@ pub fn list_open_file(
     name: &str,
     free_space: Option<u64>,
 ) -> Result<Listing, ArchiveError> {
+    list_open_file_with(file, name, free_space, None)
+}
+
+/// [`list_open_file`], avec le mot de passe d'une liste chiffrée.
+pub fn list_open_file_with(
+    file: File,
+    name: &str,
+    free_space: Option<u64>,
+    password: Option<&Password>,
+) -> Result<Listing, ArchiveError> {
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(ArchiveError::Unsupported("ce n'est pas un fichier".into()));
     }
-    list_seekable(
+    list_seekable_with(
         BufReader::new(file),
         metadata.len(),
         name,
         free_space,
         MAX_LOCAL_DIRECTORY,
         MAX_7Z_UNPACKED,
+        password,
     )
 }
 
@@ -585,12 +620,24 @@ pub fn list_open_file(
 /// distant lu en une fois). `max_7z_header` : taille décompressée d'un en-tête 7z au-delà
 /// de laquelle le contenu attend le téléchargement (lecture à distance).
 fn list_seekable<R: Read + Seek>(
+    r: R,
+    len: u64,
+    name: &str,
+    free_space: Option<u64>,
+    max_directory: u64,
+    max_7z_header: u64,
+) -> Result<Listing, ArchiveError> {
+    list_seekable_with(r, len, name, free_space, max_directory, max_7z_header, None)
+}
+
+fn list_seekable_with<R: Read + Seek>(
     mut r: R,
     len: u64,
     name: &str,
     free_space: Option<u64>,
     max_directory: u64,
     max_7z_header: u64,
+    password: Option<&Password>,
 ) -> Result<Listing, ArchiveError> {
     let head = read_at(&mut r, 0, len.min(HEAD as u64))?;
     let mut b = Builder::new();
@@ -617,7 +664,8 @@ fn list_seekable<R: Read + Seek>(
             Format::Zip
         }
         Kind::SevenZ => {
-            match sevenz::load(&mut r, &head, len, max_7z_header)? {
+            let mut keys = password.map(crypto::SevenZKeys::new);
+            match sevenz::load(&mut r, &head, len, max_7z_header, keys.as_mut())? {
                 Some(bytes) => sevenz::read_header(&bytes, &mut b)?,
                 None => b.list_encrypted = true,
             }

@@ -2584,6 +2584,23 @@ impl Engine {
         &self,
         source: ArchiveSource,
     ) -> Result<crate::archive::Listing, EngineError> {
+        self.list_archive_with(source, None).await
+    }
+
+    /// [`Engine::list_archive`] avec le mot de passe d'une archive déjà sur l'appareil
+    /// (SPEC §7.28, lot 2) : la liste chiffrée d'un 7z se déchiffre, et le mot de passe se
+    /// vérifie sur le premier fichier chiffré ; faux : `EXTRACT_BAD_PASSWORD`. Jamais pour
+    /// une adresse (lecture à distance). Le mot de passe ne sert qu'à cette lecture.
+    pub async fn list_archive_with(
+        &self,
+        source: ArchiveSource,
+        password: Option<crate::archive::Password>,
+    ) -> Result<crate::archive::Listing, EngineError> {
+        if password.is_some() && matches!(source, ArchiveSource::Url { .. }) {
+            return Err(EngineError::BadRequest(
+                "mot de passe : seulement pour une archive déjà téléchargée".into(),
+            ));
+        }
         let _slot = self
             .archive_reads
             .acquire()
@@ -2629,30 +2646,45 @@ impl Engine {
                     let free = path
                         .parent()
                         .and_then(|dir| crate::io::free_space(dir).ok());
-                    crate::archive::list_file(&path, free)
+                    let listing = crate::archive::list_file_with(&path, free, password.as_ref())
+                        .map_err(EngineError::Archive)?;
+                    if let Some(password) = &password {
+                        crate::extract::verify_password(&path, listing.format, password)
+                            .map_err(EngineError::Extract)?;
+                    }
+                    Ok(listing)
                 })
                 .await
                 .map_err(|_| EngineError::Stopped)?
-                .map_err(EngineError::Archive)
             }
-            ArchiveFile::Document { uri, name } => self.list_document_archive(uri, name).await,
+            ArchiveFile::Document { uri, name } => {
+                self.list_document_archive(uri, name, password).await
+            }
         }
     }
 
     /// Contenu d'une archive copiée vers un document (SPEC §7.25, décisions du 2026-12-16) :
     /// lu par l'hôte, sans copie, sur le stockage de l'appareil seulement (un fournisseur en
-    /// ligne retéléchargerait tout le fichier). Document disparu : `FILE_MISSING`.
+    /// ligne retéléchargerait tout le fichier). Document disparu : `FILE_MISSING`. Avec un
+    /// mot de passe, la liste chiffrée d'un 7z se déchiffre ; celui des fichiers se vérifie
+    /// à leur extraction (Android, lot 5).
     async fn list_document_archive(
         &self,
         uri: String,
         name: String,
+        password: Option<crate::archive::Password>,
     ) -> Result<crate::archive::Listing, EngineError> {
         let missing = EngineError::FileMissing(PathBuf::from(&name));
         let Some(documents) = self.documents.clone() else {
             return Err(missing);
         };
         let opened = tokio::task::spawn_blocking(move || match documents.host.open_read(&uri) {
-            Ok(Some(file)) => Some(crate::archive::list_open_file(file, &name, None)),
+            Ok(Some(file)) => Some(crate::archive::list_open_file_with(
+                file,
+                &name,
+                None,
+                password.as_ref(),
+            )),
             Ok(None) => Some(Err(crate::archive::ArchiveError::Unsupported(
                 "document en ligne : contenu lisible seulement pour un fichier sur \
                      l'appareil"

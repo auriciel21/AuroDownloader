@@ -1,9 +1,11 @@
 //! 7z : en-tête de départ (32 octets : place de l'en-tête de fin), puis en-tête de fin,
 //! le plus souvent compressé (LZMA ou LZMA2) ; décompressé en mémoire, puis lu. Aucune
-//! donnée de fichier n'est lue. Un en-tête chiffré (AES) donne une liste protégée.
+//! donnée de fichier n'est lue. Un en-tête chiffré (AES) donne une liste protégée, lisible
+//! avec le mot de passe (SPEC §7.28, lot 2).
 
 use std::io::Read;
 
+use super::crypto::{self, SevenZKeys};
 use super::{
     ArchiveError, Builder, Cursor, LZMA_MEMORY_KB, MAX_7Z_HEADER, MAX_7Z_UNPACKED, RawEntry, crc32,
     damaged, filetime,
@@ -13,6 +15,8 @@ pub(crate) const SIGNATURE: &[u8] = &[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C];
 pub(crate) const START_LEN: u64 = 32;
 /// En-têtes compressés l'un dans l'autre, au plus.
 pub(super) const MAX_ENCODED_LEVELS: usize = 4;
+/// Codeurs d'un en-tête compressé au plus (7-Zip : AES puis LZMA).
+const MAX_HEADER_CODERS: usize = 4;
 
 const END: u8 = 0x00;
 const HEADER: u8 = 0x01;
@@ -39,7 +43,6 @@ const DUMMY: u8 = 0x19;
 pub(crate) const COPY: &[u8] = &[0x00];
 pub(crate) const LZMA: &[u8] = &[0x03, 0x01, 0x01];
 pub(crate) const LZMA2: &[u8] = &[0x21];
-const AES: &[u8] = &[0x06, 0xF1, 0x07, 0x01];
 
 /// Nombre d'éléments au plus d'une liste de l'en-tête (fichiers, blocs, flux) : borne
 /// les allocations d'un en-tête hostile.
@@ -92,22 +95,27 @@ pub(super) enum Top {
     Header,
     /// En-tête compressé : à décompresser.
     Encoded(Packed),
-    /// En-tête chiffré.
-    Encrypted,
+    /// En-tête chiffré : à déchiffrer avec le mot de passe, sinon liste protégée.
+    Encrypted(Packed),
 }
 
-/// Flux compressé d'un en-tête.
+/// Flux compressé (et peut-être chiffré) d'un en-tête.
 #[derive(Debug)]
 pub(super) struct Packed {
     /// Place du flux, après l'en-tête de départ.
     pack_pos: u64,
     pack_size: u64,
-    unpack_size: u64,
-    coder: Coder,
+    /// Codeurs dans l'ordre du décodage (le premier lit le flux, le dernier rend
+    /// l'en-tête), chacun avec la taille de sa sortie.
+    chain: Vec<(Coder, u64)>,
     crc: Option<u32>,
 }
 
 impl Packed {
+    fn unpack_size(&self) -> u64 {
+        self.chain.last().map_or(0, |(_, size)| *size)
+    }
+
     /// Place et taille dans le fichier.
     pub(super) fn location(&self, len: u64) -> Result<(u64, u64), ArchiveError> {
         let at = START_LEN
@@ -125,7 +133,8 @@ impl Packed {
     /// L'en-tête décompressé tient-il en `max` octets ? Sinon (lecture à distance), le
     /// contenu se lit après le téléchargement.
     pub(super) fn fits(&self, max: u64) -> Result<(), ArchiveError> {
-        if self.unpack_size > max && self.unpack_size <= MAX_7Z_UNPACKED {
+        let size = self.unpack_size();
+        if size > max && size <= MAX_7Z_UNPACKED {
             return Err(ArchiveError::AfterDownload(
                 "en-tête 7z trop grand pour une lecture à distance".into(),
             ));
@@ -133,73 +142,107 @@ impl Packed {
         Ok(())
     }
 
-    /// Décompresse l'en-tête.
-    pub(super) fn decode(&self, packed: &[u8]) -> Result<Vec<u8>, ArchiveError> {
-        if self.unpack_size > MAX_7Z_UNPACKED {
-            return Err(damaged("en-tête 7z démesuré"));
+    /// Décompresse (et déchiffre, avec `keys`) l'en-tête. Un en-tête chiffré qui ne se
+    /// décode pas, ou dont le contrôle est faux, donne [`ArchiveError::BadPassword`].
+    pub(super) fn decode(
+        &self,
+        packed: &[u8],
+        keys: Option<&mut SevenZKeys>,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let encrypted = self.chain.iter().any(|(c, _)| c.id == crypto::SEVENZ_AES);
+        match self.decode_chain(packed, keys) {
+            Ok(out) => Ok(out),
+            Err(ArchiveError::Damaged(_)) if encrypted => Err(ArchiveError::BadPassword),
+            Err(e) => Err(e),
         }
-        let size = usize::try_from(self.unpack_size).map_err(|_| damaged("taille"))?;
-        let unsupported =
-            || ArchiveError::Unsupported("méthode de compression de l'en-tête 7z inconnue".into());
-        let mut out = Vec::with_capacity(size);
-        let bad = |_| damaged("en-tête 7z compressé illisible");
-        match self.coder.id.as_slice() {
-            COPY => out.extend_from_slice(packed.get(..size).ok_or_else(|| damaged("taille"))?),
-            LZMA => {
-                let props = self.coder.props.as_slice();
-                if props.len() < 5 {
-                    return Err(damaged("propriétés LZMA"));
-                }
-                // Un dictionnaire plus grand que la sortie ne sert à rien : borné par elle.
-                let dict = u32::from_le_bytes([props[1], props[2], props[3], props[4]])
-                    .min(u32::try_from(size.max(4096)).unwrap_or(u32::MAX));
-                let memory = lzma_rust2::lzma_get_memory_usage_by_props(dict, props[0])
-                    .map_err(|_| damaged("propriétés LZMA"))?;
-                if memory > LZMA_MEMORY_KB {
-                    return Err(damaged("dictionnaire LZMA démesuré"));
-                }
-                let reader = lzma_rust2::LzmaReader::new_with_props(
-                    packed,
-                    self.unpack_size,
-                    props[0],
-                    dict,
-                    None,
-                )
-                .map_err(|_| damaged("propriétés LZMA"))?;
-                reader
-                    .take(self.unpack_size)
-                    .read_to_end(&mut out)
-                    .map_err(bad)?;
+    }
+
+    fn decode_chain(
+        &self,
+        packed: &[u8],
+        mut keys: Option<&mut SevenZKeys>,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        let mut data = packed.to_vec();
+        for (coder, size) in &self.chain {
+            if *size > MAX_7Z_UNPACKED {
+                return Err(damaged("en-tête 7z démesuré"));
             }
-            LZMA2 => {
-                let p = *self.coder.props.first().ok_or_else(|| damaged("LZMA2"))?;
-                if p > 40 {
-                    return Err(damaged("propriétés LZMA2"));
-                }
-                let dict = if p == 40 {
-                    u32::MAX
-                } else {
-                    (2 | u32::from(p & 1)) << (p / 2 + 11)
+            data = if coder.id == crypto::SEVENZ_AES {
+                let Some(keys) = keys.as_deref_mut() else {
+                    return Err(ArchiveError::BadPassword);
                 };
-                let dict = dict.min(u32::try_from(size.max(4096)).unwrap_or(u32::MAX));
-                let reader =
-                    lzma_rust2::Lzma2Reader::new_mem_limit(packed, dict, LZMA_MEMORY_KB, None)
-                        .map_err(|_| damaged("dictionnaire LZMA2 démesuré"))?;
-                reader
-                    .take(self.unpack_size)
-                    .read_to_end(&mut out)
-                    .map_err(bad)?;
-            }
-            _ => return Err(unsupported()),
+                let mut out = crypto::cbc_decrypt_all(keys.decryptor(&coder.props)?, &data)?;
+                if (out.len() as u64) < *size {
+                    return Err(damaged("en-tête chiffré plus court qu'annoncé"));
+                }
+                out.truncate(usize::try_from(*size).map_err(|_| damaged("taille"))?);
+                out
+            } else {
+                decode_one(coder, &data, *size)?
+            };
         }
-        if out.len() != size {
-            return Err(damaged("en-tête 7z compressé plus court qu'annoncé"));
-        }
-        if self.crc.is_some_and(|crc| crc32(&out) != crc) {
+        if self.crc.is_some_and(|crc| crc32(&data) != crc) {
             return Err(damaged("en-tête 7z décompressé"));
         }
-        Ok(out)
+        Ok(data)
     }
+}
+
+/// Décompresse `packed` par le codeur `coder` (Copy, LZMA, LZMA2), en `size` octets.
+fn decode_one(coder: &Coder, packed: &[u8], size: u64) -> Result<Vec<u8>, ArchiveError> {
+    let unpack_size = size;
+    let size = usize::try_from(size).map_err(|_| damaged("taille"))?;
+    let unsupported =
+        || ArchiveError::Unsupported("méthode de compression de l'en-tête 7z inconnue".into());
+    let mut out = Vec::with_capacity(size);
+    let bad = |_| damaged("en-tête 7z compressé illisible");
+    match coder.id.as_slice() {
+        COPY => out.extend_from_slice(packed.get(..size).ok_or_else(|| damaged("taille"))?),
+        LZMA => {
+            let props = coder.props.as_slice();
+            if props.len() < 5 {
+                return Err(damaged("propriétés LZMA"));
+            }
+            // Un dictionnaire plus grand que la sortie ne sert à rien : borné par elle.
+            let dict = u32::from_le_bytes([props[1], props[2], props[3], props[4]])
+                .min(u32::try_from(size.max(4096)).unwrap_or(u32::MAX));
+            let memory = lzma_rust2::lzma_get_memory_usage_by_props(dict, props[0])
+                .map_err(|_| damaged("propriétés LZMA"))?;
+            if memory > LZMA_MEMORY_KB {
+                return Err(damaged("dictionnaire LZMA démesuré"));
+            }
+            let reader =
+                lzma_rust2::LzmaReader::new_with_props(packed, unpack_size, props[0], dict, None)
+                    .map_err(|_| damaged("propriétés LZMA"))?;
+            reader
+                .take(unpack_size)
+                .read_to_end(&mut out)
+                .map_err(bad)?;
+        }
+        LZMA2 => {
+            let p = *coder.props.first().ok_or_else(|| damaged("LZMA2"))?;
+            if p > 40 {
+                return Err(damaged("propriétés LZMA2"));
+            }
+            let dict = if p == 40 {
+                u32::MAX
+            } else {
+                (2 | u32::from(p & 1)) << (p / 2 + 11)
+            };
+            let dict = dict.min(u32::try_from(size.max(4096)).unwrap_or(u32::MAX));
+            let reader = lzma_rust2::Lzma2Reader::new_mem_limit(packed, dict, LZMA_MEMORY_KB, None)
+                .map_err(|_| damaged("dictionnaire LZMA2 démesuré"))?;
+            reader
+                .take(unpack_size)
+                .read_to_end(&mut out)
+                .map_err(bad)?;
+        }
+        _ => return Err(unsupported()),
+    }
+    if out.len() != size {
+        return Err(damaged("en-tête 7z compressé plus court qu'annoncé"));
+    }
+    Ok(out)
 }
 
 /// Entier de taille variable de 7z.
@@ -281,7 +324,7 @@ impl Folder {
     }
 
     pub(crate) fn encrypted(&self) -> bool {
-        self.coders.iter().any(|c| c.id == AES)
+        self.coders.iter().any(|c| c.id == crypto::SEVENZ_AES)
     }
 }
 
@@ -503,8 +546,8 @@ fn read_streams(c: &mut Cursor<'_>) -> Result<Streams, ArchiveError> {
     Ok(s)
 }
 
-/// Lit le premier octet de l'en-tête de fin, et, s'il est compressé, ce qu'il faut pour
-/// le décompresser.
+/// Lit le premier octet de l'en-tête de fin, et, s'il est compressé ou chiffré, ce qu'il
+/// faut pour le décoder.
 pub(super) fn read_top(bytes: &[u8]) -> Result<Top, ArchiveError> {
     let mut c = Cursor::new(bytes);
     match c.u8()? {
@@ -515,50 +558,89 @@ pub(super) fn read_top(bytes: &[u8]) -> Result<Top, ArchiveError> {
                 .folders
                 .first()
                 .ok_or_else(|| damaged("en-tête compressé"))?;
-            if folder.encrypted() {
-                return Ok(Top::Encrypted);
+            let unknown = || {
+                ArchiveError::Unsupported("méthode de compression de l'en-tête 7z inconnue".into())
+            };
+            // Une suite de codeurs à une entrée et une sortie (AES, puis LZMA par exemple) :
+            // la sortie du codeur `k` porte le numéro `k`, son entrée aussi.
+            if folder.coders.len() > MAX_HEADER_CODERS
+                || folder.coders.iter().any(|c| c.ins != 1 || c.outs != 1)
+            {
+                return Err(unknown());
             }
-            if folder.coders.len() != 1 || folder.coders[0].ins != 1 {
-                return Err(ArchiveError::Unsupported(
-                    "méthode de compression de l'en-tête 7z inconnue".into(),
-                ));
+            let mut chain = Vec::new();
+            let mut k = folder
+                .main_out
+                .ok_or_else(|| damaged("en-tête compressé"))? as u64;
+            loop {
+                let index = usize::try_from(k).map_err(|_| damaged("en-tête compressé"))?;
+                let coder = folder
+                    .coders
+                    .get(index)
+                    .ok_or_else(|| damaged("en-tête compressé"))?;
+                let size = *folder
+                    .unpack_sizes
+                    .get(index)
+                    .ok_or_else(|| damaged("en-tête compressé"))?;
+                chain.push((coder.clone(), size));
+                if chain.len() > folder.coders.len() {
+                    return Err(damaged("liaisons de l'en-tête compressé"));
+                }
+                match folder.binds.iter().find(|b| b.0 == k) {
+                    Some(&(_, out)) => k = out,
+                    None => break,
+                }
             }
-            Ok(Top::Encoded(Packed {
+            if folder.packed != [k] {
+                return Err(damaged("flux de l'en-tête compressé"));
+            }
+            chain.reverse();
+            let packed = Packed {
                 pack_pos: s.pack_pos,
                 pack_size: *s
                     .pack_sizes
                     .first()
                     .ok_or_else(|| damaged("en-tête compressé"))?,
-                unpack_size: folder.unpack_size(),
-                coder: folder.coders[0].clone(),
+                chain,
                 crc: folder.crc,
-            }))
+            };
+            if folder.encrypted() {
+                Ok(Top::Encrypted(packed))
+            } else {
+                Ok(Top::Encoded(packed))
+            }
         }
         _ => Err(damaged("en-tête de fin 7z")),
     }
 }
 
 /// En-tête de fin du fichier : en clair, après décompression de ses niveaux ; `None` s'il
-/// est chiffré. `max_header` : taille décompressée au-delà de laquelle le contenu attend
-/// le téléchargement (lecture à distance).
+/// est chiffré et que `keys` manque. `max_header` : taille décompressée au-delà de laquelle
+/// le contenu attend le téléchargement (lecture à distance). Mot de passe faux :
+/// [`ArchiveError::BadPassword`].
 pub(crate) fn load<R: std::io::Read + std::io::Seek>(
     r: &mut R,
     head: &[u8],
     len: u64,
     max_header: u64,
+    mut keys: Option<&mut SevenZKeys>,
 ) -> Result<Option<Vec<u8>>, ArchiveError> {
     let (at, size) = start_header(head, len)?;
     let mut bytes = super::read_at(r, at, size)?;
     check_next_header(head, &bytes)?;
     for _ in 0..MAX_ENCODED_LEVELS {
-        match read_top(&bytes)? {
+        let (packed, encrypted) = match read_top(&bytes)? {
             Top::Header => return Ok(Some(bytes)),
-            Top::Encrypted => return Ok(None),
-            Top::Encoded(packed) => {
-                packed.fits(max_header)?;
-                let (at, size) = packed.location(len)?;
-                bytes = packed.decode(&super::read_at(r, at, size)?)?;
-            }
+            Top::Encrypted(_) if keys.is_none() => return Ok(None),
+            Top::Encrypted(packed) => (packed, true),
+            Top::Encoded(packed) => (packed, false),
+        };
+        packed.fits(max_header)?;
+        let (at, size) = packed.location(len)?;
+        bytes = packed.decode(&super::read_at(r, at, size)?, keys.as_deref_mut())?;
+        // Sans contrôle (CRC absent), un en-tête mal déchiffré se voit à son premier octet.
+        if encrypted && !matches!(bytes.first(), Some(&HEADER | &ENCODED_HEADER)) {
+            return Err(ArchiveError::BadPassword);
         }
     }
     Err(damaged("en-tête 7z compressé trop de fois"))

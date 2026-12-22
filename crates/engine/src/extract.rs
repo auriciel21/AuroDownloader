@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
-use crate::archive::{self, ArchiveError, Bomb, Format, Listing, RawEntry};
+use crate::archive::{self, ArchiveError, Bomb, Format, Listing, Password, RawEntry};
 use crate::io::{available_name_as, mark_from_internet};
 use crate::net::filename::{NameRules, sanitize};
 
@@ -95,8 +95,9 @@ pub enum ExtractError {
     /// Bombe de décompression : extraction seulement après confirmation.
     #[error("bombe de décompression ({}) : confirmation demandée", .0.as_str())]
     Confirm(Bomb),
-    /// Liste chiffrée : rien ne se lit sans le mot de passe.
-    #[error("liste protégée par mot de passe")]
+    /// Liste chiffrée, ou tous les fichiers chiffrés : rien ne s'extrait sans le mot de
+    /// passe.
+    #[error("archive protégée par mot de passe")]
     PasswordNeeded,
     #[error("extraction annulée")]
     Canceled,
@@ -111,6 +112,7 @@ impl ExtractError {
                 ("FILE_MISSING", None)
             }
             ExtractError::Archive(ArchiveError::Io(_)) => ("EXTRACT_FAILED", Some("io")),
+            ExtractError::Archive(ArchiveError::BadPassword) => ("EXTRACT_BAD_PASSWORD", None),
             ExtractError::Archive(_) => ("ARCHIVE_UNSUPPORTED", None),
             ExtractError::Failed { cause, .. } => ("EXTRACT_FAILED", Some(cause.as_str())),
             ExtractError::Confirm(_) => ("EXTRACT_CONFIRM", None),
@@ -152,7 +154,7 @@ fn read_failed(e: ArchiveError) -> ExtractError {
 }
 
 /// Réglages d'une extraction.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     /// La bombe de décompression signalée par la liste est acceptée.
     pub confirm: bool,
@@ -160,6 +162,9 @@ pub struct Options {
     pub mark: bool,
     /// Place libre gardée.
     pub min_free: u64,
+    /// Mot de passe des fichiers chiffrés (SPEC §7.28, lot 2), gardé en mémoire le temps de
+    /// l'extraction seulement. Sans lui, les fichiers chiffrés sont sautés et comptés.
+    pub password: Option<Password>,
 }
 
 impl Default for Options {
@@ -168,6 +173,7 @@ impl Default for Options {
             confirm: false,
             mark: true,
             min_free: MIN_FREE,
+            password: None,
         }
     }
 }
@@ -223,10 +229,13 @@ fn parent_dir(path: &Path) -> &Path {
 }
 
 /// Lit la liste et juge l'archive avant d'écrire quoi que ce soit : RAR et volumes
-/// refusés, liste chiffrée, bombe sans confirmation.
+/// refusés, bombe sans confirmation ; mots de passe (SPEC §7.28, lot 2) : sans lui, liste
+/// chiffrée ou tous les fichiers chiffrés refusés ([`ExtractError::PasswordNeeded`]) ; avec
+/// lui, liste déchiffrée et mot de passe vérifié sur le premier fichier chiffré
+/// ([`verify_password`]).
 pub fn check(archive: &Path, opts: &Options) -> Result<Listing, ExtractError> {
     let free = crate::io::free_space(parent_dir(archive)).ok();
-    let listing = archive::list_file(archive, free)?;
+    let listing = archive::list_file_with(archive, free, opts.password.as_ref())?;
     if listing.format == Format::Rar {
         return Err(ArchiveError::Unsupported("les archives RAR ne s'extraient pas".into()).into());
     }
@@ -236,8 +245,12 @@ pub fn check(archive: &Path, opts: &Options) -> Result<Listing, ExtractError> {
         )
         .into());
     }
-    if listing.list_encrypted {
-        return Err(ExtractError::PasswordNeeded);
+    match &opts.password {
+        None if listing.list_encrypted || all_encrypted(&listing) => {
+            return Err(ExtractError::PasswordNeeded);
+        }
+        None => {}
+        Some(password) => verify_password(archive, listing.format, password)?,
     }
     if let Some(bomb) = listing.alerts.bomb
         && !opts.confirm
@@ -245,6 +258,44 @@ pub fn check(archive: &Path, opts: &Options) -> Result<Listing, ExtractError> {
         return Err(ExtractError::Confirm(bomb));
     }
     Ok(listing)
+}
+
+/// Tous les fichiers de l'archive sont chiffrés (et il y en a) : sans mot de passe, rien
+/// ne s'extrairait.
+fn all_encrypted(listing: &Listing) -> bool {
+    listing.files > 0 && listing.alerts.encrypted >= listing.files
+}
+
+/// Vérifie `password` sur le premier fichier chiffré de l'archive, sans rien écrire : en-tête
+/// de ZipCrypto, valeur de contrôle d'AES de WinZip, début du premier fichier d'un bloc
+/// chiffré d'un 7z (son CRC s'il tient en [`VERIFY_BYTES`]). Faux :
+/// [`ArchiveError::BadPassword`]. Rien de chiffré : rien à vérifier. Bloquant.
+pub fn verify_password(
+    archive: &Path,
+    format: Format,
+    password: &Password,
+) -> Result<(), ExtractError> {
+    match format {
+        Format::Zip => zip::verify(archive, password),
+        Format::SevenZ => sevenz::verify(archive, password),
+        _ => Ok(()),
+    }
+}
+
+/// Octets décodés au plus pour vérifier le mot de passe d'un 7z.
+pub const VERIFY_BYTES: u64 = 16 << 20;
+
+/// Une erreur de lecture dans des données chiffrées : sans code d'authentification
+/// (ZipCrypto, 7z), un mot de passe faux et un fichier abîmé ne se distinguent pas.
+fn bad_password_if_damaged(e: ExtractError) -> ExtractError {
+    match e {
+        ExtractError::Failed {
+            cause: Cause::Damaged | Cause::Size,
+            ..
+        }
+        | ExtractError::Archive(ArchiveError::Damaged(_)) => ArchiveError::BadPassword.into(),
+        other => other,
+    }
 }
 
 /// Dossier temporaire de l'extraction `id`, à côté de la destination (même volume : le
@@ -471,7 +522,7 @@ impl<'a> Sink<'a> {
             dirs: HashMap::new(),
             report: Report::default(),
             clock: archive::Clock::default(),
-            opts: *opts,
+            opts: opts.clone(),
             ctl,
             limit,
             ratio_cap,

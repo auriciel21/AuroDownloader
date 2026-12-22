@@ -625,7 +625,20 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
                 None => usize::MAX,
             };
-            Ok(ctx.engine.list_archive(source).await?.to_json(limit))
+            // Mot de passe d'une archive déjà sur l'appareil (SPEC §7.28, lot 2) ; jamais
+            // pour une adresse, jamais rendu ni noté.
+            let password = archive_password(&p)?;
+            if password.is_some() && matches!(source, ArchiveSource::Url { .. }) {
+                return Err(Params::wrong(
+                    "password",
+                    "seulement pour une archive déjà téléchargée (taskId, historyId)",
+                ));
+            }
+            Ok(ctx
+                .engine
+                .list_archive_with(source, password)
+                .await?
+                .to_json(limit))
         }
         // Extraction d'une archive (SPEC §7.28).
         "extract.start" => {
@@ -2790,6 +2803,19 @@ fn history_filter(p: &Params) -> Result<HistoryFilter, RpcError> {
         cursor: None,
         limit: None,
     })
+}
+
+/// Mot de passe d'une archive (`password`, SPEC §7.28, lot 2) : 1 à 1 024 caractères. La
+/// valeur ne figure jamais dans l'erreur.
+fn archive_password(p: &Params) -> Result<Option<crate::archive::Password>, RpcError> {
+    match p.str("password")? {
+        None => Ok(None),
+        Some(text) if text.is_empty() || text.chars().count() > 1024 => Err(Params::wrong(
+            "password",
+            "mot de passe de 1 à 1 024 caractères",
+        )),
+        Some(text) => Ok(Some(crate::archive::Password::new(text))),
+    }
 }
 
 /// L'archive d'une extraction : `taskId` (et `fileIndex` pour un fichier d'un torrent) ou

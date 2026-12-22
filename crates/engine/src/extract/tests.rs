@@ -10,6 +10,7 @@ use proptest::prelude::*;
 
 use super::*;
 
+mod password;
 mod sevenz;
 
 // --- Fabrication ------------------------------------------------------------------------
@@ -21,9 +22,11 @@ pub(crate) struct ZipFile {
     data: Vec<u8>,
     pub(crate) size: u64,
     pub(crate) crc: u32,
-    flags: u16,
+    pub(crate) flags: u16,
     made_by: u16,
     external: u32,
+    /// Champs d'extension (AES de WinZip).
+    extra: Vec<u8>,
 }
 
 impl ZipFile {
@@ -45,6 +48,7 @@ impl ZipFile {
             flags: 0x0800,
             made_by: 20,
             external: 0,
+            extra: Vec::new(),
         }
     }
 
@@ -70,8 +74,9 @@ pub(crate) fn zip_raw(prefix: &[u8], files: &[ZipFile]) -> Vec<u8> {
         body.extend_from_slice(&(f.data.len() as u32).to_le_bytes());
         body.extend_from_slice(&(f.size as u32).to_le_bytes());
         body.extend_from_slice(&(f.name.len() as u16).to_le_bytes());
-        body.extend_from_slice(&0u16.to_le_bytes());
+        body.extend_from_slice(&(f.extra.len() as u16).to_le_bytes());
         body.extend_from_slice(f.name.as_bytes());
+        body.extend_from_slice(&f.extra);
         body.extend_from_slice(&f.data);
     }
     let cd_at = body.len() as u32;
@@ -88,10 +93,12 @@ pub(crate) fn zip_raw(prefix: &[u8], files: &[ZipFile]) -> Vec<u8> {
         body.extend_from_slice(&(f.data.len() as u32).to_le_bytes());
         body.extend_from_slice(&(f.size as u32).to_le_bytes());
         body.extend_from_slice(&(f.name.len() as u16).to_le_bytes());
-        body.extend_from_slice(&[0; 8]);
+        body.extend_from_slice(&(f.extra.len() as u16).to_le_bytes());
+        body.extend_from_slice(&[0; 6]);
         body.extend_from_slice(&f.external.to_le_bytes());
         body.extend_from_slice(&at.to_le_bytes());
         body.extend_from_slice(f.name.as_bytes());
+        body.extend_from_slice(&f.extra);
     }
     let cd_len = body.len() as u32 - cd_at;
     body.extend_from_slice(&0x0605_4b50u32.to_le_bytes());

@@ -175,6 +175,11 @@ téléchargement.
   protocole : `extract.start`, `extract.cancel`, `extract.list`, `extract.updated` (sujet
   `tasks`), `extract` de `task.get` et de `history.list`, `rpc::extraction_json`, capacité
   `extract`, `EXTRACT_NOT_FOUND` ; CLI `auro extract <id> [--history]`, `--list`, `--cancel`.
+  Mots de passe (lot 2a, 2026-12-22) : `archive::crypto` (`Password` effacé par `zeroize`,
+  ZipCrypto, AES de WinZip, AES de 7z ; crates RustCrypto déjà dans `Cargo.lock`), liste 7z
+  chiffrée (`sevenz::Packed::decode`), `extract::verify_password` avant écriture,
+  `EXTRACT_BAD_PASSWORD`, `password` d'`archive.list` (`Engine::list_archive_with`) ;
+  archives d'essai de 7-Zip dans `extract/tests/chiffrees` (mot de passe `secret-auro`).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict
