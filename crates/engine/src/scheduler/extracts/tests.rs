@@ -256,7 +256,9 @@ async fn extractions_wait_their_turn_and_can_be_canceled() {
     let base = tempfile::tempdir().unwrap();
     let downloads = base.path().join("dl");
     std::fs::create_dir(&downloads).unwrap();
-    let engine = Engine::start(config(base.path(), Duration::from_millis(40))).unwrap();
+    // Une extraction dure 12 × 200 ms : bien plus que l'intervalle de l'avancement (500 ms),
+    // qu'il faut voir avant d'annuler la première.
+    let engine = Engine::start(config(base.path(), Duration::from_millis(200))).unwrap();
     let task = downloaded(&engine, &downloads, big(3), "lourd.zip").await;
     let mut events = engine.subscribe();
     let ids: Vec<String> = {
@@ -343,7 +345,11 @@ async fn extractions_left_by_a_crash_are_settled_at_start() {
         let archive = downloads.join("a.zip");
         std::fs::write(&archive, photos()).unwrap();
         let archive = archive.to_str().unwrap();
-        for (id, staging) in [("x1", ".auro-extract-x1"), ("x2", ".auro-extract-x2")] {
+        for (id, staging) in [
+            ("x1", ".auro-extract-x1"),
+            ("x2", ".auro-extract-x2"),
+            ("x3", ".auro-extract-x3"),
+        ] {
             extractions::insert(
                 &conn,
                 &NewExtraction {
@@ -371,20 +377,33 @@ async fn extractions_left_by_a_crash_are_settled_at_start() {
         extractions::set_committing(&conn, "x2", "a", false, 13, &serde_json::json!({})).unwrap();
         std::fs::create_dir(downloads.join("a")).unwrap();
         std::fs::write(downloads.join("a/a.txt"), b"premier").unwrap();
+        // x3 : renommage refusé, échec noté, arrêt avant l'effacement de son dossier.
+        let refused = ExtractFailure {
+            code: "EXTRACT_FAILED".into(),
+            cause: Some("io".into()),
+            message: "destination déjà prise".into(),
+        };
+        extractions::finish(&mut conn, "x3", ExtractState::Failed, None, Some(&refused)).unwrap();
+        std::fs::create_dir(downloads.join(".auro-extract-x3")).unwrap();
+        std::fs::write(downloads.join(".auro-extract-x3/a.txt"), b"premier").unwrap();
+        // Une extraction de la CLI, sans moteur, en cours dans le même dossier.
+        std::fs::create_dir(downloads.join(".auro-extract-cli-42")).unwrap();
         recover(&mut conn).unwrap();
+        let x3 = extractions::get(&conn, "x3").unwrap().unwrap();
+        assert_eq!(x3.state, ExtractState::Failed);
         let x1 = extractions::get(&conn, "x1").unwrap().unwrap();
         assert_eq!(x1.state, ExtractState::Interrupted);
         let x2 = extractions::get(&conn, "x2").unwrap().unwrap();
         assert_eq!(x2.state, ExtractState::Done);
         assert_eq!(x2.dest_name.as_deref(), Some("a"));
     }
-    assert_eq!(names(&downloads), ["a", "a.zip"]);
+    assert_eq!(names(&downloads), [".auro-extract-cli-42", "a", "a.zip"]);
     assert_eq!(claims_left(base.path()), 0);
     // Le moteur démarre ensuite sans rien trouver à reprendre.
     let engine = Engine::start(config(base.path(), Duration::ZERO)).unwrap();
     assert!(engine.extractions().await.unwrap().is_empty());
     testing::stop(&engine).await;
-    assert_eq!(names(&downloads), ["a", "a.zip"]);
+    assert_eq!(names(&downloads), [".auro-extract-cli-42", "a", "a.zip"]);
 }
 
 /// Une connexion à jeton n'extrait qu'une archive sous le dossier des téléchargements.

@@ -8,6 +8,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::net::Client;
+use crate::testing::archives::{header7, num7, seven_z};
 use crate::testing::serve_bytes;
 
 // --- Fabrication des archives ---------------------------------------------------------
@@ -99,107 +100,6 @@ fn zip_by_hand(prefix: &[u8], entries: &[CdEntry<'_>]) -> Vec<u8> {
     out
 }
 
-/// Entier de taille variable de 7z.
-fn num7(n: u64) -> Vec<u8> {
-    for extra in 0..8usize {
-        if n < 1u64 << (7 * (extra + 1)) {
-            let first_bits = 7 - extra;
-            let high = (n >> (8 * extra)) as u8;
-            let mask = !(0xFFu8 >> extra);
-            let first = if extra == 0 {
-                n as u8
-            } else {
-                mask | (high & ((1u8 << first_bits) - 1))
-            };
-            let mut out = vec![first];
-            out.extend_from_slice(&n.to_le_bytes()[..extra]);
-            return out;
-        }
-    }
-    let mut out = vec![0xFF];
-    out.extend_from_slice(&n.to_le_bytes());
-    out
-}
-
-/// Bits de 7z, du poids fort au plus faible.
-fn bits7(v: &[bool]) -> Vec<u8> {
-    let mut out = vec![0u8; v.len().div_ceil(8)];
-    for (i, &b) in v.iter().enumerate() {
-        if b {
-            out[i / 8] |= 0x80 >> (i % 8);
-        }
-    }
-    out
-}
-
-fn prop7(id: u8, data: &[u8]) -> Vec<u8> {
-    let mut out = vec![id];
-    out.extend(num7(data.len() as u64));
-    out.extend_from_slice(data);
-    out
-}
-
-/// En-tête 7z en clair : fichiers (nom, contenu) dans un seul bloc sans compression,
-/// dossiers (nom finissant par `/`) en flux vides. Rend l'en-tête et les données.
-fn header7(files: &[(&str, &[u8])]) -> (Vec<u8>, Vec<u8>) {
-    let data: Vec<&[u8]> = files
-        .iter()
-        .filter(|(n, _)| !n.ends_with('/'))
-        .map(|(_, d)| *d)
-        .collect();
-    let packed: Vec<u8> = data.concat();
-    let mut h = vec![0x01];
-    if !data.is_empty() {
-        h.push(0x04);
-        h.push(0x06);
-        h.extend(num7(0));
-        h.extend(num7(1));
-        h.push(0x09);
-        h.extend(num7(packed.len() as u64));
-        h.push(0x00);
-        h.push(0x07);
-        h.push(0x0B);
-        h.extend(num7(1));
-        h.push(0x00);
-        h.extend([0x01, 0x01, 0x00]); // un codeur « Copy »
-        h.push(0x0C);
-        h.extend(num7(packed.len() as u64));
-        h.push(0x00);
-        h.push(0x08);
-        h.push(0x0D);
-        h.extend(num7(data.len() as u64));
-        h.push(0x09);
-        for d in &data[..data.len() - 1] {
-            h.extend(num7(d.len() as u64));
-        }
-        h.push(0x00);
-        h.push(0x00);
-    }
-    h.push(0x05);
-    h.extend(num7(files.len() as u64));
-    let empty: Vec<bool> = files.iter().map(|(n, _)| n.ends_with('/')).collect();
-    if empty.iter().any(|e| *e) {
-        h.extend(prop7(0x0E, &bits7(&empty)));
-    }
-    let mut names = vec![0u8];
-    for (n, _) in files {
-        for u in n.trim_end_matches('/').encode_utf16() {
-            names.extend_from_slice(&u.to_le_bytes());
-        }
-        names.extend_from_slice(&[0, 0]);
-    }
-    h.extend(prop7(0x11, &names));
-    let mut times = vec![1u8, 0];
-    for _ in files {
-        // 2026-12-15 00:00:00 UTC
-        times.extend_from_slice(&(134_102_304_000_000_000u64).to_le_bytes());
-    }
-    h.extend(prop7(0x14, &times));
-    h.push(0x00);
-    h.push(0x00);
-    (h, packed)
-}
-
 /// Archive 7z : données, puis en-tête (compressé par LZMA si `compress`).
 fn make_7z(files: &[(&str, &[u8])], compress: bool) -> Vec<u8> {
     make_7z_claiming(files, compress, None)
@@ -244,21 +144,6 @@ fn make_7z_claiming(files: &[(&str, &[u8])], compress: bool, claimed: Option<u64
         (packed, header)
     };
     seven_z(&body, &next)
-}
-
-/// Fichier 7z : en-tête de départ, `body`, puis l'en-tête de fin `next`.
-fn seven_z(body: &[u8], next: &[u8]) -> Vec<u8> {
-    let mut start = Vec::new();
-    start.extend_from_slice(&(body.len() as u64).to_le_bytes());
-    start.extend_from_slice(&(next.len() as u64).to_le_bytes());
-    start.extend_from_slice(&crc32(next).to_le_bytes());
-    let mut out = sevenz::SIGNATURE.to_vec();
-    out.extend([0, 4]);
-    out.extend_from_slice(&crc32(&start).to_le_bytes());
-    out.extend(start);
-    out.extend_from_slice(body);
-    out.extend_from_slice(next);
-    out
 }
 
 fn vint5(mut n: u64) -> Vec<u8> {

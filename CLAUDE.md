@@ -170,7 +170,8 @@ téléchargement.
   `store::extractions`, dernière extraction finie seulement), `claims::reserve` (nom final
   réservé sans rien créer), `scheduler::extracts` (file de 2, `Engine::extract`,
   `cancel_extract`, `Event::Extract` à la révision courante sans l'augmenter, reprise au
-  démarrage avant `claims::recover` ; `transfer::Options::extract_pace` pour les essais) ;
+  démarrage avant `claims::recover` ; `transfer::Options::extract_pace`, `aurod
+  --extract-pace-ms` pour le banc `crash_extract`, archives d'essai `testing::archives`) ;
   protocole : `extract.start`, `extract.cancel`, `extract.list`, `extract.updated` (sujet
   `tasks`), `extract` de `task.get` et de `history.list`, `rpc::extraction_json`, capacité
   `extract`, `EXTRACT_NOT_FOUND` ; CLI `auro extract <id> [--history]`, `--list`, `--cancel`.
@@ -763,6 +764,9 @@ AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_site -- -
 # Banc de reprise de la copie vers une destination document (aurod tué pendant le
 # téléchargement et la copie ; documents servis par un dossier : aurod --fake-documents) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_export -- --nocapture
+# Banc de reprise des extractions (aurod tué pendant l'écriture, le renommage et la fin ;
+# résultats comparés aux archives, jamais de résultat partiel ; aurod --extract-pace-ms) :
+AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_extract -- --nocapture
 # Disque vraiment plein (Linux, WSL) : tmpfs de 8 Mio monté sans root, puis le test ignoré :
 D=$(mktemp -d); unshare -rm sh -c "mount -t tmpfs -o size=8m tmpfs $D && \
   AURO_FULL_DISK_DIR=$D cargo test -p auro-engine --lib -- --ignored really_full"
@@ -890,7 +894,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   modification du module `site` ou de `store::site` passe aussi celui des copies de sites
   (`crates/daemon/tests/crash_site.rs`, copies ajoutées en base moteur arrêté). Toute
   modification du module `export` ou de `store::exports` passe aussi celui de la copie vers
-  une destination document (`crates/daemon/tests/crash_export.rs`).
+  une destination document (`crates/daemon/tests/crash_export.rs`). Toute modification du
+  module `extract`, de `scheduler::extracts` ou de `store::extractions` passe aussi celui des
+  extractions (`crates/daemon/tests/crash_extract.rs`).
 - Guide de l'utilisateur (`docs/guide/fr` et `docs/guide/en`, mêmes fichiers numérotés et
   mêmes titres dans les deux langues) : tout changement de l'interface qui le concerne s'y
   reporte, dans les deux langues, avec les libellés exacts de la page (`index.html`,

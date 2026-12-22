@@ -7,6 +7,7 @@
 //! Compilé pour les tests du moteur et, avec la fonctionnalité `testing`, pour ceux des
 //! autres paquets (banc de reprise de la CLI). Ne fait pas partie de l'API du moteur.
 
+pub mod archives;
 #[cfg(test)]
 pub mod ftp;
 pub mod plugin_files;

@@ -9,7 +9,7 @@ use super::{
     damaged, filetime,
 };
 
-pub(super) const SIGNATURE: &[u8] = &[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C];
+pub(crate) const SIGNATURE: &[u8] = &[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C];
 pub(crate) const START_LEN: u64 = 32;
 /// En-têtes compressés l'un dans l'autre, au plus.
 pub(super) const MAX_ENCODED_LEVELS: usize = 4;

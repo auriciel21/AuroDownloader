@@ -8,7 +8,7 @@ aurod \- AuroDownloader : moteur de téléchargement
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBaurod\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fB\-\-db\fR] [\fB\-\-endpoint\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-vault\-key\fR] [\fB\-\-simulate\-power\fR] [\fB\-\-torrent\-peers\fR] [\fB\-\-media\-ytdlp\fR] [\fB\-\-media\-ffmpeg\fR] [\fB\-\-media\-ffprobe\fR] [\fB\-\-site\-spacing\-ms\fR] [\fB\-\-fake\-documents\fR] [\fB\-\-fake\-documents\-pace\-ms\fR] [\fB\-\-erase\-secrets\fR] 
+\fBaurod\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fB\-\-db\fR] [\fB\-\-endpoint\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-vault\-key\fR] [\fB\-\-simulate\-power\fR] [\fB\-\-torrent\-peers\fR] [\fB\-\-media\-ytdlp\fR] [\fB\-\-media\-ffmpeg\fR] [\fB\-\-media\-ffprobe\fR] [\fB\-\-site\-spacing\-ms\fR] [\fB\-\-extract\-pace\-ms\fR] [\fB\-\-fake\-documents\fR] [\fB\-\-fake\-documents\-pace\-ms\fR] [\fB\-\-erase\-secrets\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -52,6 +52,9 @@ Essais : ce ffprobe, pris tel quel
 .TP
 \fB\-\-site\-spacing\-ms\fR \fI<MS>\fR
 Essais : temps entre deux lectures d\*(Aqune copie de site sur un même hôte, en millisecondes, au lieu de 250 (banc de reprise des copies de sites)
+.TP
+\fB\-\-extract\-pace\-ms\fR \fI<MS>\fR
+Essais : pause après chaque morceau écrit par une extraction d\*(Aqarchive, en millisecondes (banc de reprise des extractions)
 .TP
 \fB\-\-fake\-documents\fR \fI<DOSSIER>\fR
 Essais : destinations documents servies par ce dossier, comme l\*(Aqhôte Android (arbres `content://auro.dossier/<chemin>` sous `<DOSSIER>/documents`, attente dans `<DOSSIER>/attente` ; banc de reprise de la copie)

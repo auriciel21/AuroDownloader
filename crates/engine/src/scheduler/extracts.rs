@@ -572,7 +572,11 @@ fn write(
 /// Au démarrage, avant la reprise des réservations de noms : chaque extraction laissée en
 /// route par un arrêt brutal est finie si son renommage était fait (nom final présent,
 /// dossier temporaire vide ou absent), sinon son dossier temporaire est effacé et elle
-/// finit `interrupted`. Rend le nombre d'extractions reprises.
+/// finit `interrupted`. Puis le dossier temporaire encore présent d'une extraction finie
+/// (effacement en échec, fichier tenu par un antivirus ; ou arrêt entre l'échec noté d'un
+/// renommage et l'effacement) est effacé : seulement ceux que le journal désigne, jamais
+/// celui d'une extraction de la CLI sans moteur ni d'une autre base. Rend le nombre
+/// d'extractions reprises.
 pub(crate) fn recover(conn: &mut Connection) -> Result<usize, StoreError> {
     let left = extractions::unfinished(conn)?;
     for row in &left {
@@ -598,6 +602,18 @@ pub(crate) fn recover(conn: &mut Connection) -> Result<usize, StoreError> {
             "extraction reprise au démarrage"
         );
         extractions::finish(conn, &row.id, state, None, None)?;
+    }
+    for row in extractions::finished(conn)? {
+        let staging = row.staging_path();
+        if !staging.exists() {
+            continue;
+        }
+        match extract::discard(&staging) {
+            Ok(()) => tracing::info!(extraction = %row.id, "dossier temporaire laissé effacé"),
+            Err(e) => {
+                tracing::warn!(extraction = %row.id, erreur = %e, "dossier temporaire laissé");
+            }
+        }
     }
     Ok(left.len())
 }

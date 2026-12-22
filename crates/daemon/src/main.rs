@@ -94,6 +94,11 @@ struct Args {
     #[arg(long, value_name = "MS")]
     site_spacing_ms: Option<u64>,
 
+    /// Essais : pause après chaque morceau écrit par une extraction d'archive, en
+    /// millisecondes (banc de reprise des extractions)
+    #[arg(long, value_name = "MS")]
+    extract_pace_ms: Option<u64>,
+
     /// Essais : destinations documents servies par ce dossier, comme l'hôte Android
     /// (arbres `content://auro.dossier/<chemin>` sous `<DOSSIER>/documents`, attente dans
     /// `<DOSSIER>/attente` ; banc de reprise de la copie)
@@ -182,6 +187,10 @@ fn main() -> Result<()> {
     let site_spacing = args
         .site_spacing_ms
         .map_or(auro_engine::linkscan::crawl::SPACING, Duration::from_millis);
+    // Essais seulement : des extractions ralenties (banc de reprise des extractions).
+    let extract_pace = args
+        .extract_pace_ms
+        .map_or(Duration::ZERO, Duration::from_millis);
     // Essais seulement : des destinations documents servies par un dossier (banc de reprise
     // de la copie).
     let documents = args.fake_documents.map(|dir| Documents {
@@ -196,7 +205,7 @@ fn main() -> Result<()> {
         client,
         planning,
         (torrent, media, documents),
-        site_spacing,
+        (site_spacing, extract_pace),
     ))
 }
 
@@ -238,7 +247,7 @@ async fn run(
     client: Client,
     planning: Planning,
     (torrent, media, documents): (torrent::Options, media::Options, Option<Documents>),
-    site_spacing: Duration,
+    (site_spacing, extract_pace): (Duration, Duration),
 ) -> Result<()> {
     let engine = Engine::start(Config {
         db_path: db.clone(),
@@ -251,6 +260,7 @@ async fn run(
             torrent,
             media,
             site_spacing,
+            extract_pace,
             documents,
             ..Options::default()
         },

@@ -241,6 +241,18 @@ pub fn unfinished(conn: &Connection) -> Result<Vec<Extraction>, StoreError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Extractions finies (reprise du démarrage : dossiers temporaires laissés).
+pub fn finished(conn: &Connection) -> Result<Vec<Extraction>, StoreError> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM extractions
+         WHERE state NOT IN ('queued', 'running', 'committing')
+         ORDER BY created_at, id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], read)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Dernière extraction de la tâche `task_id`.
 pub fn latest_for_task(conn: &Connection, task_id: &str) -> Result<Option<Extraction>, StoreError> {
     let sql = format!(
