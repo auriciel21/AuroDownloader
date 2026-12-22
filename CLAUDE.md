@@ -199,6 +199,12 @@ téléchargement.
   --extract [--trash-archive]`, `auro extract … --trash` (moteur, ou `Recycle::from_env` sans
   moteur) ; tests de la CLI : `AURO_FAKE_TRASH` toujours posé (`spare_trash`, `auro_trash`) ;
   second banc de `crash_extract` (extractions par une règle, corbeille d'essai).
+  Page, lot 4a : boîte `extract-dialog` (préfixe `xt-` ; `openExtract`, `startExtract`,
+  `renderExtraction`, `onExtractUpdated` appelée par `onEngine` avant le modèle,
+  `refreshExtract` après une resynchronisation), accès `extract` du menu, `d-archive-extract`,
+  `hd-extract`, `ar-extract`, bouton « Extraire… » des fichiers d'un torrent ; aides de
+  `model.js` (`isExtractableName`, `extractFields`, `extractParams`, `extractRefusal`,
+  `extractFailure`, `extractReport`) ; corbeille `data-needs="app control"`.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

@@ -113,6 +113,8 @@ address, the page where the link was found, its location and its SHA-256 checksu
   - **Analyse**, **Look up on VirusTotal** (see [Antivirus](08-options.md#antivirus));
   - **Show contents** (archive): the list of its files, with its warnings (see [Archive
     contents](03-downloads.md#archive-contents));
+  - **Extract…** (archive present, not a RAR): see [Extracting an
+    archive](03-downloads.md#extracting-an-archive);
   - **Open the source page** in the browser;
   - **Copy the address**;
   - **Download again**: adds it to the list again, in its folder (a video, through its page);

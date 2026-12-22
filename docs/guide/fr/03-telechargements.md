@@ -83,8 +83,9 @@ téléchargement.
 - **Fichiers du torrent** : Télécharger (case), Fichier, Taille, Reçu, Contenu ; décochez ce
   que vous ne voulez pas, puis « Appliquer le choix ». La liste arrive avec les métadonnées du
   torrent, une fois qu'il a démarré. Le bouton « Contenu » d'une archive reçue en entier
-  montre ce qu'elle contient.
-- **Contenu de l'archive** (archive terminée) : « Afficher le contenu ».
+  montre ce qu'elle contient, « Extraire… » l'extrait (jamais à la corbeille).
+- **Contenu de l'archive** (archive terminée) : « Afficher le contenu », et « Extraire… » (voir
+  [Extraire une archive](#extraire-une-archive)).
 - **Analyse antivirus** (fichier terminé) : le verdict (Sain, Suspect et le nom de la menace,
   Non analysé et sa raison), l'antivirus et l'heure ; « Analyser » le fait analyser
   maintenant, « Chercher sur VirusTotal » demande l'avis de VirusTotal sur son empreinte (voir
@@ -133,6 +134,39 @@ fois pour l'ordre inverse) ; **Filtrer par nom** garde les entrées dont le chem
 texte, sans tenir compte des majuscules ni des accents ; les marques « programme », « chemin
 dangereux », « lien » et « chiffré » suivent le nom. Les 500 premières lignes s'affichent,
 puis **Afficher plus**.
+
+## Extraire une archive
+
+Une archive terminée s'extrait depuis « Extraire l'archive… » du menu, « Extraire… » des
+Propriétés (section « Contenu de l'archive »), le bouton « Extraire… » de chaque fichier
+d'archive d'un torrent, celui de la boîte « Contenu de l'archive » ou « Extraire… » de la
+[bibliothèque](07-organisation.md#bibliothèque). Formats : ZIP, 7z, TAR (compressé ou non) et
+fichier compressé seul (`.gz`, `.xz`, `.bz2`, `.zst`) ; un RAR se liste, mais ne s'extrait pas.
+
+La boîte **Extraire l'archive** lit d'abord la liste et montre ses alertes (voir plus haut),
+puis :
+
+- l'archive s'extrait **dans un dossier neuf à côté d'elle**, à son nom (`photos.zip` →
+  `photos`, numéroté s'il est pris) ; rien n'est jamais remplacé. Un fichier compressé seul
+  donne ce fichier (`image.iso.xz` → `image.iso`) ; une archive dont tout est dans un seul
+  dossier ne crée pas de dossier de plus ;
+- **Mot de passe de l'archive**, quand des fichiers ou la liste sont protégés : laissé vide,
+  les fichiers protégés sont sautés (une archive toute protégée est refusée) ; faux, rien
+  n'est écrit et le champ le dit. Le mot de passe n'est jamais enregistré ;
+- **Extraire quand même**, quand une bombe de décompression est signalée : sans cette case,
+  l'extraction est refusée ;
+- **Mettre l'archive à la corbeille ensuite** : seulement après une extraction réussie, jamais
+  pour un fichier d'un torrent (il se partage) ni depuis l'interface distante ; la tâche et la
+  bibliothèque marquent ensuite le fichier introuvable. Si la corbeille le refuse (lecteur
+  réseau, fichier trop grand), l'archive reste et la boîte le dit.
+
+**Extraire** lance l'extraction (deux à la fois, les suivantes attendent), avec son
+avancement et **Annuler l'extraction**. Elle se fait dans un dossier temporaire caché, puis
+prend son nom d'un coup : une extraction annulée, en échec (archive abîmée, place
+insuffisante) ou interrompue par l'arrêt du moteur ne laisse rien. Fermer la boîte ne l'arrête
+pas. À la fin, la boîte donne le chemin, le nombre de fichiers, ce qui a été sauté (chemins
+dangereux, liens, fichiers protégés, méthode de compression non prise en charge), renommé, et
+les programmes ; **Ouvrir le dossier** le montre.
 
 ## FTP, FTPS et SFTP
 

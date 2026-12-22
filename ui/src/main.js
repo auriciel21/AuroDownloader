@@ -16,6 +16,7 @@ import {
   pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
+  isExtractableName, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
   importDetails, detailValue, IMPORT_FIELD_LABELS,
@@ -832,6 +833,7 @@ function openMenu(x, y) {
     open: done && (one.kind === "site" || !isExecutable(one.fileName)),
     reveal: done,
     archive: canListArchive(one),
+    extract: canExtract(one),
     restart: chosen.some((task) => canRestart(task.state)),
     move: one && canRelocate(one),
     refresh: one && canRelocate(one),
@@ -887,12 +889,15 @@ function onMenuKey(event) {
 function runCommand(command) {
   const chosen = selectedTasks();
   const one = chosen.length === 1 ? chosen[0] : null;
-  closeMenu(!["properties", "limit", "remove", "restart", "move", "refresh", "archive"].includes(command));
+  closeMenu(!["properties", "limit", "remove", "restart", "move", "refresh", "archive", "extract"].includes(command));
   switch (command) {
     case "open": if (one) withFile(one.taskId, openTask); break;
     case "reveal": if (one) withFile(one.taskId, host.revealFile); break;
     case "archive":
       if (one) openArchive({ taskId: one.taskId }, taskName(one), rows.get(one.taskId));
+      break;
+    case "extract":
+      if (one) openExtract({ taskId: one.taskId }, taskName(one), { returnTo: rows.get(one.taskId) });
       break;
     case "resume": resume(chosen); break;
     case "pause": pause(chosen); break;
@@ -1511,8 +1516,18 @@ function renderTorrentFiles(task) {
         if (file) openArchive({ taskId: detailsTask, fileIndex: file.index }, file.path, show);
       });
       markNeeds(show);
+      // Extraction d'un fichier d'archive du torrent (SPEC §7.28), jamais à la corbeille.
+      const extract = document.createElement("button");
+      extract.type = "button";
+      extract.dataset.needs = "control";
+      extract.textContent = t("Extraire…");
+      extract.addEventListener("click", () => {
+        const file = (detailsFull?.files ?? []).find((f) => String(f.index) === extract.dataset.index);
+        if (file) openExtract({ taskId: detailsTask, fileIndex: file.index }, file.path, { torrent: true, returnTo: extract });
+      });
+      markNeeds(extract);
       const content = document.createElement("td");
-      content.append(show);
+      content.append(show, " ", extract);
       row.append(check, ...[0, 1, 2].map(() => document.createElement("td")), content);
       return row;
     }));
@@ -1536,6 +1551,11 @@ function renderTorrentFiles(task) {
       && isArchiveName(f.path));
     show.disabled = !connected;
     show.setAttribute("aria-label", t("Contenu de {0}", f.path));
+    const extract = row.cells[4].lastElementChild;
+    extract.dataset.index = String(f.index);
+    extract.hidden = show.hidden || !isExtractableName(f.path);
+    extract.disabled = !connected;
+    extract.setAttribute("aria-label", t("Extraire {0}", f.path));
   });
 }
 
@@ -1969,6 +1989,7 @@ async function resync() {
   renderPlanning();
   renderTorrentSettings();
   removeCancelled();
+  refreshExtract();
   if (result.resync) resync();
 }
 
@@ -2040,6 +2061,11 @@ function onEngine(event) {
       // Avancement d'une exploration de cette connexion (SPEC §7.18 bis) : pas un état.
       if (method === "linkscan.progress") {
         onCrawlProgress(params ?? {});
+        return;
+      }
+      // Extraction d'une archive (SPEC §7.28) : à la révision courante, sans l'augmenter.
+      if (method === "extract.updated") {
+        onExtractUpdated(params?.extraction);
         return;
       }
       const result = store.apply(method, params ?? {});
@@ -4250,6 +4276,9 @@ function renderHistoryDetails() {
   // Contenu d'une archive (SPEC 7.25) : nom d'archive, fichier pas marqué introuvable.
   $("hd-archive").hidden = entry.kind === "site" || !isArchiveName(entry.finalPath ?? entry.displayName);
   $("hd-archive").disabled = entry.present === false || !connected;
+  // Extraire (SPEC §7.28) : pas un RAR ; le fichier doit être là.
+  $("hd-extract").hidden = $("hd-archive").hidden || !isExtractableName(entry.finalPath ?? entry.displayName);
+  $("hd-extract").disabled = !present || !connected;
   // Analyse antivirus (SPEC §7.26) : un fichier présent ; VirusTotal, une empreinte connue.
   $("hd-scan-run").hidden = entry.kind === "site";
   $("hd-scan-run").disabled = !present || !connected;
@@ -4575,6 +4604,9 @@ function syncAddArchive() {
 function renderArchiveSection(task) {
   $("d-archive").hidden = task.kind === "torrent" || !canListArchive(task);
   $("d-archive-show").disabled = !connected;
+  // Extraire (SPEC §7.28) : pas un RAR, seulement listé.
+  $("d-archive-extract").hidden = !canExtract(task);
+  $("d-archive-extract").disabled = !connected;
 }
 
 /// Ouvre la boîte par-dessus ce qui est ouvert et lit le contenu (`archive.list`) : d'une
@@ -4584,6 +4616,16 @@ async function openArchive(params, label, returnTo = document.activeElement) {
   if (!connected || dialog.open) return;
   const seq = ++archiveSeq;
   archiveView = { entries: [], filter: "", column: null, descending: false, shown: ARCHIVE_PAGE, returnTo };
+  // « Extraire… » (SPEC §7.28) : une archive déjà téléchargée, pas un RAR.
+  archiveView.extract = params.url || !isExtractableName(label) ? null : {
+    source: params,
+    label,
+    torrent: params.fileIndex != null
+      || store.tasks.get(params.taskId)?.kind === "torrent"
+      || historyItems.find((h) => h.historyId === params.historyId)?.kind === "torrent",
+  };
+  $("ar-extract").hidden = !archiveView.extract;
+  $("ar-extract").disabled = true;
   $("ar-name").textContent = label;
   $("ar-filter").value = "";
   $("ar-alerts").replaceChildren();
@@ -4611,6 +4653,7 @@ async function openArchive(params, label, returnTo = document.activeElement) {
     return;
   }
   if (seq !== archiveSeq || !dialog.open) return;
+  $("ar-extract").disabled = !connected;
   renderArchive(listing);
 }
 
@@ -4737,6 +4780,283 @@ function renderArchiveRows() {
   if (shown.length < matched) count = t("{0} {1} montrées.", count, shown.length);
   $("ar-count").textContent = total ? count : "";
   $("ar-more").hidden = shown.length >= matched;
+}
+
+// ---------- Extraction d'une archive (phase 10, SPEC §7.28, lot 4) ----------
+
+/// La boîte ouverte : source (`taskId` et `fileIndex`, ou `historyId`), étape (`loading`,
+/// `ready`, `starting`, `running`, `ended`), extraction suivie et son dernier état, corbeille
+/// demandée ; l'élément qui reprend le focus.
+let extractView = { source: null, phase: "ended", extractId: null, state: null, trash: false, returnTo: null };
+let extractSeq = 0;
+/// Dernière annonce de chaque extraction, reçue parfois avant la réponse d'`extract.start`.
+const extractSeen = new Map();
+
+/// Le menu contextuel et les Propriétés proposent d'extraire une tâche terminée au nom
+/// d'archive (pas un RAR, seulement listé ; un torrent : par fichier).
+function canExtract(task) {
+  return canListArchive(task) && task.kind !== "torrent" && isExtractableName(task.fileName);
+}
+
+/// Ouvre la boîte par-dessus ce qui est ouvert et lit la liste (`archive.list`, une entrée
+/// suffit) : alertes, mot de passe, bombe. `torrent` : un fichier d'un torrent, jamais à la
+/// corbeille.
+async function openExtract(source, label, { torrent = false, returnTo = document.activeElement } = {}) {
+  const dialog = $("extract-dialog");
+  if (!connected || dialog.open) return;
+  const seq = ++extractSeq;
+  extractSeen.clear();
+  extractView = { source, phase: "loading", extractId: null, state: null, trash: false, torrent, returnTo };
+  $("xt-name").textContent = label;
+  $("xt-alerts").replaceChildren();
+  $("xt-alerts").hidden = true;
+  $("xt-form").hidden = true;
+  $("xt-password").value = "";
+  $("xt-password-field").hidden = true;
+  $("xt-confirm").checked = false;
+  $("xt-confirm-field").hidden = true;
+  $("xt-trash").checked = false;
+  $("xt-trash-field").hidden = true;
+  $("xt-progress-row").hidden = true;
+  $("xt-result").hidden = true;
+  $("xt-path").textContent = "";
+  $("xt-report").replaceChildren();
+  $("xt-summary").classList.remove("warn");
+  $("xt-reveal").hidden = true;
+  $("xt-stop").hidden = true;
+  $("xt-go").hidden = false;
+  $("xt-go").disabled = true;
+  dialog.returnValue = "";
+  dialog.showModal();
+  $("xt-close").focus();
+  speak($("xt-summary"), t("Lecture du contenu…"));
+  let listing;
+  try {
+    listing = await host.call("archive.list", { ...source, limit: 1 });
+  } catch (e) {
+    if (seq !== extractSeq || !dialog.open) return;
+    const failure = archiveFailure(e?.code);
+    extractView.phase = "ended";
+    $("xt-go").hidden = true;
+    $("xt-summary").classList.toggle("warn", !failure?.info);
+    speak($("xt-summary"), failure ? t(failure.text) : refused(e));
+    return;
+  }
+  if (seq !== extractSeq || !dialog.open) return;
+  const fields = extractFields(listing, { torrent, trash: caps.app && caps.control });
+  const alerts = archiveAlerts(listing);
+  $("xt-alerts").replaceChildren(...alerts.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  $("xt-alerts").hidden = !alerts.length;
+  $("xt-password-field").hidden = !fields.password;
+  $("xt-confirm-field").hidden = !fields.confirm;
+  $("xt-trash-field").hidden = !fields.trash;
+  $("xt-form").hidden = false;
+  $("xt-go").disabled = !connected;
+  extractView.phase = "ready";
+  const size = listing.totalSize == null
+    ? t("taille décompressée inconnue")
+    : t("{0} décompressés", bytes(listing.totalSize, lang, t));
+  let summary = t("Archive {0}, {1}.", ARCHIVE_FORMATS[listing.format] ?? listing.format, size);
+  if (alerts.length) summary = t("{0} {1} alerte(s) ci-dessous.", summary, alerts.length);
+  speak($("xt-summary"), summary);
+  (fields.password ? $("xt-password") : $("xt-go")).focus();
+}
+
+/// La case de la corbeille est montrée et cochée.
+function extractTrashChosen() {
+  const field = $("xt-trash-field");
+  return !field.hidden && !field.classList.contains("lacks") && $("xt-trash").checked;
+}
+
+/// « Extraire » : `extract.start`, puis l'avancement par `extract.updated`. Un refus revient
+/// au champ qu'il concerne (mot de passe, confirmation), son erreur liée avant le focus.
+async function startExtract() {
+  if (extractView.phase !== "ready") return;
+  const dialog = $("extract-dialog");
+  const seq = extractSeq;
+  clearFieldErrors(dialog);
+  const trash = extractTrashChosen();
+  const params = extractParams(extractView.source, {
+    password: $("xt-password-field").hidden ? "" : $("xt-password").value,
+    trash,
+    confirm: !$("xt-confirm-field").hidden && $("xt-confirm").checked,
+  });
+  extractView.phase = "starting";
+  $("xt-go").disabled = true;
+  let started;
+  try {
+    started = await host.call("extract.start", params);
+  } catch (e) {
+    if (seq !== extractSeq || !dialog.open) return;
+    extractView.phase = "ready";
+    $("xt-go").disabled = !connected;
+    const refusal = extractRefusal(e?.code);
+    if (refusal?.field === "password") {
+      $("xt-password-field").hidden = false;
+      $("xt-password").value = "";
+      fieldError($("xt-password"), t(refusal.text));
+      $("xt-password").focus();
+    } else if (refusal?.field === "confirm") {
+      $("xt-confirm-field").hidden = false;
+      fieldError($("xt-confirm"), t(refusal.text));
+      $("xt-confirm").focus();
+    } else {
+      showError(refusal ? t(refusal.text) : refused(e));
+    }
+    return;
+  }
+  // Jamais gardé : le moteur l'a reçu.
+  $("xt-password").value = "";
+  if (seq !== extractSeq || !dialog.open) return;
+  extractView = { ...extractView, phase: "running", extractId: started.extractId, trash };
+  $("xt-form").hidden = true;
+  $("xt-alerts").hidden = true;
+  $("xt-go").hidden = true;
+  $("xt-stop").hidden = false;
+  $("xt-progress-row").hidden = false;
+  $("xt-stop").focus();
+  renderExtraction(extractSeen.get(started.extractId) ?? started);
+}
+
+/// Une annonce `extract.updated` : celle de la boîte ouverte est montrée.
+function onExtractUpdated(extraction) {
+  if (!extraction?.extractId) return;
+  extractSeen.set(extraction.extractId, extraction);
+  if (extraction.extractId === extractView.extractId && $("extract-dialog").open) renderExtraction(extraction);
+}
+
+/// Avancement, puis résultat ou échec. Les changements d'étape s'annoncent ; les octets non.
+function renderExtraction(e) {
+  const changed = extractView.state !== e.state;
+  extractView.state = e.state;
+  const done = e.doneBytes ?? 0;
+  const total = e.totalBytes ?? null;
+  $("xt-progress").value = total ? Math.min(1, done / total) : 0;
+  $("xt-bytes").textContent = total
+    ? t("{0} sur {1}", bytes(done, lang, t), bytes(total, lang, t))
+    : bytes(done, lang, t);
+  switch (e.state) {
+    case "queued":
+      if (changed) speak($("xt-summary"), t("Extraction en attente : deux à la fois au plus."));
+      return;
+    case "running":
+      if (changed) speak($("xt-summary"), t("Extraction en cours…"));
+      return;
+    case "committing":
+      if (changed) speak($("xt-summary"), t("Extraction : dernière étape…"));
+      return;
+    default:
+      break;
+  }
+  const ending = extractView.phase !== "ended";
+  extractView.phase = "ended";
+  $("xt-stop").hidden = true;
+  $("xt-progress-row").hidden = true;
+  if (e.state === "done") {
+    renderExtractResult(e, ending);
+    return;
+  }
+  if (!ending) return;
+  $("xt-summary").classList.toggle("warn", e.state === "failed");
+  let text;
+  if (e.state === "canceled") text = t("Extraction annulée : rien n'a été gardé.");
+  else if (e.state === "interrupted") text = t("Extraction interrompue par l'arrêt du moteur : rien n'a été gardé.");
+  else {
+    const key = extractFailure(e.error);
+    text = key ? t(key) : t("Extraction en échec : {0}", e.error?.message ?? e.state);
+  }
+  speak($("xt-summary"), text);
+  $("xt-close").focus();
+}
+
+/// Résultat : chemin, bilan, corbeille ; « Ouvrir le dossier ». `ending` : la fin vient
+/// d'arriver (annoncée, focus déplacé) ; sinon seule la corbeille, arrivée après, se dit.
+function renderExtractResult(e, ending) {
+  const report = e.report ?? {};
+  $("xt-path").textContent = e.path ?? "";
+  const lines = extractReport(report).map(({ count, text }) => t(text, count));
+  let trashText = null;
+  if (extractView.trash) {
+    if (report.trashed === true) trashText = t("Archive mise à la corbeille.");
+    else if (report.trashError) trashText = t("Archive gardée : la corbeille l'a refusée ({0}).", report.trashError);
+    lines.push(trashText ?? t("Mise de l'archive à la corbeille…"));
+  }
+  $("xt-report").replaceChildren(...lines.map((text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  $("xt-report").hidden = !lines.length;
+  $("xt-result").hidden = false;
+  $("xt-reveal").hidden = !e.path;
+  if (ending) {
+    const counts = t("{0} fichier(s), {1} dossier(s), {2}.", report.files ?? 0, report.dirs ?? 0,
+      bytes(report.bytes ?? 0, lang, t));
+    speak($("xt-summary"), t("Extraction finie : {0}", counts));
+    const reveal = $("xt-reveal");
+    (reveal.hidden || reveal.classList.contains("lacks") ? $("xt-close") : reveal).focus();
+  } else if (trashText) {
+    speak($("xt-summary"), trashText);
+  }
+}
+
+/// « Ouvrir le dossier » : le dossier extrait (ou le fichier) montré dans son dossier.
+async function revealExtracted() {
+  const path = $("xt-path").textContent;
+  if (!path) return;
+  const { dir, name } = splitPath(path);
+  try {
+    await host.revealFile(dir, name);
+  } catch (e) {
+    showError(refused(e));
+  }
+}
+
+/// « Annuler l'extraction » : l'annonce `canceled` suivra.
+async function stopExtract() {
+  if (extractView.phase !== "running" || !extractView.extractId) return;
+  try {
+    await host.call("extract.cancel", { extractId: extractView.extractId });
+  } catch (e) {
+    // Déjà finie : son annonce est arrivée, ou arrive.
+    if (e?.code !== "EXTRACT_NOT_FOUND") showError(refused(e));
+  }
+}
+
+/// Après une resynchronisation (annonces perdues, reconnexion) : l'état relu
+/// (`extract.list`, sinon la dernière extraction de la tâche).
+async function refreshExtract() {
+  const id = extractView.extractId;
+  if (!id || extractView.phase !== "running" || !$("extract-dialog").open) return;
+  try {
+    const listed = await host.call("extract.list", {});
+    const found = (listed.items ?? []).find((e) => e.extractId === id);
+    if (found) {
+      onExtractUpdated(found);
+      return;
+    }
+    const taskId = extractView.source?.taskId;
+    if (!taskId) return;
+    const task = await host.call("task.get", { taskId });
+    if (task.extract?.extractId === id) onExtractUpdated(task.extract);
+  } catch {
+    // Connexion perdue : la suivante relira.
+  }
+}
+
+/// Fermée : l'extraction en cours continue dans le moteur ; le focus revient d'où elle a
+/// été ouverte.
+function closeExtract() {
+  extractSeq++;
+  $("xt-password").value = "";
+  const back = extractView.returnTo;
+  extractView = { ...extractView, phase: "ended", extractId: null, returnTo: null };
+  if (back?.isConnected && !back.closest("[hidden], .lacks") && !back.disabled) back.focus();
+  else (cursor ? rows.get(cursor) : null)?.focus();
 }
 
 async function exportHistory() {
@@ -7310,6 +7630,37 @@ function wire() {
     if ($("ar-more").hidden) $("ar-box").focus();
   });
   $("archive-dialog").addEventListener("close", closeArchive);
+  // Extraction d'une archive (phase 10, SPEC §7.28, lot 4).
+  $("d-archive-extract").addEventListener("click", () => {
+    const task = store.tasks.get(detailsTask);
+    if (task) openExtract({ taskId: task.taskId }, taskName(task), { returnTo: $("d-archive-extract") });
+  });
+  $("hd-extract").addEventListener("click", () => {
+    const entry = chosenEntry();
+    if (entry) {
+      openExtract({ historyId: entry.historyId }, entry.finalPath ?? entry.displayName,
+        { torrent: entry.kind === "torrent", returnTo: $("hd-extract") });
+    }
+  });
+  $("ar-extract").addEventListener("click", () => {
+    const wanted = archiveView.extract;
+    const back = archiveView.returnTo;
+    if (!wanted) return;
+    // Une boîte à la fois : la liste se ferme, l'extraction s'ouvre ; le focus reviendra d'où
+    // la liste avait été ouverte.
+    $("archive-dialog").close();
+    openExtract(wanted.source, wanted.label, { torrent: wanted.torrent, returnTo: back });
+  });
+  $("xt-go").addEventListener("click", startExtract);
+  $("xt-stop").addEventListener("click", stopExtract);
+  $("xt-reveal").addEventListener("click", revealExtracted);
+  $("xt-form").addEventListener("keydown", (event) => {
+    // Entrée fermerait la boîte (envoi implicite du formulaire) : elle extrait.
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;
+    event.preventDefault();
+    startExtract();
+  });
+  $("extract-dialog").addEventListener("close", closeExtract);
   $("urls").addEventListener("keydown", (event) => {
     // Entrée démarre ; Maj+Entrée passe à la ligne.
     if (event.key === "Enter" && !event.shiftKey) {

@@ -161,6 +161,7 @@
     <button type="button" role="menuitem" data-command="open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
     <button type="button" role="menuitem" data-command="reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
     <button type="button" role="menuitem" data-command="archive" data-needs="read" data-i18n="Contenu de l'archive…">Contenu de l'archive…</button>
+    <button type="button" role="menuitem" data-command="extract" data-needs="control" data-i18n="Extraire l'archive…">Extraire l'archive…</button>
     <button type="button" role="menuitem" data-command="restart" data-needs="control" data-i18n="Retélécharger…">Retélécharger…</button>
     <button type="button" role="menuitem" data-command="move" data-needs="control" data-i18n="Déplacer/Renommer…">Déplacer/Renommer…</button>
     <button type="button" role="menuitem" data-command="refresh" data-needs="control" data-i18n="Actualiser l'adresse…">Actualiser l'adresse…</button>
@@ -518,6 +519,7 @@
           <button type="button" id="hd-open" data-needs="files" data-i18n="Ouvrir">Ouvrir</button>
           <button type="button" id="hd-reveal" data-needs="files" data-i18n="Afficher dans le dossier">Afficher dans le dossier</button>
           <button type="button" id="hd-archive" data-needs="read" data-i18n="Voir le contenu">Voir le contenu</button>
+          <button type="button" id="hd-extract" data-needs="control" data-i18n="Extraire…">Extraire…</button>
           <button type="button" id="hd-scan-run" data-needs="control" data-i18n="Analyser">Analyser</button>
           <button type="button" id="hd-vt" data-needs="control" data-i18n="Chercher sur VirusTotal">Chercher sur VirusTotal</button>
           <button type="button" id="hd-open-page" data-needs="pages" data-i18n="Ouvrir la page source">Ouvrir la page source</button>
@@ -631,7 +633,47 @@
         <span class="row"><button type="button" id="ar-more" data-i18n="Afficher plus" hidden>Afficher plus</button></span>
       </div>
       <div class="buttons end">
+        <button type="button" id="ar-extract" data-needs="control" data-i18n="Extraire…" hidden>Extraire…</button>
         <button value="close" id="ar-close" data-i18n="Fermer">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Extraction d'une archive (phase 10, SPEC §7.28, lot 4) : ouverte par le menu contextuel,
+       les Propriétés, les fichiers d'un torrent, la Bibliothèque ou la boîte « Contenu de
+       l'archive ». Liste lue d'abord (alertes, mot de passe, bombe), puis avancement et
+       résultat dans la même boîte. Zones d'annonce présentes dès le chargement. -->
+  <dialog id="extract-dialog" aria-labelledby="xt-title" aria-describedby="xt-name">
+    <form method="dialog">
+      <h2 id="xt-title" data-i18n="Extraire l'archive">Extraire l'archive</h2>
+      <p id="xt-name" class="path flush"></p>
+      <p id="xt-summary" role="status"></p>
+      <ul id="xt-alerts" class="archive-alerts" aria-label="Alertes" data-i18n-label="Alertes" hidden></ul>
+      <div id="xt-form" hidden>
+        <p class="note flush" data-i18n="Dans un dossier neuf à côté de l'archive, à son nom (numéroté s'il est pris) : rien n'est remplacé. Une archive d'un seul fichier compressé donne ce fichier.">Dans un dossier neuf à côté de l'archive, à son nom (numéroté s'il est pris) : rien n'est remplacé. Une archive d'un seul fichier compressé donne ce fichier.</p>
+        <div id="xt-password-field" hidden>
+          <label class="field"><span data-i18n="Mot de passe de l'archive">Mot de passe de l'archive</span>
+            <input id="xt-password" type="password" spellcheck="false" autocomplete="off" aria-describedby="xt-password-note"></label>
+          <p id="xt-password-note" class="note flush" data-i18n="Laissé vide, les fichiers protégés sont sautés. Jamais enregistré.">Laissé vide, les fichiers protégés sont sautés. Jamais enregistré.</p>
+        </div>
+        <label class="check" id="xt-confirm-field" hidden><input type="checkbox" id="xt-confirm"><span data-i18n="Extraire quand même">Extraire quand même</span></label>
+        <div id="xt-trash-field" data-needs="app control" hidden>
+          <label class="check"><input type="checkbox" id="xt-trash" aria-describedby="xt-trash-note"><span data-i18n="Mettre l'archive à la corbeille ensuite">Mettre l'archive à la corbeille ensuite</span></label>
+          <p id="xt-trash-note" class="note flush" data-i18n="Seulement après une extraction réussie ; la tâche et la bibliothèque la marquent introuvable.">Seulement après une extraction réussie ; la tâche et la bibliothèque la marquent introuvable.</p>
+        </div>
+      </div>
+      <p class="row" id="xt-progress-row" hidden>
+        <progress id="xt-progress" max="1" value="0" aria-labelledby="xt-bytes"></progress>
+        <span id="xt-bytes"></span></p>
+      <div id="xt-result" hidden>
+        <p id="xt-path" class="path flush"></p>
+        <ul id="xt-report" class="archive-alerts" aria-label="Bilan" data-i18n-label="Bilan"></ul>
+      </div>
+      <div class="buttons end">
+        <button type="button" id="xt-reveal" data-needs="files" data-i18n="Ouvrir le dossier" hidden>Ouvrir le dossier</button>
+        <button type="button" id="xt-stop" data-i18n="Annuler l'extraction" hidden>Annuler l'extraction</button>
+        <button value="close" id="xt-close" data-i18n="Fermer">Fermer</button>
+        <button type="button" id="xt-go" class="primary" data-i18n="Extraire" disabled>Extraire</button>
       </div>
     </form>
   </dialog>
@@ -932,7 +974,8 @@
       <section id="d-archive" class="hostkey-section" aria-labelledby="d-archive-title" data-needs="read" hidden>
         <h3 id="d-archive-title" data-i18n="Contenu de l'archive">Contenu de l'archive</h3>
         <p class="note flush" data-i18n="La liste des fichiers qu'elle contient, sans rien extraire, avec les programmes, les chemins dangereux et les fichiers chiffrés signalés.">La liste des fichiers qu'elle contient, sans rien extraire, avec les programmes, les chemins dangereux et les fichiers chiffrés signalés.</p>
-        <div class="row"><button type="button" id="d-archive-show" data-i18n="Afficher le contenu">Afficher le contenu</button></div>
+        <div class="row"><button type="button" id="d-archive-show" data-i18n="Afficher le contenu">Afficher le contenu</button>
+          <button type="button" id="d-archive-extract" data-needs="control" data-i18n="Extraire…">Extraire…</button></div>
       </section>
       <!-- Analyse antivirus du fichier (SPEC 7.26, étape 6, lot 3). -->
       <section id="d-scan" class="hostkey-section" aria-labelledby="d-scan-title" data-needs="read" hidden>

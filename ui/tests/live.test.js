@@ -2695,3 +2695,245 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     await settle();
   }
 });
+
+// Extraction d'une archive (phase 10, SPEC §7.28, lot 4).
+test("extraction d'une archive : menu, mot de passe refusé, avancement, résultat et corbeille, bombe, annulation, torrent, « Contenu » et bibliothèque (SPEC 7.28)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const listing = {
+    format: "zip", archiveSize: 4096, entryCount: 3, totalSize: 3 * MIB, truncated: false, entries: [],
+    listEncrypted: false, multiVolume: false, alerts: { executables: 0, unsafePaths: 0, encrypted: 1, bomb: null },
+  };
+  const extraction = (over = {}) => ({
+    extractId: "x1", taskId: "lot", historyId: null, fileIndex: null, archive: "/home/essai/Téléchargements/lot.zip",
+    destDir: "/home/essai/Téléchargements", state: "queued", byRule: false, totalBytes: 3 * MIB, doneBytes: 0,
+    path: null, isFile: false, report: null, error: null, createdAt: NOW, finishedAt: null, ...over,
+  });
+  // À la révision courante, sans l'augmenter (SPEC §6.10).
+  const note = (over) => listeners.engine({
+    payload: { kind: "message", message: { method: "extract.updated", params: { rev, extraction: extraction(over) } } },
+  });
+  const asked = { list: [], start: [], cancel: [] };
+  let list = () => listing;
+  let start = () => extraction();
+  ENGINE["archive.list"] = (params) => { asked.list.push(params); return list(params); };
+  ENGINE["extract.start"] = (params) => { asked.start.push({ ...params }); return start(params); };
+  ENGINE["extract.cancel"] = (params) => { asked.cancel.push(params); return {}; };
+  const original = { get: ENGINE["task.get"], list: ENGINE["history.list"] };
+  notify("task.added", { task: task("lot", "completed", { fileName: "lot.zip", displayName: "lot.zip", doneBytes: 100 * MIB, finishedAt: NOW }) });
+  await settle();
+  const dialog = $("extract-dialog");
+  const errorOf = (field) => $(field.getAttribute("aria-describedby").split(" ")[0]).textContent;
+  const report = () => [...$("xt-report").children].map((li) => li.textContent);
+  try {
+    // Menu contextuel : liste lue (une entrée), alerte, mot de passe demandé, corbeille proposée.
+    row("lot").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("lot").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    const item = document.querySelector('#menu [data-command="extract"]');
+    assert.equal(item.textContent, "Extraire l'archive…");
+    assert.equal(item.disabled, false);
+    item.click();
+    await settle();
+    assert.ok(dialog.open);
+    assert.deepEqual(asked.list.at(-1), { taskId: "lot", limit: 1 });
+    assert.equal($("xt-name").textContent, "lot.zip");
+    assert.match($("xt-summary").textContent, /^Archive ZIP, 3[,.]0 Mio décompressés\. 1 alerte\(s\) ci-dessous\.$/);
+    assert.equal($("xt-password-field").hidden, false);
+    assert.equal($("xt-confirm-field").hidden, true);
+    assert.equal($("xt-trash-field").hidden, false);
+    assert.equal(document.activeElement?.id, "xt-password");
+    assert.deepEqual(await audit(dialog), []);
+
+    // Mot de passe faux : rien d'envoyé de plus, champ vidé, erreur liée avant le focus.
+    start = () => { throw { code: "EXTRACT_BAD_PASSWORD", message: "mot de passe faux" }; };
+    $("xt-password").value = "pas-le-bon";
+    key($("xt-password"), "Enter");
+    await settle();
+    assert.ok(dialog.open, "Entrée extrait, ne ferme pas");
+    assert.deepEqual(asked.start.at(-1), { taskId: "lot", password: "pas-le-bon" });
+    assert.equal($("xt-password").value, "");
+    assert.equal($("xt-password").getAttribute("aria-invalid"), "true");
+    assert.equal(errorOf($("xt-password")), "Mot de passe faux : rien n'a été extrait.");
+    assert.equal(document.activeElement?.id, "xt-password");
+
+    // Juste, corbeille cochée : avancement, puis résultat ; la corbeille arrive après.
+    start = () => extraction();
+    $("xt-password").value = "secret-auro";
+    $("xt-trash").checked = true;
+    $("xt-go").click();
+    await settle();
+    assert.deepEqual(asked.start.at(-1), { taskId: "lot", password: "secret-auro", trash: true });
+    assert.equal($("xt-password").value, "", "jamais gardé");
+    assert.equal($("xt-form").hidden, true);
+    assert.equal($("xt-progress-row").hidden, false);
+    assert.equal(document.activeElement?.id, "xt-stop");
+    assert.equal($("xt-summary").textContent, "Extraction en attente : deux à la fois au plus.");
+    note({ state: "running", doneBytes: MIB });
+    await settle();
+    assert.equal($("xt-summary").textContent, "Extraction en cours…");
+    assert.match($("xt-bytes").textContent, /^1[,.]0 Mio sur 3[,.]0 Mio$/);
+    // Une autre extraction : ignorée.
+    note({ extractId: "autre", state: "failed", error: { code: "EXTRACT_FAILED", cause: "io", message: "x" } });
+    await settle();
+    assert.equal($("xt-summary").textContent, "Extraction en cours…");
+    const done = {
+      state: "done", doneBytes: 3 * MIB, path: "/home/essai/Téléchargements/lot",
+      report: { files: 3, dirs: 1, bytes: 3 * MIB, skippedUnsafe: 0, skippedEncrypted: 0, skippedMethod: 0, renamed: 0, executables: 1 },
+    };
+    note(done);
+    await settle();
+    assert.match($("xt-summary").textContent, /^Extraction finie : 3 fichier\(s\), 1 dossier\(s\), 3[,.]0 Mio\.$/);
+    assert.equal($("xt-path").textContent, "/home/essai/Téléchargements/lot");
+    assert.deepEqual(report(), [
+      "1 programme(s) ou script(s) : à n'ouvrir que si la source est sûre.", "Mise de l'archive à la corbeille…",
+    ]);
+    assert.equal($("xt-stop").hidden, true);
+    assert.equal(document.activeElement?.id, "xt-reveal");
+    assert.deepEqual(await audit(dialog), []);
+    note({ ...done, report: { ...done.report, trashed: true } });
+    await settle();
+    assert.equal(report().at(-1), "Archive mise à la corbeille.");
+    assert.equal($("xt-summary").textContent, "Archive mise à la corbeille.");
+    const before = calls.length;
+    $("xt-reveal").click();
+    await settle();
+    assert.ok(calls.slice(before).includes("reveal_file"));
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, row("lot"), "focus rendu à la ligne");
+
+    // Propriétés : bombe signalée, refus sans la case, puis confirmée ; annulation.
+    list = () => ({ ...listing, alerts: { encrypted: 0, bomb: "ratio" } });
+    start = (params) => {
+      if (!params.confirm) throw { code: "EXTRACT_CONFIRM", message: "bombe", data: { bomb: "ratio" } };
+      return extraction({ extractId: "x2" });
+    };
+    row("lot").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-archive-extract").hidden, false);
+    $("d-archive-extract").focus();
+    $("d-archive-extract").click();
+    await settle();
+    assert.ok(dialog.open && $("details").open);
+    assert.equal($("xt-password-field").hidden, true);
+    assert.equal($("xt-confirm-field").hidden, false);
+    assert.equal(document.activeElement?.id, "xt-go");
+    $("xt-go").click();
+    await settle();
+    assert.deepEqual(asked.start.at(-1), { taskId: "lot" }, "corbeille décochée à l'ouverture");
+    assert.equal(document.activeElement?.id, "xt-confirm");
+    assert.match(errorOf($("xt-confirm")), /^Bombe de décompression possible/);
+    $("xt-confirm").checked = true;
+    $("xt-go").click();
+    await settle();
+    assert.deepEqual(asked.start.at(-1), { taskId: "lot", confirm: true });
+    note({ extractId: "x2", state: "running" });
+    await settle();
+    $("xt-stop").click();
+    await settle();
+    assert.deepEqual(asked.cancel.at(-1), { extractId: "x2" });
+    note({ extractId: "x2", state: "canceled" });
+    await settle();
+    assert.equal($("xt-summary").textContent, "Extraction annulée : rien n'a été gardé.");
+    assert.equal(document.activeElement?.id, "xt-close");
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement?.id, "d-archive-extract");
+    await closeAll();
+
+    // Torrent : « Extraire… » par fichier reçu en entier, jamais pour un RAR ; sans corbeille.
+    list = () => listing;
+    start = () => extraction({ extractId: "x3", state: "failed", error: { code: "EXTRACT_FAILED", cause: "disk_full", message: "disque plein" } });
+    const torrent = task("lotorrent", "seeding", { kind: "torrent", fileName: "Lot", displayName: "Lot", doneBytes: 100 * MIB });
+    ENGINE["task.get"] = (params) => params.taskId === "lotorrent"
+      ? { ...torrent, sources: [], files: [
+        { index: 0, path: "Lot/lisez-moi.txt", length: 10, doneBytes: 10, selected: true },
+        { index: 1, path: "Lot/sources.tar.xz", length: 50, doneBytes: 50, selected: true },
+        { index: 2, path: "Lot/extra.rar", length: 50, doneBytes: 50, selected: true },
+      ] }
+      : original.get(params);
+    notify("task.added", { task: torrent });
+    await settle();
+    row("lotorrent").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-archive").hidden, true);
+    const cells = [...$("d-files").tBodies[0].rows].map((r) => r.cells[4]);
+    assert.deepEqual(cells.map((c) => c.firstElementChild.hidden), [true, false, false], "« Contenu »");
+    assert.deepEqual(cells.map((c) => c.lastElementChild.hidden), [true, false, true], "« Extraire… »");
+    const button = cells[1].lastElementChild;
+    assert.equal(button.getAttribute("aria-label"), "Extraire Lot/sources.tar.xz");
+    assert.deepEqual(await audit($("details")), []);
+    button.click();
+    await settle();
+    assert.deepEqual(asked.list.at(-1), { taskId: "lotorrent", fileIndex: 1, limit: 1 });
+    assert.equal($("xt-trash-field").hidden, true, "jamais un fichier d'un torrent");
+    // Mot de passe laissé vide : pas envoyé ; échec par manque de place.
+    $("xt-go").click();
+    await settle();
+    assert.deepEqual(asked.start.at(-1), { taskId: "lotorrent", fileIndex: 1 });
+    assert.equal($("xt-summary").textContent, "Place insuffisante sur le disque : rien n'a été gardé.");
+    assert.ok($("xt-summary").classList.contains("warn"));
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, button);
+    await closeAll();
+
+    // « Contenu de l'archive » → « Extraire… » : une boîte à la fois, focus rendu à la ligne.
+    row("lot").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("lot").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    document.querySelector('#menu [data-command="archive"]').click();
+    await settle();
+    assert.equal($("ar-extract").hidden, false);
+    $("ar-extract").click();
+    await settle();
+    assert.equal($("archive-dialog").open, false);
+    assert.ok(dialog.open);
+    assert.deepEqual(asked.list.at(-1), { taskId: "lot", limit: 1 });
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement, row("lot"));
+
+    // Bibliothèque : une archive présente ; pas un RAR ; pas un fichier introuvable.
+    const items = [
+      libraryEntry({ displayName: "lot.zip", finalPath: "/dl/lot.zip" }),
+      libraryEntry({ historyId: "h2", displayName: "vieux.rar", finalPath: "/dl/vieux.rar" }),
+      libraryEntry({ historyId: "h3", displayName: "parti.7z", finalPath: "/dl/parti.7z", present: false }),
+    ];
+    ENGINE["history.list"] = () => ({ items, nextCursor: null });
+    $("tb-history").click();
+    await settle();
+    const picks = () => [...document.querySelectorAll("#h-table button.pick")];
+    picks()[0].click();
+    await settle();
+    assert.equal($("hd-extract").hidden, false);
+    assert.equal($("hd-extract").disabled, false);
+    $("hd-extract").focus();
+    $("hd-extract").click();
+    await settle();
+    assert.deepEqual(asked.list.at(-1), { historyId: "h1", limit: 1 });
+    dialog.close();
+    await settle();
+    assert.equal(document.activeElement?.id, "hd-extract");
+    picks()[1].click();
+    await settle();
+    assert.equal($("hd-archive").hidden, false);
+    assert.equal($("hd-extract").hidden, true, "RAR : seulement listé");
+    picks()[2].click();
+    await settle();
+    assert.equal($("hd-extract").disabled, true, "introuvable");
+  } finally {
+    delete ENGINE["archive.list"];
+    delete ENGINE["extract.start"];
+    delete ENGINE["extract.cancel"];
+    ENGINE["task.get"] = original.get;
+    ENGINE["history.list"] = original.list;
+    await closeAll();
+    notify("task.removed", { taskIds: ["lot", "lotorrent"] });
+    await settle();
+  }
+});

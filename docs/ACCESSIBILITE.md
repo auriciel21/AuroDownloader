@@ -382,6 +382,21 @@ Colonnes :
   `comptesNotificationsEtReglages` dès qu'une destination existe) : nom posé sur le texte du
   bouton, fusionné dans l'élément cliquable ; (4) puces de l'éditeur alignées sur le reste de
   l'écran, sans libellé redondant après leur titre (« Jours » devient un titre).
+- **Extraction d'une archive (phase 10, étape 3, lot 4, 2026-12-22).** Boîte « Extraire
+  l'archive », ouverte par-dessus ce qui l'a appelée (menu contextuel, Propriétés, fichiers d'un
+  torrent, boîte « Contenu de l'archive », qu'elle remplace, Bibliothèque) ; décrite par le nom
+  du fichier. Pendant la lecture de la liste, le focus est sur « Fermer » ; puis il va au champ
+  « Mot de passe de l'archive » s'il est montré, sinon à « Extraire ». Résumé, avancement par
+  étapes (en attente, en cours, dernière étape), fin, échec, annulation et corbeille annoncés
+  par la zone d'état créée d'avance ; les octets s'écrivent à côté de la barre de progression
+  (nommée par eux) sans être annoncés. Un refus du moteur est lié au champ qu'il vise avant
+  son focus (mot de passe faux ou manquant, case « Extraire quand même » d'une bombe) ; les
+  autres dans l'alerte de la boîte. Entrée dans un champ extrait au lieu de fermer la boîte.
+  Focus : « Annuler l'extraction » pendant l'extraction, puis « Ouvrir le dossier » (ou
+  « Fermer ») à la fin ; à la fermeture, il revient à ce qui l'a ouverte. Bilan en liste nommée
+  (« Bilan »). Boutons « Extraire… » des fichiers d'un torrent nommés par le fichier
+  (« Extraire Lot/sources.tar.xz »). Contrôlée par axe et les tests de la page vivante ; essai
+  avec un lecteur d'écran réel au lot 6.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

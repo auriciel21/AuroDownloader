@@ -1831,6 +1831,84 @@ export function archiveFailure(code) {
   }
 }
 
+// ---------- Extraction d'une archive (phase 10, SPEC §7.28, lot 4) ----------
+
+/// Le moteur extrait ce nom d'archive : RAR seulement listé, jamais extrait.
+export function isExtractableName(name) {
+  if (!isArchiveName(name)) return false;
+  const ext = String(name).split(".").pop().toLowerCase();
+  return ext !== "rar" && ext !== "cbr";
+}
+
+/// Champs de la boîte « Extraire l'archive » d'après la liste (`archive.list`) : mot de passe
+/// (fichiers ou liste chiffrés), confirmation (bombe signalée), corbeille (`trash` : l'hôte en
+/// a une et la connexion est locale ; jamais un fichier d'un torrent).
+export function extractFields(listing, { torrent = false, trash = false } = {}) {
+  const alerts = listing?.alerts ?? {};
+  return {
+    password: Boolean(listing?.listEncrypted || alerts.encrypted),
+    confirm: Boolean(alerts.bomb),
+    trash: Boolean(trash) && !torrent,
+  };
+}
+
+/// Paramètres d'`extract.start` : la source (`taskId` et `fileIndex`, ou `historyId`), puis le
+/// mot de passe tapé, la corbeille et la confirmation, seulement s'ils servent.
+export function extractParams(source, { password = "", trash = false, confirm = false } = {}) {
+  const params = { ...source };
+  if (password) params.password = password;
+  if (trash) params.trash = true;
+  if (confirm) params.confirm = true;
+  return params;
+}
+
+/// Refus d'`extract.start` : le texte (clé à traduire) et le champ qu'il concerne
+/// (`password`, `confirm`, ou null) ; null pour un refus sans texte propre.
+export function extractRefusal(code) {
+  switch (code) {
+    case "EXTRACT_PASSWORD_NEEDED":
+      return { field: "password", text: "Archive protégée par mot de passe : tapez-le pour l'extraire." };
+    case "EXTRACT_BAD_PASSWORD":
+      return { field: "password", text: "Mot de passe faux : rien n'a été extrait." };
+    case "EXTRACT_CONFIRM":
+      return { field: "confirm", text: "Bombe de décompression possible : cochez « Extraire quand même » pour continuer." };
+    default: {
+      const failure = archiveFailure(code);
+      return failure ? { field: null, text: failure.text } : null;
+    }
+  }
+}
+
+/// Cause d'une extraction en échec (`error` d'`extract.updated`) : clé à traduire, ou null
+/// (le message du moteur sera montré).
+export function extractFailure(error) {
+  if (!error) return null;
+  if (error.code === "EXTRACT_FAILED") {
+    switch (error.cause) {
+      case "damaged": return "Archive abîmée : extraction arrêtée, rien n'a été gardé.";
+      case "size": return "L'archive contient plus que ce qu'elle annonce : extraction arrêtée, rien n'a été gardé.";
+      case "disk_full": return "Place insuffisante sur le disque : rien n'a été gardé.";
+      case "entries": return "Trop d'entrées dans l'archive : rien n'a été extrait.";
+      case "io": return "Écriture refusée par le système : rien n'a été gardé.";
+      default: return null;
+    }
+  }
+  return extractRefusal(error.code)?.text ?? null;
+}
+
+/// Bilan d'une extraction finie (`report`) : nombres non nuls, dans l'ordre de la boîte, avec
+/// leur phrase (clé à traduire, `{0}` : le nombre).
+export function extractReport(report) {
+  const notes = [
+    ["skippedUnsafe", "{0} chemin(s) dangereux ou lien(s) non écrit(s)."],
+    ["skippedEncrypted", "{0} fichier(s) protégé(s) par mot de passe sauté(s)."],
+    ["skippedMethod", "{0} fichier(s) d'une méthode de compression non prise en charge sauté(s)."],
+    ["renamed", "{0} nom(s) changé(s) ou numéroté(s)."],
+    ["executables", "{0} programme(s) ou script(s) : à n'ouvrir que si la source est sûre."],
+  ];
+  return notes.filter(([key]) => (report?.[key] ?? 0) > 0).map(([key, text]) => ({ key, count: report[key], text }));
+}
+
 // ---------- Export et import des réglages (phase 9, SPEC §7.27, étape 7, lot 2) ----------
 
 /// Groupes d'un fichier de réglages, dans l'ordre de la boîte (`settings.export`).

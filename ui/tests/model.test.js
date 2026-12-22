@@ -1200,6 +1200,64 @@ test("contenu d'une archive : noms proposés, adresse d'« Ajouter », filtre, t
   assert.equal(archiveFailure(undefined), null);
 });
 
+// Extraction d'une archive (phase 10, SPEC §7.28, lot 4).
+test("extraction : noms extraits, champs de la boîte, paramètres, refus, échecs et bilan", async () => {
+  const {
+    isExtractableName, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
+  } = await import("../src/model.js");
+  const { EN } = await import("../src/i18n.js");
+  for (const name of ["a.zip", "b.7z", "c.tar.gz", "d.tgz", "e.iso.xz", "f.jar", "g.apk", "h.cbz", "C:\\x\\i.ZIP"]) {
+    assert.ok(isExtractableName(name), name);
+  }
+  // RAR : seulement listé ; et tout ce qui n'est pas un nom d'archive.
+  for (const name of ["a.rar", "b.part1.rar", "c.CBR", "d.iso", "e.docx", "", null, undefined]) {
+    assert.equal(isExtractableName(name), false, String(name));
+  }
+  // Champs : mot de passe (liste ou fichiers chiffrés), bombe, corbeille (hôte local, pas un torrent).
+  const plain = { listEncrypted: false, alerts: { encrypted: 0, executables: 2 } };
+  assert.deepEqual(extractFields(plain), { password: false, confirm: false, trash: false });
+  assert.deepEqual(extractFields(plain, { trash: true }), { password: false, confirm: false, trash: true });
+  assert.deepEqual(extractFields(plain, { trash: true, torrent: true }), { password: false, confirm: false, trash: false });
+  assert.equal(extractFields({ listEncrypted: true, alerts: {} }).password, true);
+  assert.equal(extractFields({ alerts: { encrypted: 3 } }).password, true);
+  assert.equal(extractFields({ alerts: { bomb: "freeSpace" } }).confirm, true);
+  assert.deepEqual(extractFields(undefined), { password: false, confirm: false, trash: false });
+  // Paramètres : la source, puis seulement ce qui sert ; un mot de passe vide n'est pas envoyé.
+  assert.deepEqual(extractParams({ taskId: "t" }), { taskId: "t" });
+  assert.deepEqual(extractParams({ taskId: "t", fileIndex: 2 }, { password: "", trash: false, confirm: false }),
+    { taskId: "t", fileIndex: 2 });
+  assert.deepEqual(extractParams({ historyId: "h" }, { password: "secret", trash: true, confirm: true }),
+    { historyId: "h", password: "secret", trash: true, confirm: true });
+  const source = { taskId: "t" };
+  extractParams(source, { password: "x" });
+  assert.deepEqual(source, { taskId: "t" }, "la source n'est pas modifiée");
+  // Refus : le champ concerné ; ceux de la liste repris ; les autres sans texte propre.
+  assert.equal(extractRefusal("EXTRACT_PASSWORD_NEEDED").field, "password");
+  assert.equal(extractRefusal("EXTRACT_BAD_PASSWORD").field, "password");
+  assert.equal(extractRefusal("EXTRACT_CONFIRM").field, "confirm");
+  assert.deepEqual(extractRefusal("ARCHIVE_DAMAGED"), { field: null, text: "Archive abîmée : sa structure est illisible." });
+  assert.equal(extractRefusal("INVALID_STATE"), null);
+  // Échecs d'une extraction : par cause ; sinon par code ; sinon rien (message du moteur).
+  for (const cause of ["damaged", "size", "disk_full", "entries", "io"]) {
+    const text = extractFailure({ code: "EXTRACT_FAILED", cause });
+    assert.ok(text in EN, cause);
+  }
+  assert.equal(extractFailure({ code: "EXTRACT_FAILED", cause: "autre" }), null);
+  assert.equal(extractFailure({ code: "EXTRACT_BAD_PASSWORD" }), "Mot de passe faux : rien n'a été extrait.");
+  assert.equal(extractFailure({ code: "INTERNAL_ERROR" }), null);
+  assert.equal(extractFailure(null), null);
+  for (const code of ["EXTRACT_PASSWORD_NEEDED", "EXTRACT_BAD_PASSWORD", "EXTRACT_CONFIRM"]) {
+    assert.ok(extractRefusal(code).text in EN, code);
+  }
+  // Bilan : nombres non nuls, dans l'ordre ; phrases traduites.
+  const report = { files: 3, dirs: 1, bytes: 10, skippedUnsafe: 0, skippedEncrypted: 2, skippedMethod: 0, renamed: 1, executables: 4 };
+  assert.deepEqual(extractReport(report).map((r) => [r.key, r.count]), [["skippedEncrypted", 2], ["renamed", 1], ["executables", 4]]);
+  for (const { text } of extractReport({ skippedUnsafe: 1, skippedEncrypted: 1, skippedMethod: 1, renamed: 1, executables: 1 })) {
+    assert.ok(text in EN, text);
+  }
+  assert.deepEqual(extractReport(undefined), []);
+});
+
 test("antivirus : champs, paramètres de scan.set et scan.test, suspect, erreurs de VirusTotal (SPEC 7.26)", async () => {
   const { scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS, NOTIFY_EVENTS } = await import("../src/model.js");
   const { EN } = await import("../src/i18n.js");

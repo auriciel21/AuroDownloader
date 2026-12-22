@@ -77,8 +77,10 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   file, checked before use; a running download restarts with it at once.
 - **Torrent files**: Download (box), File, Size, Received, Content; untick what you do not
   want, then "Apply the choice". The list arrives with the torrent's metadata, once it has
-  started. The "Content" button of an archive received in full shows what it holds.
-- **Archive contents** (finished archive): "Show the contents".
+  started. The "Content" button of an archive received in full shows what it holds,
+  "Extract…" extracts it (never to the recycle bin).
+- **Archive contents** (finished archive): "Show the contents", and "Extract…" (see
+  [Extracting an archive](#extracting-an-archive)).
 - **Antivirus scan** (finished file): the verdict (Clean, Suspect and the threat's name, Not
   scanned and why), the antivirus and the time; "Analyse" has it scanned now, "Look up on
   VirusTotal" asks VirusTotal about its checksum (see [Antivirus](08-options.md#antivirus)),
@@ -122,6 +124,38 @@ Then the Name, Size, Date table: click a column title to sort (a second time for
 order); **Filter by name** keeps the entries whose path contains the text, ignoring case and
 accents; the "program", "dangerous path", "link" and "encrypted" marks follow the name. The
 first 500 rows are shown, then **Show more**.
+
+## Extracting an archive
+
+A finished archive is extracted from "Extract the archive…" in the menu, "Extract…" in the
+Properties ("Archive contents" section), the "Extract…" button of each archive file of a
+torrent, the one in the "Archive contents" box, or "Extract…" in the
+[library](07-organising.md#library). Formats: ZIP, 7z, TAR (compressed or not) and a single
+compressed file (`.gz`, `.xz`, `.bz2`, `.zst`); a RAR is listed, but not extracted.
+
+The **Extract the archive** box first reads the list and shows its alerts (see above), then:
+
+- the archive is extracted **into a new folder next to it**, named after it (`photos.zip` →
+  `photos`, numbered if the name is taken); nothing is ever replaced. A single compressed
+  file gives that file (`image.iso.xz` → `image.iso`); an archive whose content is all in one
+  folder does not create an extra folder;
+- **Archive password**, when files or the list are protected: left empty, protected files
+  are skipped (a fully protected archive is refused); wrong, nothing is written and the field
+  says so. The password is never saved;
+- **Extract anyway**, when a decompression bomb is flagged: without this box, the extraction
+  is refused;
+- **Move the archive to the recycle bin afterwards**: only after a successful extraction,
+  never for a torrent's file (it is being shared) nor from the remote interface; the task and
+  the library then mark the file as missing. If the recycle bin refuses it (network drive,
+  file too large), the archive stays and the box says so.
+
+**Extract** starts the extraction (two at a time, the next ones wait), with its progress and
+**Cancel the extraction**. It is written into a hidden temporary folder, then takes its name
+at once: a canceled extraction, a failed one (damaged archive, not enough space) or one
+interrupted by the engine stopping leaves nothing. Closing the box does not stop it. At the
+end, the box gives the path, the number of files, what was skipped (dangerous paths, links,
+protected files, unsupported compression method), renamed, and the programs; **Open the
+folder** shows it.
 
 ## FTP, FTPS and SFTP
 

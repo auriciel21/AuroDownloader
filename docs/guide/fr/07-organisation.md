@@ -121,6 +121,8 @@ SHA-256.
   - **Analyser**, **Chercher sur VirusTotal** (voir [Antivirus](08-options.md#antivirus)) ;
   - **Voir le contenu** (archive) : la liste de ses fichiers, avec ses alertes (voir [Contenu
     d'une archive](03-telechargements.md#contenu-dune-archive)) ;
+  - **Extraire…** (archive présente, pas un RAR) : voir [Extraire une
+    archive](03-telechargements.md#extraire-une-archive) ;
   - **Ouvrir la page source** dans le navigateur ;
   - **Copier l'adresse** ;
   - **Retélécharger** : l'ajoute de nouveau à la liste, dans son dossier (une vidéo, par sa
