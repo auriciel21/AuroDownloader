@@ -172,6 +172,10 @@ secret-service = { version = "5.1.0", features = ["rt-async-io-crypto-rust"] }
 tar ="0.4.46"
 xz2 = "0.1.7"
 
+# Corbeille du système (`recycle`, SPEC §7.28, lot 3) : Windows et Linux, pas Android.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+trash = "5.4"
+
 # Espace libre d'un volume (`io::free_space`).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.190"

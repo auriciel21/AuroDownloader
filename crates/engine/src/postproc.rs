@@ -12,6 +12,10 @@
 //! L'analyse antivirus du fichier (SPEC §7.26) passe avant la commande, dans le même état :
 //! son verdict est enregistré, jamais un échec de la tâche ; arrêtée avec le moteur, elle
 //! se refait au démarrage. Sur un fichier jugé suspect, la commande n'est pas lancée.
+//!
+//! L'action « Extraire l'archive » d'une règle (SPEC §7.28, lot 3) se place entre les
+//! deux ([`extract`]) : analyse de l'archive, extraction, analyse du résultat, commande
+//! (`{extrait}`, `AURO_EXTRACTED`), puis l'archive à la corbeille si la règle le demande.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -22,29 +26,49 @@ use std::time::Duration;
 use rusqlite::Connection;
 use tokio::sync::watch;
 
-use crate::rules::{COMMAND_VARIABLES, Command, substitute};
+use crate::rules::{Actions, COMMAND_VARIABLES, Command, substitute};
 use crate::store::StoreError;
 use crate::store::tasks::{Change, TaskState, change_state, complete_task, load_task};
 use crate::transfer::{Outcome, TransferError};
 
+pub mod extract;
+
 /// Code d'échec d'une commande de fin (SPEC §6.8).
 pub const FAILED: &str = "POSTPROCESS_FAILED";
+/// Code d'échec d'une extraction par une règle (SPEC §7.28, lot 3).
+pub const EXTRACT_FAILED: &str = "EXTRACT_FAILED";
 
-/// La commande de fin d'une tâche : celle de sa règle, si la règle existe encore et est
+/// Les actions de fin d'une tâche : celles de sa règle, si la règle existe encore et est
 /// activée.
-pub fn pending(conn: &Connection, task_id: &str) -> Result<Option<Command>, StoreError> {
+fn actions(conn: &Connection, task_id: &str) -> Result<Option<Actions>, StoreError> {
     let Some(rule_id) = crate::store::rules::task_rule(conn, task_id)? else {
         return Ok(None);
     };
     Ok(crate::store::rules::get(conn, &rule_id)?
         .filter(|r| r.enabled)
-        .and_then(|r| r.actions.command))
+        .map(|r| r.actions))
 }
 
-/// Reste-t-il une analyse antivirus (SPEC §7.26) ou une commande de fin à lancer avant la
-/// suite (partage d'un torrent, copie vers un document, fin) ?
+/// La commande de fin d'une tâche : celle de sa règle, si la règle existe encore et est
+/// activée.
+pub fn pending(conn: &Connection, task_id: &str) -> Result<Option<Command>, StoreError> {
+    Ok(actions(conn, task_id)?.and_then(|a| a.command))
+}
+
+/// Reste-t-il une analyse antivirus (SPEC §7.26), une extraction (SPEC §7.28) ou une
+/// commande de fin à lancer avant la suite (partage d'un torrent, copie vers un document,
+/// fin) ?
 pub fn needed(conn: &Connection, task_id: &str) -> Result<bool, StoreError> {
-    Ok(crate::store::scan::due(conn, task_id)? || pending(conn, task_id)?.is_some())
+    if crate::store::scan::due(conn, task_id)? {
+        return Ok(true);
+    }
+    let Some(actions) = actions(conn, task_id)? else {
+        return Ok(false);
+    };
+    Ok(
+        actions.command.is_some()
+            || (actions.extract.is_some() && extract::applies(conn, task_id)?),
+    )
 }
 
 /// Fin du téléchargement d'une tâche, fichier à son nom : terminée, ou en
@@ -100,22 +124,119 @@ pub fn final_path(conn: &Connection, task_id: &str) -> Result<PathBuf, StoreErro
 pub async fn run(
     conn: &mut Connection,
     task_id: &str,
+    ctx: &extract::Context<'_>,
     stop: &mut watch::Receiver<bool>,
 ) -> Result<Ran, TransferError> {
     if !scan(conn, task_id, stop).await? {
         return Ok(Ran::Stopped);
     }
-    let Some(command) = pending(conn, task_id)? else {
-        // Règle retirée ou désactivée depuis : plus rien à lancer.
+    // Règle retirée ou désactivée depuis : plus rien à faire.
+    let Some(actions) = actions(conn, task_id)? else {
         return Ok(Ran::Done);
     };
+    // Extraction (SPEC §7.28, lot 3) : jamais d'une archive jugée suspecte.
+    let extracted = match actions.extract {
+        Some(_) if crate::store::scan::is_suspect(conn, task_id)? => {
+            tracing::info!(tache = %task_id, "extraction par la règle non faite : fichier suspect");
+            None
+        }
+        Some(_) => match extract::run(conn, task_id, ctx, stop).await? {
+            extract::Chain::Done(extracted) => Some(extracted),
+            extract::Chain::Failed(detail) => {
+                return fail_with(conn, task_id, EXTRACT_FAILED, detail);
+            }
+            extract::Chain::Stopped => return Ok(Ran::Stopped),
+        },
+        None => None,
+    };
+    // Le résultat analysé une fois (dossier ou fichier) : suspect, la tâche l'est.
+    if let Some(extracted) = &extracted
+        && !scan_results(conn, task_id, &extracted.results, stop).await?
+    {
+        return Ok(Ran::Stopped);
+    }
     // Fichier jugé suspect (SPEC §7.26, audit de la phase 9, P4) : la commande n'est pas
     // lancée sur lui, et la tâche finit « Suspect » ; vaut aussi pour une commande relancée
     // après un échec.
-    if crate::store::scan::is_suspect(conn, task_id)? {
-        tracing::info!(tache = %task_id, "commande de fin non lancée : fichier suspect");
-        return Ok(Ran::Done);
+    let suspect = crate::store::scan::is_suspect(conn, task_id)?;
+    let refused = extracted.as_ref().is_some_and(|e| e.refused);
+    if let Some(command) = &actions.command {
+        if suspect {
+            tracing::info!(tache = %task_id, "commande de fin non lancée : fichier suspect");
+        } else if refused {
+            tracing::info!(tache = %task_id, "commande de fin non lancée : archive refusée");
+        } else {
+            match launch(conn, task_id, command, extracted.as_ref(), stop).await? {
+                Ran::Done => {}
+                other => return Ok(other),
+            }
+        }
     }
+    // Corbeille (SPEC §7.28, lot 3) : l'archive d'un téléchargement direct, extraite, après
+    // la commande ; jamais un fichier d'un torrent, ni une archive suspecte.
+    if let (Some(action), Some(extracted)) = (actions.extract, &extracted)
+        && action.trash
+        && !suspect
+        && !refused
+        && load_task(conn, task_id)?.kind == crate::store::tasks::TaskKind::Http
+    {
+        for (id, archive) in &extracted.done {
+            extract::trash(conn, ctx, task_id, id, archive).await?;
+        }
+    }
+    Ok(Ran::Done)
+}
+
+/// Analyse antivirus des résultats d'une extraction par la règle (SPEC §7.28 : le dossier
+/// extrait, une fois), si les fichiers finis s'analysent ; seul un verdict « suspect » est
+/// enregistré, sur la tâche. Rend faux si le moteur s'arrête pendant l'analyse (refaite à
+/// la relance).
+async fn scan_results(
+    conn: &mut Connection,
+    task_id: &str,
+    results: &[PathBuf],
+    stop: &mut watch::Receiver<bool>,
+) -> Result<bool, TransferError> {
+    if results.is_empty() || !crate::store::scan::wanted(conn, task_id)? {
+        return Ok(true);
+    }
+    let settings = crate::store::scan::settings(conn)?;
+    let Some(antivirus) = settings.antivirus else {
+        return Ok(true);
+    };
+    for path in results {
+        tracing::info!(tache = %task_id, "analyse antivirus de l'extraction lancée");
+        let Some(verdict) = crate::scan::scan(&settings, path, stop).await else {
+            tracing::info!(tache = %task_id, "analyse antivirus arrêtée avec le moteur");
+            return Ok(false);
+        };
+        tracing::info!(
+            tache = %task_id,
+            verdict = verdict.state(),
+            "analyse antivirus de l'extraction finie"
+        );
+        if matches!(verdict, crate::scan::Verdict::Suspect(_)) {
+            crate::store::scan::save_task(
+                conn,
+                task_id,
+                &verdict,
+                antivirus,
+                crate::store::now_ms(),
+            )?;
+            break;
+        }
+    }
+    Ok(true)
+}
+
+/// Lance la commande de fin et l'attend, dans la limite de son délai.
+async fn launch(
+    conn: &mut Connection,
+    task_id: &str,
+    command: &Command,
+    extracted: Option<&extract::Extracted>,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<Ran, TransferError> {
     let task = load_task(conn, task_id)?;
     let path = final_path(conn, task_id)?;
     let size = task.total_bytes.unwrap_or(task.done_bytes);
@@ -138,6 +259,14 @@ pub async fn run(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    // Résultat de l'extraction par la règle (SPEC §7.28, lot 3) : le seul, sinon le dossier
+    // du torrent ; vide sans extraction.
+    let results = extracted.map(|e| e.results.as_slice()).unwrap_or_default();
+    let extracted_value = match results {
+        [] => String::new(),
+        [one] => one.to_string_lossy().into_owned(),
+        _ => path.to_string_lossy().into_owned(),
+    };
     let value = |var: &str| -> Option<String> {
         Some(match var {
             "chemin" | "path" => path.to_string_lossy().into_owned(),
@@ -146,6 +275,7 @@ pub async fn run(
             "taille" | "size" => size.to_string(),
             "sha256" => sha256.clone().unwrap_or_default(),
             "id" => task_id.to_owned(),
+            "extrait" | "extracted" => extracted_value.clone(),
             _ => return None,
         })
     };
@@ -177,6 +307,15 @@ pub async fn run(
         Some(digest) => process.env("AURO_SHA256", digest),
         None => process.env_remove("AURO_SHA256"),
     };
+    if results.is_empty() {
+        process.env_remove("AURO_EXTRACTED");
+    } else {
+        let lines: Vec<String> = results
+            .iter()
+            .map(|r| r.to_string_lossy().into_owned())
+            .collect();
+        process.env("AURO_EXTRACTED", lines.join("\n"));
+    }
     #[cfg(windows)]
     // CREATE_NO_WINDOW : pas de fenêtre de console.
     process.creation_flags(0x0800_0000);
@@ -323,16 +462,24 @@ pub fn complete_at(
 }
 
 fn fail(conn: &mut Connection, task_id: &str, detail: String) -> Result<Ran, TransferError> {
-    tracing::warn!(tache = %task_id, code = FAILED, "commande de fin en échec");
+    fail_with(conn, task_id, FAILED, detail)
+}
+
+/// Échec de la fin : tâche `failed` avec `code` (commande de fin, extraction), fichier
+/// gardé ; la relancer relance sa fin.
+fn fail_with(
+    conn: &mut Connection,
+    task_id: &str,
+    code: &'static str,
+    detail: String,
+) -> Result<Ran, TransferError> {
+    tracing::warn!(tache = %task_id, code, "fin de la tâche en échec");
     let change = Change {
-        error: Some((FAILED, &detail)),
+        error: Some((code, &detail)),
         ..Change::to(TaskState::Failed)
     };
     change_state(conn, task_id, &change)?;
-    Ok(Ran::Failed(Outcome::Failed {
-        code: FAILED,
-        detail,
-    }))
+    Ok(Ran::Failed(Outcome::Failed { code, detail }))
 }
 
 /// Attend une demande d'arrêt ; jamais si l'émetteur a disparu.

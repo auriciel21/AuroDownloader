@@ -80,8 +80,20 @@ const EXTENSIONS: [(&str, &str); 6] = [
 const NAME_VARIABLES: [&str; 6] = ["nom", "name", "ext", "hôte", "host", "date"];
 
 /// Variables des arguments d'une commande (français et anglais).
-pub const COMMAND_VARIABLES: [&str; 10] = [
-    "chemin", "path", "dossier", "dir", "nom", "name", "taille", "size", "sha256", "id",
+pub const COMMAND_VARIABLES: [&str; 12] = [
+    "chemin",
+    "path",
+    "dossier",
+    "dir",
+    "nom",
+    "name",
+    "taille",
+    "size",
+    "sha256",
+    "id",
+    // Résultat de l'extraction par la règle (SPEC §7.28, lot 3) : vide sans extraction.
+    "extrait",
+    "extracted",
 ];
 
 /// Nom et extension d'un nom de fichier : l'extension suit le dernier point, sauf en
@@ -146,6 +158,17 @@ pub struct Actions {
     /// Modèle de nom.
     pub rename: Option<String>,
     pub command: Option<Command>,
+    /// Extraction de l'archive téléchargée (SPEC §7.28, lot 3), avant la commande.
+    pub extract: Option<ExtractAction>,
+}
+
+/// Action « Extraire l'archive » d'une règle (SPEC §7.28, lot 3) : l'archive reconnue
+/// par ses premiers octets s'extrait à côté d'elle-même, après l'analyse antivirus et
+/// avant la commande de fin ; jamais une vidéo ni une copie de site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExtractAction {
+    /// L'archive va ensuite à la corbeille (pas celle d'un torrent).
+    pub trash: bool,
 }
 
 /// Commande de fin (F-34) : un programme et ses arguments, sans shell.
@@ -454,7 +477,7 @@ impl Actions {
             Value::Object(o) => o,
             _ => return Err("actions : un objet".into()),
         };
-        known_keys(obj, &["folder", "rename", "command"], "actions")?;
+        known_keys(obj, &["folder", "rename", "command", "extract"], "actions")?;
         let folder = optional_text(obj.get("folder"), "actions.folder")?;
         if let Some(folder) = &folder {
             check_folder(folder)?;
@@ -467,10 +490,15 @@ impl Actions {
             None | Some(Value::Null) => None,
             Some(value) => Some(Command::from_json(value)?),
         };
+        let extract = match obj.get("extract") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(ExtractAction::from_json(value)?),
+        };
         Ok(Actions {
             folder,
             rename,
             command,
+            extract,
         })
     }
 
@@ -484,7 +512,27 @@ impl Actions {
         } else {
             out["hasCommand"] = json!(self.command.is_some());
         }
+        out["extract"] = self
+            .extract
+            .map_or(Value::Null, |e| json!({ "trash": e.trash }));
         out
+    }
+}
+
+impl ExtractAction {
+    pub fn from_json(value: &Value) -> Result<ExtractAction, String> {
+        // Pas de règle qui extrait sous Android, comme la commande (SPEC §7.28).
+        if cfg!(target_os = "android") {
+            return Err("actions.extract : pas d'extraction par une règle sous Android".into());
+        }
+        let obj = value.as_object().ok_or("actions.extract : un objet")?;
+        known_keys(obj, &["trash"], "actions.extract")?;
+        let trash = match obj.get("trash") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err("actions.extract.trash : vrai ou faux".into()),
+        };
+        Ok(ExtractAction { trash })
     }
 }
 

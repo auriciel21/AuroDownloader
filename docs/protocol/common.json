@@ -769,7 +769,7 @@
       "additionalProperties": false
     },
     "extraction": {
-      "description": "Une extraction d'archive (SPEC 7.28, depuis le 2026-12-22). state : queued (en attente, 2 extractions à la fois), running, committing (renommage), done, failed, canceled, interrupted (arrêt du moteur), refused (règle). archive : chemin de l'archive ; destDir : son dossier, où l'extraction prend place. path : le dossier, ou le fichier pour un fichier compressé seul (isFile), une fois l'extraction finie (done), sinon null. totalBytes : total annoncé par la liste (null s'il n'est pas connu) ; doneBytes : octets écrits. report : nombres de fichiers et de dossiers écrits, octets, entrées sautées (skippedUnsafe : chemins dangereux et liens ; skippedEncrypted ; skippedMethod : méthode inconnue), noms changés (renamed), programmes (executables). error : code (EXTRACT_FAILED, ARCHIVE_DAMAGED, ARCHIVE_UNSUPPORTED, FILE_MISSING, INTERNAL_ERROR…), cause d'EXTRACT_FAILED (damaged, size, disk_full, entries, io) et message.",
+      "description": "Une extraction d'archive (SPEC 7.28, depuis le 2026-12-22). state : queued (en attente, 2 extractions à la fois), running, committing (renommage), done, failed, canceled, interrupted (arrêt du moteur), refused (règle). archive : chemin de l'archive ; destDir : son dossier, où l'extraction prend place. path : le dossier, ou le fichier pour un fichier compressé seul (isFile), une fois l'extraction finie (done), sinon null. totalBytes : total annoncé par la liste (null s'il n'est pas connu) ; doneBytes : octets écrits. report : nombres de fichiers et de dossiers écrits, octets, entrées sautées (skippedUnsafe : chemins dangereux et liens ; skippedEncrypted ; skippedMethod : méthode inconnue), noms changés (renamed), programmes (executables) ; trashed et trashError (lot 3, 2026-12-22) : l'archive mise à la corbeille après l'extraction (trash d'extract.start, ou d'une règle), ou le message de l'échec ; absents sans corbeille demandée. byRule : extraction par une règle, qui la note refused (error : EXTRACT_CONFIRM et cause, la sorte de bombe ; EXTRACT_PASSWORD_NEEDED ; ARCHIVE_UNSUPPORTED) quand elle ne peut pas l'extraire seule. error : code (EXTRACT_FAILED, ARCHIVE_DAMAGED, ARCHIVE_UNSUPPORTED, FILE_MISSING, INTERNAL_ERROR…), cause d'EXTRACT_FAILED (damaged, size, disk_full, entries, io) et message.",
       "type": "object",
       "properties": {
         "extractId": {"type": "string"},
@@ -794,7 +794,9 @@
             "skippedEncrypted": {"type": "integer", "minimum": 0},
             "skippedMethod": {"type": "integer", "minimum": 0},
             "renamed": {"type": "integer", "minimum": 0},
-            "executables": {"type": "integer", "minimum": 0}
+            "executables": {"type": "integer", "minimum": 0},
+            "trashed": {"type": "boolean"},
+            "trashError": {"type": ["string", "null"]}
           }
         },
         "error": {
@@ -871,6 +873,19 @@
       "required": ["program"],
       "additionalProperties": false
     },
+    "ruleExtract": {
+      "description": "Action « Extraire l'archive » d'une règle (SPEC 7.28, lot 3, depuis le 2026-12-22), ou null : l'archive reconnue par ses premiers octets (ZIP, 7z, TAR, gzip, xz, bzip2, zstd ; jamais un document, une image, une musique, un programme ni une vidéo d'après l'extension) s'extrait à côté d'elle-même, après l'analyse antivirus et avant la commande de fin ; chaque archive choisie d'un torrent. Bombe, archive protégée par mot de passe, RAR, volume : extraction notée refused, commande non lancée. trash : l'archive à la corbeille ensuite (pas celle d'un torrent). Refusée sous Android.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "properties": {
+            "trash": {"type": ["boolean", "null"]}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "ruleIn": {
       "description": "Règle donnée à rules.set ; sans ruleId, le moteur en donne un.",
       "type": "object",
@@ -889,7 +904,8 @@
                 {"type": "null"},
                 {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleCommand"}
               ]
-            }
+            },
+            "extract": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleExtract"}
           },
           "additionalProperties": false
         }
@@ -925,7 +941,8 @@
                 {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleCommand"}
               ]
             },
-            "hasCommand": {"type": "boolean"}
+            "hasCommand": {"type": "boolean"},
+            "extract": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleExtract"}
           },
           "required": ["folder", "rename"]
         }

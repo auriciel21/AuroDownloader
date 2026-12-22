@@ -14,7 +14,7 @@ pub const MAX_ITEMS: usize = 100;
 
 /// Cause lisible de chaque code d'erreur (SPEC §6.8) : code, français, anglais. Recopiée
 /// de la page (`ui/src/i18n.js` : `ERRORS` et sa traduction), comparée par un test.
-pub const CAUSES: [(&str, &str, &str); 38] = [
+pub const CAUSES: [(&str, &str, &str); 39] = [
     (
         "NET_UNREACHABLE",
         "réseau ou serveur injoignable",
@@ -74,6 +74,11 @@ pub const CAUSES: [(&str, &str, &str); 38] = [
         "POSTPROCESS_FAILED",
         "commande de fin en échec",
         "end command failed",
+    ),
+    (
+        "EXTRACT_FAILED",
+        "extraction de l'archive en échec",
+        "archive extraction failed",
     ),
     (
         "EXPORT_FAILED",

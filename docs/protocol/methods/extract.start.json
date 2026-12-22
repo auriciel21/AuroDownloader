@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/extract.start.json",
   "title": "extract.start",
-  "description": "Extrait une archive à côté d'elle (SPEC 7.28, depuis le 2026-12-22) : le fichier d'une tâche terminée ou en partage (taskId ; fileIndex pour un fichier d'un torrent) ou d'une entrée de la bibliothèque (historyId). La liste est lue et jugée avant la mise en attente ; l'extraction rendue est en attente (queued), son avancement et sa fin s'annoncent par extract.updated. Dossier neuf au nom de l'archive (un seul dossier de tête : son nom ; fichier compressé seul : un fichier), numéroté si le nom est pris ; jamais rien de remplacé. confirm : extraire une bombe de décompression signalée. password (lot 2, 2026-12-22) : mot de passe d'une archive chiffrée (ZipCrypto, AES de WinZip, AES de 7z), vérifié sur le premier fichier chiffré avant toute écriture ; gardé en mémoire le temps de l'extraction, jamais rendu, noté ni rejoué après un arrêt du moteur ; sans password, les fichiers chiffrés sont sautés et comptés. Erreurs : EXTRACT_CONFIRM (data.bomb : ratio, entryRatio, freeSpace), EXTRACT_PASSWORD_NEEDED (sans password : liste chiffrée, ou tous les fichiers chiffrés), EXTRACT_BAD_PASSWORD (mot de passe faux), ARCHIVE_UNSUPPORTED (RAR, volumes, format inconnu), ARCHIVE_DAMAGED, FILE_MISSING, INVALID_STATE, INVALID_PARAMS, TASK_NOT_FOUND, DEST_FORBIDDEN (jeton : archive hors du dossier des téléchargements), CAPABILITY_MISSING (trash : pas encore). Portée control.",
+  "description": "Extrait une archive à côté d'elle (SPEC 7.28, depuis le 2026-12-22) : le fichier d'une tâche terminée ou en partage (taskId ; fileIndex pour un fichier d'un torrent) ou d'une entrée de la bibliothèque (historyId). La liste est lue et jugée avant la mise en attente ; l'extraction rendue est en attente (queued), son avancement et sa fin s'annoncent par extract.updated. Dossier neuf au nom de l'archive (un seul dossier de tête : son nom ; fichier compressé seul : un fichier), numéroté si le nom est pris ; jamais rien de remplacé. confirm : extraire une bombe de décompression signalée. password (lot 2, 2026-12-22) : mot de passe d'une archive chiffrée (ZipCrypto, AES de WinZip, AES de 7z), vérifié sur le premier fichier chiffré avant toute écriture ; gardé en mémoire le temps de l'extraction, jamais rendu, noté ni rejoué après un arrêt du moteur ; sans password, les fichiers chiffrés sont sautés et comptés. Erreurs : EXTRACT_CONFIRM (data.bomb : ratio, entryRatio, freeSpace), EXTRACT_PASSWORD_NEEDED (sans password : liste chiffrée, ou tous les fichiers chiffrés), EXTRACT_BAD_PASSWORD (mot de passe faux), ARCHIVE_UNSUPPORTED (RAR, volumes, format inconnu), ARCHIVE_DAMAGED, FILE_MISSING, INVALID_STATE, INVALID_PARAMS, TASK_NOT_FOUND, DEST_FORBIDDEN (jeton : archive hors du dossier des téléchargements), CAPABILITY_MISSING (trash sans corbeille : Android). trash (lot 3, 2026-12-22) : l'archive va à la corbeille du système après une extraction réussie ; canal local seulement (INVALID_PARAMS par une connexion à jeton), jamais un fichier d'un torrent (INVALID_PARAMS) ; un échec de la corbeille ne fait pas échouer l'extraction : report.trashed faux et report.trashError, annoncés par extract.updated après la fin. Portée control.",
   "$defs": {
     "params": {
       "type": "object",
@@ -18,6 +18,10 @@
           "type": "string"
         },
         "confirm": {
+          "type": "boolean"
+        },
+        "trash": {
+          "description": "Mettre l'archive à la corbeille après une extraction réussie (canal local seulement).",
           "type": "boolean"
         },
         "password": {

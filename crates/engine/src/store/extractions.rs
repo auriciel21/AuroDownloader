@@ -267,11 +267,59 @@ pub fn latest_for_history(
     conn: &Connection,
     history_id: &str,
 ) -> Result<Option<Extraction>, StoreError> {
+    // Une extraction par une règle (SPEC §7.28, lot 3) se fait avant la fin de la tâche,
+    // donc avant son entrée : elle se retrouve par la tâche de l'entrée.
     let sql = format!(
-        "SELECT {COLUMNS} FROM extractions WHERE history_id = ?1
+        "SELECT {COLUMNS} FROM extractions
+         WHERE history_id = ?1
+            OR (history_id IS NULL
+                AND task_id = (SELECT task_id FROM history WHERE id = ?1))
          ORDER BY created_at DESC, rowid DESC LIMIT 1"
     );
     Ok(conn.query_row(&sql, [history_id], read).optional()?)
+}
+
+/// Dernière extraction par une règle de l'archive d'une tâche (`file_index` : fichier d'un
+/// torrent), reprise par une relance de sa fin (SPEC §7.28, lot 3).
+pub fn latest_by_rule(
+    conn: &Connection,
+    task_id: &str,
+    file_index: Option<u32>,
+) -> Result<Option<Extraction>, StoreError> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM extractions
+         WHERE task_id = ?1 AND file_index IS ?2 AND origin = 'rule'
+         ORDER BY created_at DESC, rowid DESC LIMIT 1"
+    );
+    Ok(conn
+        .query_row(&sql, params![task_id, file_index.map(i64::from)], read)
+        .optional()?)
+}
+
+/// Note dans le résultat d'une extraction finie ce qu'a donné la mise à la corbeille de son
+/// archive (SPEC §7.28, lot 3) : `trashed`, et le message d'un échec (`trashError`).
+pub fn set_trash(conn: &Connection, id: &str, outcome: Result<(), &str>) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE extractions
+            SET report = json_set(COALESCE(report, '{}'), '$.trashed', json(?2),
+                                  '$.trashError', ?3)
+          WHERE id = ?1",
+        params![
+            id,
+            if outcome.is_ok() { "true" } else { "false" },
+            outcome.err()
+        ],
+    )?;
+    Ok(())
+}
+
+/// L'archive de cette extraction est-elle déjà allée à la corbeille ?
+pub fn trashed(row: &Extraction) -> bool {
+    row.report
+        .as_ref()
+        .and_then(|r| r.get("trashed"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// Passe à `running` : le dossier temporaire va être créé.

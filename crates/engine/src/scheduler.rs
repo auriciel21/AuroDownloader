@@ -54,13 +54,13 @@ use crate::store::{self, StoreError, now_ms, schedules, settings};
 use crate::torrent::{self, Torrents};
 use crate::transfer::{self, LiveSegment, Options, Outcome, Progress, TransferError};
 
-mod extracts;
+pub(crate) mod extracts;
 mod planning;
 mod projects;
 #[cfg(test)]
 mod tests;
 
-pub use extracts::{EXTRACTIONS, ExtractSource};
+pub use extracts::{EXTRACTIONS, ExtractAsk, ExtractSource};
 
 /// Nom de la file créée au premier démarrage.
 pub const DEFAULT_QUEUE: &str = "default";
@@ -1385,6 +1385,8 @@ pub struct Engine {
     /// Les documents de l'hôte (SPEC §7.5 bis) : capacité `documents`, et lecture du contenu
     /// d'une archive copiée vers un document (SPEC §7.25).
     documents: Option<crate::export::Documents>,
+    /// Une corbeille existe pour les archives extraites (SPEC §7.28, lot 3).
+    recycle_available: bool,
     /// Change quand les destinations des notifications changent (SPEC §7.24) : l'abonné
     /// les relit.
     notify_signal: Arc<watch::Sender<u64>>,
@@ -1466,6 +1468,7 @@ impl Engine {
         );
         let config_proxy = config.client.proxy_shared();
         let documents = config.transfer.documents.clone();
+        let recycle_available = config.transfer.recycle.available();
         let notify_timing = config.planning.notify.clone();
         let virustotal: Arc<str> = config.planning.virustotal.as_str().into();
         let (notify_signal, notify_changes) = watch::channel(0u64);
@@ -1526,6 +1529,7 @@ impl Engine {
             scans: Arc::new(tokio::sync::Semaphore::new(SCANS)),
             virustotal,
             documents,
+            recycle_available,
             notify_signal: Arc::new(notify_signal),
         };
         // Liens expirés des tâches venues d'un plugin (SPEC §7.20) : poignée faible, qui
@@ -1594,6 +1598,12 @@ impl Engine {
     /// `documents`, SPEC §7.5 bis).
     pub fn documents(&self) -> bool {
         self.documents.is_some()
+    }
+
+    /// Une corbeille existe-t-elle pour les archives extraites (`trash` d'`extract.start`,
+    /// SPEC §7.28, lot 3) ? Jamais sous Android.
+    pub fn recycle_available(&self) -> bool {
+        self.recycle_available
     }
 
     /// Ces documents existent-ils encore (`present` de la bibliothèque, phase 10, SPEC §6.5) ?
@@ -3727,6 +3737,9 @@ enum RunNote {
     PostProcessing(String),
     /// Verdict de l'analyse antivirus enregistré (SPEC §7.26).
     Scanned(String),
+    /// Extraction par une règle notée ou changée (SPEC §7.28, lot 3) : identifiant de
+    /// l'extraction.
+    Extracted(String),
     /// Action de fin exécutée hors de la boucle (audit P6), avec son erreur éventuelle ;
     /// numéro d'exécution 0.
     EndActionDone(Option<String>),
@@ -4113,6 +4126,12 @@ impl Scheduler {
             }
             // Annoncé même après la fin de l'exécution : le verdict reste à montrer.
             RunNote::Scanned(task_id) => self.announce_scan(&task_id),
+            // Extraction par une règle : annoncée comme une extraction à la demande.
+            RunNote::Extracted(id) => {
+                if let Ok(Some(row)) = store::extractions::get(&self.conn, &id) {
+                    self.announce_extraction(&row);
+                }
+            }
             // Fusion d'une vidéo, ou commande de fin (SPEC §7.21) : depuis `active`, ou
             // `verifying` après une empreinte juste.
             RunNote::PostProcessing(task_id) => {
@@ -5114,7 +5133,10 @@ impl Scheduler {
             // l'empreinte ne serait jamais vérifiée, et `{sha256}` la donnerait à la commande
             // (audit P9).
             let renamed = task.state == TaskState::PostProcessing
-                || task.error_code.as_deref() == Some("POSTPROCESS_FAILED");
+                || matches!(
+                    task.error_code.as_deref(),
+                    Some(crate::postproc::FAILED | crate::postproc::EXTRACT_FAILED)
+                );
             if renamed
                 || matches!(
                     task.state,
@@ -7842,7 +7864,16 @@ async fn execute(
         let path = path.clone();
         let _ = prepared.send((run, RunNote::PostProcessing(task_id.to_owned())));
         let scan_before = store::scan::task_scan(&conn, task_id)?;
-        let ran = crate::postproc::run(&mut conn, task_id, &mut command_stop).await?;
+        // Extractions par la règle (SPEC §7.28, lot 3) : annoncées par la boucle.
+        let noted = |id: &str| {
+            let _ = prepared.send((run, RunNote::Extracted(id.to_owned())));
+        };
+        let ctx = crate::postproc::extract::Context {
+            recycle: &config.transfer.recycle,
+            pace: config.transfer.extract_pace,
+            noted: &noted,
+        };
+        let ran = crate::postproc::run(&mut conn, task_id, &ctx, &mut command_stop).await?;
         // Verdict de l'analyse antivirus (SPEC §7.26) : annoncé avant la fin de la tâche.
         if store::scan::task_scan(&conn, task_id)? != scan_before {
             let _ = prepared.send((run, RunNote::Scanned(task_id.to_owned())));

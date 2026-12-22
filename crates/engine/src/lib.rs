@@ -31,6 +31,7 @@ pub mod pieces;
 pub mod plugins;
 pub mod postproc;
 pub mod power;
+pub mod recycle;
 pub mod remote;
 pub mod rpc;
 pub mod rules;

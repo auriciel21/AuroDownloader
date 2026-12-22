@@ -288,6 +288,10 @@ fn bad_rules_are_refused() {
         // Audit P18 : un script lancé par `cmd.exe`, un shell.
         json!({"actions": {"command": {"program": SCRIPT_BAT}}}),
         json!({"actions": {"command": {"program": SCRIPT_CMD}}}),
+        // Extraction (SPEC §7.28, lot 3).
+        json!({"actions": {"extract": true}}),
+        json!({"actions": {"extract": {"trash": "oui"}}}),
+        json!({"actions": {"extract": {"password": "x"}}}),
     ];
     for value in bad {
         assert!(Rule::from_json(&value).is_err(), "acceptée : {value}");
@@ -329,7 +333,8 @@ fn a_rule_round_trips_and_hides_its_command_from_tokens() {
         "actions": {
             "folder": "ISO/Ubuntu",
             "rename": "{nom}-{date}.{ext}",
-            "command": {"program": ABS, "args": ["--scan", "{chemin}", "{sha256}"], "timeoutS": 60}
+            "command": {"program": ABS, "args": ["--scan", "{chemin}", "{extrait}"], "timeoutS": 60},
+            "extract": {"trash": true}
         }
     });
     let r = rule(value.clone());
@@ -337,10 +342,18 @@ fn a_rule_round_trips_and_hides_its_command_from_tokens() {
     let token = r.to_json(false);
     assert!(token["actions"].get("command").is_none());
     assert_eq!(token["actions"]["hasCommand"], true);
+    assert_eq!(token["actions"]["extract"], json!({"trash": true}));
     // Valeurs par défaut.
     let d = rule(json!({"actions": {"command": {"program": ABS}}}));
     assert!(d.enabled);
-    assert_eq!(d.actions.command.unwrap().timeout_s, DEFAULT_TIMEOUT_S);
+    assert_eq!(
+        d.actions.command.as_ref().unwrap().timeout_s,
+        DEFAULT_TIMEOUT_S
+    );
+    assert_eq!(d.actions.extract, None);
+    assert_eq!(d.to_json(true)["actions"]["extract"], Value::Null);
+    let e = rule(json!({"actions": {"extract": {}}}));
+    assert_eq!(e.actions.extract, Some(ExtractAction { trash: false }));
     assert!(
         check_list(&[r.clone(), r]).is_err(),
         "même identifiant deux fois"

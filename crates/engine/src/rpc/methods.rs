@@ -642,17 +642,25 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         }
         // Extraction d'une archive (SPEC §7.28).
         "extract.start" => {
-            if p.get("trash").is_some() {
+            // Corbeille (SPEC §7.28, lot 3) : canal local seulement ; pas sous Android.
+            let trash = p.bool("trash")?;
+            if trash && ctx.engine.is_restricted() {
+                return Err(Params::wrong("trash", "jamais par une connexion à jeton"));
+            }
+            if trash && !ctx.engine.recycle_available() {
                 return Err(RpcError::capability_missing(
-                    "extract.start : trash pas encore pris en charge",
+                    "extract.start : pas de corbeille sur cet appareil",
                 ));
             }
             let source = extract_source(&p, "extract.start")?;
-            let confirm = p.bool("confirm")?;
-            // Mot de passe (SPEC §7.28, lot 2) : en mémoire le temps de l'extraction,
-            // jamais rendu ni noté.
-            let password = archive_password(&p)?;
-            let started = ctx.engine.extract_with(source, confirm, password).await?;
+            let ask = crate::scheduler::ExtractAsk {
+                confirm: p.bool("confirm")?,
+                // Mot de passe (SPEC §7.28, lot 2) : en mémoire le temps de l'extraction,
+                // jamais rendu ni noté.
+                password: archive_password(&p)?,
+                trash,
+            };
+            let started = ctx.engine.extract_with(source, ask).await?;
             Ok(super::extraction_json(&started))
         }
         "extract.cancel" => {

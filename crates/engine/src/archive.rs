@@ -548,6 +548,14 @@ pub(crate) fn sniff(head: &[u8]) -> Kind {
     }
 }
 
+/// Ce que les premiers octets du fichier `path` annoncent (extraction par une règle, SPEC
+/// §7.28, lot 3 : jamais d'après l'extension seule). Bloquant.
+pub(crate) fn sniff_file(path: &Path) -> std::io::Result<Kind> {
+    let mut head = Vec::with_capacity(HEAD);
+    File::open(path)?.take(HEAD as u64).read_to_end(&mut head)?;
+    Ok(sniff(&head))
+}
+
 /// Lit `len` octets à `at`, au plus ce que le fichier contient.
 pub(crate) fn read_at<R: Read + Seek>(
     r: &mut R,

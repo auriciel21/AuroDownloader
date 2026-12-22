@@ -45,6 +45,18 @@ pub enum ExtractSource {
     History(String),
 }
 
+/// Ce que demande une extraction à la demande (`extract.start`).
+#[derive(Debug, Clone, Default)]
+pub struct ExtractAsk {
+    /// La bombe de décompression signalée par la liste est acceptée.
+    pub confirm: bool,
+    /// Mot de passe des fichiers chiffrés (SPEC §7.28, lot 2).
+    pub password: Option<Password>,
+    /// L'archive va à la corbeille après une extraction réussie (SPEC §7.28, lot 3) :
+    /// canal local seulement, jamais un fichier d'un torrent.
+    pub trash: bool,
+}
+
 /// Une extraction jugée par la poignée, à noter par la boucle.
 #[derive(Debug)]
 pub struct ExtractJob {
@@ -57,6 +69,8 @@ pub struct ExtractJob {
     /// Mot de passe (SPEC §7.28, lot 2) : en mémoire seulement, jamais au journal ;
     /// effacé avec l'extraction.
     password: Option<Password>,
+    /// L'archive à la corbeille ensuite.
+    trash: bool,
     /// Demandée par une connexion à jeton : archive sous le dossier des téléchargements.
     remote: bool,
 }
@@ -66,6 +80,7 @@ struct Waiting {
     id: String,
     listing: Listing,
     password: Option<Password>,
+    trash: bool,
 }
 
 /// Fin de l'écriture d'une extraction, rendue à la boucle.
@@ -87,6 +102,8 @@ struct Live {
     bytes: Arc<AtomicU64>,
     /// Octets annoncés la dernière fois.
     sent: u64,
+    /// L'archive à la corbeille après une extraction réussie.
+    trash: bool,
 }
 
 impl Extracts {
@@ -120,7 +137,7 @@ impl Extracts {
 }
 
 /// Erreur d'une extraction, pour le journal et le protocole.
-fn failure(e: &ExtractError) -> ExtractFailure {
+pub(crate) fn failure(e: &ExtractError) -> ExtractFailure {
     let (code, cause) = e.code();
     ExtractFailure {
         code: code.to_owned(),
@@ -136,20 +153,35 @@ impl Engine {
         source: ExtractSource,
         confirm: bool,
     ) -> Result<Extraction, EngineError> {
-        self.extract_with(source, confirm, None).await
+        let ask = ExtractAsk {
+            confirm,
+            ..ExtractAsk::default()
+        };
+        self.extract_with(source, ask).await
     }
 
     /// Extrait une archive (SPEC §7.28) : la lit et la juge (RAR, volumes, archive protégée
     /// sans `password`, mot de passe faux, bombe sans `confirm`), puis la met en attente ;
     /// rend l'extraction notée. Son avancement et sa fin s'annoncent par
     /// [`Event::Extract`]. Le mot de passe reste en mémoire le temps de l'extraction : un
-    /// arrêt du moteur l'interrompt, à relancer.
+    /// arrêt du moteur l'interrompt, à relancer. Avec `trash` (SPEC §7.28, lot 3), l'archive
+    /// va ensuite à la corbeille : refusé à une connexion à jeton et pour un fichier d'un
+    /// torrent ; un échec de la corbeille est noté dans le résultat (`trashError`).
     pub async fn extract_with(
         &self,
         source: ExtractSource,
-        confirm: bool,
-        password: Option<Password>,
+        ask: ExtractAsk,
     ) -> Result<Extraction, EngineError> {
+        let ExtractAsk {
+            confirm,
+            password,
+            trash,
+        } = ask;
+        if trash && self.remote {
+            return Err(EngineError::BadRequest(
+                "trash : jamais par une connexion à jeton".into(),
+            ));
+        }
         let (task_id, history_id, file_index, file) = match source {
             ExtractSource::Task { id, file_index } => {
                 let file = self.archive_file_of_task(&id, file_index).await?;
@@ -213,6 +245,7 @@ impl Engine {
             listing,
             confirm,
             password,
+            trash,
             remote: self.remote,
         };
         self.ask(|reply| Command::ExtractStart(Box::new(job), reply))
@@ -271,8 +304,29 @@ impl Scheduler {
         if let (Some(task), None) = (&task_id, &history_id) {
             history_id = history::id_for_task(&self.conn, task)?;
         }
-        if let (None, Some(entry)) = (&task_id, &history_id) {
-            task_id = history::get(&self.conn, entry)?.and_then(|row| row.task_id);
+        let entry = match &history_id {
+            Some(entry) => history::get(&self.conn, entry)?,
+            None => None,
+        };
+        if let (None, Some(entry)) = (&task_id, &entry) {
+            task_id.clone_from(&entry.task_id);
+        }
+        // Jamais un fichier d'un torrent à la corbeille : il se partage encore, ou se
+        // partagera (SPEC §7.28, lot 3).
+        if job.trash {
+            let of_torrent = match &task_id {
+                Some(task) => tasks::load_task(&self.conn, task)
+                    .map(|t| t.kind == tasks::TaskKind::Torrent)
+                    .unwrap_or(false),
+                None => false,
+            } || entry
+                .as_ref()
+                .is_some_and(|e| e.kind.as_deref() == Some("torrent"));
+            if of_torrent {
+                return Err(EngineError::BadRequest(
+                    "trash : jamais un fichier d'un torrent".into(),
+                ));
+            }
         }
         let id = store::new_id();
         let staging = format!("{}{id}", extract::STAGING_PREFIX);
@@ -297,6 +351,7 @@ impl Scheduler {
             id: id.clone(),
             listing: job.listing,
             password: job.password,
+            trash: job.trash,
         });
         let row = extractions::get(&self.conn, &id)?
             .ok_or_else(|| EngineError::BadRequest("extraction perdue".into()))?;
@@ -311,11 +366,12 @@ impl Scheduler {
                 id,
                 listing,
                 password,
+                trash,
             }) = self.extracts.waiting.pop_front()
             else {
                 return;
             };
-            if let Err(e) = self.launch_extract(&id, listing, password) {
+            if let Err(e) = self.launch_extract(&id, listing, password, trash) {
                 tracing::error!(extraction = %id, erreur = %e, "extraction non lancée");
                 let failure = ExtractFailure {
                     code: "INTERNAL_ERROR".into(),
@@ -332,6 +388,7 @@ impl Scheduler {
         id: &str,
         listing: Listing,
         password: Option<Password>,
+        trash: bool,
     ) -> Result<(), EngineError> {
         let row = extractions::get(&self.conn, id)?
             .ok_or_else(|| EngineError::BadRequest("extraction perdue".into()))?;
@@ -345,6 +402,7 @@ impl Scheduler {
                 cancel: Arc::clone(&cancel),
                 bytes: Arc::clone(&bytes),
                 sent: 0,
+                trash,
             },
         );
         let row = Extraction {
@@ -409,12 +467,16 @@ impl Scheduler {
     /// l'échec, l'annulation, l'arrêt.
     pub(super) fn extracted(&mut self, id: &str, result: Result<Staged, ExtractError>) {
         let live = self.extracts.running.remove(id);
+        let trash = live.as_ref().is_some_and(|l| l.trash);
         let bytes = live.map(|l| l.bytes.load(Ordering::Relaxed));
         match result {
             Ok(staged) => match self.commit_extract(id, &staged) {
                 Ok(()) => {
                     tracing::info!(extraction = %id, "extraction finie");
                     self.end_extract(id, ExtractState::Done, None, None);
+                    if trash {
+                        self.trash_archive(id);
+                    }
                 }
                 Err(failure) => {
                     tracing::warn!(extraction = %id, code = %failure.code, "extraction non nommée");
@@ -446,50 +508,58 @@ impl Scheduler {
     /// Réserve le nom final, note `committing`, puis renomme. Un échec efface le dossier
     /// temporaire (hors de la boucle).
     fn commit_extract(&mut self, id: &str, staged: &Staged) -> Result<(), ExtractFailure> {
-        let internal = |message: String| ExtractFailure {
-            code: "INTERNAL_ERROR".into(),
-            cause: None,
-            message,
-        };
         let row = match extractions::get(&self.conn, id) {
             Ok(Some(row)) => row,
             Ok(None) => return Err(internal("extraction perdue".into())),
             Err(e) => return Err(internal(e.to_string())),
         };
-        let staging = row.staging_path();
-        // Réservation et `committing` dans une même transaction : un nom réservé l'est
-        // toujours par une extraction en train d'être nommée (arrêt brutal entre les deux,
-        // vu par le banc `crash_extract` sous Linux le 2026-12-22).
-        let named = (|| {
-            let dir = Path::new(&row.dest_dir);
-            let wanted = staged.wanted_name(row.archive_name());
-            let tx = self
-                .conn
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let reserved = tasks::reserved_names(&tx, &row.dest_dir, "")?;
-            let name = crate::claims::reserve(&tx, dir, &wanted, &reserved, staged.is_file(), id)
-                .map_err(|e| StoreError::BadValue(e.to_string()))?;
-            extractions::set_committing(
-                &tx,
-                id,
-                &name,
-                staged.is_file(),
-                staged.report.bytes,
-                &staged.report.to_json(),
-            )?;
-            tx.commit()?;
-            Ok::<_, StoreError>(dir.join(name))
-        })();
-        let result = match named {
-            Ok(dest) => extract::commit(&staging, staged, &dest).map_err(|e| failure(&e)),
-            Err(e) => Err(internal(e.to_string())),
-        };
+        let result = commit_named(&mut self.conn, &row, staged).map(|_| ());
         if result.is_err() {
+            let staging = row.staging_path();
             tokio::task::spawn_blocking(move || {
                 let _ = extract::discard(&staging);
             });
         }
         result
+    }
+
+    /// Met l'archive d'une extraction finie à la corbeille (SPEC §7.28, lot 3), hors de la
+    /// boucle ; le résultat (`trashed`, `trashError`) est noté par une connexion à part,
+    /// puis annoncé.
+    fn trash_archive(&self, id: &str) {
+        let Ok(Some(row)) = extractions::get(&self.conn, id) else {
+            return;
+        };
+        let recycle = self.config.transfer.recycle.clone();
+        let db = self.config.db_path.clone();
+        let (events, rev) = (self.events.clone(), Arc::clone(&self.rev));
+        tokio::task::spawn_blocking(move || {
+            let outcome = recycle.put(Path::new(&row.archive));
+            match &outcome {
+                Ok(()) => tracing::info!(extraction = %row.id, "archive mise à la corbeille"),
+                Err(_) => tracing::warn!(extraction = %row.id, "archive non mise à la corbeille"),
+            }
+            let noted = store::open(&db).and_then(|conn| {
+                extractions::set_trash(
+                    &conn,
+                    &row.id,
+                    outcome.as_ref().map(|_| ()).map_err(String::as_str),
+                )?;
+                extractions::get(&conn, &row.id)
+            });
+            match noted {
+                Ok(Some(row)) => {
+                    let _ = events.send(Event::Extract {
+                        rev: rev.load(Ordering::SeqCst),
+                        extraction: Box::new(row),
+                    });
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::error!(extraction = %row.id, erreur = %e, "corbeille non notée");
+                }
+            }
+        });
     }
 
     /// Termine une extraction (journal, réservations) et l'annonce.
@@ -580,7 +650,7 @@ impl Scheduler {
     /// Annonce une extraction avec la révision courante, sans l'augmenter : les extractions
     /// ne font pas partie de l'instantané des tâches et des files (SPEC §6.10), qu'un client
     /// ne recharge pas pour elles.
-    fn announce_extraction(&self, row: &Extraction) {
+    pub(super) fn announce_extraction(&self, row: &Extraction) {
         let _ = self.events.send(Event::Extract {
             rev: self.current_rev(),
             extraction: Box::new(row.clone()),
@@ -588,8 +658,55 @@ impl Scheduler {
     }
 }
 
+fn internal(message: String) -> ExtractFailure {
+    ExtractFailure {
+        code: "INTERNAL_ERROR".into(),
+        cause: None,
+        message,
+    }
+}
+
+/// Réserve le nom final de l'extraction `row`, note `committing`, puis renomme : commun aux
+/// extractions à la demande (boucle) et par une règle (exécution de la tâche, SPEC §7.28,
+/// lot 3). Rend le chemin du résultat ; le dossier temporaire d'un échec reste à effacer
+/// par l'appelant.
+pub(crate) fn commit_named(
+    conn: &mut Connection,
+    row: &Extraction,
+    staged: &Staged,
+) -> Result<PathBuf, ExtractFailure> {
+    let staging = row.staging_path();
+    // Réservation et `committing` dans une même transaction : un nom réservé l'est
+    // toujours par une extraction en train d'être nommée (arrêt brutal entre les deux,
+    // vu par le banc `crash_extract` sous Linux le 2026-12-22).
+    let named = (|| {
+        let dir = Path::new(&row.dest_dir);
+        let wanted = staged.wanted_name(row.archive_name());
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let reserved = tasks::reserved_names(&tx, &row.dest_dir, "")?;
+        let name = crate::claims::reserve(&tx, dir, &wanted, &reserved, staged.is_file(), &row.id)
+            .map_err(|e| StoreError::BadValue(e.to_string()))?;
+        extractions::set_committing(
+            &tx,
+            &row.id,
+            &name,
+            staged.is_file(),
+            staged.report.bytes,
+            &staged.report.to_json(),
+        )?;
+        tx.commit()?;
+        Ok::<_, StoreError>(dir.join(name))
+    })();
+    match named {
+        Ok(dest) => extract::commit(&staging, staged, &dest)
+            .map(|()| dest)
+            .map_err(|e| failure(&e)),
+        Err(e) => Err(internal(e.to_string())),
+    }
+}
+
 /// L'écriture d'une extraction, hors de la boucle : dossier temporaire créé, puis rempli.
-fn write(
+pub(crate) fn write(
     archive: &Path,
     listing: &Listing,
     staging: &Path,

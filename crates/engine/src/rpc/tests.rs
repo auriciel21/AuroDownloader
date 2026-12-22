@@ -31,6 +31,8 @@ fn engine_config(dir: &Path) -> Config {
             min_segment: 16 * 1024,
             buffer: 4096,
             checkpoint_every: Duration::from_millis(20),
+            // Jamais la corbeille de l'utilisateur (SPEC §7.28, lot 3).
+            recycle: crate::recycle::Recycle::Folder(dir.join("corbeille")),
             ..Options::default()
         },
         disk_recheck: DISK_RECHECK,
@@ -6704,11 +6706,6 @@ async fn archives_are_extracted_through_the_protocol() {
         assert_eq!(c.error_code("extract.start", bad).await, "INVALID_PARAMS");
     }
     assert_eq!(
-        c.error_code("extract.start", json!({"taskId": id, "trash": true}))
-            .await,
-        "CAPABILITY_MISSING"
-    );
-    assert_eq!(
         c.error_code("extract.start", json!({"taskId": "inconnue"}))
             .await,
         "TASK_NOT_FOUND"
@@ -6746,6 +6743,28 @@ async fn archives_are_extracted_through_the_protocol() {
             .await,
         "DEST_FORBIDDEN"
     );
+    // Corbeille (SPEC §7.28, lot 3) : jamais par une connexion à jeton ; par le canal
+    // local, l'archive y va après l'extraction, et le résultat le dit.
+    assert_eq!(
+        remote
+            .error_code("extract.start", json!({"taskId": id, "trash": true}))
+            .await,
+        "INVALID_PARAMS"
+    );
+    let started = c
+        .result("extract.start", json!({"taskId": id, "trash": true}))
+        .await;
+    let extract_id = started["extractId"].as_str().unwrap().to_owned();
+    let trashed = c
+        .notification("extract.updated", |p| {
+            p["extraction"]["extractId"] == extract_id.as_str()
+                && p["extraction"]["report"]["trashed"] == true
+        })
+        .await;
+    assert_eq!(trashed["extraction"]["state"], "done");
+    assert_eq!(trashed["extraction"]["report"]["trashError"], Value::Null);
+    assert!(!dir.path().join("lot.zip").exists());
+    assert!(dir.path().join("corbeille").join("lot.zip").is_file());
     crate::testing::stop(&engine).await;
 
     /// La révision courante, lue par l'instantané.

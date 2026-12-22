@@ -136,7 +136,8 @@ pub fn task_scan(conn: &Connection, task_id: &str) -> Result<Option<ScanView>, S
 }
 
 /// Le chemin `path` est-il un fichier jugé suspect, ou dans le dossier suspect d'un torrent
-/// (SPEC §7.26 : le bureau n'ouvre jamais un fichier suspect) ? Tâches (internes comprises)
+/// ou d'une extraction par une règle (SPEC §7.26 : le bureau n'ouvre jamais un fichier
+/// suspect) ? Tâches (internes comprises)
 /// et entrées de la bibliothèque ; sous Windows, sans tenir compte de la casse. Le verdict
 /// le plus récent l'emporte (un fichier retéléchargé puis jugé sain n'est plus suspect) ;
 /// à égalité, suspect.
@@ -161,6 +162,20 @@ pub fn path_is_suspect(conn: &Connection, path: &Path) -> Result<bool, StoreErro
           WHERE scan_state IN ('clean', 'suspect', 'error') AND file_name IS NOT NULL",
     )?;
     let mut rows = tasks.query([])?;
+    while let Some(row) = rows.next()? {
+        let (dir, name): (String, String) = (row.get(0)?, row.get(1)?);
+        let state: String = row.get(3)?;
+        consider(&Path::new(&dir).join(name), row.get(2)?, &state);
+    }
+    // Résultat de l'extraction par une règle (SPEC §7.28, lot 3) : il porte le verdict de
+    // sa tâche (archive, puis résultat analysé), même hors du dossier d'un torrent.
+    let mut extracted = conn.prepare(
+        "SELECT e.dest_dir, e.dest_name, t.scan_at, t.scan_state
+           FROM extractions e JOIN tasks t ON t.id = e.task_id
+          WHERE e.origin = 'rule' AND e.state = 'done' AND e.dest_name IS NOT NULL
+            AND t.scan_state IN ('clean', 'suspect', 'error')",
+    )?;
+    let mut rows = extracted.query([])?;
     while let Some(row) = rows.next()? {
         let (dir, name): (String, String) = (row.get(0)?, row.get(1)?);
         let state: String = row.get(3)?;

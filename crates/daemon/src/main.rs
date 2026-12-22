@@ -262,6 +262,9 @@ async fn run(
             site_spacing,
             extract_pace,
             documents,
+            // Corbeille des archives extraites (SPEC §7.28) : un dossier d'essai si
+            // `AURO_FAKE_TRASH` le désigne (bancs, essais), sinon celle du système.
+            recycle: auro_engine::recycle::Recycle::from_env(),
             ..Options::default()
         },
         disk_recheck: DISK_RECHECK,

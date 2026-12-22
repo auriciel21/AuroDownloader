@@ -146,6 +146,9 @@ pub struct Options {
     /// bis) ; `None` : l'hôte n'en offre pas (tout autre que l'application Android, sauf
     /// les tests et le banc de reprise).
     pub documents: Option<crate::export::Documents>,
+    /// Corbeille des archives extraites (SPEC §7.28, lot 3) : celle du système par défaut,
+    /// un dossier d'essai (`AURO_FAKE_TRASH`), aucune sous Android.
+    pub recycle: crate::recycle::Recycle,
 }
 
 /// Cause de la pause d'un arrêt demandé (SPEC §7.15 : `network` quand le réseau manque,
@@ -197,6 +200,7 @@ impl Default for Options {
             file_sha256: true,
             stop_cause: StopCause::default(),
             documents: None,
+            recycle: crate::recycle::Recycle::default(),
         }
     }
 }

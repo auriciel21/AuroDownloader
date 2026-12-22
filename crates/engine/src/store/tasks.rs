@@ -1277,6 +1277,13 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
     // Fichiers d'un torrent : réappris à la préparation (SPEC §7.16) ; ses métadonnées
     // restent.
     tx.execute("DELETE FROM task_files WHERE task_id = ?1", [task_id])?;
+    // Extractions par une règle (SPEC §7.28, lot 3) : celles de l'ancien fichier ne valent
+    // pas pour le nouveau, qui s'extraira de nouveau (leurs résultats restent sur le disque).
+    tx.execute(
+        "DELETE FROM extractions WHERE task_id = ?1 AND origin = 'rule'
+           AND state NOT IN ('queued', 'running', 'committing')",
+        [task_id],
+    )?;
     tx.execute(
         "UPDATE sources SET state = 'unknown', accepts_ranges = NULL, etag = NULL,
            last_modified = NULL, content_length = NULL, fail_count = 0, last_error = NULL,

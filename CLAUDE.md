@@ -183,6 +183,19 @@ téléchargement.
   Lot 2b : `password` d'`extract.start` (`Engine::extract_with`, file `Waiting` en mémoire,
   jamais au journal) ; CLI `remote::PasswordMode` (demande sans écho, trois essais,
   `--password-stdin`, `--no-password`).
+  Règles (lot 3a, 2026-12-22) : action `extract` des règles (`rules::ExtractAction`, `trash`),
+  chaîne de `postproc::run` (analyse de l'archive, `postproc::extract`, analyse du résultat,
+  commande avec `{extrait}` et `AURO_EXTRACTED`, corbeille) ; archive reconnue par
+  `archive::sniff_file`, jamais un document, une image, une musique, un programme ni une vidéo
+  d'après l'extension ; refus noté `refused`, échec `EXTRACT_FAILED` ; lignes `origin` `rule`
+  reprises à la relance (`store::extractions::latest_by_rule`), oubliées par `restart_task` ;
+  nom final par `scheduler::extracts::commit_named` (commun) ; annonces par
+  `RunNote::Extracted`. Corbeille dans le moteur : `recycle` (`Recycle::System` par la crate
+  `trash`, `Folder` d'essai par `AURO_FAKE_TRASH` que lit `aurod`, `Unavailable` sous
+  Android ; dans les tests du moteur, la corbeille du système fait paniquer : toujours
+  `Recycle::Folder`), `transfer::Options::recycle`, `trash` d'`extract.start`
+  (`scheduler::ExtractAsk`, canal local seulement, jamais un fichier d'un torrent ; résultat
+  `report.trashed`, `trashError` : `store::extractions::set_trash`).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

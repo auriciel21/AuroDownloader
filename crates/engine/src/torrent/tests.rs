@@ -661,6 +661,87 @@ async fn the_end_command_runs_before_sharing() {
     crate::testing::stop(&engine).await;
 }
 
+/// Extraction par une règle (SPEC §7.28, lot 3) : chaque archive choisie d'un torrent
+/// s'extrait à côté d'elle-même avant la fin ; un fichier qui n'en est pas une passe ;
+/// `{extrait}` reçoit le dossier du torrent (deux résultats) ; jamais de corbeille pour un
+/// fichier d'un torrent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rule_extracts_every_archive_of_a_torrent() {
+    use crate::testing::archives;
+    let seed_dir = tempfile::tempdir().unwrap();
+    let seeder = Seeder::start(&seed_dir.path().join("seed"), None).await;
+    let files = vec![
+        (
+            "a.zip",
+            archives::zip(&[("un.txt", b"un".as_slice())], false),
+        ),
+        (
+            "b.tar.gz",
+            archives::tar_gz(&[("deux.txt", b"deux".as_slice())]),
+        ),
+        ("notes.bin", data(2, 3000)),
+    ];
+    let metainfo = seeder.share("lot", &files).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        transfer: TransferOptions {
+            torrent: Options::local(vec![seeder.addr]),
+            recycle: crate::recycle::Recycle::Folder(dir.path().join("corbeille")),
+            ..TransferOptions::default()
+        },
+        ..config(dir.path(), Options::local(vec![seeder.addr]))
+    })
+    .unwrap();
+    engine.set_torrent_ratio(Some(0.0)).await.unwrap();
+    let marker = dir.path().join("vu.txt");
+    let marker_text = marker.to_str().unwrap();
+    let command = if cfg!(windows) {
+        serde_json::json!({"program": r"C:\Windows\System32\cmd.exe",
+                           "args": ["/c", "echo", "{extrait}>", marker_text]})
+    } else {
+        serde_json::json!({"program": "/bin/sh",
+                           "args": ["-c", r#"echo "$1" > "$2""#, "sh", "{extrait}", marker_text]})
+    };
+    let rule = crate::rules::Rule::from_json(
+        &serde_json::json!({"actions": {"extract": {"trash": true}, "command": command}}),
+    )
+    .unwrap();
+    engine.set_rules(vec![rule]).await.unwrap();
+    let mut events = engine.subscribe();
+    let id = engine.add(add(dir.path(), &metainfo)).await.unwrap();
+    wait_state(&mut events, &id, TaskState::PostProcessing).await;
+    wait_state(&mut events, &id, TaskState::Completed).await;
+    let top = dir.path().join("lot");
+    assert_eq!(std::fs::read(top.join("a").join("un.txt")).unwrap(), b"un");
+    assert_eq!(
+        std::fs::read(top.join("b").join("deux.txt")).unwrap(),
+        b"deux"
+    );
+    assert!(
+        top.join("a.zip").is_file() && top.join("b.tar.gz").is_file(),
+        "jamais à la corbeille"
+    );
+    assert!(!dir.path().join("corbeille").exists());
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap().trim(),
+        top.to_str().unwrap()
+    );
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    for index in [0u32, 1] {
+        let row = crate::store::extractions::latest_by_rule(&conn, &id, Some(index))
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.state, crate::store::extractions::ExtractState::Done);
+    }
+    assert!(
+        crate::store::extractions::latest_by_rule(&conn, &id, Some(2))
+            .unwrap()
+            .is_none()
+    );
+    drop(conn);
+    crate::testing::stop(&engine).await;
+}
+
 /// Analyse antivirus (SPEC §7.26) : avant le partage ; un torrent jugé suspect n'est jamais
 /// redistribué, il finit sans partager.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

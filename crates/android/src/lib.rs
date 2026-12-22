@@ -85,6 +85,8 @@ impl Host {
                 neighbor_checksum: true,
                 documents,
                 vault,
+                // Pas de corbeille sous Android (SPEC §7.28, lot 3).
+                recycle: auro_engine::recycle::Recycle::Unavailable,
                 ..Options::default()
             },
             disk_recheck: DISK_RECHECK,
