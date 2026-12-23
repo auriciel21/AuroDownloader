@@ -61,6 +61,24 @@ fun isArchiveName(name: String?): Boolean {
     return dot > 0 && base.substring(dot + 1).lowercase() in ARCHIVE_EXTENSIONS
 }
 
+/** Extensions d'une archive compressée d'un bloc (TAR compressé, fichier compressé seul) :
+ * sa liste ne se lit qu'en la décompressant en entier (comme `WHOLE_READ_EXTENSIONS` de
+ * `ui/src/model.js`). */
+val WHOLE_READ_EXTENSIONS = listOf("tgz", "txz", "tbz2", "tbz", "tzst", "gz", "xz", "bz2", "zst")
+
+/** La lecture de la liste de cette archive peut être longue : l'attente le dit. */
+fun readsWhole(name: String?): Boolean {
+    val base = name?.split('/', '\\')?.last() ?: return false
+    val dot = base.lastIndexOf('.')
+    return dot > 0 && base.substring(dot + 1).lowercase() in WHOLE_READ_EXTENSIONS
+}
+
+/** Texte de l'attente de la liste d'une archive de l'appareil ou d'une adresse. */
+@Composable
+fun readingText(source: ArchiveSource): String = stringResource(
+    if (source.onDevice && readsWhole(source.label)) R.string.archive_reading_whole else R.string.archive_reading,
+)
+
 /** Le moteur extrait ce nom d'archive (SPEC §7.28) : un RAR est seulement listé, jamais
  * extrait (comme `isExtractableName` de `ui/src/model.js`). */
 fun isExtractableName(name: String?): Boolean {
@@ -229,7 +247,7 @@ fun ArchiveScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit, extract
                     Text(source.label, style = MaterialTheme.typography.titleMedium)
                     // Zone annoncée présente d'avance : la lecture, puis le résumé ou le refus.
                     val (text, warn) = when (state) {
-                        Reading.Waiting -> stringResource(R.string.archive_reading) to false
+                        Reading.Waiting -> readingText(source) to false
                         is Reading.Refused -> state.text to !state.info
                         is Reading.Read -> state.summary to false
                     }

@@ -188,6 +188,7 @@
     <string name="archive_view_of">Voir le contenu de %1$s</string>
     <string name="archive_title">Contenu de l\'archive</string>
     <string name="archive_reading">Lecture du contenu…</string>
+    <string name="archive_reading_whole">Lecture du contenu… Une archive compressée de ce type se lit en entier : cela peut prendre un moment pour un gros fichier.</string>
     <string name="archive_format">Archive %1$s</string>
     <string name="archive_count">%1$d entrée(s)</string>
     <string name="archive_count_unknown">nombre d\'entrées inconnu</string>

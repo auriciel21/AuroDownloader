@@ -2501,10 +2501,19 @@ fn site_request(s: &serde_json::Map<String, Value>) -> Result<SiteRequest, RpcEr
 
 /// Le fichier (ou le dossier d'un torrent, d'une copie de site) d'une tâche finie ou en
 /// partage est-il encore là ? `None` : rien de fini, ou une destination document.
-fn task_present(t: &TaskRow) -> Option<bool> {
+async fn task_present(ctx: &Ctx, t: &TaskRow) -> Option<bool> {
     let finished = matches!(t.state, TaskState::Completed | TaskState::Seeding);
-    if !finished || t.export.is_some() {
+    if !finished {
         return None;
+    }
+    // Copiée vers une destination document (SPEC §7.5 bis) : le document est demandé à
+    // l'hôte, comme `present` de la bibliothèque ; `null` s'il ne sait pas (pièce 5c).
+    if let Some(export) = &t.export {
+        if export.state != crate::store::exports::ExportState::Done {
+            return None;
+        }
+        let uri = export.document_uri.clone()?;
+        return ctx.engine.documents_exist(vec![uri]).await.pop().flatten();
     }
     let name = t.file_name.as_deref()?;
     Some(std::path::Path::new(&t.dest_dir).join(name).exists())
@@ -2532,9 +2541,9 @@ async fn task_get(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
     let details = ctx.engine.details(&task_id, include).await?;
     let mut task = details_json(&details);
     // Fichier fini encore à son emplacement (depuis le 2026-12-23) : lu à chaque demande,
-    // comme `present` de la bibliothèque (SPEC §7.23) ; `null` tant que rien n'est fini, et
-    // pour une destination document (copie demandée à l'hôte, SPEC §7.5 bis).
-    task["present"] = json!(task_present(&details.task));
+    // comme `present` de la bibliothèque (SPEC §7.23) ; `null` tant que rien n'est fini. Une
+    // destination document : demandé à l'hôte (SPEC §7.5 bis, depuis la pièce 5c).
+    task["present"] = json!(task_present(ctx, &details.task).await);
     // Tâche venue d'un plugin (SPEC §7.20, depuis le 2026-11-12) : sa page et le plugin,
     // dont le nom est null s'il a été retiré depuis.
     if let Some((page, plugin_id)) = ctx.engine.plugin_origin(&task_id).await? {

@@ -333,10 +333,16 @@ class AuroApp : Application() {
         engine.call("extract.cancel", JSONObject().put("extractId", id)) { done(it.exceptionOrNull()) }
     }
 
-    /** Dernière extraction d'une tâche (champ `extract` de `task.get`), ou `null`. */
-    fun lastExtraction(taskId: String, done: (Extraction?) -> Unit) {
+    /**
+     * Dernière extraction d'une tâche (champ `extract` de `task.get`), ou `null`, et `present`
+     * (fichier ou document encore là ; `null` : rien de fini, ou l'hôte ne sait pas).
+     */
+    fun lastExtraction(taskId: String, done: (Extraction?, Boolean?) -> Unit) {
         engine.call("task.get", JSONObject().put("taskId", taskId)) { reply ->
-            done(reply.getOrNull()?.let { Extraction.fieldOf(it) })
+            val task = reply.getOrNull()
+            // `present` : fichier (ou document) encore là ; null si personne ne le sait.
+            val present = task?.takeIf { it.has("present") && !it.isNull("present") }?.optBoolean("present")
+            done(task?.let { Extraction.fieldOf(it) }, present)
         }
     }
 
@@ -876,8 +882,49 @@ class AuroApp : Application() {
         if (paths.isEmpty()) return
         // Jamais de chemin dans le journal du système (lisible par adb, rapports de bogue) :
         // l'identifiant de la tâche seulement (audit C25).
-        MediaScannerConnection.scanFile(this, paths.toTypedArray(), null) { _, uri ->
+        scan(paths, beginIndexing()) { uri ->
             Log.i(TAG, "indexé : tâche ${task.id}, ${if (uri != null) "ok" else "échec"}")
+        }
+    }
+
+    /**
+     * Annonces à l'index d'Android pas encore finies. La protection d'arrière-plan déjà en
+     * place dure jusque-là (`Background.refresh`) : à l'essai réel du 2026-12-23, l'application
+     * retirée des récentes pendant une extraction, Android l'arrêtait dès la fin de l'extraction
+     * (fin de la protection), avant l'indexation. Fil principal seulement.
+     */
+    var indexing = 0
+        private set
+
+    /**
+     * Compte une indexation qui commence ; rend la fonction qui la finit (une fois, au plus
+     * tard après [INDEX_WAIT_MS]). Appelée sur le fil principal par `onCompleted` ou
+     * `onExtracted`, avant que `Background` ne recalcule la protection.
+     */
+    private fun beginIndexing(): () -> Unit {
+        indexing++
+        var ended = false
+        val end = {
+            main.post {
+                if (!ended) {
+                    ended = true
+                    indexing--
+                    background.refresh()
+                }
+            }
+            Unit
+        }
+        main.postDelayed({ end() }, INDEX_WAIT_MS)
+        return end
+    }
+
+    /** Annonce [paths] à l'index ; [end] quand Android a répondu pour chacun. */
+    private fun scan(paths: List<String>, end: () -> Unit, each: (Uri?) -> Unit = {}) {
+        if (paths.isEmpty()) return end()
+        val left = java.util.concurrent.atomic.AtomicInteger(paths.size)
+        MediaScannerConnection.scanFile(this, paths.toTypedArray(), null) { _, uri ->
+            each(uri)
+            if (left.decrementAndGet() == 0) end()
         }
     }
 
@@ -890,17 +937,23 @@ class AuroApp : Application() {
     private fun indexExtraction(extraction: Extraction) {
         val path = extraction.path ?: return
         if (extraction.inDocument) return
+        val end = beginIndexing()
         Thread {
             val top = File(path)
-            val paths = if (top.isDirectory) {
+            val files = if (top.isDirectory) {
                 top.walkTopDown().filter { it.isFile }.map { it.path }.toList()
             } else {
                 listOf(top.path)
             }
-            if (paths.isEmpty()) return@Thread
+            // Le dossier caché de l'extraction, renommé à la fin : Android en garde la trace
+            // sous l'ancien nom tant qu'on ne lui dit pas qu'il n'existe plus (essai réel du
+            // 2026-12-23).
+            val staging = File(top.parentFile, ".auro-extract-${extraction.id}").path
             // Jamais de chemin dans le journal du système : l'identifiant seulement.
-            MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
-            Log.i(TAG, "extraction ${extraction.id} indexée : ${paths.size} fichier(s)")
+            scan(files + staging, {
+                Log.i(TAG, "extraction ${extraction.id} indexée : ${files.size} fichier(s)")
+                end()
+            })
         }.start()
     }
 
@@ -917,6 +970,9 @@ class AuroApp : Application() {
         /** Plus gros fichier `.torrent` lu : celui du moteur, comparé par les tests de
          *  l'application de bureau (`opened.rs`, audit C29). */
         const val MAX_TORRENT_FILE = 16 * 1024 * 1024
+
+        /** Attente la plus longue des réponses de l'index d'Android (`beginIndexing`). */
+        private const val INDEX_WAIT_MS = 120_000L
 
         /** Plus gros fichier de réglages lu : la limite du moteur (`settings.import`). */
         const val MAX_SETTINGS_FILE = 16 * 1024 * 1024

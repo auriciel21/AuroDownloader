@@ -16,7 +16,7 @@ import {
   pendingKeyFor, blockedByHostKey, projectParams, projectFields, scheduleFields, feedParams, feedFields,
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
-  isExtractableName, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
+  isExtractableName, readsWhole, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
   extractionSummary,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
@@ -4702,7 +4702,7 @@ async function openArchive(params, label, returnTo = document.activeElement) {
   dialog.returnValue = "";
   dialog.showModal();
   $("ar-filter").focus();
-  speak($("ar-summary"), t("Lecture du contenu…"));
+  speak($("ar-summary"), readingText(params.url ? null : label));
   let listing;
   try {
     listing = await host.call("archive.list", params);
@@ -4857,6 +4857,11 @@ let extractSeq = 0;
 /// Dernière annonce de chaque extraction, reçue parfois avant la réponse d'`extract.start`.
 const extractSeen = new Map();
 
+/// Texte de l'attente de la liste : plus long pour une archive qui se lit en entier.
+function readingText(name) {
+  return t(readsWhole(name) ? "Lecture du contenu… Une archive compressée de ce type se lit en entier : cela peut prendre un moment pour un gros fichier." : "Lecture du contenu…");
+}
+
 /// Le menu contextuel et les Propriétés proposent d'extraire une tâche terminée au nom
 /// d'archive (pas un RAR, seulement listé ; un torrent : par fichier).
 function canExtract(task) {
@@ -4894,7 +4899,7 @@ async function openExtract(source, label, { torrent = false, returnTo = document
   dialog.returnValue = "";
   dialog.showModal();
   $("xt-close").focus();
-  speak($("xt-summary"), t("Lecture du contenu…"));
+  speak($("xt-summary"), readingText(label));
   let listing;
   try {
     listing = await host.call("archive.list", { ...source, limit: 1 });

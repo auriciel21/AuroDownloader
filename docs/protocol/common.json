@@ -239,7 +239,7 @@
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
         },
         "present": {
-          "description": "task.get seulement : fichier (ou dossier) d'une tâche terminée ou en partage encore à son emplacement, lu à chaque demande ; null tant que rien n'est fini, et pour une destination document (SPEC 7.23, depuis le 2026-12-23).",
+          "description": "task.get seulement : fichier (ou dossier) d'une tâche terminée ou en partage encore à son emplacement, lu à chaque demande ; null tant que rien n'est fini. Destination document (Android, SPEC 7.5 bis) : document demandé à l'hôte, null s'il ne sait pas (SPEC 7.23, depuis le 2026-12-23).",
           "type": ["boolean", "null"]
         },
         "extract": {

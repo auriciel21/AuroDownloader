@@ -1218,6 +1218,7 @@ test("contenu d'une archive : noms proposés, adresse d'« Ajouter », filtre, t
 test("extraction : noms extraits, champs de la boîte, paramètres, refus, échecs et bilan", async () => {
   const {
     isExtractableName, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
+    readsWhole,
   } = await import("../src/model.js");
   const { EN } = await import("../src/i18n.js");
   for (const name of ["a.zip", "b.7z", "c.tar.gz", "d.tgz", "e.iso.xz", "f.jar", "g.apk", "h.cbz", "C:\\x\\i.ZIP"]) {
@@ -1226,6 +1227,13 @@ test("extraction : noms extraits, champs de la boîte, paramètres, refus, éche
   // RAR : seulement listé ; et tout ce qui n'est pas un nom d'archive.
   for (const name of ["a.rar", "b.part1.rar", "c.CBR", "d.iso", "e.docx", "", null, undefined]) {
     assert.equal(isExtractableName(name), false, String(name));
+  }
+  // Liste lue en entier (TAR compressé, fichier compressé seul) : l'attente le dit.
+  for (const name of ["a.tar.gz", "b.TGZ", "c.tar.bz2", "d.tbz2", "e.tar.xz", "f.iso.zst", "C:\\x\\g.tar.gz"]) {
+    assert.ok(readsWhole(name), name);
+  }
+  for (const name of ["a.zip", "b.7z", "c.tar", "d.rar", "gz", ".gz", "", null, undefined]) {
+    assert.equal(readsWhole(name), false, String(name));
   }
   // Champs : mot de passe (liste ou fichiers chiffrés), bombe, corbeille (hôte local, pas un torrent).
   const plain = { listEncrypted: false, alerts: { encrypted: 0, executables: 2 } };

@@ -302,7 +302,7 @@ fun ExtractScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit) {
                 extraction != null -> context.endText(extraction) to (extraction.state == "failed")
                 refusal.isNotEmpty() -> refusal to true
                 else -> when (val l = listing) {
-                    Listing.Waiting -> stringResource(R.string.archive_reading) to false
+                    Listing.Waiting -> readingText(source) to false
                     is Listing.Unreadable -> l.text to !l.info
                     is Listing.Read -> l.summary to false
                 }

@@ -2124,12 +2124,19 @@ async fn a_document_is_present_as_its_host_says() {
         );
         list["items"][0]["present"].clone()
     }
+    // `present` de `task.get` : le même document, demandé à l'hôte (pièce 5c).
+    async fn task_present(c: &mut TestClient, id: &str) -> Value {
+        c.result("task.get", json!({"taskId": id})).await["present"].clone()
+    }
     assert_eq!(present(&mut c).await, json!(true));
+    assert_eq!(task_present(&mut c, &id).await, json!(true));
     host.faults.lock().unwrap().online = true;
     assert_eq!(present(&mut c).await, Value::Null);
+    assert_eq!(task_present(&mut c, &id).await, Value::Null);
     host.faults.lock().unwrap().online = false;
     std::fs::remove_file(dir.path().join("carte").join("Musique").join("piste.bin")).unwrap();
     assert_eq!(present(&mut c).await, json!(false));
+    assert_eq!(task_present(&mut c, &id).await, json!(false), "introuvable");
     crate::testing::stop(&engine).await;
 }
 

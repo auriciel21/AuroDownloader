@@ -425,8 +425,10 @@ Colonnes :
   annoncés ; la suppression de l'archive, qui arrive après la fin, a sa propre zone annoncée.
   Section « Dernière extraction » (titre) des détails et de la fiche, lue d'un seul tenant.
   Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.extraireUneArchive`, avant
-  et après l'extraction, noms vérifiés dans l'arbre réel d'Android) ; essai avec TalkBack à la
-  pièce 5c.
+  et après l'extraction, noms vérifiés dans l'arbre réel d'Android). Essai avec TalkBack sur la
+  tablette (Android 15, pièce 5c, 2026-12-23) : conforme (écran lu dans l'ordre, mot de passe
+  faux annoncé et focus sur le champ, fin annoncée sans déplacer le focus, « Dernière
+  extraction » des détails).
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

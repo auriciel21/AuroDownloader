@@ -594,9 +594,25 @@ private fun DetailsScreen(
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Dernière extraction de l'archive (ou d'un fichier du torrent) et présence du
+            // fichier : lues par `task.get`, puis tenues à jour par les annonces (SPEC §7.28) ;
+            // relues à la fin de chaque extraction, qui peut avoir supprimé l'archive.
+            var known by remember(task.id) { mutableStateOf<org.aurodownloader.engine.Extraction?>(null) }
+            var present by remember(task.id) { mutableStateOf<Boolean?>(null) }
+            val latest = latestExtraction(app, known, task.id, null)
+            LaunchedEffect(task.id, task.isFinished, latest?.finishedAt) {
+                if (task.isFinished) {
+                    app.lastExtraction(task.id) { extraction, here ->
+                        known = extraction
+                        present = here
+                    }
+                }
+            }
+            val missing = task.isFinished && present == false
             Text(task.name, style = MaterialTheme.typography.titleLarge)
             Progress(task)
-            Fact(R.string.f_state, context.stateText(task))
+            val state = context.stateText(task)
+            Fact(R.string.f_state, if (missing) state + " — " + stringResource(R.string.entry_missing) else state)
             task.fileName?.let { Fact(R.string.f_file, it) }
             // Destination document : l'emplacement choisi, pas le dossier d'attente.
             Fact(R.string.f_folder, task.exportLabel ?: task.destDir)
@@ -644,13 +660,7 @@ private fun DetailsScreen(
                 HostKey(app, task, report)
             }
             if (task.isTorrent) TorrentFiles(app, task, report, viewArchive, extract)
-            // Dernière extraction de l'archive (ou d'un fichier du torrent) : lue par `task.get`,
-            // puis tenue à jour par les annonces (SPEC §7.28).
-            var known by remember(task.id) { mutableStateOf<org.aurodownloader.engine.Extraction?>(null) }
-            LaunchedEffect(task.id, task.isFinished) {
-                if (task.isFinished) app.lastExtraction(task.id) { known = it }
-            }
-            LastExtraction(latestExtraction(app, known, task.id, null))
+            LastExtraction(latest)
             Spacer(Modifier.height(8.dp))
             val wide = Modifier.fillMaxWidth()
             if (task.canPause) {
@@ -664,9 +674,10 @@ private fun DetailsScreen(
             }
             // Un fichier seulement : un torrent à plusieurs fichiers est un dossier.
             val name = task.fileName
-            val single = remember(task.destDir, name, task.state) { name != null && File(task.destDir, name).isFile }
-            // Copiée vers une destination document : le document s'ouvre (SPEC §7.5 bis).
-            val document = task.exportLabel != null && task.state == "completed"
+            val single = remember(task.destDir, name, task.state, present) { name != null && File(task.destDir, name).isFile }
+            // Copiée vers une destination document : le document s'ouvre (SPEC §7.5 bis), sauf
+            // s'il a disparu (supprimé après son extraction, par exemple).
+            val document = task.exportLabel != null && task.state == "completed" && present != false
             if (task.isFinished && (single || document)) {
                 Button(onClick = { open(task) }, modifier = wide) { Text(stringResource(R.string.open)) }
             }

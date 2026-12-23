@@ -1840,6 +1840,18 @@ export function archiveFailure(code) {
 
 // ---------- Extraction d'une archive (phase 10, SPEC §7.28, lot 4) ----------
 
+/// Extensions d'une archive compressée d'un bloc (TAR compressé, fichier compressé seul) :
+/// sa liste ne se lit qu'en la décompressant en entier (recopiées par `readsWhole` d'Android).
+export const WHOLE_READ_EXTENSIONS = ["tgz", "txz", "tbz2", "tbz", "tzst", "gz", "xz", "bz2", "zst"];
+
+/// La lecture de la liste de cette archive peut être longue : la boîte le dit pendant
+/// qu'elle attend (essai réel sur le téléphone, pièce 5c, 2026-12-23).
+export function readsWhole(name) {
+  const base = String(name ?? "").split(/[\\/]/).pop();
+  const dot = base.lastIndexOf(".");
+  return dot > 0 && WHOLE_READ_EXTENSIONS.includes(base.slice(dot + 1).toLowerCase());
+}
+
 /// Le moteur extrait ce nom d'archive : RAR seulement listé, jamais extrait.
 export function isExtractableName(name) {
   if (!isArchiveName(name)) return false;

@@ -229,6 +229,11 @@ téléchargement.
   contenu ») ; `Background.extracting` (travail protégé, notification) ;
   `AuroApp.indexExtraction` (`MediaScannerConnection`) ; tests `extraireUneArchive`,
   `lHoteCreeTrouveRenommeEtEffaceUnDossier` (`renameDocument` du fournisseur d'essai).
+  Pièce 5c (essais réels, 2026-12-23, tablette carte SD et téléphone) : `present` de `task.get`
+  demandé à l'hôte pour un document (`task_present`), « Terminé — Introuvable » des détails ;
+  attente d'une liste lue en entier (`readsWhole`, `WHOLE_READ_EXTENSIONS` de `model.js` et
+  `ui/Archive.kt`) ; `AuroApp.indexing` (protection gardée jusqu'à la fin de l'indexation),
+  dossier caché de l'extraction annoncé à l'index pour qu'Android l'oublie.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

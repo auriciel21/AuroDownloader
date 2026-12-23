@@ -142,9 +142,10 @@ class Background(private val app: AuroApp) {
         if (!app.downloads.loaded.value) return
         val busy = busy()
         val extracting = extracting()
-        val working = busy.isNotEmpty() || extracting.isNotEmpty()
-        val networkOk = connected && (!wifiOnly || wifi)
         val protectedNow = visible || job != null || service != null
+        // Une indexation qui finit garde la protection déjà en place, sans en demander une.
+        val working = busy.isNotEmpty() || extracting.isNotEmpty() || (app.indexing > 0 && (job != null || service != null))
+        val networkOk = connected && (!wifiOnly || wifi)
         waiting.value = when {
             busy.isEmpty() -> null
             !connected -> R.string.wait_network

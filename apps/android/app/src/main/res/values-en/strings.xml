@@ -172,6 +172,7 @@
     <string name="archive_view_of">View the contents of %1$s</string>
     <string name="archive_title">Archive contents</string>
     <string name="archive_reading">Reading the contents…</string>
+    <string name="archive_reading_whole">Reading the contents… This kind of compressed archive is read in full: it can take a while for a large file.</string>
     <string name="archive_format">%1$s archive</string>
     <string name="archive_count">%1$d entries</string>
     <string name="archive_count_unknown">unknown number of entries</string>

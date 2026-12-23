@@ -1189,6 +1189,7 @@ export const EN = {
   "Entrées de l'archive": "Archive entries",
   "Date": "Date",
   "Lecture du contenu…": "Reading the contents…",
+  "Lecture du contenu… Une archive compressée de ce type se lit en entier : cela peut prendre un moment pour un gros fichier.": "Reading the contents… This kind of compressed archive is read in full: it can take a while for a large file.",
   "Archive {0}": "{0} archive",
   "nombre d'entrées inconnu": "unknown number of entries",
   "taille décompressée inconnue": "unknown unpacked size",
