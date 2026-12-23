@@ -53,6 +53,9 @@ the chosen folder. At most 200 videos are offered; beyond that, "Playlist cut" s
 If a video is refused, the box stays open: the videos added are marked "Added" there, the
 refused ones stay ticked.
 
+yt-dlp, which reads playlists, only recognises PeerTube ones on the instances it knows: on
+another one, the playlist is refused, and its videos are added one by one.
+
 From the browser, the [extension](09-extension.md) does the same in one click. It also
 spots the videos a tab plays, and hands them over with the page's cookies: a video from a site
 where you are signed in then downloads the way the browser plays it.

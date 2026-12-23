@@ -239,20 +239,27 @@ fn is_playlist(json: &Value) -> bool {
 
 /// La liste de lecture rendue par `yt-dlp -J --flat-playlist` (SPEC §7.29). Une entrée
 /// sans page `http(s)`, ou qui est elle-même une liste, est ignorée, son rang gardé ; une
-/// liste sans vidéo est refusée.
+/// liste sans vidéo est refusée. La page d'une entrée est `webpage_url`, sauf si c'est celle
+/// de la liste (fichiers d'un élément d'Internet Archive, essai réel du 2026-12-23) : alors
+/// son `url` ; une page déjà donnée par une entrée précédente est ignorée.
 pub(crate) fn parse_playlist(json: &Value) -> Result<Playlist, ExtractError> {
     let raw: &[Value] = json["entries"].as_array().map_or(&[], Vec::as_slice);
-    let mut entries = Vec::new();
+    let list_page = text(&json["webpage_url"]);
+    let usable = |u: &String| is_web_page(u) && list_page.as_ref() != Some(u);
+    let mut entries: Vec<Entry> = Vec::new();
     for (i, entry) in raw.iter().take(MAX_PLAYLIST).enumerate() {
         if is_playlist(entry) {
             continue;
         }
         let Some(page_url) = text(&entry["webpage_url"])
-            .filter(|u| is_web_page(u))
-            .or_else(|| text(&entry["url"]).filter(|u| is_web_page(u)))
+            .filter(usable)
+            .or_else(|| text(&entry["url"]).filter(usable))
         else {
             continue;
         };
+        if entries.iter().any(|e| e.page_url == page_url) {
+            continue;
+        }
         entries.push(Entry {
             index: u32::try_from(i + 1).unwrap_or(u32::MAX),
             page_url,

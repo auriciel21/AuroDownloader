@@ -56,6 +56,9 @@ coupée » le dit.
 Si une vidéo est refusée, la boîte reste ouverte : les vidéos ajoutées y sont marquées
 « Ajoutée », les refusées restent cochées.
 
+yt-dlp, qui lit les listes, ne reconnaît celles de PeerTube que sur les instances qu'il
+connaît : sur une autre, la liste est refusée, et ses vidéos s'ajoutent une à une.
+
 Depuis le navigateur, l'[extension](09-extension.md) fait la même chose en un clic. Elle
 repère aussi les vidéos que lit un onglet, et les confie avec les cookies de la page : une
 vidéo d'un site où l'on est connecté se télécharge alors comme le navigateur la lit.

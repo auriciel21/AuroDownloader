@@ -134,8 +134,9 @@ async fn playlist_info(rpc: &mut Rpc, list: &Value) -> Result<()> {
             ""
         };
         println!(
+            // Le rang en nombre : l'affichage d'une `Value` ignore la largeur.
             "{:>4}  {length:>10}  {}{mark}",
-            e["index"],
+            e["index"].as_u64().unwrap_or_default(),
             e["title"].as_str().unwrap_or(page)
         );
     }

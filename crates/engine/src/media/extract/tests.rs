@@ -213,6 +213,33 @@ fn flat_playlist(n: usize) -> Value {
 
 #[test]
 fn a_playlist_is_read_entry_by_entry() {
+    // Fichiers d'un élément d'Internet Archive (essai réel du 2026-12-23) : chaque entrée
+    // donne pour page celle de la liste ; son `url` (le fichier) la remplace. Une même page
+    // deux fois : la première seule.
+    let item = json!({"_type": "playlist", "title": "Elephants Dream",
+        "webpage_url": "https://archive.org/details/ElephantsDream", "entries": [
+        {"id": "ed/1", "url": "https://archive.org/download/ElephantsDream/ed_1024.avi",
+         "webpage_url": "https://archive.org/details/ElephantsDream", "title": "Elephants Dream"},
+        {"id": "ed/2", "url": "https://archive.org/download/ElephantsDream/ed_hd.avi",
+         "webpage_url": "https://archive.org/details/ElephantsDream", "title": "Elephants Dream"},
+        {"id": "ed/3", "url": "https://archive.org/download/ElephantsDream/ed_hd.avi",
+         "webpage_url": "https://archive.org/details/ElephantsDream"},
+        {"id": "ed/4", "url": "https://archive.org/details/ElephantsDream"}
+    ]});
+    let list = parse_playlist(&item).unwrap();
+    let pages: Vec<(u32, &str)> = list
+        .entries
+        .iter()
+        .map(|e| (e.index, e.page_url.as_str()))
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            (1, "https://archive.org/download/ElephantsDream/ed_1024.avi"),
+            (2, "https://archive.org/download/ElephantsDream/ed_hd.avi"),
+        ]
+    );
+
     let list = parse_playlist(&flat_playlist(3)).unwrap();
     assert_eq!(list.title, "Cours / partie 1");
     // Le titre nettoyé nomme le sous-dossier : jamais de séparateur.
