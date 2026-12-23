@@ -289,6 +289,158 @@ async fn a_video_is_described_then_followed_through_its_merge() {
     auro_engine::testing::stop(&engine).await;
 }
 
+/// Listes de lecture et « déjà téléchargé » partout (SPEC §7.29) : `auro video info` montre
+/// les vidéos et marque celles de la bibliothèque ; `auro video add --select` et `--all`
+/// les ajoutent numérotées, une vidéo connue sautée ; `auro links --add` et un Metalink
+/// sautent aussi un fichier connu, sauf `--force`.
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn playlists_and_known_files_are_skipped_unless_forced() {
+    use auro_engine::testing::{content_range, reply, serve as serve_http, tools};
+    let body = content_range(0, 4096);
+    let site = serve_http({
+        let body = body.clone();
+        move |request| match request.path.as_str() {
+            "/deux.bin" => reply(
+                "200 OK",
+                &[("Content-Type", "application/octet-stream")],
+                &body,
+            ),
+            _ => reply("404 Not Found", &[], b""),
+        }
+    });
+    let known = site.url("/deux.bin");
+    let answer = serde_json::json!({
+        "_type": "playlist", "title": "Cours libre", "extractor_key": "Essai",
+        "entries": [
+            {"_type": "url", "url": "https://exemple.org/w/1", "title": "Un", "duration": 61.0},
+            {"_type": "url", "url": known, "title": "Deux"},
+            {"_type": "url", "url": "https://exemple.org/w/3", "title": "Trois"}
+        ]
+    })
+    .to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let fake: PathBuf = dir.path().join("faux");
+    let sources = auro_engine::media::tools::Sources {
+        local_ytdlp: Some(tools::fake_ytdlp_answers(&fake, &[&answer])),
+        local_ffmpeg: Some(tools::fake_ffmpeg(&fake, "6.0")),
+        system_ffmpeg: false,
+        ..Default::default()
+    };
+    let transfer = Options {
+        media: auro_engine::media::Options {
+            sources,
+            dir: None,
+            fragment_stall: None,
+        },
+        ..Options::default()
+    };
+    let (engine, ep) = serve(dir.path(), "liste", transfer).await;
+    let dest = dir.path().join("videos");
+    std::fs::create_dir_all(&dest).unwrap();
+    let dest_text = dest.to_str().unwrap();
+    // Un fichier dans la bibliothèque, dont l'adresse est aussi la page d'une vidéo.
+    ok(&ep, &["get", &known, "-o", dest_text]).await;
+
+    let page = "https://exemple.org/w/p/cours";
+    let info = ok(&ep, &["video", "info", page]).await;
+    for wanted in [
+        "Liste de lecture : Cours libre",
+        "Vidéos           : 3",
+        "Sous-dossier     : Cours libre",
+        "1 min 01 s",
+        "Deux  (déjà téléchargée)",
+        "--select",
+    ] {
+        assert!(info.contains(wanted), "{wanted} : {info}");
+    }
+
+    let added = ok(
+        &ep,
+        &[
+            "video", "add", page, "--select", "1,3", "--paused", "-o", dest_text,
+        ],
+    )
+    .await;
+    assert!(
+        added.contains("01 Un") && added.contains("03 Trois"),
+        "{added}"
+    );
+    assert!(!added.contains("Deux"), "{added}");
+    let all = ok(
+        &ep,
+        &["video", "add", page, "--all", "--paused", "-o", dest_text],
+    )
+    .await;
+    assert!(all.contains("déjà téléchargé : 02 Deux, le "), "{all}");
+    assert!(all.contains("1 déjà téléchargé(s), sauté(s)"), "{all}");
+    let forced = ok(
+        &ep,
+        &[
+            "video", "add", page, "--select", "2", "--force", "--paused", "-o", dest_text,
+        ],
+    )
+    .await;
+    assert!(
+        forced.contains("02 Deux") && !forced.contains("déjà"),
+        "{forced}"
+    );
+    let missing = auro(&ep, &["video", "add", page, "--select", "9", "--paused"]).await;
+    let (_, stderr) = text(&missing);
+    assert!(
+        !missing.status.success() && stderr.contains("rang 9 absent"),
+        "{stderr}"
+    );
+    let listed = ok(&ep, &["list"]).await;
+    assert!(
+        listed.contains("01 Un") && listed.contains("03 Trois"),
+        "{listed}"
+    );
+
+    // `auro links --add` : le lien connu sauté, sauf --force.
+    let list_file = dir.path().join("liens.txt");
+    std::fs::write(&list_file, format!("{known}\n")).unwrap();
+    let file_text = list_file.to_str().unwrap();
+    let links = ok(
+        &ep,
+        &["links", file_text, "--add", "--paused", "-o", dest_text],
+    )
+    .await;
+    assert!(
+        links.contains(&format!("déjà téléchargé : {known}")),
+        "{links}"
+    );
+    let links = ok(
+        &ep,
+        &[
+            "links", file_text, "--add", "--paused", "--force", "-o", dest_text,
+        ],
+    )
+    .await;
+    assert!(!links.contains("déjà téléchargé"), "{links}");
+
+    // Un Metalink : de même.
+    let meta = dir.path().join("lot.meta4");
+    std::fs::write(
+        &meta,
+        format!(
+            "<?xml version=\"1.0\"?><metalink xmlns=\"urn:ietf:params:xml:ns:metalink\">\
+             <file name=\"deux.bin\"><url>{known}</url></file></metalink>"
+        ),
+    )
+    .unwrap();
+    let meta_text = meta.to_str().unwrap();
+    let skipped = ok(&ep, &["add", meta_text, "--paused", "-o", dest_text]).await;
+    assert!(skipped.contains("déjà téléchargé : deux.bin"), "{skipped}");
+    let forced = ok(
+        &ep,
+        &["add", meta_text, "--paused", "--force", "-o", dest_text],
+    )
+    .await;
+    assert!(!forced.contains("déjà"), "{forced}");
+    auro_engine::testing::stop(&engine).await;
+}
+
 /// Miroirs (SPEC §7.7, phase 6) : `auro get --mirror` les donne au moteur, qui les vérifie ;
 /// `auro mirror` montre les sources et en ajoute une.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -347,8 +499,15 @@ async fn metalink_files_are_shown_added_and_followed() {
             "{path}"
         );
     }
-    // Un seul fichier choisi, en pause ; une empreinte ou un rang hors Metalink : refusés.
-    let added = ok(&ep, &["add", file, "-o", dest, "--select", "1", "--paused"]).await;
+    // Un seul fichier choisi, en pause (déjà téléchargé : --force, SPEC §7.29) ; une
+    // empreinte ou un rang hors Metalink : refusés.
+    let added = ok(
+        &ep,
+        &[
+            "add", file, "-o", dest, "--select", "1", "--paused", "--force",
+        ],
+    )
+    .await;
     assert_eq!(added.lines().count(), 1, "{added}");
     assert!(added.trim_end().ends_with("lot/b.bin"), "{added}");
     for args in [
@@ -1089,10 +1248,7 @@ async fn refusals_addresses_and_exit_codes() {
     assert_eq!(out.status.code(), Some(1), "{stdout}\n{stderr}");
     assert!(stdout.contains("a.bin"), "{stdout}");
     assert!(stderr.contains("refusé : pris/b.bin"), "{stderr}");
-    assert!(
-        stderr.contains("1 fichier(s) du Metalink refusé(s)"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("1 fichier(s) refusé(s)"), "{stderr}");
 
     // Une tâche annulée pendant le suivi l'arrête normalement (code 0). Adresse
     // injoignable : la tâche reste en cours (nouvelles tentatives).

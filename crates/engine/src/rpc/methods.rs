@@ -341,6 +341,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         }
         "history.list" => history_list(ctx, &p).await,
         "history.stats" => history_stats(ctx, &p).await,
+        "history.known" => history_known(ctx, &p).await,
         // Bibliothèque (SPEC §7.23, depuis le 2026-12-03) : fichier déplacé hors de
         // l'application, retrouvé ; accepté seulement si c'est le même (empreinte, sinon
         // taille). Canal local seulement : le chemin est celui de cette machine.
@@ -679,10 +680,18 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(json!({"items": items}))
         }
         // Vidéo d'une page (SPEC §7.17).
+        // Liste de lecture (SPEC §7.29, depuis le 2026-12-23) : seulement si le client
+        // la demande (`playlist`) ; refusée sinon, comme avant.
         "media.probe" => {
             let page = p.required_str("pageUrl")?;
             let headers = p.string_map("headers")?;
-            Ok(probe_json(&ctx.engine.probe_media(&page, &headers).await?))
+            let playlist = p.bool("playlist")?;
+            Ok(
+                match ctx.engine.describe_media(&page, &headers, playlist).await? {
+                    crate::media::extract::Described::Video(probe) => probe_json(&probe),
+                    crate::media::extract::Described::Playlist(list) => playlist_json(&list),
+                },
+            )
         }
         // Outils de la vidéo (SPEC §7.17).
         // Interfaces réseau où lier les torrents (SPEC §7.16, étape 5b).
@@ -1418,6 +1427,37 @@ fn probe_json(probe: &crate::media::extract::Probe) -> Value {
     })
 }
 
+/// Liste de lecture (`media.probe` avec `playlist`, SPEC §7.29) : les champs d'une vidéo,
+/// toujours présents (titre de la liste, aucun format), et `playlist`.
+fn playlist_json(list: &crate::media::extract::Playlist) -> Value {
+    let entries: Vec<Value> = list
+        .entries
+        .iter()
+        .map(|e| {
+            json!({
+                "index": e.index,
+                "pageUrl": e.page_url,
+                "title": e.title,
+                "durationS": e.duration_s,
+            })
+        })
+        .collect();
+    json!({
+        "title": list.title,
+        "durationS": null,
+        "extractor": list.extractor,
+        "thumbnail": null,
+        "formats": [],
+        "subtitles": [],
+        "playlist": {
+            "title": list.title,
+            "folder": list.folder,
+            "entries": entries,
+            "truncated": list.truncated,
+        },
+    })
+}
+
 /// État des outils de la vidéo (`media.tools`, notification `media.tools`).
 pub(crate) fn tools_json(status: &crate::media::tools::Status) -> Value {
     let tool = |t: &Option<crate::media::tools::Tool>| {
@@ -1822,12 +1862,22 @@ async fn task_add_batch(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         };
         match result {
             Ok(task) => added.push(json!({"index": index, "taskId": task["taskId"]})),
-            Err(e) => {
-                errors.push(json!({"index": index, "code": e.data_code, "message": e.message}))
-            }
+            Err(e) => errors.push(batch_error(json!({"index": index}), e)),
         }
     }
     Ok(json!({"tasks": added, "errors": errors}))
+}
+
+/// Refus d'un élément d'un ajout groupé (`task.addBatch`, `metalink.add`, `plugin.add`) :
+/// `fields`, puis `code` et `message` ; `entry` d'`ALREADY_DOWNLOADED` quand l'erreur la
+/// porte (portée `read`, [`add_error`] ; SPEC §7.29).
+fn batch_error(mut fields: Value, e: RpcError) -> Value {
+    fields["code"] = json!(e.data_code);
+    fields["message"] = json!(e.message);
+    if let Some(entry) = e.extra.as_ref().and_then(|x| x.get("entry")) {
+        fields["entry"] = entry.clone();
+    }
+    fields
 }
 
 /// `linkscan.run` (F-29, F-31, SPEC §7.18) : les liens d'un texte (`text`) ou d'une page
@@ -2114,6 +2164,8 @@ async fn metalink_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         max_connections,
         speed_limit_bps: p.limit("speedLimitBps")?.flatten(),
         start_paused: p.bool("startPaused")?,
+        // Déjà dans la bibliothèque (SPEC §7.29) : vérifié pour chaque fichier.
+        check_duplicate: p.bool("checkDuplicate")?,
         ..AddTask::default()
     };
     let (mut added, mut errors) = (Vec::new(), Vec::new());
@@ -2134,10 +2186,10 @@ async fn metalink_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             Ok(task_id) => {
                 added.push(json!({"index": index, "path": file.path(), "taskId": task_id}))
             }
-            Err(e) => {
-                let e = RpcError::from(e);
-                errors.push(json!({"index": index, "path": file.path(), "code": e.data_code, "message": e.message}));
-            }
+            Err(e) => errors.push(batch_error(
+                json!({"index": index, "path": file.path()}),
+                add_error(ctx, e),
+            )),
         }
     }
     Ok(json!({"tasks": added, "errors": errors}))
@@ -2235,6 +2287,8 @@ async fn plugin_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         speed_limit_bps: p.limit("speedLimitBps")?.flatten(),
         start_paused: p.bool("startPaused")?,
         sub_dir: sub_dir_param(p)?,
+        // Déjà dans la bibliothèque (SPEC §7.29) : vérifié pour chaque lien.
+        check_duplicate: p.bool("checkDuplicate")?,
         ..AddTask::default()
     };
     let results = ctx
@@ -2245,10 +2299,7 @@ async fn plugin_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     for (index, result) in picked.iter().zip(results) {
         match result {
             Ok(task_id) => added.push(json!({"index": index, "taskId": task_id})),
-            Err(e) => {
-                let e = RpcError::from(e);
-                errors.push(json!({"index": index, "code": e.data_code, "message": e.message}));
-            }
+            Err(e) => errors.push(batch_error(json!({"index": index}), add_error(ctx, e))),
         }
     }
     Ok(json!({"tasks": added, "errors": errors}))
@@ -2766,6 +2817,43 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
 /// Une adresse de document (destination document, SPEC §7.5 bis), pas un chemin.
 fn is_document(path: &str) -> bool {
     path.starts_with("content://")
+}
+
+/// `history.known` (SPEC §7.29) : les adresses de `urls` déjà dans la bibliothèque, avec
+/// leur entrée pour une connexion qui peut la lire (portée `read`, comme
+/// `ALREADY_DOWNLOADED`) ; les autres n'y sont pas.
+async fn history_known(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
+    let urls: Vec<String> = p
+        .get("urls")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Params::wrong("urls", "liste d'adresses"))?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Params::wrong("urls", "liste d'adresses"))
+        })
+        .collect::<Result<_, _>>()?;
+    if urls.is_empty() || urls.len() > MAX_BATCH {
+        return Err(RpcError::invalid_params(format!(
+            "urls : de 1 à {MAX_BATCH} adresses"
+        )));
+    }
+    let found = ctx.engine.history_known(urls.clone()).await?;
+    let readable = ctx.scope.allows(Scope::Read);
+    let known: Vec<Value> = urls
+        .iter()
+        .zip(found)
+        .filter_map(|(url, entry)| {
+            let entry = entry?;
+            let mut item = json!({"url": url});
+            if readable {
+                item["entry"] = history_json(&entry);
+            }
+            Some(item)
+        })
+        .collect();
+    Ok(json!({"known": known}))
 }
 
 /// `history.stats` (phase 9, SPEC §7.23, « Statistiques ») : les filtres de `history.list`,

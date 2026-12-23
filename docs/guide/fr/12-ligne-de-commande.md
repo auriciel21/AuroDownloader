@@ -28,7 +28,9 @@ Sans `-o`, `auro add` télécharge dans le dossier courant ; `--auto` laisse les
 [bibliothèque](07-organisation.md#bibliothèque)) et disent où se trouve le fichier ; un
 fichier de même nom et de même taille venu d'une autre adresse reste en pause avant de
 télécharger (`auro resume <id>` pour le télécharger quand même). `--force` télécharge sans
-vérifier.
+vérifier. Les commandes qui ajoutent plusieurs fichiers (vidéos d'une liste de lecture,
+`auro links --add`, fichiers d'un Metalink ou d'un plugin) sautent ceux déjà téléchargés,
+avec une ligne qui dit quand et où, et ajoutent les autres ; `--force` les ajoute tous.
 
 ## Plus loin
 
@@ -46,6 +48,7 @@ auro project add <page> --name Veille -e pdf --every 2h --new-only   # surveille
 auro project add <flux|page> --name Podcast --feed --first 3 -e mp3 --every 1h   # flux
 auro project add <chaîne> --name Chaîne --feed --video --quality 720 --subs fr   # vidéos
 auro video info <page> ; auro video get <page> --subs fr,en
+auro video info <liste> ; auro video get <liste> --all   # liste de lecture, ou --select 1,3-5
 auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Nuit
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set <site> -u <nom> ; auro hostkey list

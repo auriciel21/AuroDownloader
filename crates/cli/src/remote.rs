@@ -125,10 +125,43 @@ struct MetalinkAdded {
     refused: usize,
 }
 
+/// Ligne d'un fichier sauté parce qu'il est déjà dans la bibliothèque (SPEC §7.29) : quand
+/// et où, si le moteur a donné son entrée.
+pub fn already_line(what: &str, entry: Option<&Value>) -> String {
+    let mut line = format!("déjà téléchargé : {what}");
+    if let Some(entry) = entry.filter(|e| e.is_object()) {
+        if let Some(ms) = entry["finishedAt"].as_i64() {
+            line.push_str(&format!(", le {}", local_time(Some(ms))));
+        }
+        if let Some(path) = entry["finalPath"].as_str() {
+            line.push_str(&format!(" ({path})"));
+        }
+        if entry["present"] == json!(false) {
+            line.push_str(", fichier introuvable depuis");
+        }
+    }
+    line
+}
+
+/// Après des fichiers sautés (SPEC §7.29) : comment les télécharger quand même.
+pub fn skipped_hint(skipped: usize) {
+    if skipped > 0 {
+        println!(
+            "{skipped} déjà téléchargé(s), sauté(s) ; pour les télécharger de nouveau : --force"
+        );
+    }
+}
+
+/// Refus `ALREADY_DOWNLOADED` d'un élément d'un ajout groupé (`errors` de `task.addBatch`,
+/// `metalink.add`, `plugin.add`) : son entrée, s'il y en a une, ou rien.
+pub fn already_of(error: &Value) -> Option<Option<&Value>> {
+    (error["code"] == "ALREADY_DOWNLOADED").then(|| error.get("entry"))
+}
+
 /// Erreur de fin d'une commande qui a ajouté le reste d'un Metalink (code de sortie 1,
 /// audit C12).
 fn refused_files(refused: usize) -> anyhow::Error {
-    anyhow::anyhow!("{refused} fichier(s) du Metalink refusé(s) ; les autres sont ajoutés")
+    anyhow::anyhow!("{refused} fichier(s) refusé(s) ; les autres sont ajoutés")
 }
 
 /// Ajoute les fichiers d'un Metalink (`metalink.add`) : une tâche par fichier. Un fichier
@@ -158,17 +191,30 @@ async fn add_metalink(
     if let Some(queue) = opts.queue {
         params["queueId"] = json!(queue_id(rpc, queue).await?);
     }
+    // Déjà dans la bibliothèque (SPEC §7.29) : sautés, sauf --force.
+    if !opts.force {
+        params["checkDuplicate"] = json!(true);
+    }
     let added = rpc.call("metalink.add", params).await?;
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let errors = added["errors"].as_array().cloned().unwrap_or_default();
+    let mut skipped = 0;
+    let mut refused = 0;
     for e in &errors {
+        if let Some(entry) = already_of(e) {
+            println!("{}", already_line(&text(&e["path"]), entry));
+            skipped += 1;
+            continue;
+        }
         eprintln!(
             "refusé : {}  {} [{}]",
             text(&e["path"]),
             text(&e["message"]),
             text(&e["code"])
         );
+        refused += 1;
     }
+    skipped_hint(skipped);
     let tasks: Vec<(String, String)> = added["tasks"]
         .as_array()
         .map(|list| {
@@ -177,13 +223,10 @@ async fn add_metalink(
                 .collect()
         })
         .unwrap_or_default();
-    if tasks.is_empty() {
+    if tasks.is_empty() && skipped == 0 {
         bail!("aucun fichier du Metalink n'a été ajouté");
     }
-    Ok(MetalinkAdded {
-        tasks,
-        refused: errors.len(),
-    })
+    Ok(MetalinkAdded { tasks, refused })
 }
 
 /// Contenu d'un Metalink (`auro metalink`) : rang, chemin, taille, empreinte et sources de
@@ -363,10 +406,65 @@ pub struct VideoOptions<'a> {
     pub queue: Option<&'a str>,
     pub limit: Option<u64>,
     pub paused: bool,
+    /// Vidéos d'une liste de lecture (`--all`, `--select`, SPEC §7.29) ; `None` : la page
+    /// est une vidéo.
+    pub pick: Option<PlaylistPick<'a>>,
+    /// Sans vérifier la bibliothèque (`--force`) ; sinon `checkDuplicate`, vidéo sautée.
+    pub force: bool,
 }
 
-async fn add_video(rpc: &mut Rpc, page: &str, opts: &VideoOptions<'_>) -> Result<String> {
+/// Vidéos d'une liste de lecture à ajouter (SPEC §7.29).
+#[derive(Clone, Copy)]
+pub enum PlaylistPick<'a> {
+    All,
+    /// Rangs montrés par `auro video info`, à partir de 1.
+    Ranks(&'a [u32]),
+}
+
+/// Largeur du rang au début du nom des vidéos d'une liste (SPEC §7.29) : celle du plus
+/// grand rang de la liste lue, 2 au moins (« 01 », « 007 »). Même règle dans la page
+/// (`playlistWidth` de `ui/src/model.js`).
+pub fn playlist_width(entries: &[Value]) -> usize {
+    let highest = entries
+        .iter()
+        .filter_map(|e| e["index"].as_u64())
+        .max()
+        .unwrap_or(1);
+    highest.to_string().len().max(2)
+}
+
+/// Titre d'une vidéo d'une liste, son rang devant : « 01 Titre » ; sans titre connu, aucun
+/// (yt-dlp nommera le fichier).
+pub fn playlist_title(entry: &Value, width: usize) -> Option<String> {
+    let index = entry["index"].as_u64()?;
+    let title = entry["title"].as_str()?;
+    Some(format!("{index:0width$} {title}"))
+}
+
+/// La liste de lecture d'une page (`media.probe` avec `playlist`), ou `None` pour une vidéo.
+pub async fn describe_playlist(rpc: &mut Rpc, page: &str) -> Result<Option<Value>> {
+    let probe = rpc
+        .call("media.probe", json!({"pageUrl": page, "playlist": true}))
+        .await
+        .map_err(tools_hint)?;
+    Ok(probe.get("playlist").filter(|l| l.is_object()).cloned())
+}
+
+/// Ce qu'un ajout de vidéos a fait : tâches (identifiant, nom montré), vidéos sautées
+/// (déjà dans la bibliothèque) et refusées.
+#[derive(Default)]
+struct VideosAdded {
+    tasks: Vec<(String, String)>,
+    skipped: usize,
+    refused: usize,
+}
+
+/// `media` d'une vidéo, et les autres paramètres de `task.add`, sans la destination.
+fn video_params(page: &str, title: Option<&str>, opts: &VideoOptions<'_>) -> Value {
     let mut media = json!({"pageUrl": page});
+    if let Some(t) = title {
+        media["title"] = json!(t);
+    }
     if let Some(f) = opts.format {
         media["format"] = json!(f);
     }
@@ -376,24 +474,155 @@ async fn add_video(rpc: &mut Rpc, page: &str, opts: &VideoOptions<'_>) -> Result
     if !opts.subtitles.is_empty() {
         media["subtitles"] = json!(opts.subtitles);
     }
-    let mut params = json!({
-        "media": media,
-        "startPaused": opts.paused,
-    });
-    set_dest(&mut params, opts.dir)?;
+    let mut params = json!({"media": media, "startPaused": opts.paused});
     if let Some(l) = opts.limit {
         params["speedLimitBps"] = json!(l);
     }
+    if !opts.force {
+        params["checkDuplicate"] = json!(true);
+    }
+    params
+}
+
+/// Les vidéos choisies d'une liste de lecture (SPEC §7.29), dans un sous-dossier à son nom,
+/// numérotées ; par un seul `task.addBatch`. Une vidéo déjà téléchargée est sautée, sauf
+/// `--force`.
+async fn add_playlist(
+    rpc: &mut Rpc,
+    list: &Value,
+    pick: PlaylistPick<'_>,
+    opts: &VideoOptions<'_>,
+) -> Result<VideosAdded> {
+    let entries: &[Value] = list["entries"].as_array().map_or(&[], Vec::as_slice);
+    let chosen: Vec<&Value> = match pick {
+        PlaylistPick::All => entries.iter().collect(),
+        PlaylistPick::Ranks(ranks) => {
+            let mut chosen = Vec::new();
+            for &rank in ranks {
+                match entries
+                    .iter()
+                    .find(|e| e["index"].as_u64() == Some(u64::from(rank)))
+                {
+                    Some(entry) => chosen.push(entry),
+                    None => bail!(
+                        "rang {rank} absent de la liste de lecture (auro video info <page> \
+                         montre les rangs)"
+                    ),
+                }
+            }
+            chosen
+        }
+    };
+    if chosen.is_empty() {
+        bail!("aucune vidéo à ajouter");
+    }
+    let width = playlist_width(entries);
+    let folder = list["folder"].as_str().unwrap_or("Liste de lecture");
+    let queue = match opts.queue {
+        Some(queue) => Some(queue_id(rpc, queue).await?),
+        None => None,
+    };
+    let mut labels = Vec::new();
+    let mut items = Vec::new();
+    for entry in &chosen {
+        let page = entry["pageUrl"].as_str().unwrap_or_default();
+        let title = playlist_title(entry, width);
+        let mut item = video_params(page, title.as_deref(), opts);
+        set_dest(&mut item, opts.dir)?;
+        item["subDir"] = json!(folder);
+        if let Some(q) = &queue {
+            item["queueId"] = json!(q);
+        }
+        labels.push(title.unwrap_or_else(|| shown(page)));
+        items.push(item);
+    }
+    let result = rpc
+        .call("task.addBatch", json!({"items": items}))
+        .await
+        .map_err(tools_hint)?;
+    let mut added = VideosAdded::default();
+    for t in result["tasks"].as_array().into_iter().flatten() {
+        let index = t["index"].as_u64().unwrap_or(0) as usize;
+        let id = t["taskId"].as_str().unwrap_or_default().to_owned();
+        added.tasks.push((id, labels[index].clone()));
+    }
+    for e in result["errors"].as_array().into_iter().flatten() {
+        let label = &labels[e["index"].as_u64().unwrap_or(0) as usize];
+        if let Some(entry) = already_of(e) {
+            println!("{}", already_line(label, entry));
+            added.skipped += 1;
+        } else {
+            eprintln!(
+                "refusé : {label}  {} [{}]",
+                e["message"].as_str().unwrap_or_default(),
+                e["code"].as_str().unwrap_or_default()
+            );
+            added.refused += 1;
+        }
+    }
+    Ok(added)
+}
+
+/// Les vidéos d'une page (SPEC §7.17, §7.29) : sa vidéo, ou les vidéos choisies de sa liste
+/// de lecture (`--all`, `--select`). Une vidéo déjà téléchargée est sautée, sauf `--force`.
+async fn add_page_videos(
+    rpc: &mut Rpc,
+    page: &str,
+    opts: &VideoOptions<'_>,
+) -> Result<VideosAdded> {
+    if let Some(pick) = opts.pick {
+        if let Some(list) = describe_playlist(rpc, page).await? {
+            return add_playlist(rpc, &list, pick, opts).await;
+        }
+        if let PlaylistPick::Ranks(_) = pick {
+            bail!(
+                "{} n'est pas une liste de lecture : --select vaut pour une liste",
+                shown(page)
+            );
+        }
+    }
+    let mut added = VideosAdded::default();
+    match add_video(rpc, page, opts).await {
+        Ok(id) => added.tasks.push((id, shown(page))),
+        Err(e) => match e
+            .downcast_ref::<EngineRefused>()
+            .filter(|r| r.code == "ALREADY_DOWNLOADED")
+        {
+            Some(r) => {
+                println!("{}", already_line(&shown(page), r.data.get("entry")));
+                added.skipped += 1;
+            }
+            None => return Err(e),
+        },
+    }
+    Ok(added)
+}
+
+async fn add_video(rpc: &mut Rpc, page: &str, opts: &VideoOptions<'_>) -> Result<String> {
+    // Déjà dans la bibliothèque (SPEC §7.29) : refusée, sauf --force (`video_params`).
+    let mut params = video_params(page, None, opts);
+    set_dest(&mut params, opts.dir)?;
     if let Some(queue) = opts.queue {
         params["queueId"] = json!(queue_id(rpc, queue).await?);
     }
     add_task(rpc, params).await
 }
 
+/// `auro video add` : chaque page, sa vidéo ou celles choisies de sa liste de lecture ;
+/// une vidéo déjà téléchargée est sautée (SPEC §7.29).
 pub async fn video_add(rpc: &mut Rpc, pages: &[String], opts: &VideoOptions<'_>) -> Result<()> {
+    let (mut skipped, mut refused) = (0, 0);
     for page in pages {
-        let id = add_video(rpc, page, opts).await?;
-        println!("{id}  {}", shown(page));
+        let added = add_page_videos(rpc, page, opts).await?;
+        for (id, label) in &added.tasks {
+            println!("{id}  {label}");
+        }
+        skipped += added.skipped;
+        refused += added.refused;
+    }
+    skipped_hint(skipped);
+    if refused > 0 {
+        bail!("{refused} vidéo(s) refusée(s) ; les autres sont ajoutées");
     }
     Ok(())
 }
@@ -889,6 +1118,21 @@ pub async fn get(target: &Target, new: NewTask<'_>) -> Result<()> {
                 vec![id]
             }
         },
+        // Une vidéo, ou les vidéos choisies d'une liste de lecture (SPEC §7.29), suivies
+        // ensemble.
+        NewTask::Video(page, opts) if opts.pick.is_some() => {
+            let added = add_page_videos(&mut rpc, page, opts).await?;
+            skipped_hint(added.skipped);
+            refused = added.refused;
+            added
+                .tasks
+                .into_iter()
+                .map(|(id, label)| {
+                    println!("Tâche {id}  {label}");
+                    id
+                })
+                .collect()
+        }
         NewTask::Video(page, opts) => {
             let id = add_video(&mut rpc, page, opts).await?;
             println!("Tâche {id}");
@@ -908,6 +1152,14 @@ pub async fn get(target: &Target, new: NewTask<'_>) -> Result<()> {
             None => return Ok(()),
         },
     };
+    // Tout était déjà dans la bibliothèque (SPEC §7.29) : rien à suivre.
+    if ids.is_empty() {
+        return if refused > 0 {
+            Err(refused_files(refused))
+        } else {
+            Ok(())
+        };
+    }
     follow.targets.extend(ids.iter().cloned());
     follow.refresh(&mut rpc).await?;
     follow.run(&mut rpc, true).await?;
@@ -1023,6 +1275,18 @@ fn report(task: &Value) -> Result<()> {
              <serveur> <empreinte> (voir auro hostkey list)",
             detail(task)
         ),
+        // Une liste de lecture ajoutée comme une vidéo (SPEC §7.29).
+        "failed"
+            if task["errorCode"] == "EXTRACTOR_FAILED"
+                && task["errorDetail"]
+                    .as_str()
+                    .is_some_and(|d| d.starts_with("liste de lecture")) =>
+        {
+            bail!(
+                "cette page est une liste de lecture : auro video info <page> montre ses \
+                 vidéos, auro video get <page> --all (ou --select <rangs>) les télécharge"
+            )
+        }
         "failed" if task["errorCode"] == "TOOLS_MISSING" => {
             bail!("outils de la vidéo absents : auro video tools --install, puis auro resume {id}")
         }
@@ -4030,6 +4294,7 @@ pub async fn plugin_add(
     select: Option<&[u32]>,
     dir: &Path,
     paused: bool,
+    force: bool,
 ) -> Result<()> {
     let found = plugin_links(rpc, page).await?;
     let count = found["links"].as_array().map_or(0, Vec::len);
@@ -4048,6 +4313,8 @@ pub async fn plugin_add(
                 "links": picked,
                 "destDir": dest_dir(dir)?,
                 "startPaused": paused,
+                // Déjà dans la bibliothèque (SPEC §7.29) : sautés, sauf --force.
+                "checkDuplicate": !force,
             }),
         )
         .await?;
@@ -4058,13 +4325,23 @@ pub async fn plugin_add(
             task["taskId"].as_str().unwrap_or_default()
         );
     }
+    let mut skipped = 0;
     for error in added["errors"].as_array().into_iter().flatten() {
+        if let Some(entry) = already_of(error) {
+            println!(
+                "{}",
+                already_line(&format!("lien {}", error["index"]), entry)
+            );
+            skipped += 1;
+            continue;
+        }
         println!(
             "Refusé : lien {} : {}",
             error["index"],
             error["message"].as_str().unwrap_or_default()
         );
     }
+    skipped_hint(skipped);
     Ok(())
 }
 

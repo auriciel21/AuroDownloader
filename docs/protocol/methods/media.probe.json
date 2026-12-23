@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/media.probe.json",
   "title": "media.probe",
-  "description": "Décrit la vidéo d'une page, ou d'un flux repéré par l'extension, par yt-dlp (SPEC 7.17). Un format HLS dont la liste est chiffrée est marqué drm (depuis la 0.2.2).",
+  "description": "Décrit la vidéo d'une page, ou d'un flux repéré par l'extension, par yt-dlp (SPEC 7.17). Un format HLS dont la liste est chiffrée est marqué drm (depuis la 0.2.2). Avec playlist (depuis le 2026-12-23, SPEC 7.29), une page de liste de lecture rend ses vidéos (200 au plus) dans playlist, sans formats ; sans lui, elle est refusée.",
   "$defs": {
     "params": {
       "type": "object",
@@ -16,6 +16,10 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "playlist": {
+          "description": "Accepter une liste de lecture (SPEC 7.29, depuis le 2026-12-23) : lue par un seul appel de yt-dlp, sans décrire chaque vidéo. Absent : refusée (EXTRACTOR_FAILED).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -140,6 +144,64 @@
           "items": {
             "type": "string"
           }
+        },
+        "playlist": {
+          "description": "Présent seulement pour une liste de lecture (playlist demandé) ; title vaut alors celui de la liste, formats et subtitles sont vides.",
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "folder": {
+              "description": "Nom du sous-dossier des vidéos : le titre nettoyé par le moteur.",
+              "type": "string"
+            },
+            "entries": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "description": "Rang dans la liste, à partir de 1.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "pageUrl": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "durationS": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "index",
+                  "pageUrl",
+                  "title",
+                  "durationS"
+                ]
+              }
+            },
+            "truncated": {
+              "description": "La liste a plus de 200 vidéos : seules les 200 premières sont rendues.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "title",
+            "folder",
+            "entries",
+            "truncated"
+          ]
         }
       },
       "required": [

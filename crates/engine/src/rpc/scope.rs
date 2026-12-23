@@ -73,6 +73,9 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         "extract.start" | "extract.cancel" => Scope::Control,
         "extract.list" => Scope::Read,
         "task.add" | "task.addBatch" | "media.probe" | "linkscan.run"
+        // Adresses déjà téléchargées (SPEC §7.29) : ce que `checkDuplicate` dit déjà ;
+        // l'entrée seulement pour une portée `read`.
+        | "history.known"
         // Fichiers Metalink (SPEC §7.7) : lus, au besoin à une adresse, puis ajoutés.
         | "metalink.read" | "metalink.add"
         // Fichier `.torrent` lu à son adresse pour l'ajouter (SPEC §7.16, audit C16).

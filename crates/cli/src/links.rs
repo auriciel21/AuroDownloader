@@ -102,6 +102,9 @@ pub struct LinksOptions<'a> {
     /// Ajouter les liens gardés, dans ce dossier.
     pub add: Option<&'a Path>,
     pub paused: bool,
+    /// Ajouter même les liens déjà dans la bibliothèque (`--force`) ; sinon sautés
+    /// (`checkDuplicate`, SPEC §7.29).
+    pub force: bool,
 }
 
 /// Paramètres de `linkscan.run` pour une source.
@@ -324,13 +327,16 @@ pub async fn links(rpc: &mut Rpc, opts: LinksOptions<'_>) -> Result<()> {
     }
     let dest = crate::remote::dest_dir(dir)?;
     let tree = opts.crawl.as_ref().is_some_and(|c| c.tree);
-    let (mut added, mut refused) = (0, 0);
+    let (mut added, mut refused, mut skipped) = (0, 0, 0);
     for chunk in kept.chunks(BATCH_CHUNK) {
         let items: Vec<Value> = chunk
             .iter()
             .map(|l| {
                 let mut item = json!({"sources": [{"url": l["url"]}], "destDir": dest,
                                       "startPaused": opts.paused});
+                if !opts.force {
+                    item["checkDuplicate"] = json!(true);
+                }
                 // Arborescence du site (SPEC §7.18 bis) : hôte, puis dossiers.
                 if let Some(path) = l["sitePath"].as_str().filter(|p| tree && !p.is_empty()) {
                     item["subDir"] = json!(path);
@@ -350,6 +356,12 @@ pub async fn links(rpc: &mut Rpc, opts: LinksOptions<'_>) -> Result<()> {
         }
         for e in result["errors"].as_array().into_iter().flatten() {
             let index = e["index"].as_u64().unwrap_or(0) as usize;
+            if let Some(entry) = crate::remote::already_of(e) {
+                let url = chunk[index]["url"].as_str().unwrap_or_default();
+                println!("{}", crate::remote::already_line(url, entry));
+                skipped += 1;
+                continue;
+            }
             eprintln!(
                 "refusé : {}  {} [{}]",
                 chunk[index]["url"].as_str().unwrap_or_default(),
@@ -359,6 +371,7 @@ pub async fn links(rpc: &mut Rpc, opts: LinksOptions<'_>) -> Result<()> {
             refused += 1;
         }
     }
+    crate::remote::skipped_hint(skipped);
     if refused > 0 {
         bail!("{added} ajouté(s), {refused} refusé(s)");
     }

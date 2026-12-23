@@ -283,6 +283,9 @@ enum Command {
         /// Ajouter en pause (avec --add)
         #[arg(long, requires = "add")]
         paused: bool,
+        /// Ajouter même les liens déjà dans la bibliothèque (avec --add ; sinon : sautés)
+        #[arg(long, requires = "add")]
+        force: bool,
         /// Explorer le site de lien en lien, jusqu'à ce niveau (1 à 5) : pages du même hôte,
         /// robots.txt respecté, 2 pages à la fois
         #[arg(long, value_name = "NIVEAU", value_parser = clap::value_parser!(u8).range(1..=5))]
@@ -689,6 +692,15 @@ struct VideoArgs {
     /// Limite de débit de la tâche (500K, 2M…)
     #[arg(short = 'l', long, value_name = "DÉBIT", value_parser = display::parse_limit)]
     limit: Option<Limit>,
+    /// Liste de lecture : toutes ses vidéos (200 au plus), dans un sous-dossier à son nom
+    #[arg(long, conflicts_with = "select")]
+    all: bool,
+    /// Liste de lecture : ses vidéos de ces rangs, « 1,3-5 » (montrés par auro video info)
+    #[arg(long, value_name = "RANGS", value_parser = parse_selection)]
+    select: Option<Selection>,
+    /// Même si la vidéo est déjà dans la bibliothèque (sinon : sautée)
+    #[arg(long)]
+    force: bool,
 }
 
 impl VideoArgs {
@@ -701,6 +713,12 @@ impl VideoArgs {
             queue: self.queue.as_deref(),
             limit: self.limit.and_then(|l| l.0),
             paused,
+            pick: match (&self.select, self.all) {
+                (Some(s), _) => Some(remote::PlaylistPick::Ranks(&s.0)),
+                (None, true) => Some(remote::PlaylistPick::All),
+                (None, false) => None,
+            },
+            force: self.force,
         }
     }
 }
@@ -716,9 +734,11 @@ enum VideoAction {
         #[arg(long, requires = "install")]
         force: bool,
     },
-    /// Décrit une page de vidéo : titre, durée, sous-titres et formats proposés
+    /// Décrit une page de vidéo : titre, durée, sous-titres et formats proposés ; d'une
+    /// liste de lecture, ses vidéos et leurs rangs (200 au plus)
     Info { page: String },
-    /// Ajoute des vidéos au moteur, sans attendre
+    /// Ajoute des vidéos au moteur, sans attendre ; d'une liste de lecture, celles de
+    /// --all ou --select
     Add {
         /// Adresses des pages
         #[arg(required = true)]
@@ -729,7 +749,8 @@ enum VideoAction {
         #[arg(long)]
         paused: bool,
     },
-    /// Télécharge une vidéo et suit l'avancement (Ctrl-C la met en pause)
+    /// Télécharge une vidéo et suit l'avancement (Ctrl-C la met en pause) ; d'une liste de
+    /// lecture, celles de --all ou --select
     Get {
         page: String,
         #[command(flatten)]
@@ -1490,6 +1511,9 @@ enum PluginAction {
         /// Ajouter en pause
         #[arg(long)]
         paused: bool,
+        /// Même si un lien est déjà dans la bibliothèque (sinon : sauté)
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -2114,6 +2138,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                     add,
                     dir,
                     paused,
+                    force,
                     depth,
                     max_pages,
                     exclude,
@@ -2149,6 +2174,7 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                         no_sizes,
                         add: add.then_some(dir.as_path()),
                         paused,
+                        force,
                     };
                     links::links(&mut rpc, opts).await
                 }
@@ -2659,9 +2685,10 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                         dir,
                         select,
                         paused,
+                        force,
                     } => {
                         let select = select.as_ref().map(|s| s.0.as_slice());
-                        remote::plugin_add(&mut rpc, &page, select, &dir, paused).await
+                        remote::plugin_add(&mut rpc, &page, select, &dir, paused, force).await
                     }
                 },
                 Command::Token { action } => match action {

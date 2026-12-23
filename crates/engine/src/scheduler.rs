@@ -1204,6 +1204,7 @@ enum Command {
     Details(String, Include, Reply<TaskDetails>),
     List(TaskFilter, Reply<(Vec<TaskRow>, u64)>),
     History(HistoryFilter, Reply<Vec<HistoryRow>>),
+    HistoryKnown(Vec<String>, Reply<Vec<Option<HistoryRow>>>),
     HistoryStats(HistoryFilter, Reply<Stats>),
     ClearHistory(Option<i64>, Reply<u64>),
     RemoveHistory(String, Reply<u64>),
@@ -1650,6 +1651,16 @@ impl Engine {
         self.ask(|reply| Command::History(filter, reply)).await
     }
 
+    /// Adresses déjà dans la bibliothèque (`history.known`, SPEC §7.29) : pour chacune, la
+    /// dernière entrée terminée téléchargée depuis elle, comparée comme `checkDuplicate`
+    /// (sans les identifiants écrits dans l'adresse).
+    pub async fn history_known(
+        &self,
+        urls: Vec<String>,
+    ) -> Result<Vec<Option<HistoryRow>>, EngineError> {
+        self.ask(|reply| Command::HistoryKnown(urls, reply)).await
+    }
+
     /// Statistiques de la bibliothèque (phase 9, SPEC §7.23) : entrées terminées que garde
     /// `filter`, par mois, par type et par site.
     pub async fn history_stats(&self, filter: HistoryFilter) -> Result<Stats, EngineError> {
@@ -1923,6 +1934,22 @@ impl Engine {
         page_url: &str,
         headers: &[(String, String)],
     ) -> Result<media::extract::Probe, EngineError> {
+        match self.describe_media(page_url, headers, false).await? {
+            media::extract::Described::Video(probe) => Ok(probe),
+            media::extract::Described::Playlist(_) => Err(EngineError::Extractor(
+                "liste de lecture : seule une page de vidéo est prise en charge".into(),
+            )),
+        }
+    }
+
+    /// Comme [`Engine::probe_media`] ; avec `playlist`, une page de liste de lecture rend
+    /// ses vidéos (`playlist` de `media.probe`, SPEC §7.29).
+    pub async fn describe_media(
+        &self,
+        page_url: &str,
+        headers: &[(String, String)],
+        playlist: bool,
+    ) -> Result<media::extract::Described, EngineError> {
         let tools = Arc::clone(self.media_tools_handle()?);
         crate::net::check_url(page_url)?;
         // En-têtes de la page (détection des vidéos, 2026-12-08), gardés en mémoire le temps
@@ -1943,7 +1970,7 @@ impl Engine {
                 "yt-dlp n'est pas installé (media.installTools)".into(),
             ));
         };
-        media::extract::probe(
+        media::extract::describe(
             &ytdlp,
             &self.client,
             media::extract::Page {
@@ -1952,6 +1979,7 @@ impl Engine {
                 cookie_dir: &tools.cookie_dir(),
             },
             media::extract::PROBE_TIMEOUT,
+            playlist,
         )
         .await
         .map_err(|e| EngineError::Extractor(e.to_string()))
@@ -4691,6 +4719,22 @@ impl Scheduler {
             }
             Command::History(filter, reply) => {
                 let _ = reply.send(history::list(&self.conn, &filter).map_err(Into::into));
+            }
+            Command::HistoryKnown(urls, reply) => {
+                let found = urls
+                    .iter()
+                    .map(|url| {
+                        // Comme à l'ajout (`take_url_credentials`) : comparée sans ses
+                        // identifiants.
+                        let clean = match net::split_credentials(url) {
+                            Ok((clean, Some(_))) => clean,
+                            _ => url.clone(),
+                        };
+                        history::downloaded(&self.conn, &clean)
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(Into::into);
+                let _ = reply.send(found);
             }
             Command::HistoryStats(filter, reply) => {
                 let _ = reply.send(history::stats(&self.conn, &filter).map_err(Into::into));

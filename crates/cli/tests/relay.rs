@@ -164,6 +164,16 @@ async fn the_relay_adds_downloads_and_nothing_else() {
     assert!(checked.get("entry").is_none(), "{checked}");
     let old = ask(json!({"type": "add", "url": site.url("/connecte.bin"), "requestId": "dl-45", "paused": true})).await;
     assert_eq!(old["ok"], true, "{old}");
+    // Une vidéo (SPEC §7.29) : sa page comparée de même, seulement sur demande.
+    let video = ask(json!({
+        "type": "video",
+        "pageUrl": site.url("/connecte.bin"),
+        "requestId": "v-44",
+        "checkDuplicate": true,
+    }))
+    .await;
+    assert_eq!(video["ok"], false, "{video}");
+    assert_eq!(video["code"], "ALREADY_DOWNLOADED", "{video}");
 
     for (message, code) in [
         (json!({"type": "add"}), "BAD_MESSAGE"),
@@ -357,6 +367,81 @@ async fn the_relay_adds_torrents_and_page_videos() {
     assert_eq!(added["ok"], true, "{added}");
     let task = engine.get(added["taskId"].as_str().unwrap()).await.unwrap();
     assert_eq!(task.kind.as_sql(), "media");
+
+    drop(browser);
+    serving.await.unwrap().unwrap();
+    auro_engine::testing::stop(&engine).await;
+}
+
+/// Liste de lecture (SPEC §7.29) : décrite seulement si l'extension le demande, réduite à
+/// son titre et au nombre de ses vidéos ; refusée sinon, comme avant.
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_relay_reports_a_playlist_only_when_asked() {
+    use auro_engine::testing::tools;
+    let dir = tempfile::tempdir().unwrap();
+    let answer = json!({
+        "_type": "playlist", "title": "Cours libre", "playlist_count": 340,
+        "entries": [
+            {"_type": "url", "url": "https://exemple.org/w/1", "title": "Un"},
+            {"_type": "url", "url": "https://exemple.org/w/2", "title": "Deux"}
+        ]
+    })
+    .to_string();
+    let sources = auro_engine::media::tools::Sources {
+        local_ytdlp: Some(tools::fake_ytdlp_answers(
+            &dir.path().join("faux"),
+            &[&answer],
+        )),
+        ..Default::default()
+    };
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            media: auro_engine::media::Options {
+                sources,
+                dir: None,
+                fragment_stall: None,
+            },
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning::default(),
+    })
+    .unwrap();
+    let endpoint = format!("{}-liste", endpoint(dir.path()));
+    tokio::spawn({
+        let (engine, endpoint) = (engine.clone(), endpoint.clone());
+        async move { local::listen(engine, &endpoint).await }
+    });
+    for _ in 0..100 {
+        if local::connect(&endpoint).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (mut browser, relay_side) = duplex(1 << 16);
+    let (relay_in, relay_out) = tokio::io::split(relay_side);
+    let serving = tokio::spawn({
+        let endpoint = endpoint.clone();
+        async move { relay::serve(relay_in, relay_out, &endpoint).await }
+    });
+    let mut ask = async |message: Value| -> Value {
+        write_message(&mut browser, &message).await.unwrap();
+        read_message(&mut browser).await.unwrap().unwrap()
+    };
+
+    let page = "https://exemple.org/w/p/cours";
+    let old = ask(json!({"type": "probe", "pageUrl": page})).await;
+    assert_eq!(old["ok"], false, "{old}");
+    assert_eq!(old["code"], "EXTRACTOR_FAILED", "{old}");
+    let list = ask(json!({"type": "probe", "id": 9, "pageUrl": page, "playlist": true})).await;
+    assert_eq!(
+        list,
+        json!({"ok": true, "id": 9,
+               "playlist": {"title": "Cours libre", "count": 2, "truncated": true}})
+    );
 
     drop(browser);
     serving.await.unwrap().unwrap();

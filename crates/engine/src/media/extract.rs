@@ -34,6 +34,48 @@ pub struct Probe {
     pub subtitles: Vec<String>,
 }
 
+/// Vidéos d'une liste de lecture montrées au plus (SPEC §7.29, décision de l'utilisateur
+/// du 2026-12-23).
+pub const MAX_PLAYLIST: usize = 200;
+
+/// Titre d'une liste ou d'une vidéo de la liste, en caractères, au plus.
+const MAX_TITLE: usize = 200;
+
+/// Nom du sous-dossier d'une liste, en caractères, au plus.
+const MAX_FOLDER: usize = 100;
+
+/// Ce que décrit une page : une vidéo, ou une liste de lecture quand l'appelant les
+/// accepte (`playlist` de `media.probe`, SPEC §7.29).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Described {
+    Video(Probe),
+    Playlist(Playlist),
+}
+
+/// Une liste de lecture lue sans décrire chaque vidéo (`--flat-playlist`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Playlist {
+    pub title: String,
+    /// Nom du sous-dossier des vidéos : le titre nettoyé ([`crate::net::filename::sanitize`]).
+    pub folder: String,
+    pub extractor: Option<String>,
+    /// [`MAX_PLAYLIST`] au plus, dans l'ordre de la liste.
+    pub entries: Vec<Entry>,
+    /// La liste a plus de [`MAX_PLAYLIST`] vidéos.
+    pub truncated: bool,
+}
+
+/// Une vidéo d'une liste de lecture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    /// Rang dans la liste, à partir de 1.
+    pub index: u32,
+    /// Adresse de sa page, `http` ou `https`.
+    pub page_url: String,
+    pub title: Option<String>,
+    pub duration_s: Option<f64>,
+}
+
 /// Un format proposé.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Format {
@@ -142,21 +184,131 @@ pub(crate) fn ytdlp_for(
 }
 
 /// Décrit la vidéo de `page` (`yt-dlp -J --no-playlist`). Un format HLS chiffré y est
-/// marqué protégé, comme un DRM ([`super::hls`]).
+/// marqué protégé, comme un DRM ([`super::hls`]). Une liste de lecture est refusée.
 pub async fn probe(
     ytdlp: &Path,
     client: &crate::net::Client,
     page: Page<'_>,
     timeout: Duration,
 ) -> Result<Probe, ExtractError> {
+    match describe(ytdlp, client, page, timeout, false).await? {
+        Described::Video(probe) => Ok(probe),
+        Described::Playlist(_) => Err(playlist_refused()),
+    }
+}
+
+/// Décrit la vidéo de `page`, ou, avec `playlist`, la liste de lecture qu'elle est
+/// (SPEC §7.29) : un seul appel de yt-dlp, qui ne lit que le titre et l'adresse de chaque
+/// vidéo (`--flat-playlist`), [`MAX_PLAYLIST`] plus une pour savoir si la liste est coupée.
+/// Une page à la fois vidéo et liste (vidéo ouverte dans une liste) rend sa vidéo
+/// (`--no-playlist`).
+pub async fn describe(
+    ytdlp: &Path,
+    client: &crate::net::Client,
+    page: Page<'_>,
+    timeout: Duration,
+    playlist: bool,
+) -> Result<Described, ExtractError> {
     let (mut command, _cookies) = ytdlp_for(ytdlp, client, page)?;
-    command.args(READ_PAGE).args(["--", page.url]);
+    command.args(READ_PAGE);
+    if playlist {
+        command
+            .args(["--flat-playlist", "--playlist-end"])
+            .arg((MAX_PLAYLIST + 1).to_string());
+    }
+    command.args(["--", page.url]);
     let output = run(command, timeout).await?;
     let json: Value = serde_json::from_slice(&output)
         .map_err(|_| ExtractError::Failed("réponse de yt-dlp illisible".into()))?;
+    if playlist && is_playlist(&json) {
+        return parse_playlist(&json).map(Described::Playlist);
+    }
     let mut probe = parse_probe(&json)?;
     mark_encrypted(&mut probe, &json, client, page.auth).await;
-    Ok(probe)
+    Ok(Described::Video(probe))
+}
+
+/// Refus d'une liste de lecture quand l'appelant ne les accepte pas.
+fn playlist_refused() -> ExtractError {
+    ExtractError::Failed("liste de lecture : seule une page de vidéo est prise en charge".into())
+}
+
+fn is_playlist(json: &Value) -> bool {
+    json["_type"].as_str() == Some("playlist")
+}
+
+/// La liste de lecture rendue par `yt-dlp -J --flat-playlist` (SPEC §7.29). Une entrée
+/// sans page `http(s)`, ou qui est elle-même une liste, est ignorée, son rang gardé ; une
+/// liste sans vidéo est refusée.
+pub(crate) fn parse_playlist(json: &Value) -> Result<Playlist, ExtractError> {
+    let raw: &[Value] = json["entries"].as_array().map_or(&[], Vec::as_slice);
+    let mut entries = Vec::new();
+    for (i, entry) in raw.iter().take(MAX_PLAYLIST).enumerate() {
+        if is_playlist(entry) {
+            continue;
+        }
+        let Some(page_url) = text(&entry["webpage_url"])
+            .filter(|u| is_web_page(u))
+            .or_else(|| text(&entry["url"]).filter(|u| is_web_page(u)))
+        else {
+            continue;
+        };
+        entries.push(Entry {
+            index: u32::try_from(i + 1).unwrap_or(u32::MAX),
+            page_url,
+            title: text(&entry["title"]).and_then(|t| clean_title(&t)),
+            duration_s: entry["duration"]
+                .as_f64()
+                .filter(|d| d.is_finite() && *d >= 0.0),
+        });
+    }
+    if entries.is_empty() {
+        return Err(ExtractError::Failed(
+            "liste de lecture sans vidéo à proposer".into(),
+        ));
+    }
+    let truncated = raw.len() > MAX_PLAYLIST
+        || json["playlist_count"]
+            .as_u64()
+            .is_some_and(|n| n > MAX_PLAYLIST as u64);
+    let title = text(&json["title"])
+        .and_then(|t| clean_title(&t))
+        .unwrap_or_else(|| "Liste de lecture".to_owned());
+    Ok(Playlist {
+        folder: playlist_folder(&title),
+        title,
+        extractor: text(&json["extractor_key"]).or_else(|| text(&json["extractor"])),
+        entries,
+        truncated,
+    })
+}
+
+/// Une adresse de page web (`http` ou `https`).
+fn is_web_page(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+/// Un titre sans caractère de contrôle, sans espaces autour, [`MAX_TITLE`] caractères au
+/// plus ; vide : aucun.
+fn clean_title(raw: &str) -> Option<String> {
+    let kept: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let title: String = kept.trim().chars().take(MAX_TITLE).collect();
+    let title = title.trim_end().to_owned();
+    (!title.is_empty()).then_some(title)
+}
+
+/// Sous-dossier des vidéos d'une liste : son titre nettoyé, [`MAX_FOLDER`] caractères au
+/// plus ; « Liste de lecture » s'il n'en reste rien.
+fn playlist_folder(title: &str) -> String {
+    use crate::net::filename::{NameRules, sanitize};
+    let short: String = title.chars().take(MAX_FOLDER).collect();
+    match sanitize(&short, NameRules::native()) {
+        name if name.is_empty() || name == "." || name == ".." => "Liste de lecture".to_owned(),
+        name => name,
+    }
 }
 
 /// Listes HLS lues au plus par une description.
@@ -337,10 +489,8 @@ fn codec(v: &Value) -> Option<String> {
 }
 
 fn parse_probe(json: &Value) -> Result<Probe, ExtractError> {
-    if json["_type"].as_str() == Some("playlist") {
-        return Err(ExtractError::Failed(
-            "liste de lecture : seule une page de vidéo est prise en charge".into(),
-        ));
+    if is_playlist(json) {
+        return Err(playlist_refused());
     }
     let mut formats: Vec<Format> = match json["formats"].as_array() {
         Some(list) => list.iter().filter_map(parse_format).collect(),

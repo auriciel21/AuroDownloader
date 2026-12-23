@@ -3383,6 +3383,57 @@ fn media_engine(dir: &Path, sources: crate::media::tools::Sources) -> Engine {
     .unwrap()
 }
 
+/// Liste de lecture (SPEC §7.29) : `media.probe` la rend seulement avec `playlist`, les
+/// champs d'une vidéo gardés (aucun format) ; sans, elle est refusée comme avant.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn media_probe_reads_a_playlist_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let answer = json!({
+        "_type": "playlist", "title": "Cours libre", "extractor_key": "PeerTubePlaylist",
+        "entries": [
+            {"_type": "url", "url": "https://exemple.org/w/1", "title": "Un", "duration": 61.0},
+            {"_type": "url", "url": "https://exemple.org/w/2", "title": "Deux"}
+        ]
+    });
+    let fake =
+        crate::testing::tools::fake_ytdlp(&dir.path().join("fake"), &answer.to_string(), "", 0, 0);
+    let sources = crate::media::tools::Sources {
+        local_ytdlp: Some(fake),
+        ..crate::media::tools::Sources::default()
+    };
+    let engine = media_engine(dir.path(), sources);
+    let mut c = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("add");
+    c.result("engine.hello", params).await;
+    let page = "https://exemple.org/w/p/cours";
+    assert_eq!(
+        c.error_code("media.probe", json!({"pageUrl": page})).await,
+        "EXTRACTOR_FAILED"
+    );
+    let probe = c
+        .result("media.probe", json!({"pageUrl": page, "playlist": true}))
+        .await;
+    assert_eq!(probe["title"], "Cours libre", "{probe}");
+    assert_eq!(probe["formats"], json!([]));
+    let list = &probe["playlist"];
+    assert_eq!(list["folder"], "Cours libre");
+    assert_eq!(list["truncated"], false);
+    assert_eq!(
+        list["entries"],
+        json!([
+            {"index": 1, "pageUrl": "https://exemple.org/w/1", "title": "Un", "durationS": 61.0},
+            {"index": 2, "pageUrl": "https://exemple.org/w/2", "title": "Deux", "durationS": null}
+        ])
+    );
+    assert_eq!(
+        c.error_code("media.probe", json!({"pageUrl": page, "playlist": "oui"}))
+            .await,
+        "INVALID_PARAMS"
+    );
+    crate::testing::stop(&engine).await;
+}
+
 /// `media.probe` (SPEC §7.17), portée `add` : yt-dlp décrit la page ; ses erreurs ne
 /// citent pas l'adresse ; sans yt-dlp, `TOOLS_MISSING`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6336,6 +6387,138 @@ async fn already_downloaded_files_and_duplicates_through_the_protocol() {
         .result("history.list", json!({"sha256": sha.to_uppercase()}))
         .await;
     assert_eq!(copies["items"].as_array().unwrap().len(), 2, "{copies}");
+    crate::testing::stop(&engine).await;
+}
+
+/// « Déjà téléchargé » partout (SPEC §7.29) : `history.known` dit quelles adresses sont
+/// dans la bibliothèque (l'entrée pour une connexion qui peut lire, comparée sans les
+/// identifiants écrits dans l'adresse) ; `task.addBatch`, `metalink.add` et `plugin.add`
+/// portent l'entrée de chaque refus `ALREADY_DOWNLOADED`.
+#[tokio::test]
+async fn known_addresses_and_grouped_adds_check_the_library() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let server = site(64 * 1024);
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let dest = dir_text(dir.path());
+    let doc = server.url("/doc.pdf");
+    let id = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": doc}], "destDir": dest}),
+        )
+        .await["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == json!(id) && p["to"] == "completed"
+    })
+    .await;
+
+    let other = server.url("/autre.pdf");
+    let with_password = doc.replacen("http://", "http://moi:secret@", 1);
+    let known = c
+        .result(
+            "history.known",
+            json!({"urls": [other, doc, with_password]}),
+        )
+        .await;
+    let found = known["known"].as_array().unwrap();
+    assert_eq!(found.len(), 2, "{known}");
+    assert_eq!(found[0]["url"], json!(doc));
+    assert_eq!(found[0]["entry"]["displayName"], "doc.pdf", "{known}");
+    assert_eq!(found[0]["entry"]["taskId"], json!(id));
+    assert_eq!(found[1]["url"], json!(with_password));
+    // Une connexion qui ne peut qu'ajouter : les adresses, sans les entrées.
+    let mut relay = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("add");
+    relay.result("engine.hello", params).await;
+    let known = relay.result("history.known", json!({"urls": [doc]})).await;
+    assert_eq!(known["known"], json!([{"url": doc}]), "{known}");
+    // Une connexion qui ne peut que lire n'ajoute rien : refusée.
+    let mut reader = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("read");
+    reader.result("engine.hello", params).await;
+    assert_eq!(
+        reader
+            .error_code("history.known", json!({"urls": [doc]}))
+            .await,
+        "UNAUTHORIZED"
+    );
+    let many: Vec<String> = (0..1001)
+        .map(|i| format!("https://exemple.org/{i}"))
+        .collect();
+    for bad in [
+        json!({}),
+        json!({"urls": []}),
+        json!({"urls": [1]}),
+        json!({"urls": many}),
+    ] {
+        assert_eq!(c.error_code("history.known", bad).await, "INVALID_PARAMS");
+    }
+
+    // `task.addBatch` : le refus porte l'entrée ; l'autre élément est ajouté.
+    let item = |url: &str| {
+        json!({"sources": [{"url": url}], "destDir": dest, "checkDuplicate": true,
+               "startPaused": true})
+    };
+    let batch = c
+        .result(
+            "task.addBatch",
+            json!({"items": [item(&doc), item(&other)]}),
+        )
+        .await;
+    assert_eq!(batch["tasks"].as_array().unwrap().len(), 1, "{batch}");
+    assert_eq!(batch["tasks"][0]["index"], 1);
+    assert_eq!(batch["errors"][0]["index"], 0);
+    assert_eq!(batch["errors"][0]["code"], "ALREADY_DOWNLOADED");
+    assert_eq!(
+        batch["errors"][0]["entry"]["displayName"], "doc.pdf",
+        "{batch}"
+    );
+    let batch = relay
+        .result("task.addBatch", json!({"items": [item(&doc)]}))
+        .await;
+    assert_eq!(batch["errors"][0]["code"], "ALREADY_DOWNLOADED");
+    assert!(batch["errors"][0].get("entry").is_none(), "{batch}");
+
+    // `metalink.add` : vérifié seulement s'il le demande.
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<metalink xmlns="urn:ietf:params:xml:ns:metalink">
+  <file name="doc.pdf"><url>{doc}</url></file>
+</metalink>"#
+    );
+    let data = base64::engine::general_purpose::STANDARD.encode(xml);
+    let checked = c
+        .result(
+            "metalink.add",
+            json!({"data": data, "destDir": dest, "checkDuplicate": true, "startPaused": true}),
+        )
+        .await;
+    assert_eq!(checked["tasks"], json!([]), "{checked}");
+    assert_eq!(checked["errors"][0]["path"], "doc.pdf");
+    assert_eq!(checked["errors"][0]["code"], "ALREADY_DOWNLOADED");
+    assert_eq!(
+        checked["errors"][0]["entry"]["taskId"],
+        json!(id),
+        "{checked}"
+    );
+    let forced = c
+        .result(
+            "metalink.add",
+            json!({"data": data, "destDir": dest, "startPaused": true}),
+        )
+        .await;
+    assert_eq!(forced["errors"], json!([]), "{forced}");
+    assert_eq!(forced["tasks"].as_array().unwrap().len(), 1);
     crate::testing::stop(&engine).await;
 }
 

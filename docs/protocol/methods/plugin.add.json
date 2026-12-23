@@ -31,6 +31,10 @@
         },
         "startPaused": {
           "type": "boolean"
+        },
+        "checkDuplicate": {
+          "description": "Vérifier la bibliothèque pour chaque fichier (SPEC 7.29, depuis le 2026-12-23), comme checkDuplicate de task.add : un fichier déjà téléchargé est refusé dans errors (ALREADY_DOWNLOADED, entry pour une portée read). Absent : pas de vérification.",
+          "type": "boolean"
         }
       },
       "required": [

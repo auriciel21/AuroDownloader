@@ -306,7 +306,7 @@ auro remove &lt;id&gt;… ; auro restart &lt;id&gt;… --delete-files
 auro move &lt;id&gt; -o &lt;folder&gt; -n &lt;name&gt;
 auro refresh &lt;id&gt; &lt;new-address&gt;</code></pre>
 <p>Without <code>-o</code>, <code>auro add</code> downloads to the current folder; <code>--auto</code> lets the <a href="#guide-07-organising-filing-rules">filing rules</a> choose.</p>
-<p><code>auro add</code> and <code>auro get</code> refuse an address already downloaded (it is in the <a href="#guide-07-organising-library">library</a>) and say where the file is; a file with the same name and size from another address stays paused before downloading (<code>auro resume &lt;id&gt;</code> to download it anyway). <code>--force</code> downloads without checking.</p>
+<p><code>auro add</code> and <code>auro get</code> refuse an address already downloaded (it is in the <a href="#guide-07-organising-library">library</a>) and say where the file is; a file with the same name and size from another address stays paused before downloading (<code>auro resume &lt;id&gt;</code> to download it anyway). <code>--force</code> downloads without checking. Commands that add several files (videos of a playlist, <code>auro links --add</code>, files of a Metalink or of a plugin) skip those already downloaded, with a line saying when and where, and add the others; <code>--force</code> adds them all.</p>
 <h3 id="guide-12-command-line-going-further" tabindex="-1">Going further</h3>
 <pre><code>auro add &lt;address&gt; --checksum sha256:&lt;hex&gt;          # expected checksum
 auro get &lt;address&gt; --mirror &lt;address&gt;…              # mirrors
@@ -321,6 +321,7 @@ auro project add &lt;page&gt; --name Watch -e pdf --every 2h --new-only   # watc
 auro project add &lt;feed|page&gt; --name Podcast --feed --first 3 -e mp3 --every 1h   # feed
 auro project add &lt;channel&gt; --name Channel --feed --video --quality 720 --subs en   # videos
 auro video info &lt;page&gt; ; auro video get &lt;page&gt; --subs fr,en
+auro video info &lt;playlist&gt; ; auro video get &lt;playlist&gt; --all   # playlist, or --select 1,3-5
 auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Night
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set &lt;site&gt; -u &lt;name&gt; ; auro hostkey list

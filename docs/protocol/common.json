@@ -1264,6 +1264,10 @@
         },
         "message": {
           "type": "string"
+        },
+        "entry": {
+          "description": "Entrée de la bibliothèque d'un refus ALREADY_DOWNLOADED, pour une portée read (depuis le 2026-12-23, SPEC 7.29).",
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/historyEntry"
         }
       },
       "required": [

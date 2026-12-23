@@ -91,10 +91,67 @@ fn content(f: &Value) -> &'static str {
     }
 }
 
-/// Décrit une page de vidéo (`media.probe`) : titre, durée, sous-titres, formats.
+/// Une liste de lecture (SPEC §7.29) : titre, nombre de vidéos, sous-dossier, puis chaque
+/// vidéo avec son rang (celui de `--select`), sa durée et son titre ; celles déjà dans la
+/// bibliothèque sont marquées (`history.known`).
+async fn playlist_info(rpc: &mut Rpc, list: &Value) -> Result<()> {
+    let entries: &[Value] = list["entries"].as_array().map_or(&[], Vec::as_slice);
+    println!(
+        "Liste de lecture : {}",
+        list["title"].as_str().unwrap_or("?")
+    );
+    let cut = if list["truncated"].as_bool() == Some(true) {
+        " (liste coupée : 200 premières vidéos)"
+    } else {
+        ""
+    };
+    println!("Vidéos           : {}{cut}", entries.len());
+    println!(
+        "Sous-dossier     : {}",
+        list["folder"].as_str().unwrap_or("?")
+    );
+    let urls: Vec<&str> = entries
+        .iter()
+        .filter_map(|e| e["pageUrl"].as_str())
+        .collect();
+    let known = rpc.call("history.known", json!({"urls": urls})).await?;
+    let known: std::collections::HashSet<&str> = known["known"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| k["url"].as_str())
+        .collect();
+    println!();
+    println!("{:>4}  {:>10}  titre", "rang", "durée");
+    for e in entries {
+        let page = e["pageUrl"].as_str().unwrap_or_default();
+        let length = e["durationS"]
+            .as_f64()
+            .map_or_else(String::new, |s| duration(s.round() as u64));
+        let mark = if known.contains(page) {
+            "  (déjà téléchargée)"
+        } else {
+            ""
+        };
+        println!(
+            "{:>4}  {length:>10}  {}{mark}",
+            e["index"],
+            e["title"].as_str().unwrap_or(page)
+        );
+    }
+    println!();
+    println!(
+        "Télécharger : auro video get <page> --all, ou --select 1,3-5 [-f <format>] \
+         [--subs fr,en]"
+    );
+    Ok(())
+}
+
+/// Décrit une page de vidéo (`media.probe`) : titre, durée, sous-titres, formats ; d'une
+/// liste de lecture, ses vidéos (SPEC §7.29).
 pub async fn info(rpc: &mut Rpc, page: &str) -> Result<()> {
     let probe = rpc
-        .call("media.probe", json!({"pageUrl": page}))
+        .call("media.probe", json!({"pageUrl": page, "playlist": true}))
         .await
         .map_err(
             |e| match e.downcast_ref::<auro_cli::client::EngineRefused>() {
@@ -104,6 +161,9 @@ pub async fn info(rpc: &mut Rpc, page: &str) -> Result<()> {
                 _ => e,
             },
         )?;
+    if let Some(list) = probe.get("playlist").filter(|l| l.is_object()) {
+        return playlist_info(rpc, list).await;
+    }
     println!("Titre       : {}", probe["title"].as_str().unwrap_or("?"));
     if let Some(s) = probe["durationS"].as_f64() {
         println!("Durée       : {}", duration(s.round() as u64));

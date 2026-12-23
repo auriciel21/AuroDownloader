@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/history.known.json",
+  "title": "history.known",
+  "description": "Les adresses déjà dans la bibliothèque, terminées, comparées comme checkDuplicate de task.add (SPEC 7.29, depuis le 2026-12-23). Portée add ; l'entrée seulement pour une portée read.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "urls"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "known": {
+          "description": "Les adresses de urls trouvées, dans leur ordre ; les autres n'y sont pas.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "entry": {
+                "description": "La dernière entrée téléchargée depuis cette adresse, pour une portée read.",
+                "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/historyEntry"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          }
+        }
+      },
+      "required": [
+        "known"
+      ]
+    }
+  }
+}

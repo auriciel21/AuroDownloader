@@ -4,15 +4,15 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-auro\-video\-get \- Télécharge une vidéo et suit l\*(Aqavancement (Ctrl\-C la met en pause)
+auro\-video\-get \- Télécharge une vidéo et suit l\*(Aqavancement (Ctrl\-C la met en pause) ; d\*(Aqune liste de lecture, celles de \-\-all ou \-\-select
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro video get\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-auto\fR] [\fB\-\-endpoint\fR] [\fB\-f\fR|\fB\-\-format\fR] [\fB\-\-container\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-subs\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-l\fR|\fB\-\-limit\fR] <\fIPAGE\fR> 
+\fBauro video get\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-auto\fR] [\fB\-\-endpoint\fR] [\fB\-f\fR|\fB\-\-format\fR] [\fB\-\-container\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-subs\fR] [\fB\-q\fR|\fB\-\-queue\fR] [\fB\-l\fR|\fB\-\-limit\fR] [\fB\-\-all\fR] [\fB\-\-select\fR] [\fB\-\-force\fR] <\fIPAGE\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
-Télécharge une vidéo et suit l\*(Aqavancement (Ctrl\-C la met en pause)
+Télécharge une vidéo et suit l\*(Aqavancement (Ctrl\-C la met en pause) ; d\*(Aqune liste de lecture, celles de \-\-all ou \-\-select
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH OPTIONS
@@ -61,6 +61,15 @@ File (nom ou identifiant)
 .TP
 \fB\-l\fR, \fB\-\-limit\fR \fI<DÉBIT>\fR
 Limite de débit de la tâche (500K, 2M…)
+.TP
+\fB\-\-all\fR
+Liste de lecture : toutes ses vidéos (200 au plus), dans un sous\-dossier à son nom
+.TP
+\fB\-\-select\fR \fI<RANGS>\fR
+Liste de lecture : ses vidéos de ces rangs, « 1,3\-5 » (montrés par auro video info)
+.TP
+\fB\-\-force\fR
+Même si la vidéo est déjà dans la bibliothèque (sinon : sautée)
 .TP
 <\fIPAGE\fR>
 

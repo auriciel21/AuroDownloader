@@ -26,7 +26,10 @@ Without `-o`, `auro add` downloads to the current folder; `--auto` lets the
 `auro add` and `auro get` refuse an address already downloaded (it is in the
 [library](07-organising.md#library)) and say where the file is; a file with the same name
 and size from another address stays paused before downloading (`auro resume <id>` to
-download it anyway). `--force` downloads without checking.
+download it anyway). `--force` downloads without checking. Commands that add several files
+(videos of a playlist, `auro links --add`, files of a Metalink or of a plugin) skip those
+already downloaded, with a line saying when and where, and add the others; `--force` adds
+them all.
 
 ## Going further
 
@@ -44,6 +47,7 @@ auro project add <page> --name Watch -e pdf --every 2h --new-only   # watch a pa
 auro project add <feed|page> --name Podcast --feed --first 3 -e mp3 --every 1h   # feed
 auro project add <channel> --name Channel --feed --video --quality 720 --subs en   # videos
 auro video info <page> ; auro video get <page> --subs fr,en
+auro video info <playlist> ; auro video get <playlist> --all   # playlist, or --select 1,3-5
 auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Night
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set <site> -u <name> ; auro hostkey list

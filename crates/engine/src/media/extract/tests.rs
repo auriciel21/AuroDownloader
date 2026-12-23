@@ -197,6 +197,138 @@ fn a_single_format_video_and_a_playlist() {
     ));
 }
 
+/// Réponse de `yt-dlp -J --flat-playlist` (SPEC §7.29) : `n` vidéos, sur le modèle d'une
+/// liste PeerTube.
+fn flat_playlist(n: usize) -> Value {
+    let entries: Vec<Value> = (1..=n)
+        .map(|i| {
+            json!({"_type": "url", "ie_key": "PeerTube", "id": format!("v{i}"),
+                   "url": format!("https://exemple.org/w/v{i}"),
+                   "title": format!("Épisode {i}"), "duration": 60.0 * i as f64})
+        })
+        .collect();
+    json!({"_type": "playlist", "id": "p1", "title": "Cours / partie 1",
+           "extractor_key": "PeerTubePlaylist", "entries": entries})
+}
+
+#[test]
+fn a_playlist_is_read_entry_by_entry() {
+    let list = parse_playlist(&flat_playlist(3)).unwrap();
+    assert_eq!(list.title, "Cours / partie 1");
+    // Le titre nettoyé nomme le sous-dossier : jamais de séparateur.
+    assert!(!list.folder.contains('/'), "{}", list.folder);
+    assert!(
+        list.folder.starts_with("Cours _ partie 1"),
+        "{}",
+        list.folder
+    );
+    assert_eq!(list.extractor.as_deref(), Some("PeerTubePlaylist"));
+    assert!(!list.truncated);
+    assert_eq!(list.entries.len(), 3);
+    assert_eq!(
+        list.entries[1],
+        Entry {
+            index: 2,
+            page_url: "https://exemple.org/w/v2".into(),
+            title: Some("Épisode 2".into()),
+            duration_s: Some(120.0),
+        }
+    );
+
+    // Entrées sans page web ou listes imbriquées : ignorées, les rangs gardés ;
+    // `webpage_url` passe avant `url` ; titre de contrôle nettoyé.
+    let mixed = json!({"_type": "playlist", "title": "\u{7}  ", "entries": [
+        {"url": "v1-sans-schema", "title": "a"},
+        {"_type": "playlist", "url": "https://exemple.org/autre-liste"},
+        {"url": "file:///etc/passwd"},
+        {"url": "https://exemple.org/api/3", "webpage_url": "https://exemple.org/w/3",
+         "title": "Trois\nlignes", "duration": -1.0},
+        null
+    ]});
+    let list = parse_playlist(&mixed).unwrap();
+    assert_eq!(list.title, "Liste de lecture");
+    assert_eq!(list.folder, "Liste de lecture");
+    assert_eq!(list.entries.len(), 1);
+    assert_eq!(list.entries[0].index, 4);
+    assert_eq!(list.entries[0].page_url, "https://exemple.org/w/3");
+    assert_eq!(list.entries[0].title.as_deref(), Some("Trois lignes"));
+    assert_eq!(list.entries[0].duration_s, None);
+
+    // Sans vidéo : refusée.
+    assert!(matches!(
+        parse_playlist(&json!({"_type": "playlist", "entries": [{"url": "x"}]})),
+        Err(ExtractError::Failed(_))
+    ));
+    assert!(matches!(
+        parse_playlist(&json!({"_type": "playlist"})),
+        Err(ExtractError::Failed(_))
+    ));
+}
+
+#[test]
+fn a_long_playlist_is_cut_at_two_hundred() {
+    // yt-dlp en rend une de plus que la limite : la liste est coupée.
+    let list = parse_playlist(&flat_playlist(MAX_PLAYLIST + 1)).unwrap();
+    assert_eq!(list.entries.len(), MAX_PLAYLIST);
+    assert_eq!(list.entries.last().unwrap().index, MAX_PLAYLIST as u32);
+    assert!(list.truncated);
+    // Exactement la limite : complète, sauf si yt-dlp annonce plus.
+    let mut exact = flat_playlist(MAX_PLAYLIST);
+    assert!(!parse_playlist(&exact).unwrap().truncated);
+    exact["playlist_count"] = json!(450);
+    assert!(parse_playlist(&exact).unwrap().truncated);
+    // Titres et dossier bornés.
+    let long = json!({"_type": "playlist", "title": "é".repeat(500),
+                      "entries": [{"url": "https://exemple.org/w/1", "title": "x".repeat(500)}]});
+    let list = parse_playlist(&long).unwrap();
+    assert_eq!(list.title.chars().count(), 200);
+    assert_eq!(list.folder.chars().count(), 100);
+    assert_eq!(list.entries[0].title.as_ref().unwrap().len(), 200);
+}
+
+#[tokio::test]
+async fn a_playlist_is_described_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let ytdlp = fake_ytdlp(dir.path(), &flat_playlist(2).to_string(), "", 0, 0);
+    let client = crate::net::Client::new().unwrap();
+    let auth = PageAuth::default();
+    let page = Page {
+        url: "https://exemple.org/w/p/p1",
+        auth: &auth,
+        cookie_dir: dir.path(),
+    };
+    // Sans `playlist` : refusée comme avant (clients de la version 1).
+    let err = probe(&ytdlp, &client, page, PROBE_TIMEOUT)
+        .await
+        .unwrap_err();
+    assert_eq!(err, playlist_refused());
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert!(!args.contains("--flat-playlist"), "{args}");
+    // Avec : lue sans décrire chaque vidéo, une de plus que la limite.
+    let Described::Playlist(list) = describe(&ytdlp, &client, page, PROBE_TIMEOUT, true)
+        .await
+        .unwrap()
+    else {
+        panic!("une liste attendue");
+    };
+    assert_eq!(list.entries.len(), 2);
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    for wanted in ["--flat-playlist", "--playlist-end", "201", "--no-playlist"] {
+        assert!(args.contains(wanted), "{wanted} absent : {args}");
+    }
+    // Une vidéo, même avec `playlist` : décrite comme avant.
+    let video_dir = tempfile::tempdir().unwrap();
+    let ytdlp = fake_ytdlp(video_dir.path(), &sample().to_string(), "", 0, 0);
+    let page = Page {
+        cookie_dir: video_dir.path(),
+        ..page
+    };
+    assert!(matches!(
+        describe(&ytdlp, &client, page, PROBE_TIMEOUT, true).await,
+        Ok(Described::Video(p)) if p.title == "Un film libre"
+    ));
+}
+
 #[test]
 fn error_messages_never_cite_an_address() {
     let stderr = b"WARNING: [generic] something\n\

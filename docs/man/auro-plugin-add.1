@@ -8,7 +8,7 @@ auro\-plugin\-add \- Ajoute des liens d\*(Aqune page par son plugin (tous, ou ce
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro plugin add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-select\fR] [\fB\-\-endpoint\fR] [\fB\-\-paused\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fIPAGE\fR> 
+\fBauro plugin add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-o\fR|\fB\-\-dir\fR] [\fB\-\-select\fR] [\fB\-\-endpoint\fR] [\fB\-\-paused\fR] [\fB\-\-force\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fIPAGE\fR> 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -31,6 +31,9 @@ Point d\*(Aqaccès du moteur : canal nommé (Windows) ou socket (Unix)
 .TP
 \fB\-\-paused\fR
 Ajouter en pause
+.TP
+\fB\-\-force\fR
+Même si un lien est déjà dans la bibliothèque (sinon : sauté)
 .TP
 \fB\-\-no\-start\fR
 Ne pas démarrer le moteur s\*(Aqil ne tourne pas

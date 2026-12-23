@@ -20,10 +20,13 @@
 //!   (`media.probe`) : `{"ok": true, "title", "durationS", "formats": […], "subtitles": […]}`,
 //!   chaque format réduit à ce qu'il faut pour choisir une qualité. `pageUrl` peut être un
 //!   flux repéré dans l'onglet ; `headers` facultatif (`Referer`, `User-Agent`, `Cookie`,
-//!   depuis la 0.2.2), transmis à yt-dlp.
+//!   depuis la 0.2.2), transmis à yt-dlp. `playlist: true` (SPEC §7.29) : une page de liste
+//!   de lecture répond `{"ok": true, "playlist": {"title", "count", "truncated"}}` (le
+//!   nombre de vidéos, sans la liste) ; sans lui, elle est refusée comme avant.
 //! - `{"type": "video", "pageUrl": …, "format", "subtitles", "title", "requestId",
 //!   "headers"}` : ajoute la vidéo de la page (`task.add` avec `media`), avec ses en-têtes.
-//!   Réponse `{"ok": true, "taskId"}`.
+//!   `checkDuplicate: true` (SPEC §7.29) : refus `ALREADY_DOWNLOADED` si la page est déjà
+//!   dans la bibliothèque, comme pour `add`. Réponse `{"ok": true, "taskId"}`.
 //! - `{"type": "archive", "url": …, "headers": {…}}` : contenu d'une archive à son adresse,
 //!   avant le téléchargement (`archive.list`, SPEC §7.25) : la réponse du moteur avec
 //!   `"ok": true`, [`ARCHIVE_ENTRIES`] entrées au plus, moins si de longs noms dépassaient
@@ -226,10 +229,24 @@ impl Relay {
         if let Err(refused) = page_headers(message, &mut params) {
             return refused;
         }
+        // Liste de lecture (SPEC §7.29) : seulement si l'extension le demande.
+        if message.get("playlist").and_then(Value::as_bool) == Some(true) {
+            params["playlist"] = json!(true);
+        }
         let probe = match self.call("media.probe", params).await {
             Ok(probe) => probe,
             Err(e) => return engine_refusal(e),
         };
+        if let Some(list) = probe.get("playlist").filter(|l| l.is_object()) {
+            return json!({
+                "ok": true,
+                "playlist": {
+                    "title": list["title"],
+                    "count": list["entries"].as_array().map_or(0, Vec::len),
+                    "truncated": list["truncated"],
+                },
+            });
+        }
         const KEPT: [&str; 8] = [
             "formatId",
             "ext",
@@ -283,6 +300,11 @@ impl Relay {
         let mut params = json!({"media": media});
         if let Some(key) = message.get("requestId").and_then(Value::as_str) {
             params["idempotencyKey"] = json!(key);
+        }
+        // Déjà dans la bibliothèque (SPEC §7.29) : comme pour `add`, seulement si
+        // l'extension le demande.
+        if message.get("checkDuplicate").and_then(Value::as_bool) == Some(true) {
+            params["checkDuplicate"] = json!(true);
         }
         if let Err(refused) = page_headers(message, &mut params) {
             return refused;

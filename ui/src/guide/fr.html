@@ -306,7 +306,7 @@ auro remove &lt;id&gt;… ; auro restart &lt;id&gt;… --delete-files
 auro move &lt;id&gt; -o &lt;dossier&gt; -n &lt;nom&gt;
 auro refresh &lt;id&gt; &lt;nouvelle-adresse&gt;</code></pre>
 <p>Sans <code>-o</code>, <code>auro add</code> télécharge dans le dossier courant ; <code>--auto</code> laisse les <a href="#guide-07-organisation-règles-de-rangement">règles de rangement</a> choisir.</p>
-<p><code>auro add</code> et <code>auro get</code> refusent une adresse déjà téléchargée (elle est dans la <a href="#guide-07-organisation-bibliothèque">bibliothèque</a>) et disent où se trouve le fichier ; un fichier de même nom et de même taille venu d'une autre adresse reste en pause avant de télécharger (<code>auro resume &lt;id&gt;</code> pour le télécharger quand même). <code>--force</code> télécharge sans vérifier.</p>
+<p><code>auro add</code> et <code>auro get</code> refusent une adresse déjà téléchargée (elle est dans la <a href="#guide-07-organisation-bibliothèque">bibliothèque</a>) et disent où se trouve le fichier ; un fichier de même nom et de même taille venu d'une autre adresse reste en pause avant de télécharger (<code>auro resume &lt;id&gt;</code> pour le télécharger quand même). <code>--force</code> télécharge sans vérifier. Les commandes qui ajoutent plusieurs fichiers (vidéos d'une liste de lecture, <code>auro links --add</code>, fichiers d'un Metalink ou d'un plugin) sautent ceux déjà téléchargés, avec une ligne qui dit quand et où, et ajoutent les autres ; <code>--force</code> les ajoute tous.</p>
 <h3 id="guide-12-ligne-de-commande-plus-loin" tabindex="-1">Plus loin</h3>
 <pre><code>auro add &lt;adresse&gt; --checksum sha256:&lt;hex&gt;          # empreinte attendue
 auro get &lt;adresse&gt; --mirror &lt;adresse&gt;…              # miroirs
@@ -321,6 +321,7 @@ auro project add &lt;page&gt; --name Veille -e pdf --every 2h --new-only   # sur
 auro project add &lt;flux|page&gt; --name Podcast --feed --first 3 -e mp3 --every 1h   # flux
 auro project add &lt;chaîne&gt; --name Chaîne --feed --video --quality 720 --subs fr   # vidéos
 auro video info &lt;page&gt; ; auro video get &lt;page&gt; --subs fr,en
+auro video info &lt;liste&gt; ; auro video get &lt;liste&gt; --all   # liste de lecture, ou --select 1,3-5
 auro limit 2M ; auro limit --upload 500K ; auro limit 1M --queue Nuit
 auro schedule set --days 1-5 --from 23:00 --to 07:00 --then sleep
 auro login set &lt;site&gt; -u &lt;nom&gt; ; auro hostkey list
