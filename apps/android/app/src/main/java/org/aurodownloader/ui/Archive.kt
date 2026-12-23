@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import org.aurodownloader.AuroApp
 import org.aurodownloader.R
 import org.aurodownloader.engine.EngineError
+import org.aurodownloader.engine.HistoryEntry
 import org.json.JSONObject
 
 // Contenu d'une archive sans extraction (phase 9, SPEC §7.25, étape 5c) : bouton « Voir le
@@ -59,6 +61,14 @@ fun isArchiveName(name: String?): Boolean {
     return dot > 0 && base.substring(dot + 1).lowercase() in ARCHIVE_EXTENSIONS
 }
 
+/** Le moteur extrait ce nom d'archive (SPEC §7.28) : un RAR est seulement listé, jamais
+ * extrait (comme `isExtractableName` de `ui/src/model.js`). */
+fun isExtractableName(name: String?): Boolean {
+    if (!isArchiveName(name)) return false
+    val ext = name!!.substringAfterLast('.').lowercase()
+    return ext != "rar" && ext != "cbr"
+}
+
 /** Une seule adresse lisible par le moteur avant le téléchargement (HTTP(S), FTP(S), SFTP)
  * dans le champ d'ajout : elle, sinon `null` (comme `archiveAddress` de la page). */
 fun archiveAddress(text: String): String? {
@@ -67,11 +77,16 @@ fun archiveAddress(text: String): String? {
     return if (Regex("^(https?|ftps?|sftp)://\\S", RegexOption.IGNORE_CASE).containsMatchIn(only)) only else null
 }
 
-/** Ce que l'écran lit : les paramètres d'`archive.list`, le nom montré, et si la source est
- * une destination document (un refus `ARCHIVE_UNSUPPORTED` y vient alors d'un fournisseur en
- * ligne). Gardé sous forme de texte, pour survivre à une rotation de l'écran. */
-data class ArchiveSource(val params: String, val label: String, val document: Boolean = false) {
-    fun save(): String = JSONObject().put("params", params).put("label", label).put("document", document).toString()
+/** Ce que l'écran lit : les paramètres d'`archive.list` (et d'`extract.start`), le nom
+ * montré, si la source est une destination document (un refus `ARCHIVE_UNSUPPORTED` y vient
+ * alors d'un fournisseur en ligne) et si c'est un fichier d'un torrent (jamais supprimé après
+ * l'extraction, SPEC §7.28). Gardé sous forme de texte, pour survivre à une rotation. */
+data class ArchiveSource(val params: String, val label: String, val document: Boolean = false, val torrent: Boolean = false) {
+    fun save(): String = JSONObject().put("params", params).put("label", label).put("document", document)
+        .put("torrent", torrent).toString()
+
+    /** Une archive déjà sur l'appareil (pas une adresse) : elle peut s'extraire. */
+    val onDevice get() = !JSONObject(params).has("url")
 
     companion object {
         fun ofUrl(url: String) = ArchiveSource(JSONObject().put("url", url).toString(), url.substringAfterLast('/').substringBefore('?').ifEmpty { url })
@@ -79,12 +94,20 @@ data class ArchiveSource(val params: String, val label: String, val document: Bo
         fun ofTask(taskId: String, label: String, document: Boolean, fileIndex: Int? = null): ArchiveSource {
             val params = JSONObject().put("taskId", taskId)
             if (fileIndex != null) params.put("fileIndex", fileIndex)
-            return ArchiveSource(params.toString(), label, document)
+            return ArchiveSource(params.toString(), label, document, torrent = fileIndex != null)
         }
+
+        /** Le fichier d'une entrée de la bibliothèque (`historyId`). */
+        fun ofEntry(entry: HistoryEntry) = ArchiveSource(
+            JSONObject().put("historyId", entry.id).toString(),
+            entry.name,
+            entry.isDocument,
+            torrent = entry.kind == "torrent",
+        )
 
         fun load(saved: String): ArchiveSource {
             val json = JSONObject(saved)
-            return ArchiveSource(json.getString("params"), json.getString("label"), json.optBoolean("document"))
+            return ArchiveSource(json.getString("params"), json.getString("label"), json.optBoolean("document"), json.optBoolean("torrent"))
         }
     }
 }
@@ -173,10 +196,11 @@ private fun Context.refusal(error: Throwable?, source: ArchiveSource): Reading.R
     }
 }
 
-/** Écran « Contenu de l'archive » ; [back] : la flèche et le geste du système. */
+/** Écran « Contenu de l'archive » ; [back] : la flèche et le geste du système ; [extract] :
+ * « Extraire… » d'une archive déjà sur l'appareil, une fois la liste lue (SPEC §7.28). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArchiveScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit) {
+fun ArchiveScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit, extract: (ArchiveSource) -> Unit) {
     val context = LocalContext.current
     var reading by remember(source) { mutableStateOf<Reading>(Reading.Waiting) }
     LaunchedEffect(source) {
@@ -222,6 +246,11 @@ fun ArchiveScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit) {
                             modifier = Modifier.semantics { heading() },
                         )
                         for (alert in alerts) Text("• $alert", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (state is Reading.Read && source.onDevice && isExtractableName(source.label)) {
+                        OutlinedButton(onClick = { extract(source) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.extract_open))
+                        }
                     }
                     if (entries.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))

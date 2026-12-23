@@ -21,6 +21,7 @@ import org.aurodownloader.engine.Accounts
 import org.aurodownloader.engine.Downloads
 import org.aurodownloader.engine.EngineClient
 import org.aurodownloader.engine.EngineError
+import org.aurodownloader.engine.Extraction
 import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Library
 import org.aurodownloader.engine.LibraryStats
@@ -99,6 +100,11 @@ class AuroApp : Application() {
         downloads.onCompleted = { task ->
             index(task)
             if (!background.visible) background.notifyEnd(task, failed = false)
+        }
+        downloads.onExtracted = { extraction ->
+            indexExtraction(extraction)
+            // Archive supprimée ensuite : la bibliothèque la relira introuvable.
+            library.loadedKey = null
         }
         loadTree()
         chooseFolder()
@@ -310,6 +316,28 @@ class AuroApp : Application() {
      * `fileIndex` d'un torrent) ; [done] reçoit la liste, ou le refus du moteur. */
     fun listArchive(params: JSONObject, done: (Result<JSONObject>) -> Unit) {
         engine.call("archive.list", params, done)
+    }
+
+    /**
+     * Lance une extraction (`extract.start`, SPEC §7.28) ; [done] reçoit l'extraction mise en
+     * attente, ou le refus du moteur. Le mot de passe n'est gardé que le temps de l'appel.
+     */
+    fun startExtract(params: JSONObject, done: (Result<Extraction>) -> Unit) {
+        engine.call("extract.start", params) { reply ->
+            done(reply.mapCatching { Extraction.from(it) })
+        }
+    }
+
+    /** Annule une extraction (`extract.cancel`) ; sa fin `canceled` s'annonce ensuite. */
+    fun cancelExtract(id: String, done: (Throwable?) -> Unit = {}) {
+        engine.call("extract.cancel", JSONObject().put("extractId", id)) { done(it.exceptionOrNull()) }
+    }
+
+    /** Dernière extraction d'une tâche (champ `extract` de `task.get`), ou `null`. */
+    fun lastExtraction(taskId: String, done: (Extraction?) -> Unit) {
+        engine.call("task.get", JSONObject().put("taskId", taskId)) { reply ->
+            done(reply.getOrNull()?.let { Extraction.fieldOf(it) })
+        }
     }
 
     /** Choisit les fichiers d'un torrent à télécharger (`task.setFiles`, rangs). */
@@ -851,6 +879,29 @@ class AuroApp : Application() {
         MediaScannerConnection.scanFile(this, paths.toTypedArray(), null) { _, uri ->
             Log.i(TAG, "indexé : tâche ${task.id}, ${if (uri != null) "ok" else "échec"}")
         }
+    }
+
+    /**
+     * Fichiers d'une extraction finie dans un dossier ordinaire, annoncés à l'index d'Android
+     * comme un téléchargement fini (SPEC §7.28, lot 5) ; un document est indexé par son
+     * fournisseur. Hors du fil principal : un dossier extrait peut compter des milliers de
+     * fichiers.
+     */
+    private fun indexExtraction(extraction: Extraction) {
+        val path = extraction.path ?: return
+        if (extraction.inDocument) return
+        Thread {
+            val top = File(path)
+            val paths = if (top.isDirectory) {
+                top.walkTopDown().filter { it.isFile }.map { it.path }.toList()
+            } else {
+                listOf(top.path)
+            }
+            if (paths.isEmpty()) return@Thread
+            // Jamais de chemin dans le journal du système : l'identifiant seulement.
+            MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
+            Log.i(TAG, "extraction ${extraction.id} indexée : ${paths.size} fichier(s)")
+        }.start()
     }
 
     private val main = Handler(Looper.getMainLooper())

@@ -344,6 +344,8 @@ fun EntryScreen(
     actions: EntryActions,
     say: (String) -> Unit,
     back: () -> Unit,
+    viewArchive: (ArchiveSource) -> Unit,
+    extract: (ArchiveSource) -> Unit,
 ) {
     val entry = app.library.find(id)
     if (entry == null) {
@@ -386,6 +388,8 @@ fun EntryScreen(
             Fact(R.string.f_scan, context.scanText(entry))
             Fact(R.string.f_tags, entry.tags.joinToString(", ").ifEmpty { stringResource(R.string.none) })
             entry.note?.let { Fact(R.string.f_note, it) }
+            // Dernière extraction de l'archive (SPEC §7.28), tenue à jour par les annonces.
+            LastExtraction(latestExtraction(app, entry.extract, entry.taskId, entry.id))
             Spacer(Modifier.height(8.dp))
             val wide = Modifier.fillMaxWidth()
             // Un fichier seul : un dossier de torrent ne s'ouvre ni ne se partage.
@@ -396,6 +400,15 @@ fun EntryScreen(
             if (entry.canOpen && single) {
                 Button(onClick = { actions.open(entry) }, modifier = wide) { Text(stringResource(R.string.open)) }
                 OutlinedButton(onClick = { actions.share(entry) }, modifier = wide) { Text(stringResource(R.string.share)) }
+            }
+            // Contenu et extraction d'une archive présente (SPEC §7.25 et §7.28), comme la fiche de
+            // la bibliothèque du bureau ; jamais une copie de site.
+            if (entry.present == true && single && entry.kind != "site" && isArchiveName(entry.name)) {
+                val source = ArchiveSource.ofEntry(entry)
+                OutlinedButton(onClick = { viewArchive(source) }, modifier = wide) { Text(stringResource(R.string.archive_view)) }
+                if (isExtractableName(entry.name)) {
+                    OutlinedButton(onClick = { extract(source) }, modifier = wide) { Text(stringResource(R.string.extract_open)) }
+                }
             }
             entry.page?.let { page ->
                 OutlinedButton(onClick = { actions.openPage(page) }, modifier = wide) { Text(stringResource(R.string.open_page)) }
@@ -507,7 +520,7 @@ fun AlreadyDialog(question: AuroApp.Already, dismiss: () -> Unit, confirm: () ->
 }
 
 /** Emplacement lisible : le chemin, ou le nom d'un document (sa dernière partie). */
-private fun where(path: String): String =
+internal fun where(path: String): String =
     if (path.startsWith("content://")) {
         android.net.Uri.decode(path.substringAfterLast('/')).substringAfterLast(':').ifEmpty { path }
     } else {

@@ -221,6 +221,14 @@ téléchargement.
   `createDirectory`, `renameDocument`, `findDocument`) ; reprise par `recover_copy` ;
   `Recycle::Delete` sous Android (« Supprimer l'archive ensuite ») ; troisième banc de
   `crash_extract` (documents).
+  Android, pièce 5b (application, 2026-12-23) : `engine/Extraction.kt` (`Extraction`,
+  `extractParams`), `Downloads.extractions` (`extract.updated`, relu par `extract.list`,
+  `onExtracted`), `ui/Extract.kt` (`ExtractScreen`, `LastExtraction`, `latestExtraction`),
+  `isExtractableName` et `ArchiveSource.torrent`/`ofEntry` (`ui/Archive.kt`), « Extraire… » des
+  détails, des fichiers d'un torrent, du contenu et de la fiche (qui reçoit « Voir le
+  contenu ») ; `Background.extracting` (travail protégé, notification) ;
+  `AuroApp.indexExtraction` (`MediaScannerConnection`) ; tests `extraireUneArchive`,
+  `lHoteCreeTrouveRenommeEtEffaceUnDossier` (`renameDocument` du fournisseur d'essai).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

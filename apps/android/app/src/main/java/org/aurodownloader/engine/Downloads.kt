@@ -135,6 +135,16 @@ class Downloads(private val engine: EngineClient) {
     /** Faux tant que le premier instantané n'est pas arrivé. */
     val loaded = mutableStateOf(false)
 
+    /**
+     * Extractions d'archives vues depuis le démarrage (`extract.updated`, `extract.list` ;
+     * SPEC §7.28), par identifiant : celles en cours comptent comme un travail que
+     * l'arrière-plan protège (lot 5), et l'écran « Extraire l'archive » suit la sienne.
+     */
+    val extractions = mutableStateMapOf<String, Extraction>()
+
+    /** Appelé quand une extraction finit (`done`) : indexation des fichiers extraits. */
+    var onExtracted: (Extraction) -> Unit = {}
+
     /** Appelé quand une tâche se termine (indexation du fichier). */
     var onCompleted: (Task) -> Unit = {}
 
@@ -160,6 +170,38 @@ class Downloads(private val engine: EngineClient) {
         rev = null
         waiting.clear()
         engine.call("sync.snapshot") { reply -> reply.onSuccess { load(it) } }
+        readExtractions()
+    }
+
+    /** Extractions en cours ou en attente : les annonces ont pu se perdre (SPEC §6.10). */
+    private fun readExtractions() {
+        engine.call("extract.list") { reply ->
+            val items = reply.getOrNull()?.optJSONArray("items") ?: return@call
+            val listed = (0 until items.length()).mapNotNull { runCatching { Extraction.from(items.getJSONObject(it)) }.getOrNull() }
+            val ids = listed.map { it.id }.toSet()
+            for (e in listed) extracted(e)
+            // Finie entre-temps, sans annonce reçue : relue par sa tâche, sinon oubliée.
+            for (gone in extractions.values.filter { it.active && it.id !in ids }) {
+                val task = gone.taskId
+                if (task == null) {
+                    extractions.remove(gone.id)
+                    continue
+                }
+                engine.call("task.get", JSONObject().put("taskId", task)) { got ->
+                    val last = got.getOrNull()?.let { Extraction.fieldOf(it) }
+                    if (last?.id == gone.id) extracted(last) else if (extractions[gone.id]?.active == true) extractions.remove(gone.id)
+                    onChanged()
+                }
+            }
+            onChanged()
+        }
+    }
+
+    /** Une extraction annoncée ou relue ; sa fin (`done`) appelle [onExtracted] une fois. */
+    private fun extracted(e: Extraction) {
+        val before = extractions[e.id]
+        extractions[e.id] = e
+        if (e.state == "done" && before?.state != "done" && before != null) onExtracted(e)
     }
 
     private fun load(snapshot: JSONObject) {
@@ -201,6 +243,12 @@ class Downloads(private val engine: EngineClient) {
         val current = rev
         if (current == null) {
             waiting.add(method to params)
+            return
+        }
+        // Extraction d'une archive (SPEC §7.28) : à la révision courante, sans l'augmenter ;
+        // les extractions ne sont pas dans l'instantané (relues par `extract.list`).
+        if (method == "extract.updated") {
+            params.optJSONObject("extraction")?.let { json -> runCatching { Extraction.from(json) }.getOrNull() }?.let { extracted(it) }
             return
         }
         if (method == "task.progress") {

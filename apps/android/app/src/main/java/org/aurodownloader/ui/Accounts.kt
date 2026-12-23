@@ -181,11 +181,17 @@ internal fun ErrorZone(text: String) {
     )
 }
 
-/** Case à cocher et son libellé, cible entière. */
+/** Case à cocher et son libellé, cible entière ; [modifier] : focus demandé, erreur liée. */
 @Composable
-internal fun CheckRow(label: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+internal fun CheckRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    change: (Boolean) -> Unit,
+) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = change),

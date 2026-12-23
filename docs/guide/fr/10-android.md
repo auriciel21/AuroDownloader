@@ -42,7 +42,8 @@ la version de bureau.
 - Touchez une entrée pour sa **Fiche** : taille, date, site, adresse, page d'origine,
   emplacement, SHA-256, analyse antivirus, tags et note ; puis **Ouvrir**, **Partager**
   (jamais un fichier suspect), **Ouvrir la page d'origine**, **Copier l'adresse**, **Tags et
-  note**, **Retélécharger** (pas une vidéo ni une copie de site), **Effacer le fichier** (après
+  note**, **Voir le contenu** et **Extraire…** (archive présente), **Retélécharger** (pas une
+  vidéo ni une copie de site), **Effacer le fichier** (après
   confirmation ; l'entrée reste, « Introuvable » ; refusé tant que le téléchargement est en
   cours ou partage) et **Retirer de la bibliothèque** (après confirmation ; le fichier reste).
 - **Statistiques** : nombre, volume et vitesse moyenne, en tout puis par mois, par type et par
@@ -63,12 +64,40 @@ marques. Le bouton est :
   d'un serveur qui accepte la lecture par morceaux ; sinon « Le contenu sera visible après le
   téléchargement ») ; la flèche de retour ramène la boîte, avec son adresse ;
 - dans les détails d'un téléchargement terminé dont le nom porte une extension d'archive ;
-- sous chaque fichier d'archive reçu d'un torrent.
+- sous chaque fichier d'archive reçu d'un torrent ;
+- dans la fiche d'une entrée de la bibliothèque dont le fichier est là.
 
 La liste montre 10 000 entrées au plus, sans tri ni filtre. Un fichier enregistré dans un
 dossier choisi par le sélecteur du système se lit s'il est sur l'appareil (mémoire interne,
 carte SD) ; sur un stockage en ligne (Drive, Nextcloud…), l'écran le dit et rien n'est
 retéléchargé.
+
+## Extraire une archive
+
+**Extraire…** se trouve à côté de **Voir le contenu** (sauf pour un RAR, qui se lit sans
+s'extraire), et dans l'écran du contenu. L'écran **Extraire l'archive** fonctionne comme la
+boîte [Extraire une archive](03-telechargements.md#extraire-une-archive) de la version de
+bureau : il lit d'abord la liste et montre ses alertes, puis
+
+- **Mot de passe de l'archive**, quand des fichiers ou la liste sont protégés : laissé vide,
+  les fichiers protégés sont sautés ; jamais enregistré ; un mot de passe faux le dit sous le
+  champ, et rien n'est extrait ;
+- **Extraire quand même**, quand une bombe de décompression est signalée ;
+- **Supprimer l'archive ensuite** (décochée au départ ; jamais pour un fichier d'un torrent) :
+  la suppression est définitive, Android n'ayant pas de corbeille, et n'a lieu qu'après une
+  extraction réussie ; la tâche et la bibliothèque marquent l'archive introuvable.
+
+**Extraire** lance l'extraction (deux à la fois, les suivantes attendent) dans un dossier neuf
+à côté de l'archive, à son nom (numéroté s'il est pris) : rien n'est remplacé. L'écran montre
+l'avancement et **Annuler l'extraction** ; le quitter ne l'arrête pas, et elle continue
+application fermée, sous la notification. À la fin : le dossier, le nombre de fichiers et de
+dossiers, et ce qui a été sauté ou renommé. Une archive enregistrée dans un dossier choisi par
+le sélecteur (carte SD…) est extraite d'abord chez AuroDownloader, puis copiée à côté d'elle,
+chaque fichier relu ; « copie dans le dossier de l'archive » s'affiche pendant ce temps, et
+rien n'apparaît sous le nom final avant la fin. Sur un stockage en ligne, l'extraction est
+refusée. Les fichiers extraits dans un dossier ordinaire apparaissent dans les autres
+applications (Fichiers, Galerie). **Dernière extraction**, dans les détails et la fiche,
+rappelle la dernière, sa date et son résultat.
 
 ## Projets
 
@@ -99,7 +128,7 @@ seulement depuis le bureau.
 ## En arrière-plan
 
 Un téléchargement continue quand l'application est fermée : une notification montre
-l'avancement, avec « Tout mettre en pause ». Android peut demander d'autoriser les
+l'avancement, avec « Tout mettre en pause ». Une extraction d'archive aussi, jusqu'à sa fin. Android peut demander d'autoriser les
 notifications au premier téléchargement.
 
 ## Réglages

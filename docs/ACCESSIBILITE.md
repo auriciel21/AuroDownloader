@@ -409,6 +409,24 @@ Colonnes :
   restait sous le résultat) ; « Afficher le contenu » et « Extraire… » d'un fichier introuvable
   sont grisés, et la raison est écrite au-dessus (« Fichier introuvable sur le disque. ») plutôt
   qu'un bouton désactivé sans explication.
+- **Android, extraction d'une archive (phase 10, étape 3, pièce 5b, 2026-12-23).** Boutons
+  « Extraire… » nommés par leur texte (détails, écran du contenu, fiche de la bibliothèque) ;
+  sous les fichiers d'un torrent, chacun porte le nom du fichier (« Extraire sources.zip »).
+  Écran « Extraire l'archive » : flèche de retour nommée (et geste du système), nom du fichier,
+  zone annoncée (`liveRegion` polie) présente d'avance pour la lecture, le résumé, l'étape (en
+  attente, en cours, dernière étape ou copie dans le dossier de l'archive), la fin, l'échec,
+  l'annulation et un refus sans champ ; titres « Alertes » et « Résultat » marqués comme
+  titres ; cases « Extraire quand même » et « Supprimer l'archive ensuite » cliquables sur toute
+  leur ligne (48 dp), la seconde suivie de sa note (suppression définitive). Champ « Mot de
+  passe de l'archive » sans écho, sa note dessous ; un refus du moteur (mot de passe faux ou
+  manquant, bombe à confirmer) est posé comme erreur du champ visé (`error` de la sémantique,
+  texte sous le champ) avant que le focus y aille. Le mot de passe n'est gardé qu'en mémoire,
+  jamais dans l'état sauvegardé de l'écran. Les octets s'écrivent sous la barre sans être
+  annoncés ; la suppression de l'archive, qui arrive après la fin, a sa propre zone annoncée.
+  Section « Dernière extraction » (titre) des détails et de la fiche, lue d'un seul tenant.
+  Contrôlé par l'Accessibility Test Framework (`AccessibilityTest.extraireUneArchive`, avant
+  et après l'extraction, noms vérifiés dans l'arbre réel d'Android) ; essai avec TalkBack à la
+  pièce 5c.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

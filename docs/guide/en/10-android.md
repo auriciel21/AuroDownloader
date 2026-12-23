@@ -38,8 +38,8 @@ version.
   it so, "Failed" or "Cancelled".
 - Tap an entry for its **Entry** screen: size, date, site, address, source page, location,
   SHA-256, antivirus scan, tags and note; then **Open**, **Share** (never a suspect file),
-  **Open the source page**, **Copy the address**, **Tags and note**, **Download again** (not a
-  video or a site copy), **Delete the file** (after confirmation; the entry stays, "Missing";
+  **Open the source page**, **Copy the address**, **Tags and note**, **View contents** and
+  **Extract…** (archive present), **Download again** (not a video or a site copy), **Delete the file** (after confirmation; the entry stays, "Missing";
   refused while the download is in progress or seeding) and **Remove from the library** (after
   confirmation; the file stays).
 - **Statistics**: number, volume and average speed, in total then by month, type and site,
@@ -58,11 +58,37 @@ password-protected files), then each entry with its size, date and marks. The bu
   server that allows reading in pieces; otherwise "The contents will be visible after the
   download"); the back arrow brings the dialog back, with its address;
 - in the details of a finished download whose name has an archive extension;
-- under each archive file received from a torrent.
+- under each archive file received from a torrent;
+- in the card of a library entry whose file is there.
 
 The list shows 10,000 entries at most, without sorting or filter. A file saved in a folder
 chosen with the system picker is read if it is on the device (internal storage, SD card); on
 online storage (Drive, Nextcloud…), the screen says so and nothing is downloaded again.
+
+## Extracting an archive
+
+**Extract…** is next to **View contents** (except for a RAR, which can be read but not
+extracted), and in the contents screen. The **Extract the archive** screen works like the
+desktop version's [Extracting an archive](03-downloads.md#extracting-an-archive) box: it first reads
+the list and shows its warnings, then
+
+- **Archive password**, when files or the list are protected: left empty, protected files are
+  skipped; never saved; a wrong password is said under the field, and nothing is extracted;
+- **Extract anyway**, when a decompression bomb is flagged;
+- **Delete the archive afterwards** (unticked at first; never for a file of a torrent): the
+  deletion is permanent, as Android has no recycle bin, and only happens after a successful
+  extraction; the task and the library mark the archive as missing.
+
+**Extract** starts the extraction (two at a time, the next ones wait) into a new folder next to
+the archive, named after it (numbered if the name is taken): nothing is replaced. The screen
+shows the progress and **Cancel the extraction**; leaving it does not stop it, and it goes on
+with the app closed, under the notification. At the end: the folder, the number of files and
+folders, and what was skipped or renamed. An archive saved in a folder chosen with the picker
+(SD card…) is first extracted inside AuroDownloader, then copied next to it, each file read
+back; "copying into the archive's folder" shows meanwhile, and nothing appears under the final
+name before the end. On online storage, the extraction is refused. Files extracted into an
+ordinary folder show up in the other apps (Files, Gallery). **Last extraction**, in the details
+and the card, recalls the last one, its date and its result.
 
 ## Projects
 
@@ -92,7 +118,7 @@ subscription runs only from the desktop.
 ## In the background
 
 A download goes on when the application is closed: a notification shows the progress, with
-"Pause all". Android may ask to allow notifications on the first download.
+"Pause all". So does an archive extraction, until it ends. Android may ask to allow notifications on the first download.
 
 ## Settings
 

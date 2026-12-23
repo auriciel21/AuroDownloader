@@ -33,6 +33,8 @@ data class HistoryEntry(
     val scanState: String?,
     /** Nom de la menace, ou raison d'une erreur d'analyse. */
     val scanDetail: String?,
+    /** Dernière extraction de l'archive (SPEC §7.28), ou `null`. */
+    val extract: Extraction? = null,
 ) {
     val isSuspect get() = scanState == "suspect"
     val isDocument get() = finalPath?.startsWith("content://") == true
@@ -73,6 +75,7 @@ data class HistoryEntry(
                 present = if (json.has("present") && !json.isNull("present")) json.optBoolean("present") else null,
                 scanState = scan?.text("state"),
                 scanDetail = scan?.text("detail"),
+                extract = Extraction.fieldOf(json),
             )
         }
 

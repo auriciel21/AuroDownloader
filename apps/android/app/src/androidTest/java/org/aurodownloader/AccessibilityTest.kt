@@ -257,6 +257,53 @@ class AccessibilityTest {
     }
 
     /**
+     * Extraction d'une archive (SPEC §7.28, lot 5) : « Extraire… » des détails d'une tâche
+     * terminée, l'écran « Extraire l'archive » (alertes, case « Supprimer l'archive
+     * ensuite »), puis la fin annoncée, les fichiers écrits à côté de l'archive, et « Dernière
+     * extraction » dans les détails. L'archive n'est pas supprimée (case laissée décochée).
+     */
+    @Test
+    fun extraireUneArchive() {
+        val app = rule.activity.application as AuroApp
+        Server(Bytes(essaiZip())).use { server ->
+            val stem = "essai-extraire-${System.currentTimeMillis()}"
+            val name = "$stem.zip"
+            var dir: java.io.File? = null
+            try {
+                rule.runOnUiThread { app.add("http://127.0.0.1:${server.port}/$name") }
+                val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+                rule.runOnUiThread { dir = app.downloads.list().first { it.fileName == name }.destDir.let { java.io.File(it) } }
+                rule.onNode(done).performClick()
+                rule.onNode(hasText(text(R.string.extract_open)) and hasClickAction()).performScrollTo().performClick()
+
+                val go = hasText(text(R.string.extract_go)) and hasClickAction()
+                rule.waitUntil(30_000) { rule.onAllNodes(go).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(hasText(text(R.string.archive_alerts))).assertExists()
+                rule.onNode(hasText(text(R.string.extract_delete))).assertExists()
+                root().tryPerformAccessibilityChecks()
+                assertButtonsNamed("extraire l'archive, avant")
+
+                rule.onNode(go).performScrollTo().performClick()
+                val finished = text(R.string.extract_finished).substringBefore("%1\$s")
+                rule.waitUntil(60_000) { rule.onAllNodes(hasText(finished, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+                root().tryPerformAccessibilityChecks()
+                assertButtonsNamed("extraire l'archive, après")
+                val out = java.io.File(dir, stem)
+                assertTrue("fichier extrait à côté de l'archive", java.io.File(out, "doc/lisez-moi.txt").readText() == "Bonjour")
+                assertTrue("archive gardée", java.io.File(dir, name).isFile)
+
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+                rule.onNode(hasText(text(R.string.details))).assertExists()
+                rule.onNode(hasText(text(R.string.extract_last))).performScrollTo().assertExists()
+            } finally {
+                dir?.let { java.io.File(it, stem).deleteRecursively() }
+                removeTasks(app, name)
+            }
+        }
+    }
+
+    /**
      * Coffre des secrets mis de côté (SPEC §4.4) : l'avis « Mots de passe à saisir de nouveau »
      * est une boîte au bouton nommé, et ne revient plus une fois lu.
      */

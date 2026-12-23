@@ -5,6 +5,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.aurodownloader.engine.NativeEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -217,7 +218,50 @@ class DocumentsTest {
             assertNotNull("Android ${Build.VERSION.SDK_INT} : lu alors que le fournisseur est en ligne", error)
             assertEquals("ARCHIVE_UNSUPPORTED", error!!.code)
             assertTrue(error.message ?: "", error.message?.contains("document en ligne") == true)
+            // Ni extraite (SPEC §7.28, lot 5) : même refus, rien d'écrit dans l'arbre.
+            val extract = reply("extract.start", JSONObject().put("taskId", id)).exceptionOrNull() as? org.aurodownloader.engine.EngineError
+            assertNotNull("Android ${Build.VERSION.SDK_INT} : extraction acceptée", extract)
+            assertEquals("ARCHIVE_UNSUPPORTED", extract!!.code)
+            assertEquals("rien d'écrit dans l'arbre", listOf(name), folder.list()?.toList())
             assertEquals("rien de retéléchargé", requests, server.requests)
         }
+    }
+
+    /**
+     * Méthodes de l'hôte pour l'extraction vers un document (SPEC §7.28, lot 5), appelées par
+     * le moteur à travers JNI : un dossier caché créé dans l'arbre, un document créé dedans,
+     * l'enfant retrouvé par son nom, le dossier renommé (un nom pris refusé), puis effacé avec
+     * son contenu, par un vrai `DocumentsProvider`.
+     */
+    @Test
+    fun lHoteCreeTrouveRenommeEtEffaceUnDossier() {
+        fun parts(reply: String) = reply.split('\n')
+        val made = parts(NativeEngine.createDirectory(tree.uri, ".auro-extract-essai"))
+        assertEquals(made.toString(), "ok", made[0])
+        assertEquals(".auro-extract-essai", made[2])
+        val hidden = made[1]
+        assertTrue("dossier créé", File(folder, ".auro-extract-essai").isDirectory)
+
+        val doc = parts(NativeEngine.createDocument(hidden, "lisez-moi.txt"))
+        assertEquals(doc.toString(), "ok", doc[0])
+        android.os.ParcelFileDescriptor.adoptFd(doc[1].toInt()).use { fd ->
+            java.io.FileOutputStream(fd.fileDescriptor).write("Bonjour".toByteArray())
+        }
+        assertEquals("Bonjour", File(folder, ".auro-extract-essai/lisez-moi.txt").readText())
+
+        assertEquals("enfant retrouvé", "ok\n$hidden", NativeEngine.findDocument(tree.uri, ".auro-extract-essai"))
+        assertEquals("enfant absent", "", NativeEngine.findDocument(tree.uri, "photos"))
+
+        assertTrue(File(folder, "pris").mkdir())
+        assertFalse("nom pris refusé", NativeEngine.renameDocument(hidden, "pris").startsWith("ok"))
+        val renamed = parts(NativeEngine.renameDocument(hidden, "photos"))
+        assertEquals(renamed.toString(), "ok", renamed[0])
+        assertEquals("photos", renamed[2])
+        assertEquals("Bonjour", File(folder, "photos/lisez-moi.txt").readText())
+        assertFalse("ancien nom parti", File(folder, ".auro-extract-essai").exists())
+        assertEquals("nouveau nom retrouvé", "ok\n${renamed[1]}", NativeEngine.findDocument(tree.uri, "photos"))
+
+        assertEquals("dossier effacé", "", NativeEngine.deleteDocument(renamed[1]))
+        assertFalse("contenu effacé avec le dossier", File(folder, "photos").exists())
     }
 }

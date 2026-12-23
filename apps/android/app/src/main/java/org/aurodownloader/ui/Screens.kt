@@ -164,6 +164,21 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             screen = archiveBack
         }
     }
+    // Extraction d'une archive (SPEC §7.28, lot 5) : ce qui est extrait et l'écran où revenir
+    // (celui d'où « Extraire… » a été touché ; depuis le contenu de l'archive, celui d'où le
+    // contenu avait été ouvert).
+    var extracting by rememberSaveable { mutableStateOf<String?>(null) }
+    var extractBack by rememberSaveable { mutableStateOf("list") }
+    val showExtract: (ArchiveSource, String) -> Unit = { source, from ->
+        extracting = source.save()
+        extractBack = if (from == "archive") archiveBack else from
+        if (from == "archive") archive = null
+        screen = "extract"
+    }
+    val closeExtract = {
+        extracting = null
+        screen = extractBack
+    }
     // Dossier de ce téléchargement-là, choisi dans la boîte d'ajout (`null` : celui des
     // réglages) : un chemin, ou une destination document (adresse de l'arbre et nom lisible,
     // SPEC §7.5 bis) ; et la raison d'un dossier refusé, montrée dans la boîte.
@@ -190,6 +205,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
     BackHandler(enabled = screen != "list") {
         when {
             screen == "archive" -> closeArchive()
+            screen == "extract" -> closeExtract()
             screen.startsWith("entry:") || screen == "stats" -> screen = "library"
             screen == "settings" -> screen = settingsBack
             screen in SETTINGS_SECTIONS -> screen = "settings"
@@ -262,6 +278,8 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             entryActions,
             say = { text -> scope.launch { snackbar.showSnackbar(text) } },
             back = { screen = "library" },
+            viewArchive = { showArchive(it, screen) },
+            extract = { showExtract(it, screen) },
         )
         screen == "stats" -> StatsScreen(app, back = { screen = "library" })
         screen == "projects" -> ProjectsScreen(
@@ -280,7 +298,13 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             screen.removePrefix(SCREEN_PROJECT),
             back = { screen = "projects" },
         )
-        screen == "archive" && archive != null -> ArchiveScreen(app, ArchiveSource.load(archive!!), back = closeArchive)
+        screen == "archive" && archive != null -> ArchiveScreen(
+            app,
+            ArchiveSource.load(archive!!),
+            back = closeArchive,
+            extract = { showExtract(it, "archive") },
+        )
+        screen == "extract" && extracting != null -> ExtractScreen(app, ArchiveSource.load(extracting!!), back = closeExtract)
         screen.startsWith("details:") -> DetailsScreen(
             app,
             snackbar,
@@ -289,6 +313,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             open = open,
             report = report,
             viewArchive = { showArchive(it, screen) },
+            extract = { showExtract(it, screen) },
         )
         else -> ListScreen(
             app,
@@ -542,6 +567,7 @@ private fun DetailsScreen(
     open: (Task) -> Unit,
     report: (Throwable?) -> Unit,
     viewArchive: (ArchiveSource) -> Unit,
+    extract: (ArchiveSource) -> Unit,
 ) {
     val task = app.downloads.tasks[id]
     if (task == null) {
@@ -617,7 +643,14 @@ private fun DetailsScreen(
             if (task.state == "failed" && task.errorCode in setOf("HOST_KEY_UNKNOWN", "HOST_KEY_CHANGED")) {
                 HostKey(app, task, report)
             }
-            if (task.isTorrent) TorrentFiles(app, task, report, viewArchive)
+            if (task.isTorrent) TorrentFiles(app, task, report, viewArchive, extract)
+            // Dernière extraction de l'archive (ou d'un fichier du torrent) : lue par `task.get`,
+            // puis tenue à jour par les annonces (SPEC §7.28).
+            var known by remember(task.id) { mutableStateOf<org.aurodownloader.engine.Extraction?>(null) }
+            LaunchedEffect(task.id, task.isFinished) {
+                if (task.isFinished) app.lastExtraction(task.id) { known = it }
+            }
+            LastExtraction(latestExtraction(app, known, task.id, null))
             Spacer(Modifier.height(8.dp))
             val wide = Modifier.fillMaxWidth()
             if (task.canPause) {
@@ -640,10 +673,12 @@ private fun DetailsScreen(
             // Contenu d'une archive terminée (SPEC §7.25) : lu sur le disque, ou par le
             // document d'une destination document.
             if (task.isFinished && !task.isTorrent && isArchiveName(name) && (single || document)) {
-                OutlinedButton(
-                    onClick = { viewArchive(ArchiveSource.ofTask(task.id, name ?: task.name, document = task.exportLabel != null)) },
-                    modifier = wide,
-                ) { Text(stringResource(R.string.archive_view)) }
+                val source = ArchiveSource.ofTask(task.id, name ?: task.name, document = task.exportLabel != null)
+                OutlinedButton(onClick = { viewArchive(source) }, modifier = wide) { Text(stringResource(R.string.archive_view)) }
+                // Extraction (SPEC §7.28) : pas un RAR, seulement listé.
+                if (isExtractableName(name)) {
+                    OutlinedButton(onClick = { extract(source) }, modifier = wide) { Text(stringResource(R.string.extract_open)) }
+                }
             }
             // Annuler abandonne le téléchargement : son `.part` part avec lui, comme sur le
             // bureau. Un torrent qui partage s'arrête par « Arrêter le partage ».
@@ -721,7 +756,13 @@ private fun HostKey(app: AuroApp, task: Task, report: (Throwable?) -> Unit) {
  * ni annulé (`task.setFiles`, au moins un fichier), comme sur le bureau.
  */
 @Composable
-private fun TorrentFiles(app: AuroApp, task: Task, report: (Throwable?) -> Unit, viewArchive: (ArchiveSource) -> Unit) {
+private fun TorrentFiles(
+    app: AuroApp,
+    task: Task,
+    report: (Throwable?) -> Unit,
+    viewArchive: (ArchiveSource) -> Unit,
+    extract: (ArchiveSource) -> Unit,
+) {
     val context = LocalContext.current
     var files by remember(task.id) { mutableStateOf<List<TorrentFile>?>(null) }
     var chosen by remember(task.id) { mutableStateOf<Set<Int>>(emptySet()) }
@@ -769,10 +810,18 @@ private fun TorrentFiles(app: AuroApp, task: Task, report: (Throwable?) -> Unit,
         if (task.isFinished && file.selected && isArchiveName(file.path)) {
             val name = file.path.substringAfterLast('/')
             val label = stringResource(R.string.archive_view_of, name)
+            val source = ArchiveSource.ofTask(task.id, name, document = false, fileIndex = file.index)
             TextButton(
-                onClick = { viewArchive(ArchiveSource.ofTask(task.id, name, document = false, fileIndex = file.index)) },
+                onClick = { viewArchive(source) },
                 modifier = Modifier.padding(start = 32.dp),
             ) { Text(stringResource(R.string.archive_view), Modifier.semantics { contentDescription = label }) }
+            if (isExtractableName(name)) {
+                val extractLabel = stringResource(R.string.extract_of, name)
+                TextButton(
+                    onClick = { extract(source) },
+                    modifier = Modifier.padding(start = 32.dp),
+                ) { Text(stringResource(R.string.extract_open), Modifier.semantics { contentDescription = extractLabel }) }
+            }
         }
     }
     if (editable && dirty) {

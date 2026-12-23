@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
+import org.aurodownloader.engine.Extraction
 import org.aurodownloader.engine.Task
 import org.aurodownloader.ui.bytes
 import org.aurodownloader.ui.rate
@@ -130,10 +131,18 @@ class Background(private val app: AuroApp) {
     private fun busy(): List<Task> =
         app.downloads.tasks.values.filter { it.state in setOf("queued", "active", "retry_wait", "verifying", "post_processing") }
 
+    /**
+     * Extractions d'archives en attente ou en cours (SPEC §7.28, lot 5) : un travail protégé
+     * comme un téléchargement, jusqu'à sa fin ; elles ne demandent pas de réseau.
+     */
+    private fun extracting(): List<Extraction> = app.downloads.extractions.values.filter { it.active }
+
     /** Recalcule tout : ce que le moteur peut faire, la protection, la notification. */
     fun refresh() {
         if (!app.downloads.loaded.value) return
         val busy = busy()
+        val extracting = extracting()
+        val working = busy.isNotEmpty() || extracting.isNotEmpty()
         val networkOk = connected && (!wifiOnly || wifi)
         val protectedNow = visible || job != null || service != null
         waiting.value = when {
@@ -164,7 +173,7 @@ class Background(private val app: AuroApp) {
                 }
             }
         }
-        if (busy.isEmpty()) {
+        if (!working) {
             finishProtection()
         } else if (visible) {
             protect(busy)
@@ -173,7 +182,7 @@ class Background(private val app: AuroApp) {
             bootPending = false
             offerResume()
         }
-        updateNotice(busy)
+        updateNotice(busy, extracting)
     }
 
     // ---------- Protection ----------
@@ -211,7 +220,10 @@ class Background(private val app: AuroApp) {
         val builder = JobInfo.Builder(JOB_ID, ComponentName(app, TransferJob::class.java))
             .setUserInitiated(true)
             .setEstimatedNetworkBytes(left.coerceAtLeast(1), 0)
-        if (wifiOnly) {
+        // Extractions seules : aucun téléchargement n'attend le Wi-Fi. Android exige un réseau
+        // pour un transfert lancé par l'utilisateur : sans aucun réseau, une extraction n'est
+        // protégée que l'application à l'écran (SPEC §7.28, lot 5).
+        if (wifiOnly && busy.isNotEmpty()) {
             // Wi-Fi ou Ethernet, facturé ou non (audit C17) ; un VPN par-dessus est accepté
             // (la requête le refuse par défaut).
             builder.setRequiredNetwork(
@@ -245,7 +257,7 @@ class Background(private val app: AuroApp) {
     fun attach(service: JobService, params: JobParameters) {
         job = service to params
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            service.setNotification(params, NOTICE_ID, notice(busy()), JobService.JOB_END_NOTIFICATION_POLICY_REMOVE)
+            service.setNotification(params, NOTICE_ID, notice(busy(), extracting()), JobService.JOB_END_NOTIFICATION_POLICY_REMOVE)
         }
         refresh()
     }
@@ -254,13 +266,13 @@ class Background(private val app: AuroApp) {
     fun detach(params: JobParameters): Boolean {
         if (job?.second == params) job = null
         refresh()
-        return busy().isNotEmpty()
+        return busy().isNotEmpty() || extracting().isNotEmpty()
     }
 
     /** Le service au premier plan démarre (Android 8 à 13). */
     fun attach(service: TransferService) {
         this.service = service
-        service.startInForeground(NOTICE_ID, notice(busy()))
+        service.startInForeground(NOTICE_ID, notice(busy(), extracting()))
         refresh()
     }
 
@@ -296,8 +308,13 @@ class Background(private val app: AuroApp) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** Notification des téléchargements en cours : nombre, avancement, débit ; « Tout mettre en pause ». */
-    private fun notice(busy: List<Task>): Notification {
+    /**
+     * Notification des téléchargements en cours : nombre, avancement, débit ; « Tout mettre en
+     * pause ». Extractions en cours (SPEC §7.28, lot 5) : leur nombre après celui des
+     * téléchargements, ou seules, avec leur avancement.
+     */
+    private fun notice(busy: List<Task>, extracting: List<Extraction>): Notification {
+        if (busy.isEmpty() && extracting.isNotEmpty()) return extractNotice(extracting)
         val known = busy.filter { (it.totalBytes ?: 0) > 0 }
         val total = known.sumOf { it.totalBytes ?: 0 }
         val done = known.sumOf { minOf(it.doneBytes, it.totalBytes ?: 0) }
@@ -308,7 +325,7 @@ class Background(private val app: AuroApp) {
             total > 0 -> app.getString(R.string.notice_progress, (done * 100 / total).toInt(), app.bytes(done), app.bytes(total)) +
                 (if (bps > 0) " · " + app.rate(bps) else "")
             else -> app.getString(R.string.state_active)
-        }
+        } + (if (extracting.isNotEmpty()) " · " + app.resources.getQuantityString(R.plurals.notice_extracting, extracting.size, extracting.size) else "")
         val pauseAll = PendingIntent.getBroadcast(
             app, 1, Intent(app, ActionReceiver::class.java).setAction(ActionReceiver.PAUSE_ALL),
             PendingIntent.FLAG_IMMUTABLE,
@@ -329,14 +346,39 @@ class Background(private val app: AuroApp) {
         return builder.build()
     }
 
+    /**
+     * Extractions seules : nombre et avancement (octets écrits, puis copiés vers un document),
+     * sans « Tout mettre en pause » (une extraction ne se met pas en pause ; elle s'annule depuis
+     * son écran).
+     */
+    private fun extractNotice(extracting: List<Extraction>): Notification {
+        val known = extracting.filter { (it.totalBytes ?: 0) > 0 }
+        val total = known.sumOf { it.totalBytes ?: 0 }
+        val done = known.sumOf { minOf(it.copiedBytes ?: it.doneBytes, it.totalBytes ?: 0) }
+        val builder = Notification.Builder(app, CHANNEL_RUNNING)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(app.resources.getQuantityString(R.plurals.notice_extract_title, extracting.size, extracting.size))
+            .setContentIntent(openApp())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        if (total > 0) {
+            builder.setContentText(app.getString(R.string.notice_progress, (done * 100 / total).toInt(), app.bytes(done), app.bytes(total)))
+            builder.setProgress(1000, (done * 1000 / total).toInt(), false)
+        } else {
+            builder.setContentText(app.getString(R.string.extract_running))
+            builder.setProgress(0, 0, true)
+        }
+        return builder.build()
+    }
+
     /** Met la notification à jour, au plus une fois par seconde. */
-    private fun updateNotice(busy: List<Task>) {
-        if ((job == null && service == null) || busy.isEmpty()) return
+    private fun updateNotice(busy: List<Task>, extracting: List<Extraction>) {
+        if ((job == null && service == null) || (busy.isEmpty() && extracting.isEmpty())) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastNotice < 1000) return
         lastNotice = now
         try {
-            notifications.notify(NOTICE_ID, notice(busy))
+            notifications.notify(NOTICE_ID, notice(busy, extracting))
         } catch (e: SecurityException) {
             // Notifications refusées : le transfert continue sans elles.
         }

@@ -60,6 +60,18 @@ class EssaiDocuments : DocumentsProvider() {
         throw FileNotFoundException("trop de documents de ce nom")
     }
 
+    /**
+     * Renomme un document ou un dossier (nom final d'une extraction, SPEC §7.28, lot 5) ; un
+     * nom pris est refusé, comme le fournisseur de la carte SD ne remplace jamais.
+     */
+    override fun renameDocument(documentId: String, displayName: String): String {
+        val file = file(documentId)
+        if (!file.exists() || displayName.isEmpty() || '/' in displayName) throw FileNotFoundException()
+        val target = File(file.parentFile, displayName)
+        if (target.exists() || !file.renameTo(target)) throw IllegalStateException("nom pris (essai)")
+        return documentId.substringBeforeLast('/') + "/" + displayName
+    }
+
     override fun deleteDocument(documentId: String) {
         val file = file(documentId)
         if (!file.exists()) throw FileNotFoundException()
@@ -86,8 +98,8 @@ class EssaiDocuments : DocumentsProvider() {
             .add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
             .add(
                 Document.COLUMN_FLAGS,
-                if (dir) Document.FLAG_DIR_SUPPORTS_CREATE or Document.FLAG_SUPPORTS_DELETE
-                else Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_DELETE,
+                if (dir) Document.FLAG_DIR_SUPPORTS_CREATE or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
+                else Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME,
             )
     }
 
