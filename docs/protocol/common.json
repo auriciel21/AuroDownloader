@@ -773,7 +773,7 @@
       "additionalProperties": false
     },
     "extraction": {
-      "description": "Une extraction d'archive (SPEC 7.28, depuis le 2026-12-22). state : queued (en attente, 2 extractions à la fois), running, committing (renommage), done, failed, canceled, interrupted (arrêt du moteur), refused (règle). archive : chemin de l'archive ; destDir : son dossier, où l'extraction prend place. path : le dossier, ou le fichier pour un fichier compressé seul (isFile), une fois l'extraction finie (done), sinon null. totalBytes : total annoncé par la liste (null s'il n'est pas connu) ; doneBytes : octets écrits. report : nombres de fichiers et de dossiers écrits, octets, entrées sautées (skippedUnsafe : chemins dangereux et liens ; skippedEncrypted ; skippedMethod : méthode inconnue), noms changés (renamed), programmes (executables) ; trashed et trashError (lot 3, 2026-12-22) : l'archive mise à la corbeille après l'extraction (trash d'extract.start, ou d'une règle), ou le message de l'échec ; absents sans corbeille demandée. byRule : extraction par une règle, qui la note refused (error : EXTRACT_CONFIRM et cause, la sorte de bombe ; EXTRACT_PASSWORD_NEEDED ; ARCHIVE_UNSUPPORTED) quand elle ne peut pas l'extraire seule. error : code (EXTRACT_FAILED, ARCHIVE_DAMAGED, ARCHIVE_UNSUPPORTED, FILE_MISSING, INTERNAL_ERROR…), cause d'EXTRACT_FAILED (damaged, size, disk_full, entries, io) et message.",
+      "description": "Une extraction d'archive (SPEC 7.28, depuis le 2026-12-22). state : queued (en attente, 2 extractions à la fois), running, committing (renommage), done, failed, canceled, interrupted (arrêt du moteur), refused (règle). archive : chemin de l'archive ; destDir : son dossier, où l'extraction prend place. path : le dossier, ou le fichier pour un fichier compressé seul (isFile), une fois l'extraction finie (done), sinon null. totalBytes : total annoncé par la liste (null s'il n'est pas connu) ; doneBytes : octets écrits. report : nombres de fichiers et de dossiers écrits, octets, entrées sautées (skippedUnsafe : chemins dangereux et liens ; skippedEncrypted ; skippedMethod : méthode inconnue), noms changés (renamed), programmes (executables) ; trashed et trashError (lot 3, 2026-12-22) : l'archive mise à la corbeille après l'extraction (trash d'extract.start, ou d'une règle), ou le message de l'échec ; absents sans corbeille demandée. byRule : extraction par une règle, qui la note refused (error : EXTRACT_CONFIRM et cause, la sorte de bombe ; EXTRACT_PASSWORD_NEEDED ; ARCHIVE_UNSUPPORTED) quand elle ne peut pas l'extraire seule. error : code (EXTRACT_FAILED, ARCHIVE_DAMAGED, ARCHIVE_UNSUPPORTED, FILE_MISSING, INTERNAL_ERROR…), cause d'EXTRACT_FAILED (damaged, size, disk_full, entries, io) et message. Archive copiée vers un document (Android, lot 5, 2026-12-23) : archive est l'adresse du document, archiveName son nom affiché ; destDir l'adresse de l'arborescence où va le résultat, path l'adresse du résultat ; state committing couvre la copie dans l'arborescence, dont l'avancement est copiedBytes (octets copiés, absent hors de la copie).",
       "type": "object",
       "properties": {
         "extractId": {"type": "string"},
@@ -788,6 +788,8 @@
         "doneBytes": {"type": "integer", "minimum": 0},
         "path": {"type": ["string", "null"]},
         "isFile": {"type": "boolean"},
+        "archiveName": {"type": "string"},
+        "copiedBytes": {"type": "integer", "minimum": 0},
         "report": {
           "type": ["object", "null"],
           "properties": {

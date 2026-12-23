@@ -150,25 +150,28 @@ pub fn available_name_as(dir: &Path, name: &str, reserved: &[String], extension:
         let path = dir.join(n);
         !path.exists() && !part_path(&path).exists() && !reserved.iter().any(|r| same_name(r, n))
     };
-    if free(name) {
-        return name.to_owned();
-    }
+    name_candidates(name, extension)
+        .find(|candidate| free(candidate))
+        .expect("un nom libre finit par se trouver")
+}
+
+/// Le nom `name`, puis ses variantes numérotées (`nom (1).ext`, `nom (2).ext`…), dans
+/// l'ordre où [`available_name_as`] les essaie ; sans `extension`, le numéro va à la fin.
+/// Commun avec le nom pris dans une arborescence de documents (SPEC §7.28, lot 5).
+pub fn name_candidates(name: &str, extension: bool) -> impl Iterator<Item = String> + '_ {
     let (stem, ext) = match name.rfind('.') {
         Some(dot) if dot > 0 && extension => name.split_at(dot),
         _ => (name, ""),
     };
-    (1u32..)
-        .map(|i| {
-            let suffix = format!(" ({i}){ext}");
-            // Le nom reste dans la limite de longueur du nettoyage.
-            let mut keep = MAX_NAME_BYTES.saturating_sub(suffix.len()).min(stem.len());
-            while !stem.is_char_boundary(keep) {
-                keep -= 1;
-            }
-            format!("{}{suffix}", &stem[..keep])
-        })
-        .find(|candidate| free(candidate))
-        .expect("un nom libre finit par se trouver")
+    std::iter::once(name.to_owned()).chain((1u32..).map(move |i| {
+        let suffix = format!(" ({i}){ext}");
+        // Le nom reste dans la limite de longueur du nettoyage.
+        let mut keep = MAX_NAME_BYTES.saturating_sub(suffix.len()).min(stem.len());
+        while !stem.is_char_boundary(keep) {
+            keep -= 1;
+        }
+        format!("{}{suffix}", &stem[..keep])
+    }))
 }
 
 /// Octets d'un segment dont la présence sur disque est prouvée : relevés avant un vidage

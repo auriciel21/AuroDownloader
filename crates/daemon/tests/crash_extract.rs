@@ -24,6 +24,13 @@
 //! entier et juste, et son archive dans la corbeille (jamais dans les deux, jamais perdue) ;
 //! puis le banc vérifie, efface et relance la tâche (`task.restart`).
 //!
+//! Troisième banc (lot 5) : le premier, les archives enregistrées dans des documents
+//! (`--fake-documents`, comme l'hôte Android) : chaque extraction s'écrit dans le dossier
+//! d'attente, puis se copie dans un dossier caché de l'arborescence, renommé à la fin ;
+//! `aurod` est tué pendant l'écriture, la copie ou le renommage. Après chaque arrêt : jamais
+//! de résultat partiel sous un nom final, un dossier caché ou temporaire seulement pour une
+//! extraction en cours, un résultat renommé avant l'arrêt entier et juste.
+//!
 //! Réglages, par variables d'environnement :
 //! - `AURO_CRASH_CYCLES` : lancements d'`aurod` (défaut 8) ;
 //! - `AURO_CRASH_SIZE` : octets extraits de chaque archive (défaut 4 Mio) ;
@@ -38,6 +45,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use auro_engine::export::FolderHost;
 use auro_engine::store::extractions::{self, ExtractState, Extraction};
 use auro_engine::testing::{Server, archives, content_range, serve_bytes};
 use serde_json::{Value, json};
@@ -282,6 +290,8 @@ struct Counts {
     unrenamed: u64,
     /// Arrêts entre le renommage et la fin enregistrée (`committing`, nom présent).
     renamed: u64,
+    /// Archives dans des documents : arrêts pendant la copie dans l'arborescence.
+    copying: u64,
 }
 
 struct Bench {
@@ -298,13 +308,24 @@ struct Bench {
     /// Extractions annulées par le banc : seules celles-ci peuvent finir `canceled`.
     canceled: HashSet<String>,
     counts: Counts,
+    /// Archives dans des documents (troisième banc) : le dossier de `--fake-documents` ;
+    /// `downloads` est alors le dossier `Archives` de son arborescence.
+    documents: Option<PathBuf>,
 }
 
 impl Bench {
     fn new(size: u64, pace_ms: u64) -> Self {
+        Self::with(size, pace_ms, false)
+    }
+
+    fn with(size: u64, pace_ms: u64, in_documents: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let downloads = dir.path().join("dl");
-        std::fs::create_dir(&downloads).unwrap();
+        let documents = in_documents.then(|| dir.path().join("hote"));
+        let downloads = match &documents {
+            Some(host) => host.join("documents").join("Archives"),
+            None => dir.path().join("dl"),
+        };
+        std::fs::create_dir_all(&downloads).unwrap();
         let endpoint = if cfg!(windows) {
             format!(
                 r"\\.\pipe\aurodownloader-banc-{}",
@@ -325,6 +346,24 @@ impl Bench {
             slots: Vec::new(),
             canceled: HashSet::new(),
             counts: Counts::default(),
+            documents,
+        }
+    }
+
+    /// Dossier des dossiers temporaires : celui des archives, ou le dossier d'attente.
+    fn staging_dir(&self) -> PathBuf {
+        match &self.documents {
+            Some(host) => host.join("attente"),
+            None => self.downloads.clone(),
+        }
+    }
+
+    /// Le résultat nommé d'une extraction (noté dès `committing`).
+    fn result_of(&self, row: &Extraction) -> Option<PathBuf> {
+        if row.in_documents() {
+            row.dest_name.as_ref().map(|n| self.downloads.join(n))
+        } else {
+            row.result_path()
         }
     }
 
@@ -340,6 +379,11 @@ impl Bench {
             .arg(&self.db)
             .args(["--endpoint", &self.endpoint])
             .args(["--extract-pace-ms", &self.pace_ms.to_string()])
+            .args(
+                self.documents
+                    .iter()
+                    .flat_map(|host| [std::ffi::OsStr::new("--fake-documents"), host.as_os_str()]),
+            )
             .env(auro_engine::recycle::FAKE_ENV, &self.trash)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -367,12 +411,16 @@ impl Bench {
         let dest = self.downloads.to_string_lossy().into_owned();
         for (i, (archive, server)) in self.archives.iter().zip(servers).enumerate() {
             let url = server.url(&format!("/{}", archive.name));
-            let added = call(
-                &self.endpoint,
-                "task.add",
-                json!({"sources": [{"url": url}], "destDir": dest}),
-            )
-            .expect("task.add");
+            let params = if self.documents.is_some() {
+                json!({
+                    "sources": [{"url": url}],
+                    "destTree": FolderHost::tree("Archives"),
+                    "destLabel": "Carte SD › Archives",
+                })
+            } else {
+                json!({"sources": [{"url": url}], "destDir": dest})
+            };
+            let added = call(&self.endpoint, "task.add", params).expect("task.add");
             self.slots.push(Slot {
                 archive: i,
                 task_id: added["taskId"].as_str().unwrap().to_owned(),
@@ -482,9 +530,15 @@ impl Bench {
             row.id,
             row.state
         );
+        assert!(
+            !self.downloads.join(&row.staging).exists(),
+            "{} finie {:?}, dossier caché laissé",
+            row.id,
+            row.state
+        );
         match row.state {
             ExtractState::Done => {
-                let path = row.result_path().expect("nom du résultat");
+                let path = self.result_of(row).expect("nom du résultat");
                 self.compare(slot, &path, &row.id);
                 if path.is_dir() {
                     std::fs::remove_dir_all(&path).unwrap();
@@ -509,8 +563,8 @@ impl Bench {
                 self.log_tail()
             ),
         }
-        if let Some(path) = row
-            .result_path()
+        if let Some(path) = self
+            .result_of(row)
             .filter(|_| row.state != ExtractState::Done)
         {
             assert!(
@@ -541,6 +595,8 @@ impl Bench {
         let conn = auro_engine::store::open(&self.db).unwrap();
         let mut allowed: HashSet<String> =
             self.archives.iter().map(|a| a.name.to_owned()).collect();
+        // Dossiers temporaires permis (dans `allowed` sans documents).
+        let mut temporary: HashSet<String> = HashSet::new();
         let mut committing = HashSet::new();
         for i in 0..self.slots.len() {
             let Some(id) = self.slots[i].pending.clone() else {
@@ -559,6 +615,21 @@ impl Bench {
                 ExtractState::Running => {
                     if staging.exists() {
                         self.counts.writing += 1;
+                    }
+                }
+                ExtractState::Committing if row.in_documents() => {
+                    // Copie dans l'arborescence : dossier caché, puis nom noté et pris.
+                    let hidden = self.downloads.join(&row.staging);
+                    match self.result_of(&row) {
+                        Some(path) if path.exists() && !hidden.exists() => {
+                            self.compare(i, &path, &id);
+                            allowed.insert(path.file_name().unwrap().to_string_lossy().into());
+                            self.counts.renamed += 1;
+                        }
+                        _ => self.counts.copying += 1,
+                    }
+                    if hidden.exists() {
+                        allowed.insert(row.staging.clone());
                     }
                 }
                 ExtractState::Committing => {
@@ -582,8 +653,27 @@ impl Bench {
             if staging.exists() {
                 let name = staging.file_name().unwrap().to_string_lossy().into_owned();
                 assert!(name.starts_with(STAGING), "dossier temporaire {name}");
-                allowed.insert(name);
+                temporary.insert(name);
             }
+        }
+        if self.documents.is_some() {
+            // Le dossier d'attente : seulement les dossiers temporaires des extractions en
+            // cours (les téléchargements sont finis et copiés).
+            let staging_dir = self.staging_dir();
+            if staging_dir.exists() {
+                let strays: Vec<String> = std::fs::read_dir(&staging_dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .filter(|n| !temporary.contains(n))
+                    .collect();
+                assert!(
+                    strays.is_empty(),
+                    "en trop dans le dossier d'attente : {strays:?}\n{}",
+                    self.log_tail()
+                );
+            }
+        } else {
+            allowed.extend(temporary);
         }
         // Un nom réservé ne l'est que par une extraction en train d'être nommée (les
         // téléchargements sont finis).
@@ -658,15 +748,27 @@ fn settings() -> (u64, u64, f64, u64) {
 
 #[test]
 fn killed_engine_never_leaves_a_partial_extraction() {
+    on_demand(false);
+}
+
+/// Troisième banc (lot 5) : archives dans des documents.
+#[test]
+fn killed_engine_never_leaves_a_partial_extraction_in_documents() {
+    on_demand(true);
+}
+
+/// Le banc des extractions à la demande, archives dans un dossier ou dans des documents.
+fn on_demand(in_documents: bool) {
     let (cycles, size, seconds, seed) = settings();
+    let where_ = if in_documents { " (documents)" } else { "" };
     eprintln!(
-        "banc de reprise des extractions : {cycles} cycles, 5 archives de {size} octets, \
-         {seconds} s, graine {seed}"
+        "banc de reprise des extractions{where_} : {cycles} cycles, 5 archives de {size} \
+         octets, {seconds} s, graine {seed}"
     );
 
     let chunks = size.div_ceil(CHUNK).max(1);
     let pace_ms = ((seconds * 1000.0) as u64 / chunks).max(1);
-    let mut bench = Bench::new(size, pace_ms);
+    let mut bench = Bench::with(size, pace_ms, in_documents);
     let servers: Vec<Server> = bench
         .archives
         .iter()
@@ -740,6 +842,10 @@ fn killed_engine_never_leaves_a_partial_extraction() {
     let mut names: Vec<String> = bench.archives.iter().map(|a| a.name.to_owned()).collect();
     names.sort();
     assert_eq!(left, names, "dossier à la fin");
+    if in_documents && bench.staging_dir().exists() {
+        let staged: Vec<_> = std::fs::read_dir(bench.staging_dir()).unwrap().collect();
+        assert!(staged.is_empty(), "dossier d'attente à la fin : {staged:?}");
+    }
     for archive in &bench.archives {
         let bytes = std::fs::read(bench.downloads.join(archive.name)).unwrap();
         assert!(bytes == archive.bytes, "archive {} modifiée", archive.name);
@@ -755,13 +861,15 @@ fn killed_engine_never_leaves_a_partial_extraction() {
         "{kills} arrêts brutaux, {shutdowns} arrêts demandés, {} extractions lancées, {} \
          résultats vérifiés fichier par fichier, {} interrompues, {} annulées ; arrêts \
          brutaux pendant l'écriture : {}, entre la réservation du nom et le renommage : {}, \
-         entre le renommage et la fin : {} (dossier {})",
+         pendant la copie dans l'arborescence : {}, entre le renommage et la fin : {} \
+         (dossier {})",
         c.started,
         c.verified,
         c.interrupted,
         c.canceled,
         c.writing,
         c.unrenamed,
+        c.copying,
         c.renamed,
         bench.dir.path().display()
     );

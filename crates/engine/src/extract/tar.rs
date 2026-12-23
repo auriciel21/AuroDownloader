@@ -1,11 +1,10 @@
 //! Extraction d'un TAR (ustar, GNU, pax), en clair ou compressé (gzip, xz, bzip2, zstd), lu
 //! du début à la fin ; et d'un fichier compressé seul, qui devient un fichier.
 
-use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 use std::time::{Duration, Instant};
 
+use super::input::{At, Input};
 use super::{ExtractError, Sink, damaged, read_failed};
 use crate::archive::tar::{self as tar_list, Header, Walker, padded};
 use crate::archive::{ArchiveError, Format, HEAD, Kind, LZMA_MEMORY_KB, RawEntry, sniff};
@@ -21,12 +20,12 @@ fn no_deadline() -> Instant {
 /// seul (`format` est alors celui de sa compression), `None` pour un TAR. `single_name` :
 /// nom que la liste a donné à ce fichier seul.
 pub(super) fn extract(
-    path: &Path,
+    input: &Input,
     format: Format,
     single_name: Option<String>,
     sink: &mut Sink<'_>,
 ) -> Result<Option<String>, ExtractError> {
-    let file = File::open(path).map_err(|e| read_failed(ArchiveError::Io(e)))?;
+    let file = input.open().map_err(|e| read_failed(ArchiveError::Io(e)))?;
     let mut r = BufReader::new(file);
     let head = {
         let mut head = Vec::with_capacity(HEAD);
@@ -68,7 +67,7 @@ pub(super) fn extract(
 }
 
 /// Décompresseur d'un fichier compressé.
-fn decoder(kind: Kind, r: BufReader<File>) -> Result<Box<dyn Read>, ExtractError> {
+fn decoder(kind: Kind, r: BufReader<At>) -> Result<Box<dyn Read>, ExtractError> {
     Ok(match kind {
         Kind::Gzip => Box::new(flate2::read::MultiGzDecoder::new(r)),
         Kind::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(r, true, LZMA_MEMORY_KB)),

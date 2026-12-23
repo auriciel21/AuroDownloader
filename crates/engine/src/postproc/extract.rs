@@ -249,6 +249,7 @@ async fn one(
         let (cancel, bytes, pace) = (Arc::clone(&cancel), Arc::clone(&bytes), ctx.pace);
         move || {
             let opts = extract::Options::default();
+            let archive = extract::Input::Path(archive);
             write(&archive, &listing, &staging, &opts, &cancel, &bytes, pace)
         }
     });
@@ -316,6 +317,8 @@ fn note(
             by_rule: true,
             confirm: false,
             total_bytes,
+            dest_tree: None,
+            archive_name: None,
         },
     )?;
     Ok(id)

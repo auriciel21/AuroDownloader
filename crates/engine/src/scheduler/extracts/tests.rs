@@ -16,6 +16,8 @@ use crate::store::tasks::TaskState;
 use crate::testing::{self, serve_bytes};
 use crate::transfer::Options;
 
+mod documents;
+
 const WAIT: Duration = Duration::from_secs(30);
 
 fn config(dir: &Path, pace: Duration) -> Config {
@@ -400,6 +402,8 @@ async fn extractions_left_by_a_crash_are_settled_at_start() {
                     by_rule: false,
                     confirm: false,
                     total_bytes: Some(13),
+                    dest_tree: None,
+                    archive_name: None,
                 },
             )
             .unwrap();
@@ -425,7 +429,7 @@ async fn extractions_left_by_a_crash_are_settled_at_start() {
         std::fs::write(downloads.join(".auro-extract-x3/a.txt"), b"premier").unwrap();
         // Une extraction de la CLI, sans moteur, en cours dans le même dossier.
         std::fs::create_dir(downloads.join(".auro-extract-cli-42")).unwrap();
-        recover(&mut conn).unwrap();
+        recover(&mut conn, None).unwrap();
         let x3 = extractions::get(&conn, "x3").unwrap().unwrap();
         assert_eq!(x3.state, ExtractState::Failed);
         let x1 = extractions::get(&conn, "x1").unwrap().unwrap();

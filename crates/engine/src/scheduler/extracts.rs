@@ -12,6 +12,12 @@
 //! `interrupted`, comme celles en attente ; au démarrage ([`recover`]), avant la reprise des
 //! réservations de noms, une extraction laissée en route par un arrêt brutal est finie si
 //! son renommage était fait, sinon son dossier temporaire est effacé.
+//!
+//! Archive dans un document (SPEC §7.28, lot 5) : lue par l'hôte, extraite dans le dossier
+//! d'attente de l'application, puis copiée dans l'arborescence de l'archive
+//! (`export::tree`, hors de la boucle, à la même place parmi les [`EXTRACTIONS`]) sous un
+//! dossier caché, qui prend son nom à la fin ; la copie est l'étape `committing`, et le
+//! dossier caché qu'un arrêt laisse est effacé au démarrage.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -24,8 +30,9 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::{ArchiveFile, Command, Engine, EngineError, Event, Scheduler};
-use crate::archive::{Listing, Password};
-use crate::extract::{self, ExtractError, Staged};
+use crate::archive::{ArchiveError, Listing, Password};
+use crate::export::{Documents, Named};
+use crate::extract::{self, ExtractError, Input, Staged};
 use crate::store::extractions::{self, ExtractFailure, ExtractState, Extraction, NewExtraction};
 use crate::store::{self, StoreError, history, tasks};
 
@@ -57,13 +64,53 @@ pub struct ExtractAsk {
     pub trash: bool,
 }
 
+/// L'archive d'une extraction : un fichier, ou un document de l'hôte (lot 5), avec son nom
+/// affiché et l'arborescence où va le résultat.
+#[derive(Debug, Clone)]
+enum JobArchive {
+    Path(PathBuf),
+    Document {
+        uri: String,
+        name: String,
+        tree: String,
+    },
+}
+
+/// Ouvre l'archive à lire. Bloquant (l'hôte peut prendre son temps).
+fn open_input(archive: &JobArchive, documents: Option<&Documents>) -> Result<Input, EngineError> {
+    match archive {
+        JobArchive::Path(path) => {
+            if !path.is_file() {
+                return Err(EngineError::FileMissing(path.clone()));
+            }
+            Ok(Input::Path(path.clone()))
+        }
+        JobArchive::Document { uri, name, .. } => {
+            let missing = || EngineError::FileMissing(PathBuf::from(name));
+            let Some(documents) = documents else {
+                return Err(missing());
+            };
+            match documents.host.open_read(uri) {
+                Ok(Some(file)) => Ok(Input::shared(file, name.clone())),
+                Ok(None) => Err(EngineError::Archive(ArchiveError::Unsupported(
+                    "document en ligne : seul un fichier sur l'appareil s'extrait".into(),
+                ))),
+                Err(e) => {
+                    tracing::info!(erreur = %e.kind(), "document de l'archive illisible");
+                    Err(missing())
+                }
+            }
+        }
+    }
+}
+
 /// Une extraction jugée par la poignée, à noter par la boucle.
 #[derive(Debug)]
 pub struct ExtractJob {
     task_id: Option<String>,
     history_id: Option<String>,
     file_index: Option<u32>,
-    archive: PathBuf,
+    archive: JobArchive,
     listing: Listing,
     confirm: bool,
     /// Mot de passe (SPEC §7.28, lot 2) : en mémoire seulement, jamais au journal ;
@@ -83,8 +130,15 @@ struct Waiting {
     trash: bool,
 }
 
-/// Fin de l'écriture d'une extraction, rendue à la boucle.
-type Done = (String, Result<Staged, ExtractError>);
+/// Fin d'une étape d'une extraction, rendue à la boucle.
+pub(super) enum Finished {
+    /// L'écriture dans le dossier temporaire.
+    Staged(Result<Staged, ExtractError>),
+    /// La copie dans l'arborescence d'un document, nom final pris (lot 5).
+    Copied(Result<Named, ExtractError>),
+}
+
+type Done = (String, Finished);
 
 /// Extractions en attente et en cours, tenues par la boucle.
 pub(super) struct Extracts {
@@ -104,6 +158,21 @@ struct Live {
     sent: u64,
     /// L'archive à la corbeille après une extraction réussie.
     trash: bool,
+    /// Octets copiés vers l'arborescence (lot 5).
+    copied: Arc<AtomicU64>,
+    /// L'écriture est finie, la copie dans l'arborescence est en cours.
+    copying: bool,
+}
+
+impl Live {
+    /// L'avancement de l'étape en cours.
+    fn current(&self) -> u64 {
+        if self.copying {
+            self.copied.load(Ordering::Relaxed)
+        } else {
+            self.bytes.load(Ordering::Relaxed)
+        }
+    }
 }
 
 impl Extracts {
@@ -209,33 +278,46 @@ impl Engine {
                 (None, Some(id), None, file)
             }
         };
+        // Archive dans un document (SPEC §7.28, lot 5) : le résultat va dans son
+        // arborescence, l'écriture dans le dossier d'attente.
         let archive = match file {
-            ArchiveFile::Path(path) => path,
-            ArchiveFile::Document { .. } => {
-                return Err(EngineError::BadRequest(
-                    "archive copiée vers un document : pas encore d'extraction sur cet appareil"
-                        .into(),
-                ));
+            ArchiveFile::Path(path) => JobArchive::Path(path),
+            ArchiveFile::Document { uri, name } => {
+                let Some(documents) = &self.documents else {
+                    return Err(EngineError::FileMissing(PathBuf::from(name)));
+                };
+                let Some(tree) = documents.host.tree_of(&uri) else {
+                    return Err(EngineError::BadRequest(
+                        "arborescence de l'archive inconnue : extraction impossible".into(),
+                    ));
+                };
+                JobArchive::Document { uri, name, tree }
             }
         };
-        if !archive.is_file() {
-            return Err(EngineError::FileMissing(archive));
-        }
         let listing = {
             let _slot = self
                 .archive_reads
                 .acquire()
                 .await
                 .map_err(|_| EngineError::Stopped)?;
-            let path = archive.clone();
+            let documents = self.documents.clone();
+            let free_dir = match &archive {
+                JobArchive::Path(_) => None,
+                JobArchive::Document { .. } => documents.as_ref().map(|d| d.staging.clone()),
+            };
             let opts = extract::Options {
                 confirm,
                 password: password.clone(),
+                free_dir,
                 ..extract::Options::default()
             };
-            tokio::task::spawn_blocking(move || extract::check(&path, &opts))
-                .await
-                .map_err(|_| EngineError::Stopped)??
+            let archive = archive.clone();
+            tokio::task::spawn_blocking(move || {
+                let input = open_input(&archive, documents.as_ref())?;
+                extract::check_input(&input, &opts).map_err(EngineError::from)
+            })
+            .await
+            .map_err(|_| EngineError::Stopped)??
         };
         let job = ExtractJob {
             task_id,
@@ -287,16 +369,39 @@ impl Engine {
 impl Scheduler {
     /// Note une extraction en attente (`Command::ExtractStart`) et l'annonce.
     pub(super) fn extract_start(&mut self, job: ExtractJob) -> Result<Extraction, EngineError> {
-        let dest_dir = job
-            .archive
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .ok_or_else(|| EngineError::BadRequest("archive sans dossier".into()))?
-            .to_string_lossy()
-            .into_owned();
-        if job.remote {
-            self.check_within_downloads(&dest_dir)?;
-        }
+        let (archive, dest_dir, dest_tree, archive_name) = match &job.archive {
+            JobArchive::Path(path) => {
+                let dest_dir = path
+                    .parent()
+                    .filter(|d| !d.as_os_str().is_empty())
+                    .ok_or_else(|| EngineError::BadRequest("archive sans dossier".into()))?
+                    .to_string_lossy()
+                    .into_owned();
+                if job.remote {
+                    self.check_within_downloads(&dest_dir)?;
+                }
+                (path.to_string_lossy().into_owned(), dest_dir, None, None)
+            }
+            JobArchive::Document { uri, name, tree } => {
+                if job.remote {
+                    return Err(EngineError::BadRequest(
+                        "archive dans un document : jamais par une connexion à jeton".into(),
+                    ));
+                }
+                let Some(documents) = &self.config.transfer.documents else {
+                    return Err(EngineError::FileMissing(PathBuf::from(name)));
+                };
+                std::fs::create_dir_all(&documents.staging).map_err(|e| {
+                    EngineError::BadRequest(format!("dossier d'attente impossible à créer : {e}"))
+                })?;
+                (
+                    uri.clone(),
+                    documents.staging.to_string_lossy().into_owned(),
+                    Some(tree.clone()),
+                    Some(name.clone()),
+                )
+            }
+        };
         // Tâche et entrée de la bibliothèque liées l'une à l'autre : le résultat se voit
         // depuis les deux.
         let mut task_id = job.task_id;
@@ -330,7 +435,6 @@ impl Scheduler {
         }
         let id = store::new_id();
         let staging = format!("{}{id}", extract::STAGING_PREFIX);
-        let archive = job.archive.to_string_lossy().into_owned();
         extractions::insert(
             &self.conn,
             &NewExtraction {
@@ -344,6 +448,8 @@ impl Scheduler {
                 by_rule: false,
                 confirm: job.confirm,
                 total_bytes: job.listing.total_size,
+                dest_tree: dest_tree.as_deref(),
+                archive_name: archive_name.as_deref(),
             },
         )?;
         tracing::info!(extraction = %id, "extraction en attente");
@@ -403,6 +509,8 @@ impl Scheduler {
                 bytes: Arc::clone(&bytes),
                 sent: 0,
                 trash,
+                copied: Arc::new(AtomicU64::new(0)),
+                copying: false,
             },
         );
         let row = Extraction {
@@ -411,7 +519,15 @@ impl Scheduler {
         };
         self.announce_extraction(&row);
         tracing::info!(extraction = %id, "extraction commencée");
-        let archive = PathBuf::from(&row.archive);
+        let archive = match (&row.dest_tree, &row.archive_label) {
+            (Some(tree), Some(name)) => JobArchive::Document {
+                uri: row.archive.clone(),
+                name: name.clone(),
+                tree: tree.clone(),
+            },
+            _ => JobArchive::Path(PathBuf::from(&row.archive)),
+        };
+        let documents = self.config.transfer.documents.clone();
         let staging = row.staging_path();
         let opts = extract::Options {
             confirm: row.confirm,
@@ -423,7 +539,9 @@ impl Scheduler {
         let commit_pace = self.config.transfer.extract_commit_pace;
         let id = id.to_owned();
         tokio::task::spawn_blocking(move || {
-            let mut result = write(&archive, &listing, &staging, &opts, &cancel, &bytes, pace);
+            let mut result = open_input(&archive, documents.as_ref())
+                .map_err(|e| extract::failed(extract::Cause::Io, e.to_string()))
+                .and_then(|input| write(&input, &listing, &staging, &opts, &cancel, &bytes, pace));
             if !commit_pace.is_zero() {
                 std::thread::sleep(commit_pace);
             }
@@ -437,7 +555,7 @@ impl Scheduler {
             {
                 tracing::warn!(extraction = %id, erreur = %e, "dossier temporaire laissé");
             }
-            let _ = done.send((id, result));
+            let _ = done.send((id, Finished::Staged(result)));
         });
         Ok(())
     }
@@ -450,31 +568,82 @@ impl Scheduler {
             return;
         }
         self.extracts.next_progress = now + PROGRESS_EVERY;
-        let changed: Vec<(String, u64)> = self
+        let changed: Vec<(String, bool, u64)> = self
             .extracts
             .running
             .iter_mut()
             .filter_map(|(id, live)| {
-                let bytes = live.bytes.load(Ordering::Relaxed);
-                (bytes != live.sent).then(|| {
-                    live.sent = bytes;
-                    (id.clone(), bytes)
+                let now = live.current();
+                (now != live.sent).then(|| {
+                    live.sent = now;
+                    (id.clone(), live.copying, now)
                 })
             })
             .collect();
-        for (id, bytes) in changed {
+        for (id, copying, now) in changed {
             if let Ok(Some(row)) = extractions::get(&self.conn, &id) {
-                self.announce_extraction(&Extraction {
-                    done_bytes: bytes,
-                    ..row
-                });
+                let row = if copying {
+                    Extraction {
+                        copied_bytes: Some(now),
+                        ..row
+                    }
+                } else {
+                    Extraction {
+                        done_bytes: now,
+                        ..row
+                    }
+                };
+                self.announce_extraction(&row);
             }
         }
     }
 
-    /// Fin de l'écriture d'une extraction : nom final réservé, renommage, fin ; ou
-    /// l'échec, l'annulation, l'arrêt.
-    pub(super) fn extracted(&mut self, id: &str, result: Result<Staged, ExtractError>) {
+    /// Fin d'une étape d'une extraction.
+    pub(super) fn extracted(&mut self, id: &str, finished: Finished) {
+        match finished {
+            Finished::Staged(result) => self.staged(id, result),
+            Finished::Copied(result) => self.copied(id, result),
+        }
+    }
+
+    /// État d'une extraction arrêtée : `interrupted` à l'arrêt du moteur, sinon `canceled`.
+    fn stop_state(&self) -> ExtractState {
+        if self.shutdown.is_some() {
+            ExtractState::Interrupted
+        } else {
+            ExtractState::Canceled
+        }
+    }
+
+    /// Fin de l'écriture d'une extraction : nom final réservé, renommage, fin (ou copie dans
+    /// l'arborescence d'un document, lot 5) ; ou l'échec, l'annulation, l'arrêt.
+    fn staged(&mut self, id: &str, result: Result<Staged, ExtractError>) {
+        let canceled = self
+            .extracts
+            .running
+            .get(id)
+            .is_some_and(|l| l.cancel.load(Ordering::Relaxed));
+        // Archive dans un document : la copie garde sa place parmi les extractions en cours.
+        if !canceled
+            && let Ok(staged) = &result
+            && let Ok(Some(row)) = extractions::get(&self.conn, id)
+            && row.in_documents()
+        {
+            if let Err(failure) = self.start_copy(&row, staged) {
+                tracing::warn!(extraction = %id, code = %failure.code, "copie non commencée");
+                let bytes = self
+                    .extracts
+                    .running
+                    .remove(id)
+                    .map(|l| l.bytes.load(Ordering::Relaxed));
+                let staging = row.staging_path();
+                tokio::task::spawn_blocking(move || {
+                    let _ = extract::discard(&staging);
+                });
+                self.end_extract(id, ExtractState::Failed, bytes, Some(&failure));
+            }
+            return;
+        }
         let live = self.extracts.running.remove(id);
         let trash = live.as_ref().is_some_and(|l| l.trash);
         // Annulée entre la fin de l'écriture et ici (par l'utilisateur, ou par l'arrêt du
@@ -510,25 +679,121 @@ impl Scheduler {
                     self.end_extract(id, ExtractState::Failed, bytes, Some(&failure));
                 }
             },
-            Err(ExtractError::Canceled) => {
-                let state = if self.shutdown.is_some() {
-                    ExtractState::Interrupted
+            Err(e) => self.stopped_or_failed(id, &e, bytes),
+        }
+    }
+
+    /// Une extraction arrêtée (annulée, ou à l'arrêt du moteur) ou en échec.
+    fn stopped_or_failed(&mut self, id: &str, e: &ExtractError, bytes: Option<u64>) {
+        if matches!(e, ExtractError::Canceled) {
+            let state = self.stop_state();
+            tracing::info!(extraction = %id, etat = state.as_sql(), "extraction arrêtée");
+            self.end_extract(id, state, bytes, None);
+            return;
+        }
+        let failure = failure(e);
+        tracing::info!(
+            extraction = %id,
+            code = %failure.code,
+            cause = failure.cause.as_deref().unwrap_or(""),
+            "extraction en échec"
+        );
+        self.end_extract(id, ExtractState::Failed, bytes, Some(&failure));
+    }
+
+    /// Archive dans un document (lot 5) : note la copie, puis la lance hors de la boucle ;
+    /// le dossier d'attente est effacé à sa fin, quelle qu'elle soit.
+    fn start_copy(&mut self, row: &Extraction, staged: &Staged) -> Result<(), ExtractFailure> {
+        let Some(documents) = self.config.transfer.documents.clone() else {
+            return Err(internal("cet appareil n'ouvre pas les documents".into()));
+        };
+        let Some(tree) = row.dest_tree.clone() else {
+            return Err(internal("extraction sans arborescence".into()));
+        };
+        // Noté avant de toucher à l'arborescence : un arrêt fera effacer le dossier caché.
+        extractions::set_copying(
+            &self.conn,
+            &row.id,
+            staged.is_file(),
+            staged.report.bytes,
+            &staged.report.to_json(),
+        )
+        .map_err(|e| internal(e.to_string()))?;
+        let Some(live) = self.extracts.running.get_mut(&row.id) else {
+            return Err(internal("extraction perdue".into()));
+        };
+        live.copying = true;
+        live.sent = 0;
+        let (cancel, copied) = (Arc::clone(&live.cancel), Arc::clone(&live.copied));
+        let staging = row.staging_path();
+        let source = staged.source(&staging);
+        let hidden = row.staging.clone();
+        let wanted = staged.wanted_name(row.archive_name());
+        let is_file = staged.is_file();
+        let pace = Some(self.config.transfer.extract_pace).filter(|p| !p.is_zero());
+        let done = self.extracts.done.clone();
+        let id = row.id.clone();
+        let db = self.config.db_path.clone();
+        tracing::info!(extraction = %id, "copie de l'extraction commencée");
+        tokio::task::spawn_blocking(move || {
+            // Nom final noté avant le renommage, par une connexion à part (hors de la boucle).
+            let note = |name: &str| {
+                store::open(&db)
+                    .and_then(|conn| extractions::set_dest_name(&conn, &id, name))
+                    .map_err(|e| std::io::Error::other(e.to_string()))
+            };
+            let result = crate::export::tree::copy_into(&crate::export::tree::Copy {
+                host: &*documents.host,
+                tree: &tree,
+                hidden: &hidden,
+                source: &source,
+                is_file,
+                wanted: &wanted,
+                cancel: &cancel,
+                copied: &copied,
+                pace,
+                note: &note,
+            });
+            if let Err(e) = extract::discard(&staging) {
+                tracing::warn!(extraction = %id, erreur = %e, "dossier temporaire laissé");
+            }
+            let result = result.map_err(|e| {
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    ExtractError::Canceled
                 } else {
-                    ExtractState::Canceled
-                };
-                tracing::info!(extraction = %id, etat = state.as_sql(), "extraction arrêtée");
-                self.end_extract(id, state, bytes, None);
+                    extract::write_failed(&e)
+                }
+            });
+            let _ = done.send((id, Finished::Copied(result)));
+        });
+        if let Ok(Some(row)) = extractions::get(&self.conn, &row.id) {
+            self.announce_extraction(&Extraction {
+                copied_bytes: Some(0),
+                ..row
+            });
+        }
+        Ok(())
+    }
+
+    /// Fin de la copie dans l'arborescence d'un document (lot 5). Une annulation reçue
+    /// pendant la copie ou le renommage y a déjà tout effacé ; reçue après, elle arrive
+    /// sur une extraction finie, qui ne change pas.
+    fn copied(&mut self, id: &str, result: Result<Named, ExtractError>) {
+        let live = self.extracts.running.remove(id);
+        let trash = live.as_ref().is_some_and(|l| l.trash);
+        let bytes = live.map(|l| l.bytes.load(Ordering::Relaxed));
+        match result {
+            Ok(named) => {
+                if let Err(e) = extractions::set_named(&self.conn, id, &named.name, &named.uri) {
+                    tracing::error!(extraction = %id, erreur = %e, "nom de la copie non noté");
+                }
+                tracing::info!(extraction = %id, "extraction copiée et finie");
+                self.end_extract(id, ExtractState::Done, None, None);
+                if trash {
+                    self.trash_archive(id);
+                }
             }
-            Err(e) => {
-                let failure = failure(&e);
-                tracing::info!(
-                    extraction = %id,
-                    code = %failure.code,
-                    cause = failure.cause.as_deref().unwrap_or(""),
-                    "extraction en échec"
-                );
-                self.end_extract(id, ExtractState::Failed, bytes, Some(&failure));
-            }
+            Err(e) => self.stopped_or_failed(id, &e, bytes),
         }
     }
 
@@ -558,10 +823,20 @@ impl Scheduler {
             return;
         };
         let recycle = self.config.transfer.recycle.clone();
+        let documents = self.config.transfer.documents.clone();
         let db = self.config.db_path.clone();
         let (events, rev) = (self.events.clone(), Arc::clone(&self.rev));
         tokio::task::spawn_blocking(move || {
-            let outcome = recycle.put(Path::new(&row.archive));
+            // Archive dans un document (lot 5) : effacée par l'hôte, pour de bon (pas de
+            // corbeille sous Android).
+            let outcome = match (row.in_documents(), &documents) {
+                (true, Some(documents)) => documents
+                    .host
+                    .delete(&row.archive)
+                    .map_err(|e| format!("suppression impossible : {e}")),
+                (true, None) => Err("cet appareil n'ouvre pas les documents".to_owned()),
+                (false, _) => recycle.put(Path::new(&row.archive)),
+            };
             match &outcome {
                 Ok(()) => tracing::info!(extraction = %row.id, "archive mise à la corbeille"),
                 Err(_) => tracing::warn!(extraction = %row.id, "archive non mise à la corbeille"),
@@ -655,6 +930,10 @@ impl Scheduler {
 
     fn with_progress(&self, row: Extraction) -> Extraction {
         match self.extracts.running.get(&row.id) {
+            Some(live) if live.copying => Extraction {
+                copied_bytes: Some(live.copied.load(Ordering::Relaxed)),
+                ..row
+            },
             Some(live) => Extraction {
                 done_bytes: live.bytes.load(Ordering::Relaxed),
                 ..row
@@ -734,7 +1013,7 @@ pub(crate) fn commit_named(
 
 /// L'écriture d'une extraction, hors de la boucle : dossier temporaire créé, puis rempli.
 pub(crate) fn write(
-    archive: &Path,
+    archive: &Input,
     listing: &Listing,
     staging: &Path,
     opts: &extract::Options,
@@ -744,6 +1023,9 @@ pub(crate) fn write(
 ) -> Result<Staged, ExtractError> {
     // Un reste du même nom ne peut venir que d'un arrêt brutal avant la reprise : effacé.
     extract::discard(staging).map_err(|e| extract::write_failed(&e))?;
+    if let Some(parent) = staging.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| extract::write_failed(&e))?;
+    }
     std::fs::create_dir(staging).map_err(|e| extract::write_failed(&e))?;
     let progress = |n: u64| {
         bytes.store(n, Ordering::Relaxed);
@@ -755,7 +1037,29 @@ pub(crate) fn write(
         cancel,
         progress: &progress,
     };
-    extract::stage(archive, listing, staging, opts, &ctl)
+    extract::stage_input(archive, listing, staging, opts, &ctl)
+}
+
+/// Une copie dans l'arborescence laissée par un arrêt (lot 5) : renommage faite (nom final
+/// noté présent, dossier caché absent), rend l'adresse du résultat ; sinon efface le
+/// dossier caché et rend `None`. Bloquant.
+fn recover_copy(
+    row: &Extraction,
+    tree: &str,
+    documents: &Documents,
+) -> std::io::Result<Option<String>> {
+    let host = &*documents.host;
+    let hidden = host.find(tree, &row.staging)?;
+    if hidden.is_none()
+        && let Some(name) = &row.dest_name
+        && let Some(uri) = host.find(tree, name)?
+    {
+        return Ok(Some(uri));
+    }
+    if let Some(uri) = hidden {
+        host.delete(&uri)?;
+    }
+    Ok(None)
 }
 
 /// Au démarrage, avant la reprise des réservations de noms : chaque extraction laissée en
@@ -764,13 +1068,40 @@ pub(crate) fn write(
 /// finit `interrupted`. Puis le dossier temporaire encore présent d'une extraction finie
 /// (effacement en échec, fichier tenu par un antivirus ; ou arrêt entre l'échec noté d'un
 /// renommage et l'effacement) est effacé : seulement ceux que le journal désigne, jamais
-/// celui d'une extraction de la CLI sans moteur ni d'une autre base. Rend le nombre
-/// d'extractions reprises.
-pub(crate) fn recover(conn: &mut Connection) -> Result<usize, StoreError> {
+/// celui d'une extraction de la CLI sans moteur ni d'une autre base. Archive dans un
+/// document (lot 5) : le dossier caché que la copie a laissé dans l'arborescence est
+/// retrouvé par son nom et effacé par l'hôte ; l'extraction finit `interrupted`. Rend le
+/// nombre d'extractions reprises.
+pub(crate) fn recover(
+    conn: &mut Connection,
+    documents: Option<&Documents>,
+) -> Result<usize, StoreError> {
     let left = extractions::unfinished(conn)?;
     for row in &left {
         let staging = row.staging_path();
+        if let (ExtractState::Committing, Some(tree), Some(documents)) =
+            (row.state, &row.dest_tree, documents)
+        {
+            match recover_copy(row, tree, documents) {
+                Ok(Some(uri)) => {
+                    // Renommage fait avant l'arrêt : l'extraction est finie.
+                    if let Err(e) = extract::discard(&staging) {
+                        tracing::warn!(extraction = %row.id, erreur = %e, "dossier temporaire laissé");
+                    }
+                    let name = row.dest_name.as_deref().unwrap_or_default();
+                    extractions::set_named(conn, &row.id, name, &uri)?;
+                    tracing::info!(extraction = %row.id, etat = "done", "extraction reprise au démarrage");
+                    extractions::finish(conn, &row.id, ExtractState::Done, None, None)?;
+                    continue;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(extraction = %row.id, erreur = %e.kind(), "dossier caché laissé");
+                }
+            }
+        }
         let renamed = row.state == ExtractState::Committing
+            && !row.in_documents()
             && row.result_path().is_some_and(|p| p.exists())
             && match std::fs::read_dir(&staging) {
                 Ok(mut entries) => entries.next().is_none(),

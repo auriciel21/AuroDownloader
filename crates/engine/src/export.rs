@@ -61,10 +61,22 @@ pub struct Created {
 /// ordinaire dans les tests ([`FolderHost`]). Appelé hors de la boucle du planificateur
 /// (fils bloquants) : un fournisseur en ligne peut prendre son temps.
 pub trait DocumentHost: Send + Sync {
-    /// Crée dans l'arbre `tree_uri` un document au nom `name`, sans jamais en écraser un
+    /// Crée dans l'arbre `tree_uri` (ou dans un dossier de l'arbre, adresse rendue par
+    /// [`DocumentHost::create_dir`]) un document au nom `name`, sans jamais en écraser un
     /// autre.
     fn create(&self, tree_uri: &str, name: &str) -> io::Result<Created>;
-    /// Efface un document ; un document déjà absent n'est pas une erreur.
+    /// Crée dans l'arbre ou le dossier `parent` un dossier au nom `name` (extraction,
+    /// SPEC §7.28, lot 5) : rend son adresse et son nom réel. Nom pris : erreur
+    /// `AlreadyExists` ou nom changé par le fournisseur, jamais un dossier existant rendu.
+    fn create_dir(&self, parent: &str, name: &str) -> io::Result<Named>;
+    /// Renomme un document ou un dossier : rend sa nouvelle adresse et son nom réel. Nom
+    /// pris : erreur `AlreadyExists` ou nom changé par le fournisseur, jamais un autre
+    /// document remplacé.
+    fn rename(&self, document_uri: &str, name: &str) -> io::Result<Named>;
+    /// Adresse de l'enfant `name` de l'arbre ou du dossier `parent`, s'il existe.
+    fn find(&self, parent: &str, name: &str) -> io::Result<Option<String>>;
+    /// Efface un document, ou un dossier avec son contenu ; un document déjà absent n'est
+    /// pas une erreur.
     fn delete(&self, document_uri: &str) -> io::Result<()>;
     /// Taille d'un document ; `None` quand le fournisseur ne la donne pas de façon sûre.
     fn size(&self, document_uri: &str) -> io::Result<Option<u64>>;
@@ -75,6 +87,21 @@ pub trait DocumentHost: Send + Sync {
     /// Le document existe-t-il encore (`present` de la bibliothèque, phase 10) ? `None` quand
     /// le fournisseur ne le dit pas de façon sûre.
     fn exists(&self, document_uri: &str) -> io::Result<Option<bool>>;
+    /// L'arbre qui contient le document, d'après son adresse (où va son extraction,
+    /// SPEC §7.28, lot 5) : `content://<fournisseur>/tree/<arbre>/document/<document>` →
+    /// `content://<fournisseur>/tree/<arbre>`. `None` pour une autre adresse.
+    fn tree_of(&self, document_uri: &str) -> Option<String> {
+        let (tree, document) = document_uri.split_once("/document/")?;
+        (tree.starts_with("content://") && tree.contains("/tree/") && !document.is_empty())
+            .then(|| tree.to_owned())
+    }
+}
+
+/// Un document ou un dossier nommé par l'hôte : son adresse et son nom réel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub uri: String,
+    pub name: String,
 }
 
 /// Ce que l'hôte offre aux destinations documents : ses documents et le dossier d'attente.
@@ -211,7 +238,7 @@ pub async fn run(
     let pace = documents.pace;
     let mut work = tokio::task::spawn_blocking({
         let (done, cancel) = (Arc::clone(&done), Arc::clone(&cancel));
-        move || copy(&path, file, &done, &cancel, pace)
+        move || copy(&path, file, 0, &done, &cancel, pace)
     });
     let report = |copied: u64| Progress {
         received: total,
@@ -343,7 +370,7 @@ pub async fn run(
 }
 
 /// Empreinte SHA-256.
-type Digest = [u8; 32];
+pub(crate) type Digest = [u8; 32];
 
 fn sha256() -> aws_lc_rs::digest::Context {
     aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256)
@@ -356,11 +383,12 @@ fn finish_sha256(context: aws_lc_rs::digest::Context) -> Digest {
 }
 
 /// Copie `from` dans `to`, d'un seul flux, puis vide et ferme le document. Rend les octets
-/// lus et leur SHA-256 ; s'arrête sur `cancel`. `pace` : pause après chaque morceau
+/// lus et leur SHA-256 ; s'arrête sur `cancel`. `done` reçoit `base` plus les octets copiés. `pace` : pause après chaque morceau
 /// (essais).
-fn copy(
+pub(crate) fn copy(
     from: &Path,
     mut to: File,
+    base: u64,
     done: &AtomicU64,
     cancel: &AtomicBool,
     pace: Option<Duration>,
@@ -382,7 +410,7 @@ fn copy(
         to.write_all(&buffer[..n])?;
         context.update(&buffer[..n]);
         copied += n as u64;
-        done.store(copied, Ordering::Relaxed);
+        done.store(base + copied, Ordering::Relaxed);
         if let Some(pace) = pace {
             std::thread::sleep(pace);
         }
@@ -405,7 +433,7 @@ fn copy(
 /// Relit un document en entier : octets lus et leur SHA-256 ; s'arrête sur `cancel`. Le
 /// système oublie d'abord les pages du document en cache (vidées sur disque par la copie),
 /// pour lire le support plutôt que la mémoire.
-fn hash(mut document: File, cancel: &AtomicBool) -> io::Result<(u64, Digest)> {
+pub(crate) fn hash(mut document: File, cancel: &AtomicBool) -> io::Result<(u64, Digest)> {
     forget_cache(&document);
     let mut buffer = vec![0u8; CHUNK];
     let mut read = 0u64;
@@ -572,6 +600,8 @@ pub struct Faults {
     pub online: bool,
     /// Support défectueux : le premier octet du document est changé avant sa relecture.
     pub damage: bool,
+    /// Renommage refusé.
+    pub rename: bool,
 }
 
 impl FolderHost {
@@ -658,6 +688,55 @@ impl DocumentHost for FolderHost {
         ))
     }
 
+    fn create_dir(&self, parent: &str, name: &str) -> io::Result<Named> {
+        if self.faults().create {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "permission perdue",
+            ));
+        }
+        check_child_name(name)?;
+        let dir = self.path(parent)?;
+        if !dir.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "dossier absent"));
+        }
+        std::fs::create_dir(dir.join(name))?;
+        Ok(Named {
+            uri: child_uri(parent, name),
+            name: name.to_owned(),
+        })
+    }
+
+    fn rename(&self, document_uri: &str, name: &str) -> io::Result<Named> {
+        if self.faults().rename {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "renommage refusé",
+            ));
+        }
+        check_child_name(name)?;
+        let from = self.path(document_uri)?;
+        let parent = self
+            .tree_of(document_uri)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "adresse sans dossier"))?;
+        let to = self.path(&parent)?.join(name);
+        // Jamais un autre document remplacé (le renommage d'un fichier le remplacerait).
+        if to.try_exists()? {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "nom pris"));
+        }
+        std::fs::rename(&from, &to)?;
+        Ok(Named {
+            uri: child_uri(&parent, name),
+            name: name.to_owned(),
+        })
+    }
+
+    fn find(&self, parent: &str, name: &str) -> io::Result<Option<String>> {
+        check_child_name(name)?;
+        let path = self.path(parent)?.join(name);
+        Ok(path.try_exists()?.then(|| child_uri(parent, name)))
+    }
+
     fn delete(&self, document_uri: &str) -> io::Result<()> {
         if self.faults().delete {
             return Err(io::Error::new(
@@ -665,7 +744,13 @@ impl DocumentHost for FolderHost {
                 "effacement refusé",
             ));
         }
-        match std::fs::remove_file(self.path(document_uri)?) {
+        let path = self.path(document_uri)?;
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        match removed {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             other => other,
         }
@@ -702,7 +787,29 @@ impl DocumentHost for FolderHost {
         }
         Ok(Some(self.path(document_uri)?.is_file()))
     }
+
+    /// Le dossier qui contient le document : son adresse sans le dernier composant.
+    fn tree_of(&self, document_uri: &str) -> Option<String> {
+        let relative = document_uri.strip_prefix(FOLDER_SCHEME)?;
+        let (dir, name) = relative.trim_end_matches('/').rsplit_once('/')?;
+        (!name.is_empty() && !dir.is_empty()).then(|| format!("{FOLDER_SCHEME}{dir}"))
+    }
 }
+
+/// Adresse de l'enfant `name` d'une adresse de [`FolderHost`].
+fn child_uri(parent: &str, name: &str) -> String {
+    format!("{}/{name}", parent.trim_end_matches('/'))
+}
+
+/// Un nom d'enfant de [`FolderHost`] : un seul composant.
+fn check_child_name(name: &str) -> io::Result<()> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "nom refusé"));
+    }
+    Ok(())
+}
+
+pub mod tree;
 
 #[cfg(test)]
 mod tests;

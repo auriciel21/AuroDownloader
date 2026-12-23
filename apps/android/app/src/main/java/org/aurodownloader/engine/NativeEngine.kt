@@ -17,8 +17,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * notifications arrivent aux écouteurs, une ligne JSON chacune, depuis un fil du moteur.
  *
  * Le moteur n'ouvre jamais un document lui-même (destinations documents, SPEC §7.5 bis) :
- * il appelle [createDocument], [deleteDocument], [documentSize], [openDocument] et
- * [documentExists], depuis ses fils bloquants. Leurs réponses (lues par
+ * il appelle [createDocument], [deleteDocument], [documentSize], [openDocument],
+ * [documentExists], et pour l'extraction d'une archive (SPEC §7.28, lot 5)
+ * [createDirectory], [renameDocument] et [findDocument], depuis ses fils bloquants. Leurs réponses (lues par
  * `crates/android/src/reply.rs`) ne citent jamais l'adresse d'un document (SPEC §8.2).
  */
 object NativeEngine {
@@ -82,8 +83,9 @@ object NativeEngine {
     // ---------- Documents (SPEC §7.5 bis), appelés par le moteur ----------
 
     /**
-     * Crée dans l'arbre [tree] un document au nom [name] (le fournisseur ajoute « (1) » si
-     * le nom est pris) et l'ouvre en écriture. Rend `"ok\n<descripteur>\n<adresse>\n<nom>"`,
+     * Crée dans l'arbre [tree] (ou dans un dossier de l'arbre, rendu par [createDirectory])
+     * un document au nom [name] (le fournisseur ajoute « (1) » si le nom est pris) et
+     * l'ouvre en écriture. Rend `"ok\n<descripteur>\n<adresse>\n<nom>"`,
      * le descripteur détaché, que le moteur ferme ; sinon `"<sorte>\n<raison>"`.
      */
     @JvmStatic
@@ -92,8 +94,7 @@ object NativeEngine {
         val resolver = context.contentResolver
         var created: Uri? = null
         return try {
-            val treeUri = Uri.parse(tree)
-            val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+            val parent = parentOf(tree)
             val extension = name.substringAfterLast('.', "").lowercase()
             val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
             val document = DocumentsContract.createDocument(resolver, parent, type, name)
@@ -190,6 +191,78 @@ object NativeEngine {
             "ok\n${file.detachFd()}"
         } catch (e: Exception) {
             refusalOf(context, e)
+        }
+    }
+
+    /**
+     * Crée dans l'arbre ou le dossier [parent] un dossier au nom [name] (extraction d'une
+     * archive, SPEC §7.28, lot 5) : `"ok\n<adresse>\n<nom réel>"`, sinon `"<sorte>\n<raison>"`.
+     */
+    @JvmStatic
+    fun createDirectory(parent: String, name: String): String {
+        val context = app ?: return refusal("autre", null)
+        return try {
+            val folder = DocumentsContract.createDocument(
+                context.contentResolver, parentOf(parent), DocumentsContract.Document.MIME_TYPE_DIR, name,
+            ) ?: return refusal("autre", context.getString(R.string.doc_create_refused))
+            "ok\n$folder\n${displayName(context, folder) ?: name}"
+        } catch (e: Exception) {
+            refusalOf(context, e)
+        }
+    }
+
+    /**
+     * Renomme le document ou le dossier [uri] en [name] (nom final d'une extraction, lot 5) :
+     * `"ok\n<nouvelle adresse>\n<nom réel>"` (le fournisseur peut numéroter un nom pris),
+     * sinon `"<sorte>\n<raison>"`.
+     */
+    @JvmStatic
+    fun renameDocument(uri: String, name: String): String {
+        val context = app ?: return refusal("autre", null)
+        return try {
+            val before = Uri.parse(uri)
+            val after = DocumentsContract.renameDocument(context.contentResolver, before, name) ?: before
+            "ok\n$after\n${displayName(context, after) ?: name}"
+        } catch (e: Exception) {
+            refusalOf(context, e)
+        }
+    }
+
+    /**
+     * Adresse de l'enfant au nom [name] de l'arbre ou du dossier [parent] (lot 5 : nom libre,
+     * dossier caché laissé par un arrêt) : `"ok\n<adresse>"`, `""` s'il n'existe pas, sinon
+     * `"<sorte>\n<raison>"`.
+     */
+    @JvmStatic
+    fun findDocument(parent: String, name: String): String {
+        val context = app ?: return refusal("autre", null)
+        return try {
+            val folder = parentOf(parent)
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(folder, DocumentsContract.getDocumentId(folder))
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            context.contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == name) {
+                        return "ok\n${DocumentsContract.buildDocumentUriUsingTree(folder, cursor.getString(0))}"
+                    }
+                }
+            }
+            ""
+        } catch (e: Exception) {
+            refusalOf(context, e)
+        }
+    }
+
+    /**
+     * Le dossier désigné par [parent] : la racine d'un arbre (`content://…/tree/<arbre>`), ou
+     * un dossier de l'arbre (`…/tree/<arbre>/document/<dossier>`), tel quel.
+     */
+    private fun parentOf(parent: String): Uri {
+        val uri = Uri.parse(parent)
+        return if (uri.pathSegments.size == 2) {
+            DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+        } else {
+            uri
         }
     }
 

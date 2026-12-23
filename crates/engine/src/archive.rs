@@ -592,6 +592,26 @@ pub fn list_file_with(
     list_open_file_with(File::open(path)?, &name, free_space, password)
 }
 
+/// Contenu d'une archive lue par position (accès de `extract::Input`) : `len` octets, au
+/// nom `name`, avec les bornes d'un fichier de l'appareil.
+pub fn list_reader_with<R: Read + Seek>(
+    r: R,
+    len: u64,
+    name: &str,
+    free_space: Option<u64>,
+    password: Option<&Password>,
+) -> Result<Listing, ArchiveError> {
+    list_seekable_with(
+        BufReader::new(r),
+        len,
+        name,
+        free_space,
+        MAX_LOCAL_DIRECTORY,
+        MAX_7Z_UNPACKED,
+        password,
+    )
+}
+
 /// Contenu d'un fichier déjà ouvert : un fichier du disque, ou un document que l'hôte a
 /// ouvert (SPEC §7.25, destinations documents d'Android). Bloquant, comme [`list_file`].
 pub fn list_open_file(

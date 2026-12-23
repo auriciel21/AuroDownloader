@@ -9,10 +9,9 @@
 //! ZipCrypto, sans code : des données illisibles ou un CRC faux donnent
 //! [`ArchiveError::BadPassword`] (« mot de passe faux ou fichier abîmé »).
 
-use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 
+use super::input::{At, Input};
 use super::{ExtractError, Sink, bad_password_if_damaged, damaged, read_failed};
 use crate::archive::crypto::{
     WINZIP_AES_METHOD, WINZIP_MAC, WinZipKeys, WinZipReader, ZIPCRYPTO_HEADER, ZipCrypto,
@@ -52,19 +51,16 @@ fn le32(b: &[u8], at: usize) -> u32 {
 
 /// Un ZIP ouvert : son répertoire central lu.
 struct Opened {
-    r: BufReader<File>,
+    r: BufReader<At>,
     len: u64,
     entries: Vec<zip::CentralEntry>,
     /// Octets avant l'archive (programme d'un auto-extractible).
     shift: u64,
 }
 
-fn open(path: &Path) -> Result<Opened, ExtractError> {
-    let file = File::open(path).map_err(|e| read_failed(ArchiveError::Io(e)))?;
-    let len = file
-        .metadata()
-        .map_err(|e| read_failed(ArchiveError::Io(e)))?
-        .len();
+fn open(input: &Input) -> Result<Opened, ExtractError> {
+    let file = input.open().map_err(|e| read_failed(ArchiveError::Io(e)))?;
+    let len = file.len();
     let mut r = BufReader::new(file);
     let tail_at = len.saturating_sub(zip::TAIL);
     let tail = read_at(&mut r, tail_at, len - tail_at).map_err(read_failed)?;
@@ -223,9 +219,9 @@ fn unlock<R: Read>(
     }
 }
 
-/// Extrait toutes les entrées du ZIP `path` dans `sink`.
-pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractError> {
-    let mut z = open(path)?;
+/// Extrait toutes les entrées du ZIP `input` dans `sink`.
+pub(super) fn extract(input: &Input, sink: &mut Sink<'_>) -> Result<(), ExtractError> {
+    let mut z = open(input)?;
     let password = sink.opts.password.clone();
     for e in std::mem::take(&mut z.entries) {
         sink.entry()?;
@@ -337,8 +333,8 @@ fn write_entry(
 
 /// Vérifie `password` sur le premier fichier chiffré qui se déchiffre ici, sans rien
 /// écrire (voir [`super::verify_password`]).
-pub(super) fn verify(path: &Path, password: &Password) -> Result<(), ExtractError> {
-    let mut z = open(path)?;
+pub(super) fn verify(input: &Input, password: &Password) -> Result<(), ExtractError> {
+    let mut z = open(input)?;
     let first = std::mem::take(&mut z.entries).into_iter().find(|e| {
         !e.raw.dir && is_encrypted(e) && decryptable(e) && real_method(e).is_some_and(supported)
     });

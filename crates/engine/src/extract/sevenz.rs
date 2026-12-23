@@ -11,10 +11,9 @@
 //! donnent [`ArchiveError::BadPassword`] (« mot de passe faux ou fichier abîmé ») ; le mot
 //! de passe a été vérifié avant l'écriture sur le premier fichier chiffré ([`verify`]).
 
-use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
 
+use super::input::Input;
 use super::{ExtractError, Sink, VERIFY_BYTES, bad_password_if_damaged, damaged, read_failed};
 use crate::archive::crypto::{self, CbcReader, SevenZKeys};
 use crate::archive::sevenz::{self, Folder, Header, Item, Streams};
@@ -47,16 +46,13 @@ enum Skip {
     Method,
 }
 
-/// En-tête lu (et déchiffré avec `keys`) du 7z `path`, et ses flux compressés.
+/// En-tête lu (et déchiffré avec `keys`) du 7z `input`, et ses flux compressés.
 fn open<'a>(
-    path: &'a Path,
+    input: &'a Input,
     keys: Option<&mut SevenZKeys>,
 ) -> Result<(Header, Packs<'a>), ExtractError> {
-    let file = File::open(path).map_err(|e| read_failed(ArchiveError::Io(e)))?;
-    let len = file
-        .metadata()
-        .map_err(|e| read_failed(ArchiveError::Io(e)))?
-        .len();
+    let file = input.open().map_err(|e| read_failed(ArchiveError::Io(e)))?;
+    let len = file.len();
     let mut r = BufReader::new(file);
     let head = read_at(&mut r, 0, len.min(HEAD as u64)).map_err(read_failed)?;
     let Some(bytes) = sevenz::load(&mut r, &head, len, MAX_HEADER, keys)? else {
@@ -65,15 +61,15 @@ fn open<'a>(
     drop(r);
     let header = sevenz::parse_header(&bytes)?;
     drop(bytes);
-    let packs = Packs::new(path, len, &header.streams)?;
+    let packs = Packs::new(input, len, &header.streams)?;
     check_sizes(&header.streams)?;
     Ok((header, packs))
 }
 
-/// Extrait tous les fichiers du 7z `path` dans `sink`.
-pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractError> {
+/// Extrait tous les fichiers du 7z `input` dans `sink`.
+pub(super) fn extract(input: &Input, sink: &mut Sink<'_>) -> Result<(), ExtractError> {
     let mut keys = sink.opts.password.as_ref().map(SevenZKeys::new);
-    let (header, packs) = open(path, keys.as_mut())?;
+    let (header, packs) = open(input, keys.as_mut())?;
     let streams = &header.streams;
     let mut stream = 0usize;
     let mut current: Option<Block> = None;
@@ -139,9 +135,9 @@ pub(super) fn extract(path: &Path, sink: &mut Sink<'_>) -> Result<(), ExtractErr
 /// Vérifie `password` sur le premier fichier d'un bloc chiffré, sans rien écrire : son
 /// début décodé ([`VERIFY_BYTES`] au plus), son CRC s'il tient dedans (voir
 /// [`super::verify_password`]). Une liste chiffrée l'a déjà été en se déchiffrant.
-pub(super) fn verify(path: &Path, password: &Password) -> Result<(), ExtractError> {
+pub(super) fn verify(input: &Input, password: &Password) -> Result<(), ExtractError> {
     let mut keys = SevenZKeys::new(password);
-    let (header, packs) = open(path, Some(&mut keys))?;
+    let (header, packs) = open(input, Some(&mut keys))?;
     let streams = &header.streams;
     let first = streams
         .folder_of
@@ -252,13 +248,13 @@ fn check_sizes(streams: &Streams) -> Result<(), ExtractError> {
 
 /// Flux compressés du fichier : place et taille de chacun, premier flux de chaque bloc.
 struct Packs<'a> {
-    path: &'a Path,
+    input: &'a Input,
     at: Vec<(u64, u64)>,
     first: Vec<usize>,
 }
 
 impl<'a> Packs<'a> {
-    fn new(path: &'a Path, len: u64, streams: &Streams) -> Result<Self, ExtractError> {
+    fn new(input: &'a Input, len: u64, streams: &Streams) -> Result<Self, ExtractError> {
         let mut at = Vec::with_capacity(streams.pack_sizes.len());
         let mut pos = sevenz::START_LEN
             .checked_add(streams.pack_pos)
@@ -281,7 +277,7 @@ impl<'a> Packs<'a> {
                 .filter(|&n| n <= at.len())
                 .ok_or_else(|| damaged("flux compressés des blocs 7z"))?;
         }
-        Ok(Packs { path, at, first })
+        Ok(Packs { input, at, first })
     }
 
     /// Le flux compressé `index` du fichier, lu par un accès à lui.
@@ -290,7 +286,10 @@ impl<'a> Packs<'a> {
             .at
             .get(index)
             .ok_or_else(|| damaged("flux 7z inconnu"))?;
-        let mut file = File::open(self.path).map_err(|e| read_failed(ArchiveError::Io(e)))?;
+        let mut file = self
+            .input
+            .open()
+            .map_err(|e| read_failed(ArchiveError::Io(e)))?;
         file.seek(SeekFrom::Start(at))
             .map_err(|e| read_failed(ArchiveError::Io(e)))?;
         Ok(Box::new(

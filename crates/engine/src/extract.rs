@@ -19,6 +19,7 @@
 //! Cette partie ne connaît ni la base ni le moteur : le moteur y ajoute le journal et les
 //! réservations de noms, la CLI s'en sert telle quelle pour un fichier de la machine.
 
+pub mod input;
 mod sevenz;
 mod tar;
 #[cfg(test)]
@@ -35,6 +36,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use crate::archive::{self, ArchiveError, Bomb, Format, Listing, Password, RawEntry};
 use crate::io::{available_name_as, mark_from_internet};
 use crate::net::filename::{NameRules, sanitize};
+pub use input::Input;
 
 /// Entrées au plus (au-delà : [`Cause::Entries`]).
 pub const MAX_ENTRIES: u64 = 1_000_000;
@@ -122,7 +124,7 @@ impl ExtractError {
     }
 }
 
-fn failed(cause: Cause, detail: impl Into<String>) -> ExtractError {
+pub(crate) fn failed(cause: Cause, detail: impl Into<String>) -> ExtractError {
     ExtractError::Failed {
         cause,
         detail: detail.into(),
@@ -165,6 +167,9 @@ pub struct Options {
     /// Mot de passe des fichiers chiffrés (SPEC §7.28, lot 2), gardé en mémoire le temps de
     /// l'extraction seulement. Sans lui, les fichiers chiffrés sont sautés et comptés.
     pub password: Option<Password>,
+    /// Dossier dont la place libre juge la bombe (alerte de la liste) : celui de l'archive
+    /// par défaut ; le dossier d'attente pour un document (SPEC §7.28, lot 5).
+    pub free_dir: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -174,6 +179,7 @@ impl Default for Options {
             mark: true,
             min_free: MIN_FREE,
             password: None,
+            free_dir: None,
         }
     }
 }
@@ -234,8 +240,22 @@ fn parent_dir(path: &Path) -> &Path {
 /// lui, liste déchiffrée et mot de passe vérifié sur le premier fichier chiffré
 /// ([`verify_password`]).
 pub fn check(archive: &Path, opts: &Options) -> Result<Listing, ExtractError> {
-    let free = crate::io::free_space(parent_dir(archive)).ok();
-    let listing = archive::list_file_with(archive, free, opts.password.as_ref())?;
+    check_input(&Input::Path(archive.to_owned()), opts)
+}
+
+/// [`check`] d'une archive désignée par son chemin ou ouverte par l'hôte.
+pub fn check_input(archive: &Input, opts: &Options) -> Result<Listing, ExtractError> {
+    let free_dir = match (&opts.free_dir, archive.path()) {
+        (Some(dir), _) => Some(dir.as_path()),
+        (None, Some(path)) => Some(parent_dir(path)),
+        (None, None) => None,
+    };
+    let free = free_dir.and_then(|dir| crate::io::free_space(dir).ok());
+    let listing = {
+        let r = archive.open().map_err(ArchiveError::Io)?;
+        let len = r.len();
+        archive::list_reader_with(r, len, &archive.name(), free, opts.password.as_ref())?
+    };
     if listing.format == Format::Rar {
         return Err(ArchiveError::Unsupported("les archives RAR ne s'extraient pas".into()).into());
     }
@@ -250,7 +270,7 @@ pub fn check(archive: &Path, opts: &Options) -> Result<Listing, ExtractError> {
             return Err(ExtractError::PasswordNeeded);
         }
         None => {}
-        Some(password) => verify_password(archive, listing.format, password)?,
+        Some(password) => verify_input(archive, listing.format, password)?,
     }
     if let Some(bomb) = listing.alerts.bomb
         && !opts.confirm
@@ -272,6 +292,15 @@ fn all_encrypted(listing: &Listing) -> bool {
 /// [`ArchiveError::BadPassword`]. Rien de chiffré : rien à vérifier. Bloquant.
 pub fn verify_password(
     archive: &Path,
+    format: Format,
+    password: &Password,
+) -> Result<(), ExtractError> {
+    verify_input(&Input::Path(archive.to_owned()), format, password)
+}
+
+/// [`verify_password`] d'une archive désignée par son chemin ou ouverte par l'hôte.
+pub fn verify_input(
+    archive: &Input,
     format: Format,
     password: &Password,
 ) -> Result<(), ExtractError> {
@@ -379,6 +408,23 @@ pub fn folder_name(archive_name: &str) -> String {
 /// effacer par [`discard`].
 pub fn stage(
     archive: &Path,
+    listing: &Listing,
+    staging: &Path,
+    opts: &Options,
+    ctl: &Control<'_>,
+) -> Result<Staged, ExtractError> {
+    stage_input(
+        &Input::Path(archive.to_owned()),
+        listing,
+        staging,
+        opts,
+        ctl,
+    )
+}
+
+/// [`stage`] d'une archive désignée par son chemin ou ouverte par l'hôte.
+pub fn stage_input(
+    archive: &Input,
     listing: &Listing,
     staging: &Path,
     opts: &Options,

@@ -210,7 +210,17 @@ téléchargement.
   « Dernière extraction » `d-extract` (Propriétés, `renderExtractSection`, champ `extract` de
   `task.get`) et `hd-extract-box` (fiche de la Bibliothèque), tenues à jour par
   `onExtractUpdated` ; `extractionSummary` de `model.js` ; corpus de la page (`extract.*`,
-  `rules.set` avec `extract`).
+  `rules.set` avec `extract`) ; `present` de `task.get` (`task_present`, boutons grisés).
+  Android, pièce 5a (moteur, 2026-12-23) : archive d'un document lue par `extract::Input`
+  (chemin ou fichier de l'hôte lu par position ; `check_input`, `stage_input`,
+  `verify_input`, `Options::free_dir`), extraite dans le dossier d'attente puis copiée dans
+  son arborescence par `export::tree` (dossier caché `.auro-extract-<id>`, relecture SHA-256,
+  nom par `io::name_candidates` noté avant le renommage : `set_dest_name`), étape
+  `committing`, `copiedBytes` en mémoire ; migration 37 (`dest_tree`, `archive_name`,
+  `result_uri`) ; `DocumentHost::create_dir`, `rename`, `find`, `tree_of` (Kotlin :
+  `createDirectory`, `renameDocument`, `findDocument`) ; reprise par `recover_copy` ;
+  `Recycle::Delete` sous Android (« Supprimer l'archive ensuite ») ; troisième banc de
+  `crash_extract` (documents).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

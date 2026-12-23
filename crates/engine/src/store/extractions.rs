@@ -6,6 +6,11 @@
 //! faire), enfin un état final. La transaction qui la termine efface ses réservations
 //! ([`finish`]) et les extractions finies plus anciennes de la même archive : seule la
 //! dernière est gardée.
+//!
+//! Archive dans un document (lot 5, migration 37) : l'extraction s'écrit dans le dossier
+//! d'attente de l'application, puis `committing` est l'étape de la copie dans
+//! l'arborescence `dest_tree`, sous un dossier caché au nom de `staging`, renommé à la fin
+//! ([`set_copying`], [`set_named`]).
 
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
@@ -18,7 +23,8 @@ pub enum ExtractState {
     Queued,
     /// Écriture dans le dossier temporaire.
     Running,
-    /// Nom final réservé, renommage en cours.
+    /// Nom final réservé, renommage en cours ; archive dans un document : copie dans
+    /// l'arborescence, puis renommage (lot 5).
     Committing,
     Done,
     Failed,
@@ -107,15 +113,34 @@ pub struct Extraction {
     pub error: Option<ExtractFailure>,
     pub created_at: i64,
     pub finished_at: Option<i64>,
+    /// Archive dans un document (lot 5) : l'arborescence où va le résultat ; `dest_dir` est
+    /// alors le dossier d'attente de l'application.
+    pub dest_tree: Option<String>,
+    /// Nom affiché de l'archive d'un document (son adresse ne finit pas toujours par lui).
+    pub archive_label: Option<String>,
+    /// Adresse du résultat dans l'arborescence, une fois nommé (lot 5).
+    pub result_uri: Option<String>,
+    /// Octets copiés vers l'arborescence pendant la copie (lot 5) : tenu en mémoire par le
+    /// moteur, jamais enregistré ; `None` hors de la copie.
+    pub copied_bytes: Option<u64>,
 }
 
 impl Extraction {
-    /// Nom de l'archive (dernier composant de son chemin).
+    /// Nom de l'archive : son nom affiché (document), sinon le dernier composant de son
+    /// chemin.
     pub fn archive_name(&self) -> &str {
+        if let Some(label) = &self.archive_label {
+            return label;
+        }
         self.archive
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or(self.archive.as_str())
+    }
+
+    /// L'archive est un document de l'hôte : le résultat se copie dans `dest_tree`.
+    pub fn in_documents(&self) -> bool {
+        self.dest_tree.is_some()
     }
 
     /// Chemin du résultat, une fois nommé.
@@ -144,11 +169,16 @@ pub struct NewExtraction<'a> {
     pub by_rule: bool,
     pub confirm: bool,
     pub total_bytes: Option<u64>,
+    /// Archive dans un document (lot 5) : l'arborescence du résultat.
+    pub dest_tree: Option<&'a str>,
+    /// Nom affiché de l'archive d'un document.
+    pub archive_name: Option<&'a str>,
 }
 
 const COLUMNS: &str = "id, task_id, history_id, file_index, archive, dest_dir, staging, state, \
                        origin, confirm, dest_name, is_file, total_bytes, done_bytes, report, \
-                       error_code, error_cause, error_message, created_at, finished_at";
+                       error_code, error_cause, error_message, created_at, finished_at, \
+                       dest_tree, archive_name, result_uri";
 
 fn read(r: &Row<'_>) -> rusqlite::Result<Extraction> {
     let state: String = r.get(7)?;
@@ -193,6 +223,10 @@ fn read(r: &Row<'_>) -> rusqlite::Result<Extraction> {
         },
         created_at: r.get(18)?,
         finished_at: r.get(19)?,
+        dest_tree: r.get(20)?,
+        archive_label: r.get(21)?,
+        result_uri: r.get(22)?,
+        copied_bytes: None,
     })
 }
 
@@ -204,8 +238,9 @@ fn as_sql_int(n: Option<u64>) -> Option<i64> {
 pub fn insert(conn: &Connection, new: &NewExtraction<'_>) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO extractions (id, task_id, history_id, file_index, archive, dest_dir,
-                                  staging, state, origin, confirm, total_bytes, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', ?8, ?9, ?10, ?11)",
+                                  staging, state, origin, confirm, total_bytes, created_at,
+                                  dest_tree, archive_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             new.id,
             new.task_id,
@@ -218,6 +253,8 @@ pub fn insert(conn: &Connection, new: &NewExtraction<'_>) -> Result<(), StoreErr
             i64::from(new.confirm),
             as_sql_int(new.total_bytes),
             now_ms(),
+            new.dest_tree,
+            new.archive_name,
         ],
     )?;
     Ok(())
@@ -355,6 +392,67 @@ pub fn set_committing(
     Ok(())
 }
 
+/// Archive dans un document (lot 5) : passe à `committing` pour la copie dans
+/// l'arborescence, avec le résultat de l'extraction ; noté avant de toucher à
+/// l'arborescence.
+pub fn set_copying(
+    conn: &Connection,
+    id: &str,
+    is_file: bool,
+    done_bytes: u64,
+    report: &serde_json::Value,
+) -> Result<(), StoreError> {
+    let changed = conn.execute(
+        "UPDATE extractions SET state = 'committing', is_file = ?2, done_bytes = ?3, report = ?4
+         WHERE id = ?1 AND state = 'running' AND dest_tree IS NOT NULL",
+        params![
+            id,
+            i64::from(is_file),
+            as_sql_int(Some(done_bytes)),
+            report.to_string(),
+        ],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::BadValue(format!(
+            "extraction {id} : pas de copie à commencer"
+        )));
+    }
+    Ok(())
+}
+
+/// Archive dans un document (lot 5) : nom final `dest_name` noté avant le renommage du
+/// dossier caché copié ; après un arrêt, ce nom présent et le dossier caché absent disent
+/// le renommage fait.
+pub fn set_dest_name(conn: &Connection, id: &str, dest_name: &str) -> Result<(), StoreError> {
+    let changed = conn.execute(
+        "UPDATE extractions SET dest_name = ?2
+         WHERE id = ?1 AND state = 'committing' AND dest_tree IS NOT NULL",
+        params![id, dest_name],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::BadValue(format!(
+            "extraction {id} : pas de copie en cours"
+        )));
+    }
+    Ok(())
+}
+
+/// Archive dans un document (lot 5) : le dossier caché copié a pris son nom `dest_name`, à
+/// l'adresse `result_uri`.
+pub fn set_named(
+    conn: &Connection,
+    id: &str,
+    dest_name: &str,
+    result_uri: &str,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE extractions SET dest_name = ?2, result_uri = ?3
+         WHERE id = ?1 AND state = 'committing'",
+        params![id, dest_name, result_uri],
+    )?;
+    Ok(())
+}
+
 /// Termine une extraction dans l'état `state` (final), avec son échec s'il y en a un, dans
 /// une transaction qui efface ses réservations de noms et les extractions finies plus
 /// anciennes de la même archive.
@@ -416,6 +514,8 @@ mod tests {
             by_rule: false,
             confirm: false,
             total_bytes: Some(10),
+            dest_tree: None,
+            archive_name: None,
         }
     }
 

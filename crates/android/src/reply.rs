@@ -6,9 +6,13 @@
 //! - effacement : `""`, ou `"<sorte>\n<raison>"` ;
 //! - ouverture en lecture (relecture, 2026-12-14) : `"ok\n<descripteur>"`, `""` (pas de
 //!   relecture : fournisseur en ligne), ou `"<sorte>\n<raison>"` ;
-//! - existence (bibliothèque, phase 10) : un nombre, `1` présent, `0` absent, `-1` inconnu.
+//! - existence (bibliothèque, phase 10) : un nombre, `1` présent, `0` absent, `-1` inconnu ;
+//! - dossier créé, document renommé (extraction, SPEC §7.28, lot 5) : `"ok\n<adresse>\n<nom>"`,
+//!   ou `"<sorte>\n<raison>"` ; sorte `pris` : le nom est déjà pris ;
+//! - enfant cherché par son nom (lot 5) : `"ok\n<adresse>"`, `""` (absent), ou
+//!   `"<sorte>\n<raison>"`.
 //!
-//! Sortes : `absent`, `permission`, `place`, `autre`. La raison, écrite par l'application
+//! Sortes : `absent`, `permission`, `place`, `pris`, `autre`. La raison, écrite par l'application
 //! pour l'utilisateur, ne cite jamais l'adresse (SPEC §8.2).
 
 use std::io;
@@ -58,6 +62,35 @@ pub fn opened(reply: &str) -> io::Result<Option<i32>> {
     }
 }
 
+/// Lit la réponse d'une création de dossier ou d'un renommage : l'adresse et le nom réel.
+pub fn named(reply: &str) -> io::Result<(String, String)> {
+    let Some(rest) = reply.strip_prefix("ok\n") else {
+        return Err(refusal(reply));
+    };
+    // Le nom en dernier : seul champ qui pourrait contenir un saut de ligne.
+    match rest.split_once('\n') {
+        Some((uri, name)) if uri.starts_with("content://") && !name.is_empty() => {
+            Ok((uri.to_owned(), name.to_owned()))
+        }
+        _ => Err(io::Error::other("réponse de l'application illisible")),
+    }
+}
+
+/// Lit la réponse d'une recherche d'enfant : son adresse, ou `None` s'il est absent.
+pub fn found(reply: &str) -> io::Result<Option<String>> {
+    if reply.is_empty() {
+        return Ok(None);
+    }
+    let Some(uri) = reply.strip_prefix("ok\n") else {
+        return Err(refusal(reply));
+    };
+    if uri.starts_with("content://") && !uri.contains('\n') {
+        Ok(Some(uri.to_owned()))
+    } else {
+        Err(io::Error::other("réponse de l'application illisible"))
+    }
+}
+
 /// Lit la réponse d'une demande d'existence : `None` quand l'application ne sait pas.
 pub fn existence(code: i32) -> Option<bool> {
     match code {
@@ -83,6 +116,7 @@ fn refusal(reply: &str) -> io::Error {
         "absent" => io::ErrorKind::NotFound,
         "permission" => io::ErrorKind::PermissionDenied,
         "place" => io::ErrorKind::StorageFull,
+        "pris" => io::ErrorKind::AlreadyExists,
         _ => io::ErrorKind::Other,
     };
     let reason = if reason.is_empty() {
@@ -160,6 +194,45 @@ mod tests {
             "refusé par l'application"
         );
         assert!(deleted("").is_ok());
+    }
+
+    #[test]
+    fn a_named_reply_gives_the_address_and_real_name() {
+        assert_eq!(
+            named("ok\ncontent://f/tree/x/document/y\nphotos (1)").unwrap(),
+            ("content://f/tree/x/document/y".into(), "photos (1)".into())
+        );
+        for reply in [
+            "ok\n",
+            "ok\ncontent://a",
+            "ok\ncontent://a\n",
+            "ok\nfile:///a\nb",
+        ] {
+            assert_eq!(
+                named(reply).unwrap_err().to_string(),
+                "réponse de l'application illisible",
+                "{reply:?}"
+            );
+        }
+        let taken = named("pris\nnom déjà pris").unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(taken.to_string(), "nom déjà pris");
+    }
+
+    #[test]
+    fn a_found_reply_gives_the_address_or_nothing() {
+        assert_eq!(
+            found("ok\ncontent://f/tree/x/document/y").unwrap(),
+            Some("content://f/tree/x/document/y".into())
+        );
+        assert_eq!(found("").unwrap(), None);
+        for reply in ["ok\n", "ok\nfile:///a", "ok\ncontent://a\nb"] {
+            assert!(found(reply).is_err(), "{reply:?}");
+        }
+        assert_eq!(
+            found("permission\npermission retirée").unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 
     #[test]

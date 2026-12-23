@@ -85,8 +85,9 @@ impl Host {
                 neighbor_checksum: true,
                 documents,
                 vault,
-                // Pas de corbeille sous Android (SPEC §7.28, lot 3).
-                recycle: auro_engine::recycle::Recycle::Unavailable,
+                // Pas de corbeille sous Android : « Supprimer l'archive ensuite » supprime
+                // pour de bon (SPEC §7.28, lot 5).
+                recycle: auro_engine::recycle::Recycle::Delete,
                 ..Options::default()
             },
             disk_recheck: DISK_RECHECK,

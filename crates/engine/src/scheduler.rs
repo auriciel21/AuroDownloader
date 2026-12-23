@@ -1411,7 +1411,7 @@ impl Engine {
         crate::moves::recover(&mut conn)?;
         // Extractions laissées en route (SPEC §7.28) : finies ou leur dossier temporaire
         // effacé, avant la reprise des noms réservés qui leur appartiennent.
-        extracts::recover(&mut conn)?;
+        extracts::recover(&mut conn, config.transfer.documents.as_ref())?;
         // Noms réservés sans être enregistrés, avant un arrêt (SPEC §5.6, règle 7).
         crate::claims::recover(&conn)?;
         // Durée active des tâches interrompues pendant `active` : inconnue (SPEC §7.23).

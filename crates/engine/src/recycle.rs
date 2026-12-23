@@ -8,7 +8,8 @@
 //! Windows : `IFileOperation` avec `FOF_ALLOWUNDO | FOF_WANTNUKEWARNING` et sans fenêtre
 //! (crate `trash`) : un fichier que la corbeille ne peut pas prendre (trop grand, lecteur
 //! réseau) est sauté et signalé, jamais effacé pour de bon. Linux : corbeille de
-//! freedesktop.org. Android : pas de corbeille ([`Recycle::Unavailable`]).
+//! freedesktop.org. Android : pas de corbeille, l'archive est supprimée pour de bon
+//! ([`Recycle::Delete`], case « Supprimer l'archive ensuite », SPEC §7.28, lot 5).
 //!
 //! Les essais ne touchent jamais la corbeille de l'utilisateur : [`Recycle::Folder`]
 //! range les fichiers dans un dossier d'essai, et `AURO_FAKE_TRASH` ([`FAKE_ENV`]) le
@@ -29,16 +30,19 @@ pub enum Recycle {
     System,
     /// Un dossier d'essai : le fichier y est déplacé sous un nom libre.
     Folder(PathBuf),
-    /// Pas de corbeille (Android).
+    /// Pas de corbeille : le fichier est supprimé pour de bon (Android, SPEC §7.28, lot 5 :
+    /// l'utilisateur en est averti par la case qui le demande).
+    Delete,
+    /// Pas de corbeille, et rien ne s'efface.
     Unavailable,
 }
 
 impl Recycle {
-    /// La corbeille du système, ou le dossier d'essai de `AURO_FAKE_TRASH` ; jamais de
-    /// corbeille sous Android.
+    /// La corbeille du système, ou le dossier d'essai de `AURO_FAKE_TRASH` ; sous Android,
+    /// la suppression.
     pub fn from_env() -> Recycle {
         if cfg!(target_os = "android") {
-            return Recycle::Unavailable;
+            return Recycle::Delete;
         }
         match std::env::var_os(FAKE_ENV) {
             Some(dir) if !dir.is_empty() => Recycle::Folder(PathBuf::from(dir)),
@@ -50,7 +54,7 @@ impl Recycle {
     pub fn available(&self) -> bool {
         match self {
             Recycle::System => cfg!(any(windows, target_os = "linux")),
-            Recycle::Folder(_) => true,
+            Recycle::Folder(_) | Recycle::Delete => true,
             Recycle::Unavailable => false,
         }
     }
@@ -68,6 +72,9 @@ impl Recycle {
         match self {
             Recycle::System => system(file),
             Recycle::Folder(dir) => into_folder(dir, file),
+            Recycle::Delete => {
+                std::fs::remove_file(file).map_err(|e| format!("suppression impossible : {e}"))
+            }
             Recycle::Unavailable => Err("pas de corbeille sur cet appareil".into()),
         }
     }
@@ -139,6 +146,23 @@ mod tests {
         std::fs::write(&file, b"PK").unwrap();
         assert!(none.put(&file).is_err());
         assert!(file.exists(), "rien n'est effacé sans corbeille");
+    }
+
+    /// Sans corbeille (Android), la suppression efface un fichier ordinaire, jamais un
+    /// dossier ni un chemin relatif.
+    #[test]
+    fn delete_removes_plain_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let recycle = Recycle::Delete;
+        assert!(recycle.available());
+        let file = dir.path().join("photos.zip");
+        std::fs::write(&file, b"PK").unwrap();
+        recycle.put(&file).unwrap();
+        assert!(!file.exists());
+        assert!(recycle.put(&file).is_err(), "déjà absent");
+        assert!(recycle.put(dir.path()).is_err(), "dossier");
+        assert!(dir.path().is_dir());
+        assert!(recycle.put(Path::new("photos.zip")).is_err(), "relatif");
     }
 
     /// Garde des tests : la corbeille du système fait paniquer, avant de toucher au

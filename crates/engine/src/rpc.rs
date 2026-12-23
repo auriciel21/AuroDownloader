@@ -277,21 +277,28 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
 /// fois l'extraction finie.
 pub fn extraction_json(e: &crate::store::extractions::Extraction) -> Value {
     use crate::store::extractions::ExtractState;
-    json!({
+    // Archive dans un document (SPEC §7.28, lot 5) : le résultat va dans l'arborescence,
+    // désigné par son adresse.
+    let done = e.state == ExtractState::Done;
+    let path = match &e.result_uri {
+        Some(uri) => done.then(|| uri.clone()),
+        None => done
+            .then(|| e.result_path())
+            .flatten()
+            .map(|p| p.to_string_lossy().into_owned()),
+    };
+    let mut value = json!({
         "extractId": e.id,
         "taskId": e.task_id,
         "historyId": e.history_id,
         "fileIndex": e.file_index,
         "archive": e.archive,
-        "destDir": e.dest_dir,
+        "destDir": e.dest_tree.as_ref().unwrap_or(&e.dest_dir),
         "state": e.state.as_sql(),
         "byRule": e.by_rule,
         "totalBytes": e.total_bytes,
         "doneBytes": e.done_bytes,
-        "path": (e.state == ExtractState::Done)
-            .then(|| e.result_path())
-            .flatten()
-            .map(|p| p.to_string_lossy().into_owned()),
+        "path": path,
         "isFile": e.is_file,
         "report": e.report,
         "error": e.error.as_ref().map(|f| json!({
@@ -301,7 +308,14 @@ pub fn extraction_json(e: &crate::store::extractions::Extraction) -> Value {
         })),
         "createdAt": e.created_at,
         "finishedAt": e.finished_at,
-    })
+    });
+    if let Some(label) = &e.archive_label {
+        value["archiveName"] = json!(label);
+    }
+    if let Some(copied) = e.copied_bytes {
+        value["copiedBytes"] = json!(copied);
+    }
+    value
 }
 
 /// Une tâche telle que le protocole la décrit (noms en casse mixte, SPEC §6.1).

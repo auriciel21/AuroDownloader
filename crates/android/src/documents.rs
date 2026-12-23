@@ -9,7 +9,10 @@
 //! - `openDocument(uri: String): String` : ouverture en lecture pour la relecture après la
 //!   copie (stockage de l'appareil seulement, 2026-12-14) ;
 //! - `documentExists(uri: String): Int` : `1` présent, `0` absent, `-1` inconnu (bibliothèque,
-//!   phase 10).
+//!   phase 10) ;
+//! - `createDirectory(parent: String, name: String): String`, `renameDocument(uri: String,
+//!   name: String): String`, `findDocument(parent: String, name: String): String` :
+//!   extraction d'une archive dans un document (SPEC §7.28, lot 5).
 //!
 //! Les réponses textuelles se lisent dans [`crate::reply`]. Le descripteur d'un document
 //! créé est détaché par l'application (`ParcelFileDescriptor.detachFd`) : il appartient au
@@ -20,7 +23,7 @@ use std::fs::File;
 use std::io;
 use std::os::fd::FromRawFd;
 
-use auro_engine::export::{Created, DocumentHost};
+use auro_engine::export::{Created, DocumentHost, Named};
 use jni::errors::Error;
 use jni::objects::{JClass, JString, JValue};
 use jni::refs::Global;
@@ -131,9 +134,49 @@ impl DocumentHost for AndroidDocuments {
     fn exists(&self, document_uri: &str) -> io::Result<Option<bool>> {
         Ok(reply::existence(self.ask_exists(document_uri)?))
     }
+
+    fn create_dir(&self, parent: &str, name: &str) -> io::Result<Named> {
+        let text = self.ask_two(jni_str!("createDirectory"), parent, name)?;
+        let (uri, name) = reply::named(&text)?;
+        Ok(Named { uri, name })
+    }
+
+    fn rename(&self, document_uri: &str, name: &str) -> io::Result<Named> {
+        let text = self.ask_two(jni_str!("renameDocument"), document_uri, name)?;
+        let (uri, name) = reply::named(&text)?;
+        Ok(Named { uri, name })
+    }
+
+    fn find(&self, parent: &str, name: &str) -> io::Result<Option<String>> {
+        reply::found(&self.ask_two(jni_str!("findDocument"), parent, name)?)
+    }
 }
 
 impl AndroidDocuments {
+    /// Appelle la méthode statique `method(String, String): String` de `NativeEngine`.
+    fn ask_two(
+        &self,
+        method: &'static jni::strings::JNIStr,
+        first: &str,
+        second: &str,
+    ) -> io::Result<String> {
+        self.vm
+            .attach_current_thread(|env: &mut Env| -> Result<String, Error> {
+                let first = env.new_string(first)?;
+                let second = env.new_string(second)?;
+                let reply = env
+                    .call_static_method(
+                        &self.class,
+                        method,
+                        jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                        &[JValue::Object(&first), JValue::Object(&second)],
+                    )?
+                    .l()?;
+                env.cast_local::<JString>(reply)?.try_to_string(env)
+            })
+            .map_err(failure)
+    }
+
     fn ask_exists(&self, document_uri: &str) -> io::Result<i32> {
         self.vm
             .attach_current_thread(|env: &mut Env| -> Result<i32, Error> {

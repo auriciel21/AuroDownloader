@@ -583,3 +583,61 @@ async fn the_contents_of_an_archive_are_read_from_its_document() {
     );
     crate::testing::stop(&engine).await;
 }
+
+/// L'arborescence d'un document se lit dans son adresse (`…/tree/<arbre>/document/<doc>`) ;
+/// celle du faux hôte est son dossier parent (SPEC §7.28, lot 5).
+#[test]
+fn the_tree_of_a_document_is_read_from_its_address() {
+    use super::DocumentHost;
+
+    struct Saf;
+    impl DocumentHost for Saf {
+        fn create(&self, _: &str, _: &str) -> std::io::Result<super::Created> {
+            unimplemented!()
+        }
+        fn create_dir(&self, _: &str, _: &str) -> std::io::Result<super::Named> {
+            unimplemented!()
+        }
+        fn rename(&self, _: &str, _: &str) -> std::io::Result<super::Named> {
+            unimplemented!()
+        }
+        fn find(&self, _: &str, _: &str) -> std::io::Result<Option<String>> {
+            unimplemented!()
+        }
+        fn delete(&self, _: &str) -> std::io::Result<()> {
+            unimplemented!()
+        }
+        fn size(&self, _: &str) -> std::io::Result<Option<u64>> {
+            unimplemented!()
+        }
+        fn open_read(&self, _: &str) -> std::io::Result<Option<std::fs::File>> {
+            unimplemented!()
+        }
+        fn exists(&self, _: &str) -> std::io::Result<Option<bool>> {
+            unimplemented!()
+        }
+    }
+    let tree = "content://com.android.externalstorage.documents/tree/1234-5678%3AArchives";
+    assert_eq!(
+        Saf.tree_of(&format!(
+            "{tree}/document/1234-5678%3AArchives%2Fphotos.zip"
+        ))
+        .as_deref(),
+        Some(tree)
+    );
+    for refused in [
+        "content://fournisseur/document/x",
+        "file:///tree/a/document/b",
+        &format!("{tree}/document/"),
+        tree,
+    ] {
+        assert_eq!(Saf.tree_of(refused), None, "{refused}");
+    }
+    let host = FolderHost::new("racine");
+    assert_eq!(
+        host.tree_of(&FolderHost::tree("Archives/photos.zip"))
+            .as_deref(),
+        Some(FolderHost::tree("Archives").as_str())
+    );
+    assert_eq!(host.tree_of(&FolderHost::tree("photos.zip")), None);
+}
