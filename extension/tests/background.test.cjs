@@ -87,6 +87,7 @@ function background({
     },
     tabs: {
       get: (id) => (tabs[id] ? Promise.resolve(tabs[id]) : Promise.reject(new Error("pas d'onglet"))),
+      query: () => Promise.resolve(Object.values(tabs).filter((tab) => tab.active)),
       onUpdated: { addListener: (fn) => { tabListeners.updated = fn; } },
       onRemoved: { addListener: (fn) => { tabListeners.removed = fn; } },
       create: note("tabCreate"),
@@ -422,6 +423,31 @@ test("un flux repéré part avec le Referer envoyé, le navigateur et ses cookie
 });
 
 // Listes de lecture et « déjà téléchargé » (SPEC 7.29) : la vidéo de la fenêtre de l'icône et
+// Le résultat d'un envoi se voit aussi sur l'onglet actif, dont le badge (nombre de flux
+// repérés) passe devant celui de l'icône ; ce nombre revient ensuite (essai réel du 2026-12-24).
+test("le résultat d'un envoi passe devant le nombre de flux de l'onglet actif", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  const bg = background({
+    tabs: { 3: { ...TAB, active: true }, 4: { ...TAB, id: 4 } },
+    reply: (m) => (m.checkDuplicate ? ALREADY : { ok: true, taskId: "t9" }),
+  });
+  bg.request(response("https://cdn.example/v/master.m3u8", { mime: "application/vnd.apple.mpegurl" }), PAGE);
+  await settle();
+  await settle();
+  assert.equal(bg.badge(3), "1");
+  await bg.message({ type: "video", pageUrl: PAGE, tabId: 3 }, {});
+  await settle();
+  assert.equal(bg.badge(3), "=");
+  assert.equal(bg.badge(4), undefined, "seulement l'onglet actif");
+  bg.elapse(4000);
+  await settle();
+  assert.equal(bg.badge(3), "1");
+  // « Télécharger quand même » depuis « Déjà téléchargés ».
+  await bg.message({ type: "force", id: bg.local.already[0].id }, {});
+  await settle();
+  assert.equal(bg.badge(3), "✓");
+});
+
 // du menu passe `checkDuplicate` ; un refus est noté avec ses choix, sans cookies, puis
 // téléchargé quand même, ses en-têtes relus.
 test("une vidéo déjà téléchargée est notée avec ses choix, puis téléchargée quand même", async () => {

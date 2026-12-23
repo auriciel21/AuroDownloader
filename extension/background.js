@@ -87,11 +87,23 @@ function named(item) {
   });
 }
 
-/// Badge de l'icône, quelques secondes : « ✓ » envoyé, « ! » refusé.
+/// Badge de l'icône, quelques secondes : « ✓ » envoyé, « = » déjà téléchargé, « ! » refusé.
+/// Aussi sur l'onglet actif, d'où part l'envoi : le badge propre à l'onglet (nombre de ses flux
+/// repérés) passe devant celui de l'icône et le cachait (essai réel du 2026-12-24) ; ce nombre
+/// revient ensuite.
 function flash(text, color) {
   chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
   chrome.action.setBadgeText({ text }).catch(() => {});
   setTimeout(() => chrome.action.setBadgeText({ text: "" }).catch(() => {}), 4000);
+  Promise.resolve(chrome.tabs.query?.({ active: true, lastFocusedWindow: true }))
+    .then((found) => {
+      const tabId = found?.[0]?.id;
+      if (tabId == null) return;
+      chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(() => {});
+      chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+      setTimeout(() => tabStreams(tabId).then((streams) => streamBadge(tabId, streams)), 4000);
+    })
+    .catch(() => {});
 }
 
 /// Envoie au relais ; un relais absent ou en panne donne une réponse de refus.
@@ -367,6 +379,11 @@ async function saveStreams(tabId, streams) {
   } else {
     await session.remove(streamKey(tabId)).catch(() => {});
   }
+  streamBadge(tabId, streams);
+}
+
+/// Badge d'un onglet : le nombre de ses flux repérés montrés, rien s'il n'en a pas.
+function streamBadge(tabId, streams) {
   const count = shown(streams).length;
   chrome.action.setBadgeBackgroundColor({ tabId, color: "#2b6cb0" }).catch(() => {});
   chrome.action.setBadgeText({ tabId, text: count ? String(count) : "" }).catch(() => {});

@@ -320,7 +320,8 @@ async fn a_playlist_is_described_only_when_asked() {
     let client = crate::net::Client::new().unwrap();
     let auth = PageAuth::default();
     let page = Page {
-        url: "https://exemple.org/w/p/p1",
+        // Adresse de la barre quand la liste joue (PeerTube) : `playlistPosition` en plus.
+        url: "https://exemple.org/w/p/p1?playlistPosition=3",
         auth: &auth,
         cookie_dir: dir.path(),
     };
@@ -331,6 +332,10 @@ async fn a_playlist_is_described_only_when_asked() {
     assert_eq!(err, playlist_refused());
     let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
     assert!(!args.contains("--flat-playlist"), "{args}");
+    assert!(
+        args.contains("playlistPosition=3"),
+        "adresse gardée hors liste : {args}"
+    );
     // Avec : lue sans décrire chaque vidéo, une de plus que la limite.
     let Described::Playlist(list) = describe(&ytdlp, &client, page, PROBE_TIMEOUT, true)
         .await
@@ -343,6 +348,12 @@ async fn a_playlist_is_described_only_when_asked() {
     for wanted in ["--flat-playlist", "--playlist-end", "201", "--no-playlist"] {
         assert!(args.contains(wanted), "{wanted} absent : {args}");
     }
+    // yt-dlp reçoit la liste sans `playlistPosition`, qu'il prendrait dans son identifiant.
+    assert!(!args.contains("playlistPosition"), "{args}");
+    assert!(
+        args.trim_end().ends_with("https://exemple.org/w/p/p1"),
+        "{args}"
+    );
     // Une vidéo, même avec `playlist` : décrite comme avant.
     let video_dir = tempfile::tempdir().unwrap();
     let ytdlp = fake_ytdlp(video_dir.path(), &sample().to_string(), "", 0, 0);
@@ -354,6 +365,30 @@ async fn a_playlist_is_described_only_when_asked() {
         describe(&ytdlp, &client, page, PROBE_TIMEOUT, true).await,
         Ok(Described::Video(p)) if p.title == "Un film libre"
     ));
+}
+
+#[test]
+fn the_position_in_a_peertube_list_is_dropped() {
+    let cases = [
+        (
+            "https://framatube.org/w/p/d8ca79f9?playlistPosition=1",
+            Some("https://framatube.org/w/p/d8ca79f9"),
+        ),
+        (
+            "https://tube.example/videos/watch/playlist/abc?playlistPosition=4&start=10",
+            Some("https://tube.example/videos/watch/playlist/abc?start=10"),
+        ),
+        // Sans le paramètre, ou hors d'une liste PeerTube : adresse passée telle quelle.
+        ("https://framatube.org/w/p/d8ca79f9", None),
+        ("https://framatube.org/w/p/d8ca79f9?start=10", None),
+        ("https://exemple.org/watch?playlistPosition=1", None),
+        ("https://exemple.org/w/p/?playlistPosition=1", None),
+        ("https://exemple.org/w/p/a/b?playlistPosition=1", None),
+        ("pas une adresse", None),
+    ];
+    for (url, wanted) in cases {
+        assert_eq!(peertube_list_address(url).as_deref(), wanted, "{url}");
+    }
 }
 
 #[test]

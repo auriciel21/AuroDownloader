@@ -288,11 +288,24 @@ de lecture PeerTube (Framatube par exemple) et une de ses vidéos, jamais YouTub
 
 | N° | Essai | Ce qu'il faut faire | Résultat attendu |
 | --- | --- | --- | --- |
-| 43 | Liste de lecture | Ouvrir la page d'une liste de lecture, puis la fenêtre de l'icône | « Liste de lecture « … » (N vidéos) : à ouvrir dans AuroDownloader, bouton « Vidéo », pour choisir ses vidéos. » ; rien d'autre à choisir |
-| 44 | Vidéo nouvelle | Sur la page d'une vidéo pas encore téléchargée, fenêtre de l'icône, « Son seul », « Télécharger » | « ✓ » sur l'icône, la vidéo ajoutée dans l'application ; attendre sa fin |
+| 43 | Liste de lecture | Ouvrir la page d'une liste de lecture, puis la fenêtre de l'icône ; si elle montre des flux repérés (la liste joue sa première vidéo), « Analyser la page » | « Liste de lecture « … » (N vidéos) : à ouvrir dans AuroDownloader, bouton « Vidéo », pour choisir ses vidéos. » ; rien d'autre à choisir |
+| 44 | Vidéo nouvelle | Sur la page d'une vidéo pas encore téléchargée, fenêtre de l'icône (« Analyser la page » s'il y a des flux repérés), « Son seul » (proposé seulement si la page a un son seul ; sinon la plus petite qualité), « Télécharger » | « ✓ » sur l'icône, la vidéo ajoutée dans l'application ; attendre sa fin |
 | 45 | Vidéo déjà téléchargée | Même page, fenêtre de l'icône, « Télécharger » | « = » sur l'icône ; la fenêtre dit « Cette vidéo est déjà dans la bibliothèque d'AuroDownloader : voir « Déjà téléchargés ». », la vidéo y est listée sous son titre, le focus sur « Télécharger quand même » |
-| 46 | Télécharger quand même | « Télécharger quand même » de l'essai 45 | « ✓ », une nouvelle tâche dans l'application, en son seul, au même titre ; l'entrée disparaît de « Déjà téléchargés » |
+| 46 | Télécharger quand même | « Télécharger quand même » de l'essai 45 | « ✓ », une nouvelle tâche dans l'application, à la même qualité, au même titre ; l'entrée disparaît de « Déjà téléchargés » |
 | 47 | Menu contextuel | Clic droit sur la page de la même vidéo, « Télécharger la vidéo de cette page avec AuroDownloader » | « = » sur l'icône, la vidéo de nouveau dans « Déjà téléchargés » ; « Oublier » l'en retire |
 | 48 | Lecteur d'écran (facultatif) | Avec NVDA, l'essai 45 au clavier | Le message lu, puis « Télécharger quand même » suivi du titre de la vidéo |
 
 Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).
+
+Essais 43 à 47 sous Firefox 162.0.1 faits par l'utilisateur les 2026-12-23 et 24, conformes après deux
+correctifs (moteur, relais, base et application d'essai, Firefox lancé avec `AURO_ENDPOINT`, extension
+chargée en module temporaire ; liste « Time-lapses Grise Bouille » d'aperi.tube et une de ses vidéos,
+en 144p : elle n'a pas de son seul). Le premier lancement de Firefox, sans `AURO_ENDPOINT`, a parlé
+au moteur réel 0.3.2, qui ignore `playlist` (« seule une page de vidéo est prise en charge ») : relancé
+par le script. Correctifs : adresse de la barre d'une liste PeerTube (`?playlistPosition=1`), dont
+yt-dlp ne lisait aucune vidéo, nettoyée par le moteur ; « ✓ », « = » et « ! » cachés par le nombre de
+flux repérés de l'onglet (badge propre à l'onglet), posés aussi sur l'onglet actif (SPEC 7.29, lot 4).
+Essais 43 à 48 sous Edge faits par l'utilisateur le 2026-12-24 avec ces correctifs, conformes, NVDA
+compris (essai 48 : message lu, puis « Télécharger quand même » suivi du titre). Essais de la section 10
+terminés.
+

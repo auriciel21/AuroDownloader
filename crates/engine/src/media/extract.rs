@@ -211,12 +211,16 @@ pub async fn describe(
 ) -> Result<Described, ExtractError> {
     let (mut command, _cookies) = ytdlp_for(ytdlp, client, page)?;
     command.args(READ_PAGE);
+    let mut address = std::borrow::Cow::Borrowed(page.url);
     if playlist {
         command
             .args(["--flat-playlist", "--playlist-end"])
             .arg((MAX_PLAYLIST + 1).to_string());
+        if let Some(clean) = peertube_list_address(page.url) {
+            address = std::borrow::Cow::Owned(clean);
+        }
     }
-    command.args(["--", page.url]);
+    command.arg("--").arg(address.as_ref());
     let output = run(command, timeout).await?;
     let json: Value = serde_json::from_slice(&output)
         .map_err(|_| ExtractError::Failed("réponse de yt-dlp illisible".into()))?;
@@ -226,6 +230,31 @@ pub async fn describe(
     let mut probe = parse_probe(&json)?;
     mark_encrypted(&mut probe, &json, client, page.auth).await;
     Ok(Described::Video(probe))
+}
+
+/// L'adresse d'une liste PeerTube (`/w/p/<id>`, `/videos/watch/playlist/<id>`) sans son
+/// paramètre `playlistPosition`, que PeerTube ajoute dans la barre d'adresse dès que la liste
+/// joue : yt-dlp le garde dans l'identifiant de la liste et n'en lit aucune vidéo (essai réel
+/// du 2026-12-23). `None` : adresse à passer telle quelle.
+pub(crate) fn peertube_list_address(url: &str) -> Option<String> {
+    let mut parsed = reqwest::Url::parse(url).ok()?;
+    let segments: Vec<&str> = parsed.path_segments()?.collect();
+    let list = matches!(segments.as_slice(), ["w", "p", id] if !id.is_empty())
+        || matches!(segments.as_slice(), ["videos", "watch", "playlist", id] if !id.is_empty());
+    if !list || !parsed.query_pairs().any(|(k, _)| k == "playlistPosition") {
+        return None;
+    }
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| k != "playlistPosition")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        parsed.set_query(None);
+    } else {
+        parsed.query_pairs_mut().clear().extend_pairs(kept);
+    }
+    Some(parsed.into())
 }
 
 /// Refus d'une liste de lecture quand l'appelant ne les accepte pas.

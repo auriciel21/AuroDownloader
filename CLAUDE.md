@@ -256,6 +256,11 @@ téléchargement.
   `handVideo`, vidéo refusée notée dans `already` (`kind: "video"`, `video`, en-têtes relus par
   `videoSource` et `videoHeaders`), « Télécharger quand même » d'une vidéo ; messages
   `popupPlaylist`, `popupVideoAlready` ; essais 43 à 48 de `docs/ESSAI-EXTENSION.md`.
+  Essais réels (lot 4, 2026-12-23 et 24 ; CLI sous Windows et Linux, page, extension sous Firefox et
+  Edge) : page d'une entrée prise dans `url` quand `webpage_url` est la liste (Internet Archive),
+  `media::extract::peertube_list_address` (`?playlistPosition` retiré d'une liste PeerTube avant
+  yt-dlp), badge de résultat posé aussi sur l'onglet actif (`flash`, `streamBadge` de
+  `background.js`) ; limite de yt-dlp : listes PeerTube des instances qu'il connaît. Étape 4 terminée.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict
