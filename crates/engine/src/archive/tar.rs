@@ -350,11 +350,7 @@ pub(super) fn list_compressed<R: Read>(
     {
         Kind::Gzip => {
             let original = gzip_name(r.fill_buf()?);
-            (
-                Format::Gzip,
-                original,
-                Box::new(flate2::read::MultiGzDecoder::new(r)),
-            )
+            (Format::Gzip, original, Box::new(Gzip::new(r)))
         }
         Kind::Xz => (
             Format::Xz,
@@ -443,6 +439,52 @@ pub(crate) fn strip_extension(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem.to_owned(),
         _ => name.to_owned(),
+    }
+}
+
+/// Plusieurs membres gzip à la suite (comme `gzip -c a b`). Après un membre complet (contrôlé
+/// par son CRC et sa taille), seul ce qui commence comme un membre (`1f 8b`) se décode ; le
+/// reste est ignoré, comme le font gzip et 7-Zip : l'image d'OpenWrt finit par un bloc de
+/// métadonnées après le flux (essai réel du lot 6, 2026-12-23). Le premier membre, lui, doit
+/// être un gzip valide.
+pub(crate) struct Gzip<R: BufRead> {
+    inner: Option<R>,
+    member: Option<flate2::bufread::GzDecoder<R>>,
+    first: bool,
+}
+
+impl<R: BufRead> Gzip<R> {
+    pub(crate) fn new(inner: R) -> Self {
+        Gzip {
+            inner: Some(inner),
+            member: None,
+            first: true,
+        }
+    }
+}
+
+impl<R: BufRead> Read for Gzip<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if let Some(member) = &mut self.member {
+                let n = member.read(buf)?;
+                if n > 0 || buf.is_empty() {
+                    return Ok(n);
+                }
+                let member = self.member.take().expect("membre");
+                self.inner = Some(member.into_inner());
+            }
+            let Some(mut inner) = self.inner.take() else {
+                return Ok(0);
+            };
+            let head = inner.fill_buf()?;
+            if !self.first && !head.starts_with(&[0x1f, 0x8b]) {
+                // Fin du flux, ou données ajoutées après lui : ignorées.
+                return Ok(0);
+            }
+            self.first = false;
+            self.member = Some(flate2::bufread::GzDecoder::new(inner));
+        }
     }
 }
 

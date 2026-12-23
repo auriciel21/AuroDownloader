@@ -234,6 +234,9 @@ téléchargement.
   attente d'une liste lue en entier (`readsWhole`, `WHOLE_READ_EXTENSIONS` de `model.js` et
   `ui/Archive.kt`) ; `AuroApp.indexing` (protection gardée jusqu'à la fin de l'indexation),
   dossier caché de l'extraction annoncé à l'index pour qu'Android l'oublie.
+  Lot 6 (essais réels, 2026-12-23) : noyau Linux, 7-Zip, ripgrep, OpenWrt comparés à 7-Zip et
+  GNU tar ; données après un flux gzip ignorées (`archive::tar::Gzip`, liste et extraction) ;
+  complément « extraction des archives » de `docs/SECURITE.md`. Étape 3 terminée.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

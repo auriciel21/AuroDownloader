@@ -712,6 +712,39 @@ fn compressed_tars_and_single_files_are_listed() {
     assert_eq!(l.entries[0].size, Some(text.len() as u64));
 }
 
+/// Données après le flux gzip (image d'OpenWrt : bloc de métadonnées) : ignorées, comme gzip
+/// et 7-Zip ; un second membre se lit à la suite ; un second membre abîmé est refusé.
+#[test]
+fn data_after_a_gzip_stream_is_ignored() {
+    let gzip = |data: &[u8]| {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    };
+    let text = b"une ligne\n".repeat(1000);
+    let mut padded = gzip(&text);
+    padded.extend_from_slice(b"# fake certificate\n\0\0\0\0");
+    let l = list_bytes(&padded, "image.img.gz").unwrap();
+    assert_eq!(l.entries[0].size, Some(text.len() as u64));
+    let mut tgz = gzip(&make_tar());
+    tgz.extend_from_slice(&[0u8; 512]);
+    assert_eq!(list_bytes(&tgz, "x.tar.gz").unwrap().entries.len(), 6);
+    let mut two = gzip(&text);
+    two.extend_from_slice(&gzip(&text));
+    let l = list_bytes(&two, "deux.gz").unwrap();
+    assert_eq!(l.entries[0].size, Some(2 * text.len() as u64));
+    let mut broken = gzip(&text);
+    broken.extend_from_slice(&[0x1f, 0x8b, 0x08, 0x00, 0xff, 0xff]);
+    assert!(matches!(
+        list_bytes(&broken, "x.gz"),
+        Err(ArchiveError::Damaged(_))
+    ));
+    assert!(matches!(
+        list_bytes(b"\x1f\x8b\x08 pas un gzip", "x.gz"),
+        Err(ArchiveError::Damaged(_))
+    ));
+}
+
 #[test]
 fn unknown_or_damaged_files_are_refused() {
     assert!(matches!(

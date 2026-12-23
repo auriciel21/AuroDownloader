@@ -69,7 +69,7 @@ pub(super) fn extract(
 /// Décompresseur d'un fichier compressé.
 fn decoder(kind: Kind, r: BufReader<At>) -> Result<Box<dyn Read>, ExtractError> {
     Ok(match kind {
-        Kind::Gzip => Box::new(flate2::read::MultiGzDecoder::new(r)),
+        Kind::Gzip => Box::new(tar_list::Gzip::new(r)),
         Kind::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(r, true, LZMA_MEMORY_KB)),
         Kind::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(r)),
         Kind::Zstd => Box::new(tar_list::Zstd::new(r)),

@@ -636,6 +636,30 @@ fn tars_are_extracted_in_every_compression() {
     }
 }
 
+/// Données après le flux gzip (image d'OpenWrt, essai réel du lot 6) : le fichier s'extrait,
+/// identique, sans elles ; un TAR compressé suivi de zéros aussi.
+#[test]
+fn data_after_a_gzip_stream_is_ignored() {
+    let text = b"une ligne\n".repeat(1000);
+    let gzip = |data: &[u8]| {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    };
+    let mut padded = gzip(&text);
+    padded.extend_from_slice(b"# fake certificate\n");
+    let case = Case::new(&padded, "image.img.gz");
+    let (dest, report) = case.extract().unwrap();
+    assert_eq!(dest, case.dir.join("image.img"));
+    assert_eq!(fs::read(&dest).unwrap(), text);
+    assert_eq!(report.files, 1);
+    let mut tgz = gzip(&make_tar());
+    tgz.extend_from_slice(&[0u8; 1024]);
+    let case = Case::new(&tgz, "sources.tar.gz");
+    let (dest, _) = case.extract().unwrap();
+    assert!(dest.join("lisez-moi.txt").is_file());
+}
+
 /// Un fichier compressé seul devient un fichier à côté : nom d'origine du gzip, sinon le
 /// nom sans l'extension ; numéroté si le nom est pris.
 #[test]

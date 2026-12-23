@@ -761,6 +761,96 @@ a d'abord échoué sur le code d'avant le correctif.
   décompressé (`MAX_REMOTE_7Z_UNPACKED`, `ARCHIVE_AFTER_DOWNLOAD`).
   - Test : `a_huge_7z_header_waits_for_the_download`.
 
+## Complément du 2026-12-23 : extraction des archives (phase 10, étape 3, SPEC 7.28)
+
+Le moteur écrit désormais sur le disque ce que contient une archive venue d'ailleurs (ZIP,
+7z, TAR, fichier compressé seul ; RAR seulement listé), à la demande (page, CLI, page
+distante, Android) ou par une règle. Les lecteurs et leurs bornes sont ceux du contenu des
+archives (complément du 2026-12-15) ; ce complément couvre l'écriture.
+
+- **Sortie du dossier.** Rien ne s'écrit hors d'un dossier temporaire caché neuf
+  (`.auro-extract-<identifiant>`, créé par le moteur), renommé à la fin sous un nom réservé
+  qui ne remplace jamais rien (`claims::reserve`, numéroté s'il est pris). Chemins absolus,
+  lettres de lecteur (`a:b.txt` compris), chemins UNC et `..` ne s'écrivent pas ; les liens
+  symboliques et physiques non plus, jamais suivis. Les noms sont nettoyés comme ceux du
+  serveur (caractères de contrôle et de sens d'écriture, noms réservés de Windows) ; deux
+  entrées au même nom, ou de casse différente sur un système qui l'ignore, sont numérotées,
+  jamais écrasées. Chaque fichier se crée par `create_new`.
+  - Tests : `hostile_paths_and_links_are_never_written`,
+    `names_are_cleaned_and_duplicates_numbered`, `windows_names_are_made_valid` ; fuzzing
+    `damaged_archives_never_escape` (aucune écriture hors du dossier temporaire, aucune
+    panique).
+  - Essai réel (lot 6) : sources du noyau Linux 6.12 sous Windows, 62 liens non écrits et
+    13 paires de noms de casse différente gardées toutes les deux (7-Zip en écrase 13).
+- **Bombes.** Taux de compression de 100 (1 000 pour une entrée) au-delà de 256 Mio, et
+  place libre, jugés avant l'écriture : une bombe demande une confirmation
+  (`EXTRACT_CONFIRM`), qu'une règle ne donne jamais. Pendant l'écriture, plus d'octets que
+  l'archive n'en annonce, ou plus que le plafond du taux, arrête l'extraction ; la place
+  libre est relue au fil de l'eau. Tests : `bombs_need_a_confirmation_and_rar_is_refused`,
+  `no_space_and_cancel_leave_nothing`,
+  `an_archive_a_rule_cannot_extract_alone_is_refused_without_the_command`.
+- **Mémoire et calcul.** LZMA et xz à 256 Mio de mémoire au plus, fenêtre zstd à 128 Mio
+  (borne de `ruzstd`), BZip2 et Deflate en mémoire fixe ; dérivation de la clé AES d'un 7z
+  bornée à 2^24 tours (`MAX_7Z_CYCLES`) ; 2 extractions à la fois, les suivantes attendent.
+- **Tout ou rien.** CRC de chaque fichier contrôlé ; un échec, une annulation ou un arrêt
+  efface le dossier temporaire et ne laisse rien sous le nom final ; l'annulation est
+  respectée jusqu'au renommage. Journal `extractions` et reprise au démarrage ; banc
+  `crash_extract` (à la demande, par une règle, vers un document). Tests :
+  `damaged_data_leaves_nothing`, `extractions_left_by_a_crash_are_settled_at_start`.
+- **Mots de passe.** Tapés à chaque fois, jamais gardés : `Password` et les clés dérivées
+  s'effacent de la mémoire (`zeroize`) ; jamais dans la base, son journal, les journaux du
+  moteur, une réponse, une annonce ni le corpus des clients ; la file d'attente les garde en
+  mémoire seulement. Un mot de passe faux est refusé avant toute écriture
+  (`EXTRACT_BAD_PASSWORD`). La CLI le demande sans écho (ou `--password-stdin`) ; sous
+  Android, il n'entre pas dans l'état sauvegardé de l'écran et le champ se vide après
+  l'appel. Une règle saute les fichiers chiffrés.
+  - Tests : `an_encrypted_archive_is_extracted_with_its_password` (réponses, base et journal
+    relus), `a_wrong_password_is_refused_before_writing`.
+  - Essai réel (lot 6) : archives chiffrées par 7-Zip (liste 7z chiffrée à mot de passe
+    accentué, ZIP AES-256, ZipCrypto) extraites par un moteur d'essai ; ni le bon ni le
+    mauvais mot de passe dans sa base ni dans ses journaux, en UTF-8 comme en UTF-16.
+- **Corbeille et suppression.** « Mettre l'archive à la corbeille » ne vient que du canal
+  local (`trash` refusé à une connexion à jeton), jamais pour un fichier d'un torrent, et
+  seulement après une extraction réussie ; les tests n'utilisent jamais la corbeille du
+  système (`the_system_trash_is_never_used_by_tests`). Sous Android, « Supprimer l'archive
+  ensuite » est définitive et dite telle. Test :
+  `an_extraction_on_demand_can_send_the_archive_to_the_trash`.
+- **Connexion à jeton.** Portée `control` ; seulement une archive sous le dossier des
+  téléchargements, extraite à côté d'elle, sans corbeille, jamais une archive d'un document.
+  Test : `a_token_extracts_only_under_the_download_folder`.
+- **Programmes.** Comptés et annoncés (même liste que celle des fichiers que l'application
+  refuse d'ouvrir) ; sous Windows, chaque fichier extrait reçoit la marque du Web
+  (`extracted_files_carry_the_mark_of_the_web`). Une règle analyse l'archive puis le
+  résultat par l'antivirus réglé avant de lancer sa commande (section 7.26).
+- **Android.** Une archive copiée vers un document se lit par le document enregistré, sur
+  le stockage de l'appareil seulement (fournisseur en ligne : `ARCHIVE_UNSUPPORTED`),
+  s'extrait dans le dossier d'attente de l'application puis se copie à côté du document.
+  Test : `an_archive_in_a_document_is_extracted_next_to_it`.
+- **Journaux.** L'identifiant de l'extraction seulement, jamais un nom de fichier ni un
+  chemin d'entrée.
+
+Constats corrigés pendant l'étape :
+
+- **Annulation ignorée pendant le vidage final** (essai du lot 4) : acceptée puis sans effet
+  pendant les secondes du vidage d'un gros fichier, l'extraction allait jusqu'au nom final.
+  Elle est respectée jusqu'au renommage (`extract_commit_pace` des tests).
+- **Données après un flux gzip** (essai réel du lot 6, image d'OpenWrt) : l'archive entière
+  était refusée. Après un membre complet (CRC et taille contrôlés), seul ce qui commence
+  comme un membre se décode ; le reste est ignoré, jamais écrit, comme le font gzip et
+  7-Zip ; un second membre abîmé reste refusé. Tests : `data_after_a_gzip_stream_is_ignored`
+  (liste et extraction).
+
+Risques résiduels acceptés :
+
+- les liens ne sont jamais écrits : une arborescence qui en dépend (sources du noyau) est
+  extraite sans eux, le bilan le dit ;
+- deux extractions à la fois peuvent demander chacune jusqu'à 256 Mio pour LZMA : sur un
+  appareil Android modeste, une archive au dictionnaire maximal peut échouer faute de
+  mémoire, sans rien laisser ;
+- un programme extrait est annoncé et marqué, mais l'utilisateur peut toujours le lancer
+  depuis l'explorateur de fichiers ;
+- ZipCrypto est un chiffrement faible ; AuroDownloader ne fait que le lire.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :
