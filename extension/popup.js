@@ -175,6 +175,13 @@ async function describe(chosen) {
     failed(refusalText(reply));
     return;
   }
+  // Liste de lecture (SPEC §7.29) : seulement dite ; ses vidéos se choisissent dans
+  // l'application.
+  if (reply.playlist) {
+    const count = `${reply.playlist.count ?? "?"}${reply.playlist.truncated ? "+" : ""}`;
+    status(t("popupPlaylist", reply.playlist.title ?? "", count));
+    return;
+  }
   const formats = reply.formats ?? [];
   if (!formats.length) {
     failed(t("popupNoVideo", ""));
@@ -212,6 +219,13 @@ $("choice").addEventListener("submit", async (event) => {
   if (reply?.ok) {
     status(t("popupAdded"));
     $("choice").hidden = true;
+  } else if (reply?.code === "ALREADY_DOWNLOADED") {
+    // Déjà dans la bibliothèque (SPEC §7.29) : rangée dans « Déjà téléchargés », comme une
+    // capture, avec « Télécharger quand même ».
+    $("choice").hidden = true;
+    await readAlready();
+    status(t("popupVideoAlready"));
+    ($("already").querySelector("button") ?? $("options")).focus();
   } else {
     status(refusalText(reply));
   }
@@ -244,7 +258,7 @@ async function readAlready() {
   const { already = [] } = await chrome.storage.local.get("already").catch(() => ({}));
   const items = Array.isArray(already) ? already : [];
   $("already").replaceChildren(...items.map((entry) => {
-    const name = shortName(entry.url);
+    const name = (entry.kind === "video" && entry.video?.title) || shortName(entry.url);
     const item = document.createElement("li");
     const label = document.createElement("span");
     label.className = "name";

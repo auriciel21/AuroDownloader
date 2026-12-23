@@ -37,7 +37,9 @@ let altClickAt = 0;
 
 /// Adresses captées refusées parce qu'elles sont déjà dans la bibliothèque (F-46, SPEC §7.23,
 /// étape 8.4c) : gardées pour la fenêtre de l'icône, qui propose « Télécharger quand même ».
-/// Les plus récentes seulement ; ni cookies ni en-têtes (relus au moment de l'envoi).
+/// Les plus récentes seulement ; ni cookies ni en-têtes (relus au moment de l'envoi). Une
+/// vidéo (SPEC §7.29) : `kind: "video"`, sa page, et `video` (qualité, sous-titres, titre,
+/// flux repéré, page et `Referer` d'un flux).
 const MAX_ALREADY = 10;
 
 async function alreadyList() {
@@ -189,40 +191,76 @@ async function handTorrent(url, key) {
   return (await submit({ type: "add", torrent: toBase64(bytes), requestId: key }, url))?.ok === true;
 }
 
-/// En-têtes d'une vidéo (`Referer`, `User-Agent`, `Cookie`), relus à chaque envoi, jamais
-/// gardés : pour un flux repéré (`stream`), le `Referer` que le navigateur lui a envoyé et
-/// les cookies de son adresse ; pour une page, ses cookies, sans `Referer`.
-async function videoHeaders(tabId, url, stream) {
-  const stored = await chrome.storage.sync.get(null).catch(() => ({}));
+/// D'où viennent les en-têtes d'une vidéo : le magasin de cookies de son onglet ; pour un flux
+/// repéré (`stream`), le `Referer` que le navigateur lui a envoyé et sa page. Une vidéo notée
+/// déjà téléchargée (`saved`) garde les siens, son onglet a pu se fermer.
+async function videoSource(tabId, url, stream, saved) {
+  if (saved) return { storeId: saved.storeId ?? undefined, referer: saved.referer ?? null, page: saved.page ?? undefined };
   const tab = tabId == null ? null : await chrome.tabs.get(tabId).catch(() => null);
   const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
   const found = stream ? (await tabStreams(tabId)).find((s) => s.url === url) : null;
+  return { storeId, referer: found?.referer ?? null, page: stream ? (found?.page ?? tab?.url) : undefined };
+}
+
+/// En-têtes d'une vidéo (`Referer`, `User-Agent`, `Cookie`), relus à chaque envoi, jamais
+/// gardés : pour un flux repéré, son `Referer` et les cookies de son adresse ; pour une page,
+/// ses cookies, sans `Referer`.
+async function videoHeaders(url, source) {
+  const stored = await chrome.storage.sync.get(null).catch(() => ({}));
   return streamHeaders(stored, {
     url,
-    referer: found?.referer ?? null,
-    page: stream ? (found?.page ?? tab?.url) : undefined,
+    referer: source.referer,
+    page: source.page,
     userAgent: navigator.userAgent,
-    cookies: await cookiesFor(url, storeId),
+    cookies: await cookiesFor(url, source.storeId),
   });
 }
 
 /// Décrit la vidéo d'une page ou d'un flux repéré, avec ses en-têtes ; rend la réponse du
-/// relais.
+/// relais. Une page peut être une liste de lecture (SPEC §7.29) : le relais le dit
+/// (`playlist`), la fenêtre de l'icône renvoie vers l'application.
 async function probeVideo({ pageUrl, tabId, stream }) {
-  const headers = await videoHeaders(tabId, pageUrl, stream === true);
-  return relay({ type: "probe", pageUrl, headers });
+  const isStream = stream === true;
+  const headers = await videoHeaders(pageUrl, await videoSource(tabId, pageUrl, isStream));
+  const message = { type: "probe", pageUrl, headers };
+  if (!isStream) message.playlist = true;
+  return relay(message);
 }
 
 /// Ajoute la vidéo d'une page, ou un flux repéré, avec ses en-têtes ; rend la réponse du
-/// relais.
-async function handVideo({ pageUrl, format, subtitles, title, tabId, stream }) {
-  const message = { type: "video", pageUrl, requestId: freshKey("video") };
+/// relais. La bibliothèque est vérifiée (`checkDuplicate`, SPEC §7.29), sauf `force`
+/// (« Télécharger quand même ») ; une vidéo qui y est déjà est notée pour la fenêtre de
+/// l'icône, avec ses choix.
+async function handVideo({ pageUrl, format, subtitles, title, tabId, stream }, { force = false, saved = null } = {}) {
+  const key = freshKey("video");
+  const message = { type: "video", pageUrl, requestId: key };
   if (format) message.format = format;
   if (subtitles?.length) message.subtitles = subtitles;
   if (title) message.title = title;
-  const headers = await videoHeaders(tabId, pageUrl, stream === true);
+  if (!force) message.checkDuplicate = true;
+  const source = await videoSource(tabId, pageUrl, stream === true, saved);
+  const headers = await videoHeaders(pageUrl, source);
   if (Object.keys(headers).length) message.headers = headers;
-  return submit(message, pageUrl);
+  const reply = await submit(message, pageUrl);
+  if (reply?.code === "ALREADY_DOWNLOADED") {
+    await rememberAlready({
+      id: key,
+      kind: "video",
+      url: pageUrl,
+      page: null,
+      storeId: source.storeId ?? null,
+      video: {
+        format: format ?? null,
+        subtitles: subtitles ?? [],
+        title: title ?? null,
+        stream: stream === true,
+        referer: source.referer ?? null,
+        page: source.page ?? null,
+      },
+      at: Date.now(),
+    });
+  }
+  return reply;
 }
 
 /// Liens d'archive ouverts dans `archive.html` (SPEC §7.25, étape 5c) : l'adresse, la page
@@ -454,11 +492,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       (async () => {
         const entry = (await alreadyList()).find((e) => e.id === message.id);
         if (!entry) return { ok: false, code: "GONE", message: "" };
-        const reply = await hand(entry.url, freshKey("force"), {
-          page: entry.page ?? undefined,
-          storeId: entry.storeId ?? undefined,
-          force: true,
-        });
+        const reply = entry.kind === "video"
+          ? await handVideo(
+            { pageUrl: entry.url, ...entry.video, stream: entry.video?.stream === true },
+            { force: true, saved: { storeId: entry.storeId, referer: entry.video?.referer, page: entry.video?.page } },
+          )
+          : await hand(entry.url, freshKey("force"), {
+            page: entry.page ?? undefined,
+            storeId: entry.storeId ?? undefined,
+            force: true,
+          });
         if (reply?.ok) await forgetAlready(entry.id);
         return reply;
       })().then(sendResponse);

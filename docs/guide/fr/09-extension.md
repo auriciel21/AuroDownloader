@@ -62,7 +62,9 @@ sinon il prend les téléchargements avant AuroDownloader.
   navigation privée, Firefox ouvre la liste dans la fenêtre privée ; Chrome et Edge ne
   l'ouvrent pas (elle irait dans une fenêtre ordinaire) et le disent par un message.
 - **Fenêtre de l'icône** : la vidéo de la page, avec le choix de la qualité, du son seul et des
-  sous-titres, puis « Télécharger ».
+  sous-titres, puis « Télécharger ». Une page de liste de lecture est seulement nommée, avec le
+  nombre de ses vidéos : ses vidéos se choisissent dans l'application, bouton « Vidéo » (voir
+  [Listes de lecture](05-video.md#listes-de-lecture)).
 - **Vidéos repérées** : quand un onglet lit une vidéo (liste HLS ou DASH, fichier vidéo ou son
   d'au moins 1 Mio), l'icône montre leur nombre, et sa fenêtre les liste sous « Vidéos
   repérées dans cet onglet ». **Choisir** décrit la vidéo et propose ses qualités, la meilleure
@@ -75,7 +77,9 @@ sinon il prend les téléchargements avant AuroDownloader.
 - **Déjà téléchargé** : un fichier déjà dans la
   [bibliothèque](07-organisation.md#bibliothèque) n'est téléchargé ni par AuroDownloader ni par
   le navigateur ; l'icône montre « = », et la fenêtre de l'icône le liste sous « Déjà
-  téléchargés » avec **Télécharger quand même** et **Oublier**.
+  téléchargés » avec **Télécharger quand même** et **Oublier**. Il en va de même d'une vidéo
+  (fenêtre de l'icône ou menu contextuel) : elle y est listée sous son titre, et **Télécharger
+  quand même** reprend la qualité et les sous-titres choisis.
 
 ## Réglages
 

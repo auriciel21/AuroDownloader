@@ -421,6 +421,60 @@ test("un flux repéré part avec le Referer envoyé, le navigateur et ses cookie
   assert.deepEqual(none.headers, {});
 });
 
+// Listes de lecture et « déjà téléchargé » (SPEC 7.29) : la vidéo de la fenêtre de l'icône et
+// du menu passe `checkDuplicate` ; un refus est noté avec ses choix, sans cookies, puis
+// téléchargé quand même, ses en-têtes relus.
+test("une vidéo déjà téléchargée est notée avec ses choix, puis téléchargée quand même", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  const bg = background({
+    tabs: { 3: TAB },
+    cookies: [{ name: "session", value: "abc", path: "/" }],
+    reply: (m) => (m.type === "video" && m.checkDuplicate ? ALREADY : { ok: true, taskId: "t9" }),
+  });
+  const url = "https://cdn.example/v/master.m3u8";
+  bg.request(response(url, { mime: "application/vnd.apple.mpegurl" }), PAGE);
+  await settle();
+  await settle();
+  const sent = () => bg.calls.filter((c) => c[0] === "relay").map((c) => JSON.parse(JSON.stringify(c[1])));
+
+  // Une page demande à savoir si c'est une liste de lecture ; un flux, non.
+  await bg.message({ type: "probe", pageUrl: PAGE, tabId: 3, stream: false }, {});
+  assert.equal(sent().at(-1).playlist, true);
+  await bg.message({ type: "probe", pageUrl: url, tabId: 3, stream: true }, {});
+  assert.equal("playlist" in sent().at(-1), false);
+
+  const refused = await bg.message(
+    { type: "video", pageUrl: url, tabId: 3, stream: true, format: "ba", subtitles: ["fr"], title: "Leçon 3" },
+    {},
+  );
+  assert.equal(refused.code, "ALREADY_DOWNLOADED");
+  assert.equal(sent().at(-1).checkDuplicate, true);
+  assert.ok(bg.calls.some((c) => c[0] === "badge" && c[1]?.text === "="), "badge « = »");
+  const [entry] = bg.local.already;
+  assert.equal(entry.kind, "video");
+  assert.equal(entry.url, url);
+  assert.deepEqual(entry.video, { format: "ba", subtitles: ["fr"], title: "Leçon 3", stream: true, referer: PAGE, page: PAGE });
+  assert.ok(!JSON.stringify(bg.local.already).includes("abc"), "ni cookies ni en-têtes gardés");
+
+  // L'onglet fermé : « Télécharger quand même » garde le Referer noté, relit les cookies.
+  bg.closed(3);
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(await bg.message({ type: "force", id: entry.id }, {}))), { ok: true, taskId: "t9" });
+  const forced = sent().at(-1);
+  assert.equal(forced.type, "video");
+  assert.equal("checkDuplicate" in forced, false);
+  assert.deepEqual([forced.pageUrl, forced.format, forced.subtitles, forced.title], [url, "ba", ["fr"], "Leçon 3"]);
+  assert.deepEqual(forced.headers, { Referer: PAGE, "User-Agent": "essai", Cookie: "session=abc" });
+  assert.deepEqual(bg.local.already, []);
+
+  // « Meilleure qualité » du menu : vérifiée aussi.
+  bg.menu({ menuItemId: "auro-video", pageUrl: PAGE }, TAB);
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(sent().at(-1).checkDuplicate, true);
+  assert.equal(bg.local.already[0].url, PAGE);
+  assert.equal(bg.local.already[0].video.stream, false);
+});
+
 test("un onglet fermé oublie ses flux", async () => {
   const bg = background({ tabs: { 3: TAB } });
   bg.request(response("https://cdn.example/v/master.m3u8"));

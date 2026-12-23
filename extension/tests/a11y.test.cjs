@@ -28,7 +28,7 @@ function messages(lang) {
 /** Un `chrome.*` d'essai : messages de la langue, réglages vides, relais qui répond `reply`
  * (la fenêtre de l'icône le reçoit par l'arrière-plan, message `probe`), flux repérés de
  * l'onglet `streams`. */
-function fakeChrome(lang, nativeReply, local = {}, streams = []) {
+function fakeChrome(lang, nativeReply, local = {}, streams = [], onVideo = null) {
   const catalog = messages(lang);
   return {
     i18n: {
@@ -46,6 +46,8 @@ function fakeChrome(lang, nativeReply, local = {}, streams = []) {
         if (message?.type === "streams") return { ok: true, streams };
         // Page `archive.html` (étape 5c) : le contenu lu, puis l'ajout.
         if (message?.type === "archiveList") return nativeReply;
+        // Ajout d'une vidéo (SPEC 7.29) : la réponse de l'arrière-plan, qui note un refus.
+        if (message?.type === "video" && onVideo) return onVideo(message, local);
         return { ok: true };
       },
       openOptionsPage: () => {},
@@ -55,13 +57,13 @@ function fakeChrome(lang, nativeReply, local = {}, streams = []) {
   };
 }
 
-async function open(page, scripts, lang, nativeReply, local, streams) {
+async function open(page, scripts, lang, nativeReply, local, streams, onVideo) {
   const dom = new JSDOM(read(page), { runScripts: "outside-only", pretendToBeVisual: true, url: "https://extension.invalid/" });
   const { window } = dom;
   window.document.elementFromPoint = () => null;
   window.document.elementsFromPoint = () => [];
   window.HTMLElement.prototype.scrollIntoView ??= () => {};
-  window.chrome = fakeChrome(lang, nativeReply, local, streams);
+  window.chrome = fakeChrome(lang, nativeReply, local, streams, onVideo);
   for (const script of scripts) window.eval(read(script));
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   window.eval(axe.source);
@@ -141,6 +143,39 @@ for (const lang of ["fr", "en"]) {
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(doc.getElementById("choice").hidden, false, "qualités du flux montrées");
     assert.equal(doc.getElementById("title").textContent, "Leçon");
+    assert.deepEqual(await audit(window), []);
+  });
+
+  // Listes de lecture (SPEC 7.29) : seulement dites, rien à choisir dans la fenêtre.
+  test(`fenêtre de l'icône, liste de lecture (${lang})`, async () => {
+    const playlist = { ok: true, playlist: { title: "Cours libre", count: 200, truncated: true } };
+    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, playlist);
+    const doc = window.document;
+    assert.equal(doc.getElementById("choice").hidden, true);
+    assert.equal(doc.getElementById("retry").hidden, true);
+    const expected = messages(lang).popupPlaylist.message.replace("$1", "Cours libre").replace("$2", "200+");
+    assert.equal(doc.getElementById("status").textContent, expected);
+    assert.deepEqual(await audit(window), []);
+  });
+
+  // Une vidéo déjà téléchargée (SPEC 7.29) : rangée dans « Déjà téléchargés », sous son titre,
+  // le focus sur « Télécharger quand même ».
+  test(`fenêtre de l'icône, vidéo déjà téléchargée (${lang})`, async () => {
+    const onVideo = (message, local) => {
+      local.already = [{ id: "v-1", kind: "video", url: message.pageUrl, page: null, storeId: null,
+        video: { format: message.format, subtitles: message.subtitles, title: message.title, stream: false, referer: null, page: null }, at: 0 }];
+      return { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+    };
+    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO, {}, [], onVideo);
+    const doc = window.document;
+    doc.getElementById("choice").dispatchEvent(new window.Event("submit", { cancelable: true }));
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    const m = messages(lang);
+    assert.equal(doc.getElementById("status").textContent, m.popupVideoAlready.message);
+    assert.equal(doc.getElementById("choice").hidden, true);
+    assert.equal(doc.getElementById("already-box").hidden, false);
+    assert.deepEqual([...doc.querySelectorAll("#already .name")].map((n) => n.textContent), ["Une vidéo libre"]);
+    assert.equal(doc.activeElement.getAttribute("aria-label"), m.popupForceLabel.message.replace("$1", "Une vidéo libre"));
     assert.deepEqual(await audit(window), []);
   });
 

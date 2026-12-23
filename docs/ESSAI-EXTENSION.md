@@ -273,3 +273,26 @@ de l'archive » sur le ZIP de Node.js ouvre la page dans cette fenêtre, comme l
 et relais d'essai, Firefox lancé avec `AURO_ENDPOINT`). L'avertissement de `about:debugging`
 (« An unexpected property was found ») vient de la clé `key` du manifeste, propre à Chrome et
 Edge, que Firefox ignore. Essais de la section 9 terminés.
+
+## 10. Listes de lecture et vidéos déjà téléchargées (phase 10, étape 4, 2026-12-23)
+
+Décisions de l'utilisateur du 2026-12-23 (SPEC 7.29) : la fenêtre de l'icône dit seulement
+qu'une page est une liste de lecture (ses vidéos se choisissent dans l'application) ; la vidéo
+de la fenêtre de l'icône et « Télécharger la vidéo de cette page avec AuroDownloader » du menu
+contextuel vérifient la bibliothèque comme les captures : « = » sur l'icône, vidéo rangée dans
+« Déjà téléchargés » sous son titre, avec « Télécharger quand même » et « Oublier ». Il faut
+l'application et le relais de la version qui contient l'étape 4 (variante d'essai, comme pour
+les sections 8 et 9 : moteur, relais, base et application d'essai, navigateur lancé avec
+`AURO_ENDPOINT`, outils vidéo installés), et l'extension rechargée. Pages publiques : une liste
+de lecture PeerTube (Framatube par exemple) et une de ses vidéos, jamais YouTube.
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 43 | Liste de lecture | Ouvrir la page d'une liste de lecture, puis la fenêtre de l'icône | « Liste de lecture « … » (N vidéos) : à ouvrir dans AuroDownloader, bouton « Vidéo », pour choisir ses vidéos. » ; rien d'autre à choisir |
+| 44 | Vidéo nouvelle | Sur la page d'une vidéo pas encore téléchargée, fenêtre de l'icône, « Son seul », « Télécharger » | « ✓ » sur l'icône, la vidéo ajoutée dans l'application ; attendre sa fin |
+| 45 | Vidéo déjà téléchargée | Même page, fenêtre de l'icône, « Télécharger » | « = » sur l'icône ; la fenêtre dit « Cette vidéo est déjà dans la bibliothèque d'AuroDownloader : voir « Déjà téléchargés ». », la vidéo y est listée sous son titre, le focus sur « Télécharger quand même » |
+| 46 | Télécharger quand même | « Télécharger quand même » de l'essai 45 | « ✓ », une nouvelle tâche dans l'application, en son seul, au même titre ; l'entrée disparaît de « Déjà téléchargés » |
+| 47 | Menu contextuel | Clic droit sur la page de la même vidéo, « Télécharger la vidéo de cette page avec AuroDownloader » | « = » sur l'icône, la vidéo de nouveau dans « Déjà téléchargés » ; « Oublier » l'en retire |
+| 48 | Lecteur d'écran (facultatif) | Avec NVDA, l'essai 45 au clavier | Le message lu, puis « Télécharger quand même » suivi du titre de la vidéo |
+
+Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).

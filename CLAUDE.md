@@ -252,6 +252,10 @@ téléchargement.
   (`markKnownRanks`, `addChosenRanks`), option `mark` de `checkLabel` ; aides de `model.js`
   (`videoQualityFormat` et `PLAYLIST_MAX` comparés par un test du moteur, `playlistWidth`,
   `playlistTitle`, `playlistItems`).
+  Extension (lot 3) : `playlist` du `probe` d'une page (`probeVideo`), `checkDuplicate` de
+  `handVideo`, vidéo refusée notée dans `already` (`kind: "video"`, `video`, en-têtes relus par
+  `videoSource` et `videoHeaders`), « Télécharger quand même » d'une vidéo ; messages
+  `popupPlaylist`, `popupVideoAlready` ; essais 43 à 48 de `docs/ESSAI-EXTENSION.md`.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

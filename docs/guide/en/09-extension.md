@@ -58,7 +58,8 @@ downloads before AuroDownloader.
   after the download". In private browsing, Firefox opens the list in the private window;
   Chrome and Edge do not open it (it would go to an ordinary window) and say so in a message.
 - **Icon window**: the page's video, with the choice of quality, audio only and subtitles,
-  then "Download".
+  then "Download". A playlist page is only named, with the number of its videos: its videos are
+  chosen in the application, "Video" button (see [Playlists](05-video.md#playlists)).
 - **Spotted videos**: when a tab plays a video (HLS or DASH list, video or audio file of at
   least 1 MiB), the icon shows how many, and its window lists them under "Videos spotted in
   this tab". **Choose** describes the video and offers its qualities, the best one ticked;
@@ -70,7 +71,9 @@ downloads before AuroDownloader.
   icon window says so.
 - **Already downloaded**: a file already in the [library](07-organising.md#library) is
   downloaded neither by AuroDownloader nor by the browser; the icon shows "=", and the icon
-  window lists it under "Already downloaded" with **Download anyway** and **Forget**.
+  window lists it under "Already downloaded" with **Download anyway** and **Forget**. The same
+  goes for a video (icon window or context menu): it is listed there under its title, and
+  **Download anyway** keeps the quality and subtitles chosen.
 
 ## Settings
 
