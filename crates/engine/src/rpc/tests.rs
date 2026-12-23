@@ -2327,6 +2327,9 @@ async fn the_library_filters_and_finds_a_moved_file() {
     let entry = c.result("history.list", json!({})).await["items"][0].clone();
     assert_eq!(entry["present"], true);
     let history_id = entry["historyId"].as_str().unwrap().to_owned();
+    // La tâche le dit aussi (depuis le 2026-12-23).
+    let task = c.result("task.get", json!({"taskId": id})).await;
+    assert_eq!(task["present"], true);
 
     // Déplacé hors de l'application : introuvable, puis retrouvé.
     let moved_dir = dir.path().join("rangé");
@@ -2335,6 +2338,8 @@ async fn the_library_filters_and_finds_a_moved_file() {
     std::fs::rename(dir.path().join("notice.pdf"), &moved).unwrap();
     let entry = c.result("history.list", json!({})).await["items"][0].clone();
     assert_eq!(entry["present"], false, "introuvable");
+    let task = c.result("task.get", json!({"taskId": id})).await;
+    assert_eq!(task["present"], false, "introuvable pour la tâche aussi");
     let other = dir.path().join("autre.pdf");
     std::fs::write(&other, b"pas le meme").unwrap();
     for params in [

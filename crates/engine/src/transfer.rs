@@ -131,6 +131,10 @@ pub struct Options {
     /// Essais seulement : pause après chaque morceau écrit par une extraction d'archive
     /// (SPEC §7.28), le temps d'agir sur une extraction en cours ; nulle par défaut.
     pub extract_pace: Duration,
+    /// Essais seulement : pause entre la fin de l'écriture d'une extraction à la demande et
+    /// son nom final (le vidage d'un gros fichier en tient lieu), pour l'annuler là ; nulle
+    /// par défaut.
+    pub extract_commit_pace: Duration,
     /// Essais seulement : la page de départ d'une copie de site, ou l'adresse du flux d'un
     /// projet, comptée comme publique, pour exercer la garde du réseau local sur un serveur
     /// de test local (audits G1 et S1).
@@ -196,6 +200,7 @@ impl Default for Options {
             media: crate::media::Options::default(),
             site_spacing: crate::linkscan::crawl::SPACING,
             extract_pace: Duration::ZERO,
+            extract_commit_pace: Duration::ZERO,
             site_start_public: false,
             file_sha256: true,
             stop_cause: StopCause::default(),

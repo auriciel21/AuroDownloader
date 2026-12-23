@@ -80,7 +80,8 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   started. The "Content" button of an archive received in full shows what it holds,
   "Extract…" extracts it (never to the recycle bin).
 - **Archive contents** (finished archive): "Show the contents", and "Extract…" (see
-  [Extracting an archive](#extracting-an-archive)).
+  [Extracting an archive](#extracting-an-archive)); greyed out, with "File not found on the
+  disk.", if the file was moved, deleted or moved to the recycle bin.
 - **Last extraction** (archive already extracted, on request or by a
   [rule](07-organising.md#filing-rules)): its date, the path of the result, the number of
   files and what was skipped, the recycle bin, or why it failed or was refused; "Show the

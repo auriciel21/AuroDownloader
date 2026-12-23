@@ -85,7 +85,8 @@ téléchargement.
   torrent, une fois qu'il a démarré. Le bouton « Contenu » d'une archive reçue en entier
   montre ce qu'elle contient, « Extraire… » l'extrait (jamais à la corbeille).
 - **Contenu de l'archive** (archive terminée) : « Afficher le contenu », et « Extraire… » (voir
-  [Extraire une archive](#extraire-une-archive)).
+  [Extraire une archive](#extraire-une-archive)) ; grisés, avec « Fichier introuvable sur le
+  disque. », si le fichier a été déplacé, effacé ou mis à la corbeille.
 - **Dernière extraction** (archive déjà extraite, à la demande ou par une
   [règle](07-organisation.md#règles-de-rangement)) : sa date, le chemin du résultat, le nombre
   de fichiers et ce qui a été sauté, la corbeille, ou la raison d'un échec ou d'un refus ;

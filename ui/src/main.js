@@ -1551,12 +1551,14 @@ function renderTorrentFiles(task) {
     show.dataset.index = String(f.index);
     show.hidden = !(["completed", "seeding"].includes(task.state) && f.selected && f.doneBytes >= f.length
       && isArchiveName(f.path));
-    show.disabled = !connected;
+    // Dossier du torrent introuvable (`present` de `task.get`) : rien à lire ni à extraire.
+    const gone = detailsFull?.taskId === task.taskId && detailsFull.present === false;
+    show.disabled = !connected || gone;
     show.setAttribute("aria-label", t("Contenu de {0}", f.path));
     const extract = row.cells[4].lastElementChild;
     extract.dataset.index = String(f.index);
     extract.hidden = show.hidden || !isExtractableName(f.path);
-    extract.disabled = !connected;
+    extract.disabled = !connected || gone;
     extract.setAttribute("aria-label", t("Extraire {0}", f.path));
   });
 }
@@ -4610,10 +4612,14 @@ function syncAddArchive() {
 /// torrent : bouton par fichier, dans « Fichiers du torrent »).
 function renderArchiveSection(task) {
   $("d-archive").hidden = task.kind === "torrent" || !canListArchive(task);
-  $("d-archive-show").disabled = !connected;
+  // Fichier déplacé, effacé ou mis à la corbeille (`present` de `task.get`) : boutons grisés,
+  // la raison dite (essai de l'interface du 2026-12-23).
+  const missing = detailsFull?.taskId === task.taskId && detailsFull.present === false;
+  $("d-archive-missing").hidden = !missing;
+  $("d-archive-show").disabled = !connected || missing;
   // Extraire (SPEC §7.28) : pas un RAR, seulement listé.
   $("d-archive-extract").hidden = !canExtract(task);
-  $("d-archive-extract").disabled = !connected;
+  $("d-archive-extract").disabled = !connected || missing;
 }
 
 /// Lignes de la dernière extraction (SPEC §7.28, lot 4b), pour les Propriétés et la fiche de
@@ -4747,8 +4753,10 @@ function renderArchive(listing) {
   renderArchiveRows();
 }
 
-/// Alertes de la liste, dans l'ordre de gravité.
-function archiveAlerts(listing) {
+/// Alertes de la liste, dans l'ordre de gravité. `cut` : dire aussi que la liste est coupée
+/// (la boîte « Extraire l'archive » n'en lit qu'une entrée : ce serait faux, essai de
+/// l'interface du 2026-12-22).
+function archiveAlerts(listing, { cut = true } = {}) {
   const a = listing.alerts ?? {};
   const out = [];
   if (listing.listEncrypted) out.push(t("Liste protégée par mot de passe : noms des fichiers illisibles."));
@@ -4758,7 +4766,7 @@ function archiveAlerts(listing) {
   if (a.encrypted) out.push(t("{0} fichier(s) protégé(s) par mot de passe.", a.encrypted));
   if (listing.multiVolume) out.push(t("Volume d'une archive en plusieurs volumes : liste incomplète."));
   const got = listing.entries?.length ?? 0;
-  if (listing.truncated) {
+  if (cut && listing.truncated) {
     out.push(listing.entryCount != null && listing.entryCount > got
       ? t("Liste coupée : {0} entrées reçues sur {1}.", got, listing.entryCount)
       : t("Liste incomplète : {0} entrées lues.", got));
@@ -4901,7 +4909,7 @@ async function openExtract(source, label, { torrent = false, returnTo = document
   }
   if (seq !== extractSeq || !dialog.open) return;
   const fields = extractFields(listing, { torrent, trash: caps.app && caps.control });
-  const alerts = archiveAlerts(listing);
+  const alerts = archiveAlerts(listing, { cut: false });
   $("xt-alerts").replaceChildren(...alerts.map((text) => {
     const li = document.createElement("li");
     li.textContent = text;
@@ -4935,7 +4943,12 @@ async function startExtract() {
   if (extractView.phase !== "ready") return;
   const dialog = $("extract-dialog");
   const seq = extractSeq;
+  // Le refus d'avant s'efface : un nouvel essai, réussi, ne doit pas le laisser à l'écran
+  // (essai de l'interface du 2026-12-22 : « Mot de passe faux » resté sous le résultat).
   clearFieldErrors(dialog);
+  const alert = dialogLive(dialog, "alert");
+  alert.textContent = "";
+  alert.hidden = true;
   const trash = extractTrashChosen();
   const params = extractParams(extractView.source, {
     password: $("xt-password-field").hidden ? "" : $("xt-password").value,

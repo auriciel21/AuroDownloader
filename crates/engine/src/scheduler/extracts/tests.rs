@@ -302,6 +302,43 @@ async fn extractions_wait_their_turn_and_can_be_canceled() {
     testing::stop(&engine).await;
 }
 
+/// Annulée une fois tout écrit, avant le nom final (le vidage d'un gros fichier dure plusieurs
+/// secondes) : rien ne prend de nom, le dossier temporaire est effacé. Défaut trouvé par
+/// l'essai de l'interface du 2026-12-22 : l'annulation était acceptée, puis ignorée.
+#[tokio::test]
+async fn a_cancel_after_the_last_byte_still_cancels() {
+    let base = tempfile::tempdir().unwrap();
+    let downloads = base.path().join("dl");
+    std::fs::create_dir(&downloads).unwrap();
+    let mut config = config(base.path(), Duration::ZERO);
+    config.transfer.extract_commit_pace = Duration::from_secs(2);
+    let engine = Engine::start(config).unwrap();
+    let task = downloaded(&engine, &downloads, photos(), "photos.zip").await;
+    let mut events = engine.subscribe();
+    let id = engine.extract(of_task(&task), false).await.unwrap().id;
+    // Tout écrit : l'avancement complet est annoncé pendant la pause d'avant le nom.
+    timeout(WAIT, async {
+        loop {
+            if let Ok(Event::Extract { extraction, .. }) = events.recv().await
+                && extraction.id == id
+                && extraction.state == ExtractState::Running
+                && extraction.done_bytes > 0
+                && Some(extraction.done_bytes) == extraction.total_bytes
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("écriture complète jamais annoncée");
+    engine.cancel_extract(&id).await.unwrap();
+    let canceled = wait_extract(&mut events, &id, ExtractState::Canceled).await;
+    assert!(canceled.dest_name.is_none());
+    assert_eq!(names(&downloads), ["photos.zip"]);
+    assert_eq!(claims_left(base.path()), 0);
+    testing::stop(&engine).await;
+}
+
 /// L'arrêt du moteur interrompt les extractions en cours et en attente, sans rien laisser.
 #[tokio::test]
 async fn shutdown_interrupts_extractions() {

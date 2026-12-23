@@ -2701,8 +2701,9 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
   await closeAll();
   const { document } = window;
   const $ = (id) => document.getElementById(id);
+  // Lue avec `limit` 1 : coupée, ce que la boîte ne doit pas signaler (essai du 2026-12-22).
   const listing = {
-    format: "zip", archiveSize: 4096, entryCount: 3, totalSize: 3 * MIB, truncated: false, entries: [],
+    format: "zip", archiveSize: 4096, entryCount: 3, totalSize: 3 * MIB, truncated: true, entries: [],
     listEncrypted: false, multiVolume: false, alerts: { executables: 0, unsafePaths: 0, encrypted: 1, bomb: null },
   };
   const extraction = (over = {}) => ({
@@ -2741,6 +2742,7 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
     assert.deepEqual(asked.list.at(-1), { taskId: "lot", limit: 1 });
     assert.equal($("xt-name").textContent, "lot.zip");
     assert.match($("xt-summary").textContent, /^Archive ZIP, 3[,.]0 Mio décompressés\. 1 alerte\(s\) ci-dessous\.$/);
+    assert.deepEqual([...$("xt-alerts").children].map((li) => li.textContent), ["1 fichier(s) protégé(s) par mot de passe."]);
     assert.equal($("xt-password-field").hidden, false);
     assert.equal($("xt-confirm-field").hidden, true);
     assert.equal($("xt-trash-field").hidden, false);
@@ -2767,6 +2769,9 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
     await settle();
     assert.deepEqual(asked.start.at(-1), { taskId: "lot", password: "secret-auro", trash: true });
     assert.equal($("xt-password").value, "", "jamais gardé");
+    const alertBox = dialog.querySelector('[data-live="alert"]');
+    assert.equal(alertBox.hidden, true, "le refus d'avant n'est plus montré");
+    assert.equal(alertBox.textContent, "");
     assert.equal($("xt-form").hidden, true);
     assert.equal($("xt-progress-row").hidden, false);
     assert.equal(document.activeElement?.id, "xt-stop");
@@ -2830,6 +2835,7 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
     $("xt-go").click();
     await settle();
     assert.deepEqual(asked.start.at(-1), { taskId: "lot", confirm: true });
+    assert.equal(dialog.querySelector('[data-live="alert"]').hidden, true);
     note({ extractId: "x2", state: "running" });
     await settle();
     $("xt-stop").click();
@@ -3008,18 +3014,26 @@ test("règle qui extrait, dernière extraction dans les Propriétés et la bibli
     const arch = task("arch", "completed", { fileName: "arch.zip", displayName: "arch.zip", doneBytes: 3 * MIB, finishedAt: NOW });
     const plain = task("plain", "completed", { fileName: "plain.zip", displayName: "plain.zip", doneBytes: MIB, finishedAt: NOW });
     ENGINE["task.get"] = ({ taskId }) => (taskId === "arch"
-      ? { ...arch, ...DETAILS, extract: extraction() }
-      : taskId === "plain" ? { ...plain, ...DETAILS, extract: null } : original.get({ taskId }));
+      ? { ...arch, ...DETAILS, present: true, extract: extraction() }
+      : taskId === "plain" ? { ...plain, ...DETAILS, present: false, extract: null } : original.get({ taskId }));
     notify("task.added", { task: arch });
     notify("task.added", { task: plain });
     await settle();
     row("plain").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
     await settle();
     assert.equal($("d-extract").hidden, true, "jamais extraite : pas de section");
+    // Fichier introuvable (mis à la corbeille, déplacé) : boutons grisés, raison dite.
+    assert.equal($("d-archive").hidden, false);
+    assert.equal($("d-archive-missing").hidden, false);
+    assert.equal($("d-archive-show").disabled, true);
+    assert.equal($("d-archive-extract").disabled, true);
+    assert.deepEqual(await audit($("details")), []);
     await closeAll();
     row("arch").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
     await settle();
     assert.equal($("d-extract").hidden, false);
+    assert.equal($("d-archive-missing").hidden, true);
+    assert.equal($("d-archive-extract").disabled, false);
     const shown = lines("d-extract-lines");
     assert.match(shown[0], /^Extraite par une règle le .+\.$/);
     assert.equal(shown[1], "/dl/arch");

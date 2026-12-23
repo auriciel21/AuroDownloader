@@ -24,7 +24,7 @@ use crate::store::settings::{
     self, DOWNLOAD_DIR, Flag, REMOTE_HOSTS, REMOTE_LISTEN, REMOTE_TLS_CERT, REMOTE_TLS_KEY,
     TORRENT_INTERFACE, TORRENT_RATIO,
 };
-use crate::store::tasks::{TaskFilter, TaskState};
+use crate::store::tasks::{TaskFilter, TaskRow, TaskState};
 use crate::transfer::MAX_CONNECTIONS;
 
 /// Intervalle par défaut des notifications `task.progress` (SPEC §6.5).
@@ -2499,6 +2499,17 @@ fn site_request(s: &serde_json::Map<String, Value>) -> Result<SiteRequest, RpcEr
     })
 }
 
+/// Le fichier (ou le dossier d'un torrent, d'une copie de site) d'une tâche finie ou en
+/// partage est-il encore là ? `None` : rien de fini, ou une destination document.
+fn task_present(t: &TaskRow) -> Option<bool> {
+    let finished = matches!(t.state, TaskState::Completed | TaskState::Seeding);
+    if !finished || t.export.is_some() {
+        return None;
+    }
+    let name = t.file_name.as_deref()?;
+    Some(std::path::Path::new(&t.dest_dir).join(name).exists())
+}
+
 /// `task.get` : la tâche, et sur demande (`include`) ses segments et ses sources.
 async fn task_get(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
     let mut include = Include::default();
@@ -2520,6 +2531,10 @@ async fn task_get(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
     let task_id = p.required_str("taskId")?;
     let details = ctx.engine.details(&task_id, include).await?;
     let mut task = details_json(&details);
+    // Fichier fini encore à son emplacement (depuis le 2026-12-23) : lu à chaque demande,
+    // comme `present` de la bibliothèque (SPEC §7.23) ; `null` tant que rien n'est fini, et
+    // pour une destination document (copie demandée à l'hôte, SPEC §7.5 bis).
+    task["present"] = json!(task_present(&details.task));
     // Tâche venue d'un plugin (SPEC §7.20, depuis le 2026-11-12) : sa page et le plugin,
     // dont le nom est null s'il a été retiré depuis.
     if let Some((page, plugin_id)) = ctx.engine.plugin_origin(&task_id).await? {

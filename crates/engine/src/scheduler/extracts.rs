@@ -420,9 +420,18 @@ impl Scheduler {
         };
         let done = self.extracts.done.clone();
         let pace = self.config.transfer.extract_pace;
+        let commit_pace = self.config.transfer.extract_commit_pace;
         let id = id.to_owned();
         tokio::task::spawn_blocking(move || {
-            let result = write(&archive, &listing, &staging, &opts, &cancel, &bytes, pace);
+            let mut result = write(&archive, &listing, &staging, &opts, &cancel, &bytes, pace);
+            if !commit_pace.is_zero() {
+                std::thread::sleep(commit_pace);
+            }
+            // Annulée après le dernier morceau (vidage d'un gros fichier : plusieurs secondes,
+            // essai de l'interface du 2026-12-22) : rien n'est gardé, comme pendant l'écriture.
+            if result.is_ok() && cancel.load(Ordering::Relaxed) {
+                result = Err(ExtractError::Canceled);
+            }
             if result.is_err()
                 && let Err(e) = extract::discard(&staging)
             {
@@ -468,7 +477,25 @@ impl Scheduler {
     pub(super) fn extracted(&mut self, id: &str, result: Result<Staged, ExtractError>) {
         let live = self.extracts.running.remove(id);
         let trash = live.as_ref().is_some_and(|l| l.trash);
+        // Annulée entre la fin de l'écriture et ici (par l'utilisateur, ou par l'arrêt du
+        // moteur, qui lève le même drapeau) : le dossier temporaire est effacé, rien ne prend
+        // de nom ; finie `canceled`, ou `interrupted` à l'arrêt, comme pendant l'écriture.
+        let canceled = live
+            .as_ref()
+            .is_some_and(|l| l.cancel.load(Ordering::Relaxed));
         let bytes = live.map(|l| l.bytes.load(Ordering::Relaxed));
+        let result = match result {
+            Ok(_) if canceled => {
+                if let Ok(Some(row)) = extractions::get(&self.conn, id) {
+                    let staging = row.staging_path();
+                    tokio::task::spawn_blocking(move || {
+                        let _ = extract::discard(&staging);
+                    });
+                }
+                Err(ExtractError::Canceled)
+            }
+            other => other,
+        };
         match result {
             Ok(staged) => match self.commit_extract(id, &staged) {
                 Ok(()) => {

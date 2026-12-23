@@ -405,6 +405,10 @@ Colonnes :
   par son titre (date et état, raison d'un échec ou d'un refus, chemin, nombres, bilan,
   corbeille), tenue à jour par les annonces sans être dite (pas de zone `aria-live` : la boîte
   d'extraction annonce déjà), et « Afficher le résultat dans le dossier ».
+  Essai de l'interface du 2026-12-22 et 23 : le refus d'avant s'efface à chaque essai (il
+  restait sous le résultat) ; « Afficher le contenu » et « Extraire… » d'un fichier introuvable
+  sont grisés, et la raison est écrite au-dessus (« Fichier introuvable sur le disque. ») plutôt
+  qu'un bouton désactivé sans explication.
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.

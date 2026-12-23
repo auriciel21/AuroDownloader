@@ -238,6 +238,10 @@
         "scan": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
         },
+        "present": {
+          "description": "task.get seulement : fichier (ou dossier) d'une tâche terminée ou en partage encore à son emplacement, lu à chaque demande ; null tant que rien n'est fini, et pour une destination document (SPEC 7.23, depuis le 2026-12-23).",
+          "type": ["boolean", "null"]
+        },
         "extract": {
           "description": "task.get seulement : dernière extraction de ses archives (SPEC 7.28, depuis le 2026-12-22).",
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extractionOrNull"
