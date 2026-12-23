@@ -19,6 +19,11 @@
 
 Chaque lien devient un téléchargement ; un lien refusé n'empêche pas les autres.
 
+Les liens déjà dans la [bibliothèque](07-organisation.md#bibliothèque) sont marqués « Déjà
+téléchargé » et décochés, et « Tout cocher » les laisse décochés ; cochés à la main, ils sont
+téléchargés de nouveau. Un lien arrivé dans la bibliothèque entre l'analyse et l'ajout reste
+dans la boîte, marqué et décoché.
+
 ## Explorer un site
 
 Comme le « Grabber » d'IDM : AuroDownloader lit les pages d'un site de lien en lien et liste

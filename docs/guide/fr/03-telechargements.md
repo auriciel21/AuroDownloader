@@ -206,7 +206,9 @@ copie de site ou un projet, passez par les identifiants de sites.
 ## Metalink
 
 Un fichier `.meta4` ou `.metalink`, ou son adresse, donne pour chaque fichier ses adresses et
-son empreinte. S'il contient plusieurs fichiers, la boîte vous les fait cocher. Chaque morceau
+son empreinte. S'il contient plusieurs fichiers, la boîte vous les fait cocher. Un fichier déjà
+dans la bibliothèque y est marqué « Déjà téléchargé » et décoché ; coché à la main, il est
+téléchargé de nouveau. Il en va de même des liens d'une page lue par un plugin. Chaque morceau
 faux est téléchargé de nouveau, de préférence depuis une autre source ; une source qui en
 donne deux est écartée.
 

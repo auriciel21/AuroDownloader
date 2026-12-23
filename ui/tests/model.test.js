@@ -13,6 +13,7 @@ import {
   splitList, splitArgs, ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   isFileTransferUrl, sshServer, pendingKeyFor, blockedByHostKey, projectParams, projectFields, sizeField,
   scheduleParams, scheduleFields, feedParams, feedFields, feedPass, subtitleLanguages,
+  videoQualityFormat, PLAYLIST_MAX, playlistWidth, playlistTitle, playlistItems,
 } from "../src/model.js";
 
 const task = (id, state = "queued", extra = {}) => ({
@@ -1050,6 +1051,42 @@ test("abonnement vidéo : qualité, sous-titres et titre font les paramètres ; 
   assert.equal(feedFields({ ...saved, feedMode: "files" }).take, "files");
   assert.deepEqual(subtitleLanguages(""), []);
   assert.equal(subtitleLanguages("x".repeat(21)), null);
+});
+
+test("listes de lecture : rangs numérotés, qualité commune, pages connues sans contrôle", () => {
+  assert.equal(PLAYLIST_MAX, 200);
+  assert.equal(videoQualityFormat("best"), null);
+  assert.equal(videoQualityFormat("audio"), "ba/w");
+  assert.equal(videoQualityFormat("720"), "bv*[height<=720]+ba/b[height<=720]/wv*+ba/w");
+  assert.equal(videoQualityFormat("360"), null, "plafond inconnu : la meilleure");
+  const entry = (index, title = `Épisode ${index}`) => ({ index, pageUrl: `https://exemple.org/v/${index}`, title, durationS: 60 });
+  assert.equal(playlistWidth([entry(1), entry(9)]), 2);
+  assert.equal(playlistWidth([entry(1), entry(120)]), 3);
+  assert.equal(playlistWidth([]), 2);
+  assert.equal(playlistTitle(entry(7), 3), "007 Épisode 7");
+  assert.equal(playlistTitle({ index: 7, pageUrl: "https://exemple.org/v/7", title: null }, 2), null);
+
+  const list = { title: "Cours", folder: "Cours", entries: [entry(1), entry(2), entry(3, null)] };
+  const known = new Set(["https://exemple.org/v/2"]);
+  const items = playlistItems(list, {
+    chosen: new Set([2, 3]), known, quality: "480", container: "mkv", subtitles: ["fr"], startPaused: true, subDir: "Vidéos",
+  });
+  assert.deepEqual(items.map((i) => i.entry.index), [2, 3]);
+  assert.deepEqual(items[0].item, {
+    media: { pageUrl: "https://exemple.org/v/2", title: "02 Épisode 2", format: videoQualityFormat("480"), container: "mkv", subtitles: ["fr"] },
+    startPaused: true,
+    subDir: "Vidéos/Cours",
+  }, "recochée : ajoutée sans contrôle");
+  assert.deepEqual(items[1].item, {
+    media: { pageUrl: "https://exemple.org/v/3", format: videoQualityFormat("480"), container: "mkv", subtitles: ["fr"] },
+    startPaused: true,
+    subDir: "Vidéos/Cours",
+    checkDuplicate: true,
+  }, "sans titre : yt-dlp nomme le fichier");
+  const plain = playlistItems(list, { chosen: new Set([1]), quality: "best" });
+  assert.deepEqual(plain[0].item, {
+    media: { pageUrl: "https://exemple.org/v/1", title: "01 Épisode 1" }, startPaused: false, subDir: "Cours", checkDuplicate: true,
+  });
 });
 
 test("flux : dernière lecture, en cours, en échec ou ses éléments nouveaux", () => {

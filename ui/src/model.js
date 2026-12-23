@@ -1336,6 +1336,58 @@ export const MAX_VIDEO_FIRST = 10;
 /// Plafonds de qualité d'un abonnement vidéo (`VideoQuality` du moteur).
 export const VIDEO_QUALITIES = ["best", "1080", "720", "480", "audio"];
 
+/// Sélecteur de yt-dlp d'un plafond de qualité (`VIDEO_QUALITIES`) ; `null` : la meilleure,
+/// celle du moteur. Recopié de `VideoQuality::format` du moteur, comparé par un test.
+export function videoQualityFormat(quality) {
+  if (quality === "audio") return "ba/w";
+  if (quality !== "best" && VIDEO_QUALITIES.includes(quality)) {
+    return `bv*[height<=${quality}]+ba/b[height<=${quality}]/wv*+ba/w`;
+  }
+  return null;
+}
+
+// ---------- Listes de lecture (SPEC §7.29, phase 10, étape 4) ----------
+
+/// Vidéos d'une liste de lecture proposées, au plus (`MAX_PLAYLIST` du moteur).
+export const PLAYLIST_MAX = 200;
+
+/// Largeur du rang au début du nom des vidéos d'une liste : celle du plus grand rang de la
+/// liste lue, 2 au moins (« 01 », « 007 »). Même règle dans la CLI (`playlist_width`).
+export function playlistWidth(entries) {
+  const highest = Math.max(1, ...entries.map((e) => e.index).filter(Number.isInteger));
+  return Math.max(2, String(highest).length);
+}
+
+/// Titre d'une vidéo d'une liste, son rang devant : « 01 Titre » ; sans titre connu, `null`
+/// (yt-dlp nommera le fichier).
+export function playlistTitle(entry, width) {
+  if (!Number.isInteger(entry.index) || typeof entry.title !== "string") return null;
+  return `${String(entry.index).padStart(width, "0")} ${entry.title}`;
+}
+
+/// Éléments de `task.addBatch` des vidéos cochées d'une liste (SPEC §7.29), dans l'ordre de
+/// la liste : `{entry, item}`. `choice` : `chosen` (rangs cochés), `known` (pages déjà dans
+/// la bibliothèque : recochées par l'utilisateur, ajoutées sans contrôle), `quality`
+/// (`VIDEO_QUALITIES`), `container`, `subtitles`, `startPaused`, `subDir` (celui de
+/// l'utilisateur, sous lequel va le dossier de la liste).
+export function playlistItems(list, choice) {
+  const width = playlistWidth(list.entries);
+  const subDir = [choice.subDir, list.folder].filter(Boolean).join("/");
+  const format = videoQualityFormat(choice.quality);
+  return list.entries.filter((e) => choice.chosen.has(e.index)).map((entry) => {
+    const media = { pageUrl: entry.pageUrl };
+    const title = playlistTitle(entry, width);
+    if (title) media.title = title;
+    if (format) media.format = format;
+    if (choice.container) media.container = choice.container;
+    if (choice.subtitles?.length) media.subtitles = choice.subtitles;
+    const item = { media, startPaused: Boolean(choice.startPaused) };
+    if (subDir) item.subDir = subDir;
+    if (!choice.known?.has(entry.pageUrl)) item.checkDuplicate = true;
+    return { entry, item };
+  });
+}
+
 /// Langues de sous-titres écrites dans un champ : séparées par des virgules ou des espaces,
 /// casse gardée (« pt-BR ») ; `null` si l'une n'est pas un code (lettres, chiffres, `-`,
 /// `_`, 20 au plus), ou s'il y en a plus de 20 (`valid_languages` du moteur).

@@ -811,6 +811,10 @@ tr[data-scan="suspect"] td.state::before {
 #ar-table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mark { display: inline-block; padding: 0 4px; border: 1px solid var(--control-border); border-radius: 3px; font-size: 11px; color: var(--muted); }
 .mark.warn { border-color: var(--fail); color: var(--fail); }
+/* « Déjà téléchargé », « Ajoutée » après le nom d'une case (SPEC §7.29). */
+label.check .mark { flex: none; align-self: center; margin-left: 6px; }
+/* Vidéos d'une liste de lecture (SPEC §7.29) : 200 au plus, la liste défile. */
+.playlist-list { max-height: min(280px, 40vh); }
 /* Bibliothèque (SPEC §7.23, étape 8.3b) : plus large, filtres sur une ligne qui se replie,
    nom en bouton (choisit l'entrée), ligne choisie, volet des détails. */
 dialog.wide.library { width: min(860px, calc(100vw - 32px)); }

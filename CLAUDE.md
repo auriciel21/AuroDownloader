@@ -245,6 +245,13 @@ téléchargement.
   (`rpc::batch_error`) ; relais : `playlist` de `probe`, `checkDuplicate` de `video` ; CLI :
   `auro video info` (liste), `--all`, `--select`, `--force` d'`auro video add|get`, `--force`
   d'`auro links` et `auro plugin add`, fichiers connus sautés (`remote::already_line`).
+  Page (lot 2) : section `v-list` de la boîte « Ajouter une vidéo » (préfixe `v-list-` ;
+  `renderVideoList`, `addListVideos`, `listChosen`, `listKnown`, `listAdded`), note d'une vidéo
+  seule (`videoKnown`, `videoKnownText`), `knownUrls` (`history.known`), marques de la boîte
+  « Liens » (`linkKnown`, `markKnownLinks`) et des groupes Metalink et plugins d'« Ajouter »
+  (`markKnownRanks`, `addChosenRanks`), option `mark` de `checkLabel` ; aides de `model.js`
+  (`videoQualityFormat` et `PLAYLIST_MAX` comparés par un test du moteur, `playlistWidth`,
+  `playlistTitle`, `playlistItems`).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

@@ -3092,3 +3092,224 @@ test("règle qui extrait, dernière extraction dans les Propriétés et la bibli
     await settle();
   }
 });
+
+test("liste de lecture : rangs numérotés, déjà téléchargées décochées, ajout groupé, vidéo seule déjà téléchargée (SPEC 7.29)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const probes = [];
+  const batches = [];
+  const adds = [];
+  const original = ENGINE["task.add"];
+  const entry = libraryEntry({ displayName: "Notice.mp4", finalPath: "/dl/Notice.mp4", kind: "media" });
+  ENGINE["media.probe"] = (params) => {
+    probes.push(params);
+    if (params.pageUrl.endsWith("/liste")) {
+      return {
+        title: "Cours", durationS: null, extractor: "PeerTube", thumbnail: null, formats: [], subtitles: [],
+        playlist: {
+          title: "Cours", folder: "Cours", truncated: true,
+          entries: [1, 2, 3].map((i) => ({ index: i, pageUrl: `https://exemple.org/v/${i}`, title: i === 3 ? null : `Épisode ${i}`, durationS: 60 })),
+        },
+      };
+    }
+    return {
+      title: "Notice", durationS: 90, extractor: "PeerTube", thumbnail: null, subtitles: [],
+      formats: [{ formatId: "400p", height: 400, filesize: 50, vcodec: "h264", acodec: "aac", drm: false, protocol: "https" }],
+    };
+  };
+  ENGINE["history.known"] = ({ urls }) => ({
+    known: urls.filter((u) => u.endsWith("/v/2") || u.endsWith("/video")).map((url) => ({ url, entry })),
+  });
+  ENGINE["task.addBatch"] = ({ items }) => {
+    batches.push(items);
+    // Premier ajout : la troisième vidéo est arrivée dans la bibliothèque depuis l'analyse.
+    const late = batches.length === 1 ? [{ index: 2, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé", entry }] : [];
+    return {
+      tasks: items.map((_, index) => ({ index, taskId: `v${index}` })).filter((t) => !late.some((e) => e.index === t.index)),
+      errors: late,
+    };
+  };
+  ENGINE["task.add"] = (params) => {
+    adds.push(params);
+    return { taskId: "video" };
+  };
+  const boxes = () => [...$("v-list-items").querySelectorAll("label.check")];
+  try {
+    $("tb-video").click();
+    await settle();
+    const box = $("video-dialog");
+    assert.ok(box.open);
+    $("v-page").value = "https://exemple.org/liste";
+    $("v-probe").click();
+    await settle();
+    assert.deepEqual(probes.at(-1), { pageUrl: "https://exemple.org/liste", playlist: true });
+    assert.equal($("v-list").hidden, false);
+    assert.equal($("v-result").hidden, true);
+    assert.equal($("v-container-row").hidden, false);
+    assert.equal($("v-list-cut").hidden, false, "liste coupée à 200");
+    assert.equal($("v-list-folder").textContent, "Cours");
+    assert.equal(document.activeElement, $("v-list-quality"));
+    assert.deepEqual(boxes().map((b) => b.textContent), [
+      "01 Épisode 1 — 1 min 0 s",
+      "02 Épisode 2 — 1 min 0 s Déjà téléchargé",
+      "03 https://exemple.org/v/3 — 1 min 0 s",
+    ]);
+    const tick = (i) => boxes()[i].querySelector("input");
+    assert.deepEqual([0, 1, 2].map((i) => tick(i).checked), [true, false, true], "la connue décochée");
+    assert.equal($("v-list-count").textContent, "2 cochée(s) sur 3, 1 déjà téléchargée(s)");
+    assert.deepEqual(await audit(box), []);
+
+    // « Tout cocher » laisse la connue ; recochée à la main, elle s'ajoute sans contrôle.
+    $("v-list-none").click();
+    assert.equal($("v-start").disabled, true, "rien de coché");
+    $("v-list-all").click();
+    assert.deepEqual([0, 1, 2].map((i) => tick(i).checked), [true, false, true]);
+    tick(1).click();
+    assert.equal($("v-list-count").textContent, "3 cochée(s) sur 3, 1 déjà téléchargée(s)");
+
+    // Sous-titres illisibles : refusés, l'erreur liée au champ.
+    $("v-list-subs").value = "x".repeat(21);
+    $("v-start").click();
+    await settle();
+    assert.equal(batches.length, 0);
+    assert.equal(document.activeElement, $("v-list-subs"));
+    assert.equal($("v-list-subs").getAttribute("aria-invalid"), "true");
+
+    $("v-list-subs").value = "fr";
+    $("v-list-quality").value = "720";
+    $("v-start").click();
+    await settle();
+    assert.equal(batches.length, 1);
+    const format = "bv*[height<=720]+ba/b[height<=720]/wv*+ba/w";
+    assert.deepEqual(batches[0], [
+      { media: { pageUrl: "https://exemple.org/v/1", title: "01 Épisode 1", format, subtitles: ["fr"] }, startPaused: false, subDir: "Cours", checkDuplicate: true },
+      { media: { pageUrl: "https://exemple.org/v/2", title: "02 Épisode 2", format, subtitles: ["fr"] }, startPaused: false, subDir: "Cours" },
+      { media: { pageUrl: "https://exemple.org/v/3", format, subtitles: ["fr"] }, startPaused: false, subDir: "Cours", checkDuplicate: true },
+    ]);
+    // En partie refusé : la boîte reste ouverte, les ajoutées marquées, la dernière décochée.
+    assert.ok(box.open);
+    assertAlertIn(box, /^2 vidéo\(s\) ajoutée\(s\)\. 1 déjà téléchargée\(s\), décochée\(s\)/);
+    assert.deepEqual([0, 1, 2].map((i) => tick(i).disabled), [true, true, false]);
+    assert.match(boxes()[0].textContent, /Ajoutée$/);
+    assert.match(boxes()[2].textContent, /Déjà téléchargé$/);
+    assert.equal(tick(2).checked, false);
+    assert.equal($("v-start").disabled, true);
+    assert.equal(document.activeElement, $("v-list-all"), "le focus va à la liste");
+    tick(2).click();
+    $("v-start").click();
+    await settle();
+    assert.equal(box.open, false, "tout ajouté, boîte fermée");
+    assert.deepEqual(batches[1], [{ media: { pageUrl: "https://exemple.org/v/3", format, subtitles: ["fr"] }, startPaused: false, subDir: "Cours" }]);
+
+    // Une vidéo seule déjà téléchargée : une note, et l'ajout se fait sans contrôle.
+    $("tb-video").click();
+    await settle();
+    assert.equal($("v-page").value, "", "boîte remise à zéro");
+    $("v-page").value = "https://exemple.org/video";
+    $("v-probe").click();
+    await settle();
+    assert.equal($("v-list").hidden, true);
+    assert.equal($("v-result").hidden, false);
+    assert.match($("v-status").textContent, /^Déjà téléchargée le .+ : \/dl\/Notice\.mp4\. Elle sera téléchargée de nouveau si vous l'ajoutez\.$/);
+    assert.deepEqual(await audit(box), []);
+    $("v-start").click();
+    await settle();
+    assert.equal(box.open, false);
+    assert.equal(adds.length, 1);
+    assert.equal("checkDuplicate" in adds[0], false, "la note l'a dit : sans contrôle");
+  } finally {
+    ENGINE["task.add"] = original;
+    for (const m of ["media.probe", "history.known", "task.addBatch"]) delete ENGINE[m];
+    await closeAll();
+  }
+});
+
+test("liens : déjà téléchargés marqués et décochés, recochés sans contrôle, arrivés entre-temps (SPEC 7.29)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const batches = [];
+  const link = (name) => ({ url: `https://exemple.org/${name}`, name, ext: "zip", kind: "file" });
+  ENGINE["linkscan.run"] = () => ({ pageUrl: "https://exemple.org/", links: ["a.zip", "b.zip", "c.zip"].map(link) });
+  ENGINE["linkscan.probe"] = ({ urls }) => ({ items: urls.map((url) => ({ url, size: 1000, name: "x", kind: null })) });
+  ENGINE["history.known"] = ({ urls }) => ({ known: urls.filter((u) => u.endsWith("/b.zip")).map((url) => ({ url, entry: libraryEntry({ displayName: "b.zip" }) })) });
+  ENGINE["task.addBatch"] = ({ items }) => {
+    batches.push(items);
+    const late = batches.length === 1 ? [{ index: 0, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" }] : [];
+    return { tasks: items.map((_, index) => ({ index, taskId: `l${index}` })).filter((t) => t.index !== 0 || !late.length), errors: late };
+  };
+  try {
+    $("tb-links").click();
+    await settle();
+    $("l-crawl").checked = false;
+    $("l-ext").value = "";
+    $("l-ext").dispatchEvent(new window.Event("input"));
+    $("l-source").value = "https://exemple.org/";
+    $("l-scan").click();
+    await settle();
+    const rows = () => [...$("l-links").tBodies[0].rows];
+    const tick = (name) => rows().find((r) => r.cells[1].textContent.startsWith(name)).querySelector("input");
+    assert.equal(rows().length, 3);
+    assert.equal(tick("b.zip").checked, false);
+    assert.equal(tick("b.zip").getAttribute("aria-label"), "Télécharger b.zip (déjà téléchargé)");
+    assert.equal(rows()[1].cells[1].textContent, "b.zip Déjà téléchargé");
+    assert.match($("l-status").textContent, /1 déjà téléchargé\(s\), décoché\(s\)\.$/);
+    assert.deepEqual(await audit($("links-dialog")), []);
+    $("l-check-all").click();
+    assert.equal(tick("b.zip").checked, false, "« Tout cocher » laisse les connus");
+    tick("b.zip").click();
+    $("l-start").click();
+    await settle();
+    assert.deepEqual(batches[0].map((i) => [i.sources[0].url, i.checkDuplicate ?? false]), [
+      ["https://exemple.org/a.zip", true], ["https://exemple.org/b.zip", false], ["https://exemple.org/c.zip", true],
+    ]);
+    // a.zip arrivé dans la bibliothèque depuis l'analyse : resté, marqué, décoché.
+    assert.ok($("links-dialog").open);
+    assert.equal($("l-error").textContent, "2 ajouté(s). 1 déjà téléchargé(s), décoché(s) : cochez-les pour les télécharger quand même.");
+    assert.equal(rows().length, 1);
+    assert.equal(tick("a.zip").checked, false);
+    assert.match(rows()[0].cells[1].textContent, /Déjà téléchargé$/);
+  } finally {
+    for (const m of ["linkscan.run", "linkscan.probe", "history.known", "task.addBatch"]) delete ENGINE[m];
+    await closeAll();
+  }
+});
+
+test("ajout : fichier d'un Metalink déjà téléchargé, décoché, recoché puis ajouté sans contrôle (SPEC 7.29)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const adds = [];
+  const file = (index, name) => ({ index, name, path: name, size: 10, checksum: null, urls: [`https://miroir.org/${name}`], droppedUrls: 0 });
+  ENGINE["metalink.read"] = () => ({ data: "PG1ldGFsaW5rLz4=", version: "4", files: [file(0, "a.iso"), file(1, "b.iso")], ignored: [] });
+  ENGINE["history.known"] = ({ urls }) => ({ known: urls.filter((u) => u.endsWith("/b.iso")).map((url) => ({ url, entry: libraryEntry({ displayName: "b.iso" }) })) });
+  ENGINE["metalink.add"] = (params) => {
+    adds.push(params);
+    return { tasks: params.select.map((index) => ({ index, path: "x", taskId: `m${index}` })), errors: [] };
+  };
+  try {
+    $("tb-add").click();
+    await settle();
+    const box = $("add-dialog");
+    $("urls").value = "https://exemple.org/iso.meta4";
+    $("add-start").click();
+    await settle();
+    assert.ok(box.open, "revenu pour le choix");
+    assert.equal(adds.length, 0);
+    assertAlertIn(box, /ceux déjà téléchargés sont décochés/);
+    const labels = [...$("add-metalinks").querySelectorAll("label.check")];
+    assert.deepEqual(labels.map((l) => [l.textContent, l.querySelector("input").checked]), [
+      ["a.iso (10 o)", true], ["b.iso (10 o) Déjà téléchargé", false],
+    ]);
+    assert.deepEqual(await audit(box), []);
+    labels[1].querySelector("input").click();
+    $("add-start").click();
+    await settle();
+    assert.equal(box.open, false);
+    assert.deepEqual(adds.map((a) => [a.select, a.checkDuplicate ?? false]), [[[0], true], [[1], false]]);
+  } finally {
+    for (const m of ["metalink.read", "history.known", "metalink.add"]) delete ENGINE[m];
+    await closeAll();
+  }
+});

@@ -31,6 +31,31 @@ yt-dlp de lui-même »), car les sites changent souvent.
 La vidéo passe par les mêmes files, limites de débit et plages horaires que les autres
 téléchargements, et reprend de même après une coupure.
 
+**Déjà téléchargée** : si la vidéo est déjà dans la
+[bibliothèque](07-organisation.md#bibliothèque), une note le dit sous l'adresse, avec la date
+et l'emplacement du fichier. Les boutons restent utilisables : « Démarrer » la télécharge de
+nouveau.
+
+## Listes de lecture
+
+L'adresse d'une liste de lecture (une playlist PeerTube, par exemple) montre ses vidéos au lieu
+d'une seule : la « Liste de lecture », le « Site » et le « Dossier de la liste », sous-dossier
+créé à son nom dans le dossier choisi. Au plus 200 vidéos sont proposées ; au-delà, « Liste
+coupée » le dit.
+
+1. **Qualité** : « La meilleure », « 1080 lignes au plus », « 720 lignes au plus », « 480
+   lignes au plus » ou « Son seul », la même pour toute la liste.
+2. **Sous-titres (facultatif)** : les langues voulues, séparées par des virgules (`fr, en`) ;
+   ils sont gardés à côté de chaque vidéo. Et le **Conteneur**, comme pour une vidéo seule.
+3. **Vidéos à télécharger** : chaque vidéo a son rang et son titre (« 01 Titre — durée »), qui
+   nommeront le fichier. Celles déjà dans la bibliothèque sont marquées « Déjà téléchargé » et
+   décochées ; « Tout cocher » les laisse décochées. Cochée à la main, une telle vidéo est
+   téléchargée de nouveau.
+4. « Démarrer » ou « Télécharger plus tard ».
+
+Si une vidéo est refusée, la boîte reste ouverte : les vidéos ajoutées y sont marquées
+« Ajoutée », les refusées restent cochées.
+
 Depuis le navigateur, l'[extension](09-extension.md) fait la même chose en un clic. Elle
 repère aussi les vidéos que lit un onglet, et les confie avec les cookies de la page : une
 vidéo d'un site où l'on est connecté se télécharge alors comme le navigateur la lit.

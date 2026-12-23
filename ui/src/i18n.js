@@ -635,8 +635,8 @@ export const EN = {
     "A file host's page gives its links through its plugin: no checksum to give.",
   "Une page d'hébergeur donne ses liens par son plugin : pas de miroir à donner.":
     "A file host's page gives its links through its plugin: no mirror to give.",
-  "Choisissez les liens des pages d'hébergeurs, puis « Démarrer » ou « Télécharger plus tard ».":
-    "Choose the links of the file host pages, then “Start” or “Download later”.",
+  "Choisissez les liens des pages d'hébergeurs (ceux déjà téléchargés sont décochés), puis « Démarrer » ou « Télécharger plus tard ».":
+    "Choose the links of the file host pages (those already downloaded are unticked), then “Start” or “Download later”.",
   "aucun lien choisi dans {0}": "no link chosen in {0}",
   "Page d'origine": "Source page",
   "Appareils": "Devices",
@@ -1072,8 +1072,8 @@ export const EN = {
   "Un Metalink donne lui-même l'empreinte de chaque fichier.": "A Metalink gives the checksum of each file itself.",
   "Un Metalink donne lui-même les miroirs de chaque fichier.": "A Metalink gives the mirrors of each file itself.",
   "Une adresse FTP ou SFTP n'a qu'une source : pas de miroir.": "An FTP or SFTP address has a single source: no mirror.",
-  "Choisissez les fichiers du Metalink, puis « Démarrer » ou « Télécharger plus tard ».":
-    "Choose the files of the Metalink, then “Start” or “Download later”.",
+  "Choisissez les fichiers du Metalink (ceux déjà téléchargés sont décochés), puis « Démarrer » ou « Télécharger plus tard ».":
+    "Choose the files of the Metalink (those already downloaded are unticked), then “Start” or “Download later”.",
   "aucun fichier choisi dans {0}": "no file chosen in {0}",
   "Envoyé aux autres pairs": "Sent to other peers",
   "Fichiers du torrent": "Torrent files",
@@ -1389,6 +1389,34 @@ export const EN = {
   "Mettre en pause {0}": "Pause {0}",
   "Projet « {0} » en pause : il ne sera plus lancé à son heure": "Project \"{0}\" paused: it will no longer run at its time",
   "Projet « {0} » repris": "Project \"{0}\" resumed",
+  // Listes de lecture et « déjà téléchargé » (SPEC §7.29)
+  "Liste de lecture": "Playlist",
+  "Dossier de la liste": "Playlist folder",
+  "Liste coupée : seules ses 200 premières vidéos sont proposées.": "Playlist cut: only its first 200 videos are offered.",
+  "Vidéos à télécharger": "Videos to download",
+  "{0} cochée(s) sur {1}": "{0} ticked out of {1}",
+  "{0} déjà téléchargée(s)": "{0} already downloaded",
+  "Ajoutée": "Added",
+  "Déjà téléchargé": "Already downloaded",
+  "Téléchargé le {0} ({1})": "Downloaded on {0} ({1})",
+  "Elle sera téléchargée de nouveau si vous l'ajoutez.": "It will be downloaded again if you add it.",
+  "Cette vidéo est déjà dans la bibliothèque. {0}": "This video is already in the library. {0}",
+  "Déjà téléchargée le {0} : {1}. {2}": "Already downloaded on {0}: {1}. {2}",
+  "Déjà téléchargée le {0} ; le fichier est introuvable depuis. {1}": "Already downloaded on {0}; the file has been missing since. {1}",
+  "Ajout refusé : cette vidéo est déjà dans la bibliothèque. Un nouveau clic l'ajoute quand même.":
+    "Not added: this video is already in the library. Another click adds it anyway.",
+  "{0} vidéo(s) ajoutée(s)": "{0} video(s) added",
+  "{0} vidéo(s) ajoutée(s).": "{0} video(s) added.",
+  "{0} refusée(s), restées cochées : {1}": "{0} refused, still ticked: {1}",
+  "{0} déjà téléchargée(s), décochée(s) : cochez-les pour les télécharger quand même.":
+    "{0} already downloaded, unticked: tick them to download them anyway.",
+  "{0} déjà téléchargé(s), décoché(s).": "{0} already downloaded, unticked.",
+  "{0} déjà téléchargé(s), décoché(s) : cochez-les pour les télécharger quand même.":
+    "{0} already downloaded, unticked: tick them to download them anyway.",
+  "{0} ajouté(s).": "{0} added.",
+  "Télécharger {0} (déjà téléchargé)": "Download {0} (already downloaded)",
+  "Recochez les fichiers marqués « Déjà téléchargé » pour les ajouter de nouveau.":
+    "Tick the files marked “Already downloaded” again to add them again.",
   // Unités
   "o": "B", "Kio": "KiB", "Mio": "MiB", "Gio": "GiB", "Tio": "TiB",
   "{0} s": "{0} s",

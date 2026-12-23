@@ -22,6 +22,7 @@ import {
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
   importDetails, detailValue, IMPORT_FIELD_LABELS,
   plainValue, pendingSecrets,
+  subtitleLanguages, playlistWidth, playlistTitle, playlistItems,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -2338,11 +2339,60 @@ async function takeTorrentFiles(paths) {
   renderAddTorrents();
 }
 
-/// Fichiers Metalink de la boîte « Ajouter » (F-27, SPEC §7.7) : `{name, data, doc, chosen}`,
-/// `doc` lu par le moteur (`metalink.read`), `chosen` les rangs des fichiers cochés.
+/// Fichiers Metalink de la boîte « Ajouter » (F-27, SPEC §7.7) : `{name, data, doc, chosen,
+/// known}`, `doc` lu par le moteur (`metalink.read`), `chosen` les rangs des fichiers cochés,
+/// `known` ceux déjà dans la bibliothèque (rang → entrée, SPEC §7.29).
 let addMetalinks = [];
 
-const metalinkEntry = (name, data, doc) => ({ name, data, doc, chosen: new Set(doc.files.map((f) => f.index)) });
+const metalinkEntry = (name, data, doc) => ({
+  name, data, doc, chosen: new Set(doc.files.map((f) => f.index)), known: new Map(),
+});
+
+/// Rangs d'un groupe (fichiers d'un Metalink, liens d'une page lue) dont l'adresse est déjà
+/// dans la bibliothèque (SPEC §7.29) : marqués dans `known` et décochés. `urls` : rang →
+/// adresse de la tâche. Rend leur nombre.
+async function markKnownRanks(urls, chosen, known) {
+  const found = await knownUrls([...urls.values()]);
+  for (const [index, url] of urls) {
+    if (!found.has(url)) continue;
+    known.set(index, found.get(url));
+    chosen.delete(index);
+  }
+  return known.size;
+}
+
+/// Fichiers d'un Metalink déjà téléchargés : l'adresse d'une tâche est la première source.
+const markKnownMetalink = (m) => markKnownRanks(
+  new Map(m.doc.files.filter((f) => f.urls?.length).map((f) => [f.index, f.urls[0]])), m.chosen, m.known);
+
+/// Liens d'une page lue par son plugin déjà téléchargés.
+const markKnownPage = (page) => markKnownRanks(
+  new Map(page.resolution.links.map((l, i) => [i, l.url])), page.chosen, page.known);
+
+/// Ajoute les rangs cochés d'un groupe en deux appels au plus (SPEC §7.29) : les nouveaux,
+/// contrôlés face à la bibliothèque sauf « Les télécharger quand même », puis les déjà
+/// téléchargés recochés, sans contrôle. `call(rangs, contrôle)` fait l'appel. Rend les refus
+/// `{index, code, message, entry?}` ; un appel refusé en entier refuse chacun de ses rangs.
+async function addChosenRanks(chosen, known, force, call) {
+  const select = [...chosen].sort((a, b) => a - b);
+  const fresh = force ? select : select.filter((i) => !known.has(i));
+  const again = force ? [] : select.filter((i) => known.has(i));
+  const errors = [];
+  for (const [part, check] of [[fresh, !force], [again, false]]) {
+    if (!part.length) continue;
+    try {
+      errors.push(...(await call(part, check)).errors);
+    } catch (e) {
+      errors.push(...part.map((index) => ({ index, code: e?.code ?? "", message: e?.message ?? String(e) })));
+    }
+  }
+  return errors;
+}
+
+/// Marque (« Déjà téléchargé ») d'un rang d'un groupe.
+const knownMark = (known, index) => known?.has(index)
+  ? { text: t("Déjà téléchargé"), title: knownTitle(known.get(index)) }
+  : null;
 
 /// Lit un fichier Metalink choisi ou reçu (`{name, data}`), tous ses fichiers cochés.
 async function takeMetalink(file) {
@@ -2353,7 +2403,9 @@ async function takeMetalink(file) {
     return;
   }
   const doc = await host.call("metalink.read", { data: file.data });
-  addMetalinks.push(metalinkEntry(file.name, file.data, doc));
+  const m = metalinkEntry(file.name, file.data, doc);
+  await markKnownMetalink(m);
+  addMetalinks.push(m);
 }
 
 /// Lit les Metalink reçus avant que le moteur soit joint ; un refus est montré.
@@ -2361,6 +2413,7 @@ async function readWaitingMetalinks() {
   for (const m of addMetalinks.filter((x) => !x.doc)) {
     try {
       Object.assign(m, metalinkEntry(m.name, m.data, await host.call("metalink.read", { data: m.data })));
+      await markKnownMetalink(m);
     } catch (e) {
       addMetalinks.splice(addMetalinks.indexOf(m), 1);
       showError(refused(e));
@@ -2391,7 +2444,7 @@ function renderAddMetalinks() {
     group.append(legend);
     for (const f of m.doc.files) {
       const text = f.size != null ? t("{0} ({1})", f.path, bytes(f.size, lang, t)) : f.path;
-      group.append(checkLabel(text, { path: true, chosen: m.chosen, key: f.index }));
+      group.append(checkLabel(text, { path: true, chosen: m.chosen, key: f.index, mark: knownMark(m.known, f.index) }));
     }
     for (const ignored of m.doc.ignored) {
       const note = document.createElement("p");
@@ -2405,8 +2458,9 @@ function renderAddMetalinks() {
 }
 
 /// Pages d'hébergeurs lues par leur plugin (SPEC §7.20, étape 4c), en attente de l'ajout :
-/// `{resolution, chosen}`, `resolution` rendue par `plugin.resolve` (gardée 10 minutes par
-/// le moteur), `chosen` les rangs des liens cochés.
+/// `{resolution, chosen, known}`, `resolution` rendue par `plugin.resolve` (gardée 10 minutes
+/// par le moteur), `chosen` les rangs des liens cochés, `known` ceux déjà dans la
+/// bibliothèque (rang → entrée, SPEC §7.29).
 let addPluginPages = [];
 /// Numéro de la dernière recherche des plugins des adresses saisies : une réponse plus
 /// ancienne est écartée.
@@ -2471,7 +2525,7 @@ function renderAddPluginPages() {
     r.links.forEach((link, index) => {
       const name = pluginLinkName(link);
       const text = link.size != null ? t("{0} ({1})", name, bytes(link.size, lang, t)) : name;
-      group.append(checkLabel(text, { path: true, title: link.url, chosen: entry.chosen, key: index }));
+      group.append(checkLabel(text, { path: true, title: link.url, chosen: entry.chosen, key: index, mark: knownMark(entry.known, index) }));
     });
     if (!r.links.length) {
       const none = document.createElement("p");
@@ -2574,6 +2628,30 @@ function alreadyText(url, entry) {
   return t("{0} : déjà téléchargé le {1} ({2})", entry.displayName, dateText(entry.finishedAt), where);
 }
 
+/// Adresses déjà dans la bibliothèque (`history.known`, SPEC §7.29), 1 000 par appel :
+/// adresse → entrée (nulle sans la portée `read`). Un refus (portée, ancien moteur) ne
+/// marque rien : le contrôle à l'ajout reste.
+async function knownUrls(urls) {
+  const known = new Map();
+  const unique = [...new Set(urls.filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 1000) {
+    try {
+      const result = await host.call("history.known", { urls: unique.slice(i, i + 1000) });
+      for (const item of result.known) known.set(item.url, item.entry ?? null);
+    } catch {
+      break;
+    }
+  }
+  return known;
+}
+
+/// Détail d'une marque « Déjà téléchargé » (infobulle) : quand, et où.
+function knownTitle(entry) {
+  if (!entry) return t("Déjà dans la bibliothèque");
+  const where = entry.present === false ? t("introuvable depuis") : entry.finalPath ?? "";
+  return t("Téléchargé le {0} ({1})", dateText(entry.finishedAt), where);
+}
+
 function renderAddAlready() {
   $("add-already").replaceChildren(...addAlready.map(({ url, entry }) => {
     const item = document.createElement("li");
@@ -2652,8 +2730,11 @@ async function addFromDialog(choice) {
       try {
         const doc = await host.call("metalink.read", { url });
         const name = url.split(/[?#]/)[0].split("/").pop() || url;
-        addMetalinks.push(metalinkEntry(name, doc.data, doc));
-        toChoose ||= doc.files.length > 1 || doc.ignored.length > 0;
+        const m = metalinkEntry(name, doc.data, doc);
+        // Un fichier déjà téléchargé revient aussi pour le choix (SPEC §7.29).
+        const known = await markKnownMetalink(m);
+        addMetalinks.push(m);
+        toChoose ||= doc.files.length > 1 || doc.ignored.length > 0 || known > 0;
       } catch (e) {
         unread.push(url);
         readError ??= e;
@@ -2664,7 +2745,7 @@ async function addFromDialog(choice) {
     if (readError || toChoose) {
       addFailed(readError
         ? refused(readError)
-        : t("Choisissez les fichiers du Metalink, puis « Démarrer » ou « Télécharger plus tard »."));
+        : t("Choisissez les fichiers du Metalink (ceux déjà téléchargés sont décochés), puis « Démarrer » ou « Télécharger plus tard »."));
       return;
     }
   }
@@ -2678,8 +2759,10 @@ async function addFromDialog(choice) {
     for (const url of pluginUrls.keys()) {
       try {
         const resolution = await host.call("plugin.resolve", { url });
-        addPluginPages.push({ resolution, chosen: new Set(resolution.links.map((_, i) => i)) });
-        toChoose ||= resolution.links.length !== 1;
+        const page = { resolution, chosen: new Set(resolution.links.map((_, i) => i)), known: new Map() };
+        const known = await markKnownPage(page);
+        addPluginPages.push(page);
+        toChoose ||= resolution.links.length !== 1 || known > 0;
       } catch (e) {
         unread.push(url);
         readError ??= { message: t("{0} : {1}", url, e?.message ?? String(e)) };
@@ -2691,7 +2774,7 @@ async function addFromDialog(choice) {
     if (readError || toChoose) {
       addFailed(readError
         ? refused(readError)
-        : t("Choisissez les liens des pages d'hébergeurs, puis « Démarrer » ou « Télécharger plus tard »."));
+        : t("Choisissez les liens des pages d'hébergeurs (ceux déjà téléchargés sont décochés), puis « Démarrer » ou « Télécharger plus tard »."));
       return;
     }
   }
@@ -2735,46 +2818,54 @@ async function addFromDialog(choice) {
   }
   // Une tâche par fichier coché ; un Metalink dont un fichier est refusé reste dans la boîte,
   // ce fichier seul coché.
+  // Un fichier arrivé dans la bibliothèque depuis la lecture est marqué et décoché.
+  let groupedAlready = false;
+  const keepGroup = (errors, known, label) => {
+    const failedRanks = [];
+    for (const e of errors) {
+      if (e.code === "ALREADY_DOWNLOADED") {
+        groupedAlready = true;
+        known.set(e.index, e.entry ?? null);
+        already.push({ url: label(e), entry: e.entry ?? null });
+        firstError ??= { message: alreadyText(label(e), e.entry ?? null) };
+      } else {
+        failedRanks.push(e.index);
+        firstError ??= { message: t("{0} : {1}", label(e), e.message) };
+      }
+    }
+    return new Set(failedRanks);
+  };
   for (const m of addMetalinks.filter((x) => x.doc)) {
-    const select = [...m.chosen].sort((a, b) => a - b);
-    if (!select.length) {
+    if (!m.chosen.size) {
       failedMetalinks.push(m);
       firstError ??= { message: t("aucun fichier choisi dans {0}", m.name) };
       continue;
     }
-    try {
-      const result = await host.call("metalink.add", { data: m.data, select, startPaused: choice === "later", ...sub });
-      if (result.errors.length) {
-        m.chosen = new Set(result.errors.map((e) => e.index));
-        failedMetalinks.push(m);
-        firstError ??= { message: t("{0} : {1}", result.errors[0].path, result.errors[0].message) };
-      }
-    } catch (e) {
+    const errors = await addChosenRanks(m.chosen, m.known, force, (select, check) => host.call("metalink.add", {
+      data: m.data, select, startPaused: choice === "later", ...sub, ...(check ? { checkDuplicate: true } : {}),
+    }));
+    if (errors.length) {
+      const path = (e) => e.path ?? m.doc.files.find((f) => f.index === e.index)?.path ?? m.name;
+      m.chosen = keepGroup(errors, m.known, path);
       failedMetalinks.push(m);
-      firstError ??= e;
     }
   }
   // Une tâche par lien coché d'une page lue ; une page dont un lien est refusé reste dans
   // la boîte, ce lien seul coché.
   for (const page of addPluginPages) {
     const r = page.resolution;
-    const links = [...page.chosen].sort((a, b) => a - b);
-    if (!links.length) {
+    page.known ??= new Map();
+    if (!page.chosen.size) {
       failedPages.push(page);
       firstError ??= { message: t("aucun lien choisi dans {0}", r.page) };
       continue;
     }
-    try {
-      const result = await host.call("plugin.add", { resolutionId: r.resolutionId, links, startPaused: choice === "later", ...sub });
-      if (result.errors.length) {
-        page.chosen = new Set(result.errors.map((e) => e.index));
-        failedPages.push(page);
-        const first = result.errors[0];
-        firstError ??= { message: t("{0} : {1}", pluginLinkName(r.links[first.index] ?? { url: r.page }), first.message) };
-      }
-    } catch (e) {
+    const errors = await addChosenRanks(page.chosen, page.known, force, (links, check) => host.call("plugin.add", {
+      resolutionId: r.resolutionId, links, startPaused: choice === "later", ...sub, ...(check ? { checkDuplicate: true } : {}),
+    }));
+    if (errors.length) {
+      page.chosen = keepGroup(errors, page.known, (e) => pluginLinkName(r.links[e.index] ?? { url: r.page }));
       failedPages.push(page);
-      firstError ??= e;
     }
   }
   field.value = failed.join("\n");
@@ -2792,7 +2883,10 @@ async function addFromDialog(choice) {
     renderAddAlready();
   }
   if (refusedCount) {
-    const hint = already.length ? ` ${t("Cochez « Les télécharger quand même » pour les ajouter de nouveau.")}` : "";
+    // Une adresse saisie revient par la case ; un fichier d'un groupe, recoché (SPEC §7.29).
+    const hint = groupedAlready
+      ? ` ${t("Recochez les fichiers marqués « Déjà téléchargé » pour les ajouter de nouveau.")}`
+      : already.length ? ` ${t("Cochez « Les télécharger quand même » pour les ajouter de nouveau.")}` : "";
     addFailed(t("{0} ajout(s) refusé(s) : {1}", refusedCount, firstError?.message ?? "") + hint);
     return;
   }
@@ -2813,6 +2907,15 @@ let probedPage = "";
 let probeSeq = 0;
 /// Analyser dès que les outils seront installés.
 let probeAfterInstall = false;
+/// Vidéo seule déjà dans la bibliothèque (SPEC §7.29) : `{entry}` (`entry` nulle sans la
+/// portée `read`) ; `null` si elle n'y est pas, ou pas encore vérifiée. Ajoutée alors sans
+/// contrôle : la note l'a dit.
+let videoKnown = null;
+/// Liste de lecture analysée (SPEC §7.29) : rangs cochés, pages déjà dans la bibliothèque
+/// (page → entrée), rangs ajoutés lors d'un ajout en partie refusé.
+const listChosen = new Set();
+const listKnown = new Map();
+const listAdded = new Set();
 
 /// Taille estimée : « ≈ 12,3 Mio » ou « 12,3 Mio ».
 function sizeText(size) {
@@ -2898,14 +3001,28 @@ async function probeVideo() {
   const mine = ++probeSeq;
   videoProbe = null;
   probedPage = "";
+  videoKnown = null;
   $("v-error").hidden = true;
   $("v-status").textContent = t("Analyse de la page par yt-dlp…");
   renderVideo();
   try {
-    const probe = await host.call("media.probe", { pageUrl: page });
+    const probe = await host.call("media.probe", { pageUrl: page, playlist: true });
+    if (mine !== probeSeq) return;
+    // Déjà dans la bibliothèque (SPEC §7.29) : lu avant de montrer quoi que ce soit, pour
+    // que les vidéos connues arrivent décochées.
+    const list = probe.playlist ?? null;
+    const known = await knownUrls(list ? list.entries.map((e) => e.pageUrl) : [page]);
     if (mine !== probeSeq) return;
     videoProbe = probe;
     probedPage = page;
+    videoKnown = !list && known.has(page) ? { entry: known.get(page) } : null;
+    listChosen.clear();
+    listKnown.clear();
+    listAdded.clear();
+    for (const entry of list?.entries ?? []) {
+      if (known.has(entry.pageUrl)) listKnown.set(entry.pageUrl, known.get(entry.pageUrl));
+      else listChosen.add(entry.index);
+    }
     $("v-status").textContent = "";
   } catch (e) {
     if (mine !== probeSeq) return;
@@ -2918,19 +3035,38 @@ async function probeVideo() {
     }
   }
   renderVideo();
-  if (videoProbe) $("v-quality").focus();
+  if (videoProbe) $(videoProbe.playlist ? "v-list-quality" : "v-quality").focus();
+}
+
+/// Note d'une vidéo seule déjà téléchargée : quand, et où (portée `read`).
+function videoKnownText() {
+  const entry = videoKnown?.entry;
+  const again = t("Elle sera téléchargée de nouveau si vous l'ajoutez.");
+  if (!entry) return t("Cette vidéo est déjà dans la bibliothèque. {0}", again);
+  const when = dateText(entry.finishedAt);
+  return entry.present === false
+    ? t("Déjà téléchargée le {0} ; le fichier est introuvable depuis. {1}", when, again)
+    : t("Déjà téléchargée le {0} : {1}. {2}", when, entry.finalPath ?? entry.displayName, again);
 }
 
 /// Résultat de l'analyse : titre, qualités, formats, sous-titres.
 function renderVideo() {
   const probe = videoProbe;
-  $("v-result").hidden = !probe;
+  const list = probe?.playlist ?? null;
+  $("v-result").hidden = !probe || Boolean(list);
+  $("v-list").hidden = !list;
+  $("v-container-row").hidden = !probe;
   $("v-probe").disabled = !connected;
+  if (list) {
+    renderVideoList();
+    return;
+  }
   const usable = Boolean(probe) && probe.formats.some((f) => !f.drm);
   $("v-start").disabled = !usable || !connected;
   $("v-later").disabled = !usable || !connected;
   if (!probe) return;
   if (!usable) $("v-status").textContent = t("Cette vidéo est protégée (DRM) : AuroDownloader ne la télécharge pas.");
+  else if (videoKnown) $("v-status").textContent = videoKnownText();
   $("v-name").textContent = probe.title;
   $("v-duration").textContent = duration(probe.durationS, t);
   $("v-duration-row").hidden = probe.durationS == null;
@@ -2985,6 +3121,57 @@ function renderVideo() {
   $("v-subs-none").hidden = subs.length > 0;
 }
 
+/// Vidéos d'une liste de lecture (SPEC §7.29), à cocher : « 01 Titre — durée », celles de
+/// la bibliothèque marquées et décochées, celles d'un ajout en partie refusé marquées.
+function renderVideoList() {
+  const list = videoProbe.playlist;
+  $("v-list-name").textContent = list.title;
+  $("v-list-site").textContent = videoProbe.extractor ?? "";
+  $("v-list-site-row").hidden = !videoProbe.extractor;
+  $("v-list-folder").textContent = list.folder;
+  $("v-list-cut").hidden = !list.truncated;
+  const width = playlistWidth(list.entries);
+  $("v-list-items").replaceChildren(...list.entries.map((entry) => {
+    const name = playlistTitle(entry, width) ?? `${String(entry.index).padStart(width, "0")} ${entry.pageUrl}`;
+    const time = duration(entry.durationS, t);
+    const added = listAdded.has(entry.index);
+    const known = listKnown.has(entry.pageUrl);
+    const label = checkLabel(time ? t("{0} — {1}", name, time) : name, {
+      title: entry.pageUrl,
+      chosen: listChosen,
+      key: entry.index,
+      mark: added
+        ? { text: t("Ajoutée") }
+        : known ? { text: t("Déjà téléchargé"), title: knownTitle(listKnown.get(entry.pageUrl)) } : null,
+    });
+    label.querySelector("input").disabled = added;
+    return label;
+  }));
+  renderVideoListCount();
+}
+
+/// Compte des vidéos cochées ; les boutons d'ajout attendent au moins une vidéo cochée.
+function renderVideoListCount() {
+  const list = videoProbe?.playlist;
+  if (!list) return;
+  const parts = [t("{0} cochée(s) sur {1}", listChosen.size, list.entries.length)];
+  if (listKnown.size) parts.push(t("{0} déjà téléchargée(s)", listKnown.size));
+  $("v-list-count").textContent = parts.join(", ");
+  const ready = listChosen.size > 0 && connected;
+  $("v-start").disabled = !ready;
+  $("v-later").disabled = !ready;
+}
+
+/// « Tout cocher » laisse décochées les vidéos déjà téléchargées : chacune se recoche à la
+/// main (SPEC §7.29).
+function checkListVideos(on) {
+  for (const entry of videoProbe?.playlist?.entries ?? []) {
+    if (on && !listKnown.has(entry.pageUrl) && !listAdded.has(entry.index)) listChosen.add(entry.index);
+    else if (!on) listChosen.delete(entry.index);
+  }
+  renderVideoList();
+}
+
 /// Un format précis choisi dans le détail : la liste des qualités le dit.
 function chooseExactFormat(formatId) {
   const format = videoProbe?.formats.find((f) => f.formatId === formatId);
@@ -3006,6 +3193,15 @@ async function addVideo(choice) {
     await probeVideo();
     return;
   }
+  const sub = subDirParam("v-subdir");
+  if (sub === null) {
+    linkedError("v-subdir", "v-error", t("Sous-dossier refusé : « . » et « .. » ne sont pas permis."));
+    return;
+  }
+  if (videoProbe.playlist) {
+    await addListVideos(choice, sub);
+    return;
+  }
   const media = { pageUrl: page, title: videoProbe.title };
   const format = $("v-quality").selectedOptions[0]?.dataset.format;
   if (format) media.format = format;
@@ -3013,23 +3209,99 @@ async function addVideo(choice) {
   if (container) media.container = container;
   const subtitles = [...$("v-subs").querySelectorAll("input:checked")].map((b) => b.value);
   if (subtitles.length) media.subtitles = subtitles;
-  const sub = subDirParam("v-subdir");
-  if (sub === null) {
-    linkedError("v-subdir", "v-error", t("Sous-dossier refusé : « . » et « .. » ne sont pas permis."));
-    return;
-  }
   $("v-start").disabled = true;
   $("v-later").disabled = true;
+  // Déjà dans la bibliothèque : la note l'a dit, l'ajout se fait sans contrôle (SPEC §7.29).
+  const params = { media, startPaused: choice === "later", ...sub };
+  if (!videoKnown) params.checkDuplicate = true;
   try {
-    await host.call("task.add", { media, startPaused: choice === "later", ...sub });
+    await host.call("task.add", params);
     $("video-dialog").close("added");
     if (view.startsWith("completed")) chooseView("all");
     announce(t("Vidéo « {0} » ajoutée", videoProbe.title));
   } catch (e) {
-    $("v-error").textContent = refused(e);
+    if (e?.code === "ALREADY_DOWNLOADED") {
+      // Arrivée dans la bibliothèque depuis l'analyse : dit, puis ajoutée au clic suivant.
+      videoKnown = { entry: e.data?.entry ?? null };
+      $("v-error").textContent = t("Ajout refusé : cette vidéo est déjà dans la bibliothèque. Un nouveau clic l'ajoute quand même.");
+    } else {
+      $("v-error").textContent = refused(e);
+    }
     $("v-error").hidden = false;
     renderVideo();
   }
+}
+
+/// Les vidéos cochées d'une liste de lecture (SPEC §7.29), par un seul `task.addBatch` :
+/// dans le dossier de la liste, numérotées, à la qualité et aux sous-titres choisis. Les
+/// refusées restent cochées ; celles arrivées dans la bibliothèque depuis l'analyse sont
+/// marquées et décochées ; la boîte ne se ferme que si tout est ajouté.
+async function addListVideos(choice, sub) {
+  const subtitles = subtitleLanguages($("v-list-subs").value);
+  if (!subtitles) {
+    linkedError("v-list-subs", "v-error", t("Sous-titres : des codes de langue (fr, en, pt-BR), 20 au plus."));
+    return;
+  }
+  const items = playlistItems(videoProbe.playlist, {
+    chosen: listChosen,
+    known: listKnown,
+    quality: $("v-list-quality").value,
+    container: $("v-container").value,
+    subtitles,
+    startPaused: choice === "later",
+    subDir: sub.subDir,
+  });
+  if (!items.length) return;
+  $("v-start").disabled = true;
+  $("v-later").disabled = true;
+  let result;
+  try {
+    result = await host.call("task.addBatch", { items: items.map((i) => i.item) });
+  } catch (e) {
+    $("v-error").textContent = refused(e);
+    $("v-error").hidden = false;
+    renderVideo();
+    return;
+  }
+  const added = result.tasks.length;
+  if (added && view.startsWith("completed")) chooseView("all");
+  if (!result.errors.length) {
+    $("video-dialog").close("added");
+    announce(t("{0} vidéo(s) ajoutée(s)", added));
+    return;
+  }
+  const refusedRanks = new Set();
+  const alreadyRanks = new Set();
+  let first = null;
+  for (const error of result.errors) {
+    const entry = items[error.index]?.entry;
+    if (!entry) continue;
+    if (error.code === "ALREADY_DOWNLOADED") {
+      listKnown.set(entry.pageUrl, error.entry ?? null);
+      listChosen.delete(entry.index);
+      alreadyRanks.add(entry.index);
+    } else {
+      refusedRanks.add(entry.index);
+      first ??= error;
+    }
+  }
+  for (const { entry } of items) {
+    // Ajoutées, connues recochées comprises.
+    if (!refusedRanks.has(entry.index) && !alreadyRanks.has(entry.index)) {
+      listAdded.add(entry.index);
+      listChosen.delete(entry.index);
+    }
+  }
+  const parts = [t("{0} vidéo(s) ajoutée(s).", added)];
+  if (refusedRanks.size) parts.push(t("{0} refusée(s), restées cochées : {1}", refusedRanks.size, first?.message ?? ""));
+  if (alreadyRanks.size) {
+    parts.push(t("{0} déjà téléchargée(s), décochée(s) : cochez-les pour les télécharger quand même.", alreadyRanks.size));
+  }
+  $("v-error").textContent = parts.join(" ");
+  $("v-error").hidden = false;
+  renderVideo();
+  // Les boutons restent grisés sans vidéo cochée : le focus va à la liste.
+  if (!listChosen.size) $("v-list-all").focus();
 }
 
 function closeVideo() {
@@ -3042,6 +3314,12 @@ function closeVideo() {
 function resetVideo() {
   videoProbe = null;
   probedPage = "";
+  videoKnown = null;
+  listChosen.clear();
+  listKnown.clear();
+  listAdded.clear();
+  $("v-list-subs").value = "";
+  $("v-list-quality").value = "best";
   $("v-page").value = "";
   $("v-status").textContent = "";
   $("v-container").value = "";
@@ -3070,6 +3348,9 @@ let scanLinks = [];
 const linkSizes = new Map();
 /// Adresses décochées ; les autres liens montrés sont cochés.
 const linkUnchecked = new Set();
+/// Liens déjà dans la bibliothèque (`history.known`, SPEC §7.29) : adresse → entrée (nulle
+/// sans la portée `read`). Décochés à l'analyse ; recochés, ajoutés sans contrôle.
+const linkKnown = new Map();
 /// Numéro de la dernière analyse : une réponse plus ancienne est écartée.
 let scanSeq = 0;
 /// Le moteur sait explorer un site (capacité `crawl`, SPEC §7.18 bis).
@@ -3125,11 +3406,13 @@ async function scanLinksOf(request, label) {
     scanLinks = result.links;
     linkSizes.clear();
     linkUnchecked.clear();
+    linkKnown.clear();
     sizedCount = 0;
     setCrawled(false);
     $("l-status").textContent = t("{0} lien(s) trouvé(s) dans {1}", scanLinks.length, result.pageUrl ?? label);
     renderLinkList();
     probeSizes();
+    markKnownLinks(seq);
   } catch (e) {
     if (seq !== scanSeq) return;
     $("l-status").textContent = "";
@@ -3251,6 +3534,7 @@ async function finishCrawl(id) {
   scanLinks = result.links;
   linkSizes.clear();
   linkUnchecked.clear();
+  linkKnown.clear();
   sizedCount = 0;
   setCrawled(true);
   const status = result.state === "cancelled"
@@ -3260,6 +3544,19 @@ async function finishCrawl(id) {
   $("l-status").textContent = why ? `${status} ${t(why)}` : status;
   renderLinkList();
   probeSizes();
+  markKnownLinks(seq);
+}
+
+/// Liens déjà téléchargés (SPEC §7.29) : marqués et décochés, puis dit dans l'état.
+async function markKnownLinks(seq) {
+  const known = await knownUrls(scanLinks.map((l) => l.url));
+  if (seq !== scanSeq || !known.size) return;
+  for (const [url, entry] of known) {
+    linkKnown.set(url, entry);
+    linkUnchecked.add(url);
+  }
+  $("l-status").textContent += ` ${t("{0} déjà téléchargé(s), décoché(s).", known.size)}`;
+  renderLinkList();
 }
 
 /// « Arrêter l'exploration » : ce qui a été trouvé est gardé.
@@ -3442,7 +3739,8 @@ function renderLinkList() {
     tick.type = "checkbox";
     tick.dataset.url = l.url;
     tick.checked = !linkUnchecked.has(l.url);
-    tick.setAttribute("aria-label", t("Télécharger {0}", l.name));
+    const known = linkKnown.has(l.url);
+    tick.setAttribute("aria-label", known ? t("Télécharger {0} (déjà téléchargé)", l.name) : t("Télécharger {0}", l.name));
     const check = document.createElement("td");
     check.append(tick);
     row.append(check);
@@ -3451,6 +3749,13 @@ function renderLinkList() {
       cell.textContent = text;
       if (path) cell.className = "path";
       row.append(cell);
+    }
+    if (known) {
+      const mark = document.createElement("span");
+      mark.className = "mark";
+      mark.textContent = t("Déjà téléchargé");
+      mark.title = knownTitle(linkKnown.get(l.url));
+      row.cells[1].append(" ", mark);
     }
     // Colonnes d'une exploration (cachées sinon, `style.css`).
     for (const [text, extra] of [[linkLevelText(l), ""], [l.foundOn ?? "", " path"]]) {
@@ -3467,18 +3772,22 @@ function renderLinkList() {
   renderLinkCount();
 }
 
+/// « Tout cocher » laisse décochés les liens déjà téléchargés : chacun se recoche à la main
+/// (SPEC §7.29).
 function checkShownLinks(on) {
   const lists = chosenLinks();
   if (!lists) return;
   for (const l of lists.shown) {
-    if (on) linkUnchecked.delete(l.url);
-    else linkUnchecked.add(l.url);
+    if (on && !linkKnown.has(l.url)) linkUnchecked.delete(l.url);
+    else if (!on) linkUnchecked.add(l.url);
   }
   renderLinkList();
 }
 
-/// Ajoute les liens cochés (`task.addBatch`, 1 000 par appel). Les refusés restent dans la
-/// boîte, seuls cochés ; la boîte se ferme si tout est ajouté.
+/// Ajoute les liens cochés (`task.addBatch`, 1 000 par appel), contrôlés face à la
+/// bibliothèque sauf ceux qu'elle a déjà et que l'utilisateur a recochés (SPEC §7.29). Les
+/// refusés restent dans la boîte, seuls cochés ; ceux arrivés dans la bibliothèque depuis
+/// l'analyse y restent, marqués et décochés ; la boîte se ferme si tout est ajouté.
 async function addLinks(choice) {
   if (siteChosen()) return addSite(choice);
   const lists = chosenLinks();
@@ -3492,6 +3801,7 @@ async function addLinks(choice) {
   $("l-later").disabled = true;
   const chosen = lists.chosen;
   const refusedLinks = [];
+  const alreadyLinks = [];
   let firstError = null;
   let added = 0;
   // Arborescence du site (SPEC §7.18 bis) : le sous-dossier choisi, puis celui du lien.
@@ -3504,12 +3814,22 @@ async function addLinks(choice) {
   for (let i = 0; i < chosen.length; i += BATCH_CHUNK) {
     const part = chosen.slice(i, i + BATCH_CHUNK);
     try {
-      const items = part.map((l) => ({ sources: [{ url: l.url }], startPaused: choice === "later", ...placed(l) }));
+      const items = part.map((l) => {
+        const item = { sources: [{ url: l.url }], startPaused: choice === "later", ...placed(l) };
+        if (!linkKnown.has(l.url)) item.checkDuplicate = true;
+        return item;
+      });
       const result = await host.call("task.addBatch", { items });
       added += result.tasks.length;
       for (const e of result.errors) {
-        refusedLinks.push(part[e.index]);
-        firstError ??= e;
+        const l = part[e.index];
+        if (e.code === "ALREADY_DOWNLOADED") {
+          linkKnown.set(l.url, e.entry ?? null);
+          alreadyLinks.push(l);
+        } else {
+          refusedLinks.push(l);
+          firstError ??= e;
+        }
       }
     } catch (e) {
       refusedLinks.push(...part);
@@ -3517,18 +3837,24 @@ async function addLinks(choice) {
     }
   }
   if (view.startsWith("completed") && added) chooseView("all");
-  if (!refusedLinks.length) {
+  if (!refusedLinks.length && !alreadyLinks.length) {
     $("links-dialog").close("added");
     announce(t("{0} téléchargement(s) ajouté(s)", added));
     return;
   }
   const done = new Set(chosen.map((l) => l.url));
-  for (const l of refusedLinks) done.delete(l.url);
+  for (const l of [...refusedLinks, ...alreadyLinks]) done.delete(l.url);
   scanLinks = scanLinks.filter((l) => !done.has(l.url));
   const refusedUrls = new Set(refusedLinks.map((l) => l.url));
   linkUnchecked.clear();
   for (const l of scanLinks) if (!refusedUrls.has(l.url)) linkUnchecked.add(l.url);
-  showLinksError(t("{0} ajouté(s), {1} refusé(s) : {2}", added, refusedLinks.length, firstError?.message ?? ""));
+  const parts = [refusedLinks.length
+    ? t("{0} ajouté(s), {1} refusé(s) : {2}", added, refusedLinks.length, firstError?.message ?? "")
+    : t("{0} ajouté(s).", added)];
+  if (alreadyLinks.length) {
+    parts.push(t("{0} déjà téléchargé(s), décoché(s) : cochez-les pour les télécharger quand même.", alreadyLinks.length));
+  }
+  showLinksError(parts.join(" "));
   $("l-error").dataset.kind = "add";
   renderLinkList();
 }
@@ -3589,6 +3915,7 @@ function closeLinks() {
     scanLinks = [];
     linkSizes.clear();
     linkUnchecked.clear();
+    linkKnown.clear();
     $("l-source").value = "";
     $("l-status").textContent = "";
     $("l-site").checked = false;
@@ -6247,7 +6574,7 @@ function renderRuleCategories() {
 /// Une case et son texte (`label.check`), pour les listes à cocher des boîtes : fichiers d'un
 /// Metalink, liens d'un plugin, sous-titres, types d'une règle (audit W21). `chosen` et `key` :
 /// la case suit l'appartenance de `key` à l'ensemble `chosen`, et le tient à jour.
-function checkLabel(text, { value, path = false, title, chosen, key } = {}) {
+function checkLabel(text, { value, path = false, title, chosen, key, mark } = {}) {
   const label = document.createElement("label");
   label.className = "check";
   const box = document.createElement("input");
@@ -6265,6 +6592,14 @@ function checkLabel(text, { value, path = false, title, chosen, key } = {}) {
   if (title) span.title = title;
   span.textContent = text;
   label.append(box, span);
+  // Marque lue avec le nom de la case (« Déjà téléchargé », SPEC §7.29) ; `title` : le détail.
+  if (mark) {
+    const badge = document.createElement("span");
+    badge.className = "mark";
+    badge.textContent = mark.text;
+    if (mark.title) badge.title = mark.title;
+    label.append(" ", badge);
+  }
   return label;
 }
 
@@ -7304,6 +7639,9 @@ function wire() {
   $("v-formats").addEventListener("change", (event) => {
     if (event.target.name === "v-format") chooseExactFormat(event.target.value);
   });
+  $("v-list-items").addEventListener("change", renderVideoListCount);
+  $("v-list-all").addEventListener("click", () => checkListVideos(true));
+  $("v-list-none").addEventListener("click", () => checkListVideos(false));
   $("video-form").addEventListener("submit", (event) => {
     const value = event.submitter?.value;
     if (value !== "start" && value !== "later") return;

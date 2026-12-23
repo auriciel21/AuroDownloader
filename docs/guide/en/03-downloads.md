@@ -191,7 +191,9 @@ project, use the site logins.
 ## Metalink
 
 A `.meta4` or `.metalink` file, or its address, gives each file's addresses and checksum. If it
-holds several files, the box lets you tick them. Every faulty piece is downloaded again,
+holds several files, the box lets you tick them. A file already in the library is marked
+"Already downloaded" there and unticked; ticked by hand, it is downloaded again. The same goes
+for the links of a page read by a plugin. Every faulty piece is downloaded again,
 preferably from another source; a source that gives two faulty pieces is set aside.
 
 ## Moving, renaming, refreshing, downloading again

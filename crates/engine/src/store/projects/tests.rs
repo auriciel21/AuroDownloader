@@ -312,3 +312,33 @@ fn video_qualities_read_and_select() {
     );
     assert_eq!(VideoQuality::Audio.format().unwrap(), "ba/w");
 }
+
+/// Les qualités d'une liste de lecture (SPEC §7.29) : mêmes sélecteurs dans la page
+/// (`videoQualityFormat` de `ui/src/model.js`), comme le plafond de la liste.
+#[test]
+fn the_page_asks_the_same_formats() {
+    let model = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/model.js"),
+    )
+    .unwrap();
+    let height = VideoQuality::Max(1080)
+        .format()
+        .unwrap()
+        .replace("1080", "${quality}");
+    assert!(
+        model.contains(&format!("return `{height}`;")),
+        "sélecteur d'un plafond différent dans ui/src/model.js"
+    );
+    let audio = VideoQuality::Audio.format().unwrap();
+    assert!(
+        model.contains(&format!("if (quality === \"audio\") return \"{audio}\";")),
+        "sélecteur du son seul différent dans ui/src/model.js"
+    );
+    assert!(
+        model.contains(&format!(
+            "export const PLAYLIST_MAX = {};",
+            crate::media::extract::MAX_PLAYLIST
+        )),
+        "PLAYLIST_MAX différent dans ui/src/model.js"
+    );
+}

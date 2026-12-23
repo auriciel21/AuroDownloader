@@ -274,6 +274,41 @@
             </table>
           </div>
         </details>
+        <fieldset id="v-subs-box">
+          <legend data-i18n="Sous-titres, gardés à côté de la vidéo">Sous-titres, gardés à côté de la vidéo</legend>
+          <div id="v-subs" class="subs"></div>
+          <p id="v-subs-none" class="note flush" data-i18n="Aucun sous-titre proposé.">Aucun sous-titre proposé.</p>
+        </fieldset>
+      </div>
+      <div id="v-list" hidden>
+        <dl class="facts">
+          <div><dt data-i18n="Liste de lecture">Liste de lecture</dt><dd id="v-list-name"></dd></div>
+          <div id="v-list-site-row"><dt data-i18n="Site">Site</dt><dd id="v-list-site"></dd></div>
+          <div><dt data-i18n="Dossier de la liste">Dossier de la liste</dt><dd id="v-list-folder" class="path"></dd></div>
+        </dl>
+        <p id="v-list-cut" class="note flush" hidden data-i18n="Liste coupée : seules ses 200 premières vidéos sont proposées.">Liste coupée : seules ses 200 premières vidéos sont proposées.</p>
+        <label class="field"><span data-i18n="Qualité">Qualité</span>
+          <select id="v-list-quality">
+            <option value="best" data-i18n="La meilleure">La meilleure</option>
+            <option value="1080" data-i18n="1080 lignes au plus">1080 lignes au plus</option>
+            <option value="720" data-i18n="720 lignes au plus">720 lignes au plus</option>
+            <option value="480" data-i18n="480 lignes au plus">480 lignes au plus</option>
+            <option value="audio" data-i18n="Son seul">Son seul</option>
+          </select></label>
+        <label class="field"><span data-i18n="Sous-titres (facultatif)">Sous-titres (facultatif)</span>
+          <input id="v-list-subs" type="text" spellcheck="false" autocomplete="off" placeholder="fr, en" aria-describedby="v-list-subs-note">
+          <span class="note" id="v-list-subs-note" data-i18n="Langues, séparées par des virgules ; les sous-titres sont gardés à côté de chaque vidéo.">Langues, séparées par des virgules ; les sous-titres sont gardés à côté de chaque vidéo.</span></label>
+        <fieldset id="v-list-box">
+          <legend data-i18n="Vidéos à télécharger">Vidéos à télécharger</legend>
+          <span class="row">
+            <button type="button" id="v-list-all" data-i18n="Tout cocher">Tout cocher</button>
+            <button type="button" id="v-list-none" data-i18n="Tout décocher">Tout décocher</button>
+            <span id="v-list-count" class="note"></span>
+          </span>
+          <div id="v-list-items" class="metalink-list playlist-list"></div>
+        </fieldset>
+      </div>
+      <div id="v-container-row" hidden>
         <label class="field">
           <span data-i18n="Conteneur">Conteneur</span>
           <select id="v-container">
@@ -283,11 +318,6 @@
             <option value="webm">WebM</option>
           </select>
         </label>
-        <fieldset id="v-subs-box">
-          <legend data-i18n="Sous-titres, gardés à côté de la vidéo">Sous-titres, gardés à côté de la vidéo</legend>
-          <div id="v-subs" class="subs"></div>
-          <p id="v-subs-none" class="note flush" data-i18n="Aucun sous-titre proposé.">Aucun sous-titre proposé.</p>
-        </fieldset>
       </div>
       <div class="field">
         <span data-i18n="Enregistrer dans">Enregistrer dans</span>

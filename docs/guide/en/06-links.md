@@ -16,6 +16,11 @@
 
 Each link becomes a download; a refused link does not stop the others.
 
+Links already in the [library](07-organising.md#library) are marked "Already downloaded" and
+unticked, and "Check all" leaves them unticked; ticked by hand, they are downloaded again. A
+link that reached the library between the analysis and the add stays in the box, marked and
+unticked.
+
 ## Explore a site
 
 Like IDM's "Grabber": AuroDownloader reads the pages of a site link after link and lists the
