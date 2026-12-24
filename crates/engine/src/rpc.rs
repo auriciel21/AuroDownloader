@@ -273,6 +273,22 @@ pub(crate) fn project_json(p: &crate::store::projects::Project) -> Value {
     })
 }
 
+/// Résumé d'un envoi de l'extension (SPEC §7.30), comme `linkscan.offered` le porte.
+pub(crate) fn offer_summary_json(offer: &crate::linkscan::offer::Summary, rev: u64) -> Value {
+    let mut value = json!({
+        "offerId": offer.id,
+        "pageUrl": offer.page_url,
+        "count": offer.count,
+        "selection": offer.selection,
+        "cut": offer.cut,
+        "rev": rev,
+    });
+    if let Some(title) = &offer.title {
+        value["title"] = json!(title);
+    }
+    value
+}
+
 /// Une extraction d'archive (SPEC §7.28) : `path`, le dossier ou le fichier extrait, une
 /// fois l'extraction finie.
 pub fn extraction_json(e: &crate::store::extractions::Extraction) -> Value {

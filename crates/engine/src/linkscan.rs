@@ -9,9 +9,11 @@
 //! portent des liens et les adresses écrites en clair.
 //!
 //! L'exploration d'un site (F-42, SPEC §7.18 bis) est dans [`crawl`], avec son lecteur de
-//! robots.txt ([`robots`]).
+//! robots.txt ([`robots`]). Les liens de la page ouverte, envoyés par l'extension (SPEC §7.30),
+//! sont dans [`offer`].
 
 pub mod crawl;
+pub mod offer;
 pub mod robots;
 
 use std::collections::HashSet;

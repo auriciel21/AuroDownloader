@@ -138,6 +138,15 @@ pub fn start_daemon(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log.map_or_else(Stdio::null, Stdio::from));
+    spawn_detached(&mut command, true)
+}
+
+/// Lance `command` détaché : il survit au programme qui l'a lancé (et au groupe de
+/// processus d'un navigateur), ne reçoit pas son Ctrl-C et n'hérite pas de ses entrée et
+/// sorties. `console` : un programme en mode console, lancé sans fenêtre (`aurod`) ; sinon
+/// un programme à fenêtres (l'application de bureau, SPEC §7.30).
+pub fn spawn_detached(command: &mut Command, console: bool) -> io::Result<()> {
+    let program = PathBuf::from(command.get_program());
     #[cfg(windows)]
     let spawned = {
         use std::os::windows::process::CommandExt;
@@ -149,7 +158,11 @@ pub fn start_daemon(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -
         // doit lui survivre. Sans effet hors d'un job ; si le job interdit d'en sortir,
         // le moteur part quand même, dedans.
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-        let flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        let flags = if console {
+            CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+        } else {
+            CREATE_NEW_PROCESS_GROUP
+        };
         keep_own_handles();
         match command
             .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
@@ -164,6 +177,7 @@ pub fn start_daemon(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -
     #[cfg(unix)]
     let spawned = {
         use std::os::unix::process::CommandExt;
+        let _ = console;
         // Son propre groupe : le Ctrl-C du terminal ne l'atteint pas.
         command.process_group(0).spawn()
     };

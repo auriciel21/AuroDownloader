@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/linkscan.take.json",
+  "title": "linkscan.take",
+  "description": "Prend un envoi de l'extension (SPEC 7.30, depuis le 2026-12-24) : celui d'offerId, sinon le plus récent ; il est alors oublié. Rien à prendre (déjà pris, trop vieux) : résultat sans offer. Canal local seulement ; portée control.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "offerId": {
+          "type": "string"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "offer": {
+          "type": "object",
+          "properties": {
+            "offerId": {
+              "type": "string"
+            },
+            "pageUrl": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "selection": {
+              "description": "Les liens d'une sélection seulement.",
+              "type": "boolean"
+            },
+            "cut": {
+              "description": "Des documents, ou une part d'un document, ont été laissés (limites).",
+              "type": "boolean"
+            },
+            "rev": {
+              "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/rev"
+            },
+            "userAgent": {
+              "type": "string"
+            },
+            "links": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "ext": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "file",
+                      "page",
+                      "magnet"
+                    ]
+                  },
+                  "referer": {
+                    "description": "Ce qu'un navigateur enverrait en suivant le lien depuis son document (strict-origin-when-cross-origin) ; absent : rien.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "name",
+                  "ext",
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "offerId",
+            "pageUrl",
+            "count",
+            "selection",
+            "cut",
+            "rev",
+            "links"
+          ]
+        }
+      }
+    }
+  }
+}

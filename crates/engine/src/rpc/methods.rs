@@ -286,6 +286,8 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         "linkscan.crawl" => linkscan_crawl(ctx, &p),
         "linkscan.crawlResult" => linkscan_crawl_result(ctx, &p),
         "linkscan.cancel" => linkscan_cancel(ctx, &p),
+        "linkscan.offer" => linkscan_offer(ctx, &p).await,
+        "linkscan.take" => linkscan_take(ctx, &p),
         "task.get" => task_get(ctx, &p).await,
         "task.list" => task_list(ctx, &p).await,
         "task.update" => task_update(ctx, &p).await,
@@ -1910,6 +1912,97 @@ async fn linkscan_run(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     Ok(result)
 }
 
+/// `linkscan.offer` (SPEC §7.30) : liens de la page ouverte, envoyés par l'extension (par
+/// le relais) ; gardés en mémoire et annoncés aux sessions abonnées au sujet `links`. Canal
+/// local seulement.
+async fn linkscan_offer(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
+    use crate::linkscan::offer::{Incoming, MAX_DOCUMENTS};
+    if ctx.engine.is_restricted() {
+        return Err(RpcError::unauthorized(
+            "linkscan.offer : canal local seulement",
+        ));
+    }
+    let page_url = p.required_str("pageUrl")?;
+    let Some(Value::Array(items)) = p.get("documents") else {
+        return Err(Params::wrong("documents", "liste de documents"));
+    };
+    // Au-delà, les documents sont laissés (`cut`) ; jamais lus pour rien.
+    let mut documents = Vec::with_capacity(items.len().min(MAX_DOCUMENTS + 1));
+    for item in items.iter().take(MAX_DOCUMENTS + 1) {
+        match (
+            item.get("url").and_then(Value::as_str),
+            item.get("html").and_then(Value::as_str),
+        ) {
+            (Some(url), Some(html)) => documents.push((url.to_owned(), html.to_owned())),
+            _ => {
+                return Err(Params::wrong(
+                    "documents",
+                    "{url, html} pour chaque document",
+                ));
+            }
+        }
+    }
+    let incoming = Incoming {
+        page_url,
+        title: p.str("title")?,
+        documents,
+        selection: p.bool("selection")?,
+        user_agent: p.str("userAgent")?,
+        cut: p.bool("cut")? || items.len() > MAX_DOCUMENTS,
+    };
+    let (summary, listeners) = ctx
+        .engine
+        .offer_links(incoming)
+        .await
+        .map_err(|e| RpcError::invalid_params(e.to_string()))?;
+    let mut result = json!({
+        "count": summary.count,
+        "cut": summary.cut,
+        "listeners": listeners,
+    });
+    if !summary.id.is_empty() {
+        result["offerId"] = json!(summary.id);
+    }
+    Ok(result)
+}
+
+/// `linkscan.take` (SPEC §7.30) : prend un envoi de l'extension (le plus récent sans
+/// `offerId`), qui est alors oublié ; rien d'autre à prendre : résultat vide. Canal local
+/// seulement.
+fn linkscan_take(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
+    if ctx.engine.is_restricted() {
+        return Err(RpcError::unauthorized(
+            "linkscan.take : canal local seulement",
+        ));
+    }
+    let id = p.str("offerId")?;
+    let Some(offer) = ctx.engine.take_links(id.as_deref()) else {
+        return Ok(json!({}));
+    };
+    let links: Vec<Value> = offer
+        .links
+        .iter()
+        .map(|l| {
+            let mut link = json!({
+                "url": l.link.url,
+                "name": l.link.name,
+                "ext": l.link.ext,
+                "kind": l.link.kind.as_str(),
+            });
+            if let Some(referer) = &l.referer {
+                link["referer"] = json!(referer);
+            }
+            link
+        })
+        .collect();
+    let mut offer_json = super::offer_summary_json(&offer.summary, ctx.engine.rev());
+    if let Some(ua) = &offer.user_agent {
+        offer_json["userAgent"] = json!(ua);
+    }
+    offer_json["links"] = json!(links);
+    Ok(json!({"offer": offer_json}))
+}
+
 /// Identifiants des explorations, uniques pendant la vie du moteur.
 static NEXT_CRAWL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -3075,9 +3168,15 @@ fn subscribe(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
             "tasks" => topics.tasks = true,
             "queues" => topics.queues = true,
             "progress" => topics.progress = true,
+            // Liens envoyés par l'extension (SPEC §7.30) : le contenu d'une page du
+            // navigateur ne part jamais vers une connexion à jeton.
+            "links" if ctx.engine.is_restricted() => {
+                return Err(RpcError::unauthorized("links : canal local seulement"));
+            }
+            "links" => topics.links = true,
             other => {
                 return Err(RpcError::invalid_params(format!(
-                    "sujet inconnu : {other} (tasks, queues, progress)"
+                    "sujet inconnu : {other} (tasks, queues, progress, links)"
                 )));
             }
         }

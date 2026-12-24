@@ -304,6 +304,12 @@ pub enum Event {
         rev: u64,
         extraction: Box<crate::store::extractions::Extraction>,
     },
+    /// Liens de la page ouverte envoyés par l'extension (SPEC §7.30), gardés en mémoire ;
+    /// porte la révision courante sans l'augmenter. Annoncé seulement au sujet `links`.
+    LinksOffered {
+        rev: u64,
+        offer: Box<crate::linkscan::offer::Summary>,
+    },
     QueueUpdated {
         rev: u64,
         queue_id: String,
@@ -1391,6 +1397,9 @@ pub struct Engine {
     /// Change quand les destinations des notifications changent (SPEC §7.24) : l'abonné
     /// les relit.
     notify_signal: Arc<watch::Sender<u64>>,
+    /// Liens envoyés par l'extension (SPEC §7.30), en mémoire seulement, et les sessions qui
+    /// les écoutent.
+    offers: Arc<crate::linkscan::offer::Offers>,
 }
 
 impl Engine {
@@ -1532,6 +1541,7 @@ impl Engine {
             documents,
             recycle_available,
             notify_signal: Arc::new(notify_signal),
+            offers: Arc::default(),
         };
         // Liens expirés des tâches venues d'un plugin (SPEC §7.20) : poignée faible, qui
         // n'empêche pas le moteur de s'arrêter quand ses poignées disparaissent.
@@ -3025,6 +3035,38 @@ impl Engine {
     /// jeton).
     pub(crate) fn http_client(&self) -> &Client {
         &self.client
+    }
+
+    /// Garde les liens envoyés par l'extension (SPEC §7.30), lus hors de la boucle, et les
+    /// annonce aux sessions qui écoutent ; rend leur résumé et le nombre de ces sessions.
+    /// Aucun lien : rien n'est gardé ni annoncé (résumé sans identifiant).
+    pub async fn offer_links(
+        &self,
+        incoming: crate::linkscan::offer::Incoming,
+    ) -> Result<(crate::linkscan::offer::Summary, usize), crate::linkscan::offer::OfferError> {
+        let read = tokio::task::spawn_blocking(move || crate::linkscan::offer::read(incoming))
+            .await
+            .expect("lecture des liens envoyés");
+        let (summary, links, user_agent) = read?;
+        if summary.count == 0 {
+            return Ok((summary, self.offers.listeners()));
+        }
+        let summary = self.offers.put(summary, links, user_agent);
+        let _ = self.events.send(Event::LinksOffered {
+            rev: self.rev(),
+            offer: Box::new(summary.clone()),
+        });
+        Ok((summary, self.offers.listeners()))
+    }
+
+    /// Prend un envoi de l'extension (le plus récent sans identifiant) : il est oublié.
+    pub fn take_links(&self, id: Option<&str>) -> Option<crate::linkscan::offer::Offer> {
+        self.offers.take(id)
+    }
+
+    /// Compte une session qui écoute les envois de l'extension, tant que la garde vit.
+    pub(crate) fn listen_links(&self) -> crate::linkscan::offer::Listener {
+        self.offers.listen()
     }
 
     /// Une place parmi les explorations de sites en cours (SPEC §7.18 bis : 4 au plus),

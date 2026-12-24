@@ -261,6 +261,15 @@ téléchargement.
   `media::extract::peertube_list_address` (`?playlistPosition` retiré d'une liste PeerTube avant
   yt-dlp), badge de résultat posé aussi sur l'onglet actif (`flash`, `streamBadge` de
   `background.js`) ; limite de yt-dlp : listes PeerTube des instances qu'il connaît. Étape 4 terminée.
+  Liens de la page ouverte envoyés par l'extension (phase 10, étape 5, SPEC §7.30, lot 1 le
+  2026-12-24) : `linkscan::offer` (HTML de la page et de ses cadres lu par `linkscan::from_html`,
+  `Referer` comme le navigateur, `Offers` en mémoire seulement : 5 envois, 10 minutes, jamais sur
+  disque ni au journal ; sessions comptées par `Listener`), `Engine::offer_links`, `take_links`,
+  événement `LinksOffered` ; `linkscan.offer` (`add`), `linkscan.take` (`control`), sujet `links`
+  et notification `linkscan.offered`, canal local seulement ; relais : message `links`,
+  application lancée par `relay::desktop_command` (moteur par défaut seulement ; essais :
+  `AURO_DESKTOP`, `AURO_DESKTOP_ARGS`) et `launch::spawn_detached`, `Relay::with_app_opener`
+  dans les tests (jamais un vrai lancement).
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

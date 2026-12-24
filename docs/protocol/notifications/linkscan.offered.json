@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/notifications/linkscan.offered.json",
+  "title": "linkscan.offered",
+  "description": "Liens de la page ouverte envoyés par l'extension (SPEC 7.30, depuis le 2026-12-24), à prendre par linkscan.take ; sujet links, canal local seulement. Porte la révision courante sans l'augmenter.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "offerId": {
+          "type": "string"
+        },
+        "pageUrl": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "selection": {
+          "description": "Les liens d'une sélection seulement.",
+          "type": "boolean"
+        },
+        "cut": {
+          "description": "Des documents, ou une part d'un document, ont été laissés (limites).",
+          "type": "boolean"
+        },
+        "rev": {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/rev"
+        }
+      },
+      "required": [
+        "offerId",
+        "pageUrl",
+        "count",
+        "selection",
+        "cut",
+        "rev"
+      ]
+    }
+  }
+}

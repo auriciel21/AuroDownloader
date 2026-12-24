@@ -34,6 +34,9 @@ pub(super) struct Topics {
     pub queues: bool,
     /// `task.progress`, regroupé.
     pub progress: bool,
+    /// `linkscan.offered` : liens envoyés par l'extension (SPEC §7.30) ; canal local
+    /// seulement.
+    pub links: bool,
 }
 
 /// Avancement d'une exploration annoncé au plus une fois par cet intervalle (SPEC
@@ -66,7 +69,11 @@ impl Ctx {
         // renvoyée n'est perdu.
         let events = self.engine.subscribe();
         let (engine, out) = (self.engine.clone(), self.out.clone());
-        self.events = Some(tokio::spawn(forward(engine, events, out, topics, interval)));
+        // Compte la session parmi celles qui écoutent les envois, tant que l'abonnement vit.
+        let listener = topics.links.then(|| self.engine.listen_links());
+        self.events = Some(tokio::spawn(forward(
+            engine, events, out, topics, interval, listener,
+        )));
     }
 
     pub fn stop_events(&mut self) {
@@ -432,6 +439,7 @@ async fn forward(
     out: mpsc::Sender<String>,
     topics: Topics,
     interval: Duration,
+    _listener: Option<crate::linkscan::offer::Listener>,
 ) {
     let mut ticker = tokio::time::interval(interval);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -539,6 +547,11 @@ async fn describe(
         Event::Extract { rev, extraction } if topics.tasks => Some(notification(
             "extract.updated",
             json!({"rev": rev, "extraction": super::extraction_json(&extraction)}),
+        )),
+        // Liens envoyés par l'extension (SPEC §7.30) : révision courante, sans l'augmenter.
+        Event::LinksOffered { rev, offer } if topics.links => Some(notification(
+            "linkscan.offered",
+            super::offer_summary_json(&offer, rev),
         )),
         // Verdict de l'analyse antivirus (SPEC §7.26).
         Event::Scanned {
@@ -1008,6 +1021,7 @@ mod tests {
             tasks: false,
             queues: true,
             progress: false,
+            links: false,
         };
         let mut batch = ProgressBatch::default();
         for (task_id, expected) in [(Some("t1".to_owned()), json!("t1")), (None, Value::Null)] {

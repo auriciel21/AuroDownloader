@@ -31,12 +31,20 @@
 //!   avant le téléchargement (`archive.list`, SPEC §7.25) : la réponse du moteur avec
 //!   `"ok": true`, [`ARCHIVE_ENTRIES`] entrées au plus, moins si de longs noms dépassaient
 //!   la limite du navigateur (`truncated` vrai) ; `headers` comme pour `probe`.
+//! - `{"type": "links", "pageUrl", "title", "documents": [{"url", "html"}…], "selection",
+//!   "userAgent", "cut"}` : liens de la page ouverte (SPEC §7.30), donnés au moteur
+//!   (`linkscan.offer`), qui les garde pour l'application. Réponse `{"ok": true, "count",
+//!   "cut", "app"}` : `app` vaut `listening` (l'application les a reçus), `started` (elle
+//!   vient d'être lancée), `missing` (introuvable à côté du relais, ou moteur d'essai) ou
+//!   `failed` (lancement impossible) ; absent quand aucun lien n'a été trouvé (`count` 0).
 //!
 //! Un refus répond `{"ok": false, "code": …, "message": …}` : `code` est celui du moteur
 //! (SPEC §6.7), ou `ENGINE_UNAVAILABLE`, `BAD_MESSAGE`, `UNKNOWN_TYPE`, `REPLY_TOO_LARGE`
 //! (réponse de plus de 1 Mio, que le navigateur n'accepterait pas).
 
 use std::io;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -112,10 +120,49 @@ pub async fn write_message<W: AsyncWrite + Unpin>(
     output.flush().await
 }
 
+/// Lance l'application de bureau (SPEC §7.30) : `Ok(false)` si elle est introuvable.
+pub type AppOpener = Box<dyn FnMut() -> io::Result<bool> + Send>;
+
 /// Le relais : une connexion au moteur, ouverte au premier ajout et gardée ensuite.
 pub struct Relay {
     endpoint: String,
     rpc: Option<Rpc>,
+    open_app: AppOpener,
+}
+
+/// L'application de bureau à lancer pour un moteur (SPEC §7.30) : `AURO_DESKTOP` (avec les
+/// arguments de `AURO_DESKTOP_ARGS`, une liste JSON : essais), sinon `aurodownloader` à
+/// côté du relais, pour le moteur par défaut seulement : un moteur d'essai ne fait jamais
+/// lancer l'application réelle, qui prendrait celui de l'utilisateur.
+pub fn desktop_command(endpoint: &str) -> Option<Command> {
+    if let Some(program) = std::env::var_os("AURO_DESKTOP") {
+        let mut command = Command::new(program);
+        if let Some(args) = std::env::var("AURO_DESKTOP_ARGS")
+            .ok()
+            .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        {
+            command.args(args);
+        }
+        return Some(command);
+    }
+    if endpoint != auro_engine::paths::default_endpoint() {
+        return None;
+    }
+    let name = format!("aurodownloader{}", std::env::consts::EXE_SUFFIX);
+    let path: PathBuf = std::env::current_exe().ok()?.parent()?.join(name);
+    path.is_file().then(|| Command::new(path))
+}
+
+/// Lance l'application de bureau, détachée, sans argument venu de la page.
+fn open_desktop(endpoint: &str) -> io::Result<bool> {
+    let Some(mut command) = desktop_command(endpoint) else {
+        return Ok(false);
+    };
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    auro_engine::launch::spawn_detached(&mut command, false).map(|()| true)
 }
 
 fn refusal(code: &str, message: impl Into<String>) -> Value {
@@ -124,10 +171,22 @@ fn refusal(code: &str, message: impl Into<String>) -> Value {
 
 impl Relay {
     pub fn new(endpoint: impl Into<String>) -> Self {
+        let endpoint: String = endpoint.into();
+        let open_app: AppOpener = Box::new({
+            let endpoint = endpoint.clone();
+            move || open_desktop(&endpoint)
+        });
         Relay {
-            endpoint: endpoint.into(),
+            endpoint,
             rpc: None,
+            open_app,
         }
+    }
+
+    /// Le même, qui lance l'application par `open_app` (tests).
+    pub fn with_app_opener(mut self, open_app: AppOpener) -> Self {
+        self.open_app = open_app;
+        self
     }
 
     /// Connexion au moteur, démarré si besoin.
@@ -171,6 +230,7 @@ impl Relay {
             Some("probe") => self.probe(message).await,
             Some("video") => self.video(message).await,
             Some("archive") => self.archive(message).await,
+            Some("links") => self.links(message).await,
             Some(other) => refusal("UNKNOWN_TYPE", format!("type de message inconnu : {other}")),
             None => refusal("BAD_MESSAGE", "type manquant"),
         };
@@ -313,6 +373,51 @@ impl Relay {
     }
 
     /// Contenu d'une archive à son adresse (SPEC §7.25), avec les en-têtes de la page.
+    /// Liens de la page ouverte (SPEC §7.30) : au moteur, puis l'application lancée si
+    /// aucune ne les écoute.
+    async fn links(&mut self, message: &Value) -> Value {
+        let Some(page_url) = message.get("pageUrl").and_then(Value::as_str) else {
+            return refusal("BAD_MESSAGE", "pageUrl manquante");
+        };
+        let Some(documents @ Value::Array(_)) = message.get("documents") else {
+            return refusal("BAD_MESSAGE", "documents : une liste est attendue");
+        };
+        let mut params = json!({"pageUrl": page_url, "documents": documents});
+        for key in ["title", "userAgent"] {
+            match message.get(key) {
+                None | Some(Value::Null) => {}
+                Some(v @ Value::String(_)) => params[key] = v.clone(),
+                Some(_) => return refusal("BAD_MESSAGE", format!("{key} : texte attendu")),
+            }
+        }
+        for key in ["selection", "cut"] {
+            match message.get(key) {
+                None | Some(Value::Null) => {}
+                Some(v @ Value::Bool(_)) => params[key] = v.clone(),
+                Some(_) => return refusal("BAD_MESSAGE", format!("{key} : vrai ou faux attendu")),
+            }
+        }
+        let offered = match self.call("linkscan.offer", params).await {
+            Ok(offered) => offered,
+            Err(e) => return engine_refusal(e),
+        };
+        let count = offered["count"].as_u64().unwrap_or(0);
+        let mut reply = json!({"ok": true, "count": count, "cut": offered["cut"]});
+        if count == 0 {
+            return reply;
+        }
+        reply["app"] = json!(if offered["listeners"].as_u64().unwrap_or(0) > 0 {
+            "listening"
+        } else {
+            match (self.open_app)() {
+                Ok(true) => "started",
+                Ok(false) => "missing",
+                Err(_) => "failed",
+            }
+        });
+        reply
+    }
+
     async fn archive(&mut self, message: &Value) -> Value {
         let Some(url) = message.get("url").and_then(Value::as_str) else {
             return refusal("BAD_MESSAGE", "url manquante");
@@ -382,12 +487,20 @@ fn engine_refusal(e: anyhow::Error) -> Value {
 
 /// Sert l'extension jusqu'à ce que le navigateur ferme l'entrée. Un message illisible
 /// arrête le relais : le flux n'est plus fiable.
-pub async fn serve<R, W>(mut input: R, mut output: W, endpoint: &str) -> io::Result<()>
+pub async fn serve<R, W>(input: R, output: W, endpoint: &str) -> io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let mut relay = Relay::new(endpoint);
+    serve_relay(Relay::new(endpoint), input, output).await
+}
+
+/// [`serve`], avec un relais donné.
+pub async fn serve_relay<R, W>(mut relay: Relay, mut input: R, mut output: W) -> io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
     while let Some(message) = read_message(&mut input).await? {
         let mut reply = relay.handle(&message).await;
         // Une réponse que le navigateur refuserait (une page aux milliers de formats) :

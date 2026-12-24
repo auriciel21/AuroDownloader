@@ -14,6 +14,8 @@
     {"method": "media.probe", "params": {"pageUrl": "${url:/flux/index.m3u8}", "headers": {"Referer": "https://exemple.org/lecon", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}, "expect": ["TOOLS_MISSING", "EXTRACTOR_FAILED"]},
     {"method": "task.add", "params": {"media": {"pageUrl": "${url:/flux/index.m3u8}", "format": "bv*+ba/b", "title": "Leçon"}, "headers": {"Referer": "https://exemple.org/lecon", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}, "idempotencyKey": "extension-4"}, "expect": ["ok", "TOOLS_MISSING"]},
     {"method": "archive.list", "params": {"url": "${url:/a.bin}", "limit": 2000, "headers": {"Referer": "https://exemple.org/page", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}, "expect": ["ARCHIVE_UNSUPPORTED"]},
+    {"method": "linkscan.offer", "params": {"pageUrl": "https://exemple.org/page", "title": "Page", "userAgent": "Mozilla/5.0", "selection": false, "documents": [{"url": "https://exemple.org/page", "html": "<a href=\"a.zip\">a</a>"}, {"url": "about:blank", "html": "<a href=\"b.pdf\">b</a>"}]}},
+    {"method": "linkscan.offer", "params": {"pageUrl": "https://exemple.org/page", "selection": true, "cut": true, "documents": [{"url": "https://exemple.org/page", "html": "<p>rien</p>"}]}},
     {"method": "task.list", "params": {}, "expect": ["UNAUTHORIZED"]}
   ]
 }

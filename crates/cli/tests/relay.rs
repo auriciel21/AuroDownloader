@@ -572,3 +572,133 @@ fn a_long_listing_is_cut_to_fit_the_browser() {
     assert_eq!(cut["entryCount"], 100);
     assert_eq!(cut["alerts"]["executables"], 0);
 }
+
+/// Liens de la page ouverte (SPEC §7.30) : donnés au moteur ; l'application est lancée
+/// quand aucune ne les écoute, jamais quand une les écoute ni quand il n'y a aucun lien.
+#[tokio::test]
+async fn the_relay_hands_page_links_and_opens_the_app_when_none_listens() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options::default(),
+        disk_recheck: DISK_RECHECK,
+        planning: Planning::default(),
+    })
+    .unwrap();
+    let endpoint = endpoint(dir.path());
+    // Un point d'accès d'essai ne fait jamais lancer l'application réelle.
+    if std::env::var_os("AURO_DESKTOP").is_none() {
+        assert!(relay::desktop_command(&endpoint).is_none());
+    }
+    tokio::spawn({
+        let (engine, endpoint) = (engine.clone(), endpoint.clone());
+        async move { local::listen(engine, &endpoint).await }
+    });
+    for _ in 0..100 {
+        if local::connect(&endpoint).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Lancements simulés : lancée, introuvable, en échec, puis lancée.
+    let opened = Arc::new(AtomicUsize::new(0));
+    let opener: relay::AppOpener = Box::new({
+        let opened = Arc::clone(&opened);
+        move || match opened.fetch_add(1, Ordering::SeqCst) {
+            1 => Ok(false),
+            2 => Err(std::io::Error::other("refusé")),
+            _ => Ok(true),
+        }
+    });
+    let (mut browser, relay_side) = duplex(1 << 16);
+    let (relay_in, relay_out) = tokio::io::split(relay_side);
+    let serving = tokio::spawn({
+        let relay = relay::Relay::new(endpoint.clone()).with_app_opener(opener);
+        async move { relay::serve_relay(relay, relay_in, relay_out).await }
+    });
+    let mut ask = async |message: Value| -> Value {
+        write_message(&mut browser, &message).await.unwrap();
+        read_message(&mut browser).await.unwrap().unwrap()
+    };
+    let page = json!({
+        "type": "links",
+        "id": 9,
+        "pageUrl": "https://exemple.org/page",
+        "title": "Page",
+        "userAgent": "Navigateur/1",
+        "documents": [{"url": "https://exemple.org/page", "html": "<a href=\"a.zip\">a</a><a href=\"b.zip\">b</a>"}],
+    });
+    for app in ["started", "missing", "failed"] {
+        let reply = ask(page.clone()).await;
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["id"], 9);
+        assert_eq!(reply["count"], 2);
+        assert_eq!(reply["cut"], false);
+        assert_eq!(reply["app"], app, "{reply}");
+    }
+    assert_eq!(opened.load(Ordering::SeqCst), 3);
+
+    // L'application écoute : rien n'est lancé.
+    let mut app = auro_cli::client::Rpc::open(
+        &endpoint,
+        &auro_cli::client::Session {
+            name: "aurodownloader",
+            scope: None,
+        },
+    )
+    .await
+    .unwrap();
+    app.call("events.subscribe", json!({"topics": ["links"]}))
+        .await
+        .unwrap();
+    let reply = ask(page.clone()).await;
+    assert_eq!(reply["app"], "listening", "{reply}");
+    assert_eq!(opened.load(Ordering::SeqCst), 3);
+
+    // Aucun lien : ni `app`, ni lancement.
+    let reply = ask(json!({
+        "type": "links",
+        "pageUrl": "https://exemple.org/vide",
+        "selection": true,
+        "documents": [{"url": "https://exemple.org/vide", "html": "<p>rien</p>"}],
+    }))
+    .await;
+    assert_eq!(reply["count"], 0, "{reply}");
+    assert!(reply.get("app").is_none(), "{reply}");
+
+    // L'application prend le dernier envoi, avec son User-Agent.
+    let taken = app.call("linkscan.take", json!({})).await.unwrap();
+    assert_eq!(taken["offer"]["userAgent"], "Navigateur/1");
+    assert_eq!(taken["offer"]["links"].as_array().unwrap().len(), 2);
+
+    for (message, code) in [
+        (json!({"type": "links", "documents": []}), "BAD_MESSAGE"),
+        (
+            json!({"type": "links", "pageUrl": "https://exemple.org/", "documents": "<a>"}),
+            "BAD_MESSAGE",
+        ),
+        (
+            json!({"type": "links", "pageUrl": "https://exemple.org/", "documents": [], "title": 3}),
+            "BAD_MESSAGE",
+        ),
+        (
+            json!({"type": "links", "pageUrl": "https://exemple.org/", "documents": [], "selection": "oui"}),
+            "BAD_MESSAGE",
+        ),
+        (
+            json!({"type": "links", "pageUrl": "chrome://extensions", "documents": [{"url": "chrome://extensions", "html": ""}]}),
+            "INVALID_PARAMS",
+        ),
+    ] {
+        let reply = ask(message.clone()).await;
+        assert_eq!(reply["ok"], false, "{message}");
+        assert_eq!(reply["code"], code, "{message} : {reply}");
+    }
+
+    drop(app);
+    drop(browser);
+    serving.await.unwrap().unwrap();
+    auro_engine::testing::stop(&engine).await;
+}

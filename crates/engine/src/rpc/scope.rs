@@ -86,6 +86,8 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         | "linkscan.crawl"
         | "linkscan.crawlResult"
         | "linkscan.cancel"
+        // Liens de la page ouverte, envoyés par le relais de l'extension (SPEC §7.30).
+        | "linkscan.offer"
         // Plugins d'hébergeurs (SPEC §7.20) : s'en servir à l'ajout, jamais en installer.
         | "plugin.match"
         | "plugin.resolve"
@@ -110,6 +112,9 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         | "history.remove"
         | "history.update"
         | "history.locate" => Scope::Control,
+        // Prendre les liens envoyés par l'extension (SPEC §7.30) : l'application, jamais le
+        // relais (`add`).
+        "linkscan.take" => Scope::Control,
         "engine.shutdown" | "schedule.set" | "schedule.delete" | "settings.set" => Scope::Admin,
         // Projets (SPEC §7.18 quater) : un projet fait lire le réseau à heure fixe ; le
         // lancer est un ajout, à la main.

@@ -6969,3 +6969,128 @@ async fn archives_are_extracted_through_the_protocol() {
             .unwrap()
     }
 }
+
+/// Liens de la page ouverte, envoyés par l'extension (SPEC §7.30) : le relais (`add`) les
+/// donne, l'application abonnée au sujet `links` en est avertie et les prend une fois ;
+/// jamais par une connexion à jeton.
+#[tokio::test]
+async fn links_sent_by_the_extension_reach_the_listening_app_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut app = TestClient::connect(&engine);
+    app.result("engine.hello", hello()).await;
+    let mut relay = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("add");
+    relay.result("engine.hello", params).await;
+
+    let offer = json!({
+        "pageUrl": "https://exemple.org/page#haut",
+        "title": "Une page\nconstruite par un script",
+        "userAgent": "Mozilla/5.0 (essai)",
+        "documents": [
+            {"url": "https://exemple.org/page", "html": "<a href=\"a.zip\">A</a><script>var u = 'https://cdn.exemple.net/b.iso';</script>"},
+            {"url": "about:blank", "html": "<a href=\"c.pdf\">C</a>"},
+        ],
+    });
+    // Personne n'écoute : l'envoi est gardé quand même.
+    let first = relay.result("linkscan.offer", offer.clone()).await;
+    assert_eq!(first["listeners"], 0, "{first}");
+    assert_eq!(first["count"], 3, "{first}");
+
+    // L'application s'abonne : elle est comptée, et avertie de l'envoi suivant.
+    app.result("events.subscribe", json!({"topics": ["tasks", "links"]}))
+        .await;
+    let second = relay.result("linkscan.offer", offer.clone()).await;
+    assert_eq!(second["listeners"], 1, "{second}");
+    let id = second["offerId"].as_str().unwrap().to_owned();
+    assert_ne!(first["offerId"], second["offerId"]);
+    let note = app
+        .notification("linkscan.offered", |p| p["offerId"] == json!(id))
+        .await;
+    assert_eq!(note["pageUrl"], "https://exemple.org/page");
+    assert_eq!(note["title"], "Une page construite par un script");
+    assert_eq!(note["count"], 3);
+    assert_eq!(note["selection"], false);
+
+    // Le relais ne prend rien : portée `add`.
+    assert_eq!(
+        relay.error_code("linkscan.take", json!({})).await,
+        "UNAUTHORIZED"
+    );
+    let taken = app.result("linkscan.take", json!({"offerId": id})).await;
+    let links = taken["offer"]["links"].as_array().unwrap();
+    let urls: Vec<&str> = links.iter().map(|l| l["url"].as_str().unwrap()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://exemple.org/a.zip",
+            "https://cdn.exemple.net/b.iso",
+            "https://exemple.org/c.pdf"
+        ]
+    );
+    assert_eq!(links[0]["referer"], "https://exemple.org/page");
+    assert_eq!(links[1]["referer"], "https://exemple.org/");
+    assert_eq!(taken["offer"]["userAgent"], "Mozilla/5.0 (essai)");
+    // Pris une fois seulement ; sans identifiant, le plus récent qui reste : le premier.
+    assert_eq!(
+        app.result("linkscan.take", json!({"offerId": id})).await,
+        json!({})
+    );
+    let rest = app.result("linkscan.take", json!({})).await;
+    assert_eq!(rest["offer"]["offerId"], first["offerId"]);
+    assert_eq!(app.result("linkscan.take", json!({})).await, json!({}));
+
+    // Aucun lien : rien n'est gardé.
+    let empty = relay
+        .result(
+            "linkscan.offer",
+            json!({"pageUrl": "https://exemple.org/", "documents": [{"url": "https://exemple.org/", "html": "<p>rien</p>"}], "selection": true}),
+        )
+        .await;
+    assert_eq!(empty["count"], 0);
+    assert!(empty.get("offerId").is_none(), "{empty}");
+    assert_eq!(app.result("linkscan.take", json!({})).await, json!({}));
+    // Une page qui n'est pas une page web : refusée.
+    assert_eq!(
+        relay
+            .error_code(
+                "linkscan.offer",
+                json!({"pageUrl": "chrome://extensions", "documents": [{"url": "chrome://extensions", "html": ""}]}),
+            )
+            .await,
+        "INVALID_PARAMS"
+    );
+
+    // L'application se désabonne : elle ne compte plus.
+    app.result("events.unsubscribe", json!({})).await;
+    let third = relay.result("linkscan.offer", offer.clone()).await;
+    assert_eq!(third["listeners"], 0, "{third}");
+
+    // Une connexion à jeton : ni abonnement, ni prise, ni envoi.
+    let token = app
+        .result("token.create", json!({"name": "nas", "scope": "control"}))
+        .await;
+    let peer = super::Peer::token(token["id"].as_str().unwrap(), super::Scope::Control);
+    let mut remote = TestClient::connect_as(&engine, peer);
+    remote.result("engine.hello", hello()).await;
+    assert_eq!(
+        remote
+            .error_code("events.subscribe", json!({"topics": ["links"]}))
+            .await,
+        "UNAUTHORIZED"
+    );
+    assert_eq!(
+        remote.error_code("linkscan.take", json!({})).await,
+        "UNAUTHORIZED"
+    );
+    assert_eq!(
+        remote.error_code("linkscan.offer", offer).await,
+        "UNAUTHORIZED"
+    );
+    // L'envoi est toujours là pour l'application.
+    let last = app.result("linkscan.take", json!({})).await;
+    assert_eq!(last["offer"]["offerId"], third["offerId"]);
+    drop((app, relay, remote));
+    crate::testing::stop(&engine).await;
+}

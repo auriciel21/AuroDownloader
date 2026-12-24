@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aurodownloader.org/protocol/methods/events.subscribe.json",
   "title": "events.subscribe",
-  "description": "S'abonne aux notifications (SPEC 6.5).",
+  "description": "S'abonne aux notifications (SPEC 6.5). Sujet links (linkscan.offered, SPEC 7.30, depuis le 2026-12-24) : canal local seulement.",
   "$defs": {
     "params": {
       "type": "object",
@@ -13,7 +13,8 @@
             "enum": [
               "tasks",
               "queues",
-              "progress"
+              "progress",
+              "links"
             ]
           }
         },

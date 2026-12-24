@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/linkscan.offer.json",
+  "title": "linkscan.offer",
+  "description": "Liens de la page ouverte, envoyés par l'extension par son relais (SPEC 7.30, depuis le 2026-12-24) : le HTML de la page et de ses cadres (ou d'une sélection), lu par le lecteur de linkscan.run ; l'envoi est gardé en mémoire (5 au plus, 10 minutes, jamais sur disque) et annoncé par linkscan.offered aux sessions abonnées au sujet links. Aucun lien : rien n'est gardé (pas d'offerId). Canal local seulement ; portée add.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "pageUrl": {
+          "description": "Adresse HTTP(S) de la page.",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "documents": {
+          "description": "La page et ses cadres, dans l'ordre ; 64 au plus lus, 4 Mio chacun et 16 Mio en tout (au-delà : cut).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "description": "Adresse du document : base de ses liens et Referer ; une adresse non web (about:blank) vaut celle de la page.",
+                "type": "string"
+              },
+              "html": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "html"
+            ]
+          },
+          "minItems": 1
+        },
+        "selection": {
+          "type": "boolean"
+        },
+        "userAgent": {
+          "description": "User-Agent du navigateur, rendu par linkscan.take.",
+          "type": "string"
+        },
+        "cut": {
+          "description": "L'extension a déjà laissé des documents.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pageUrl",
+        "documents"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "offerId": {
+          "description": "Absent quand aucun lien n'a été trouvé.",
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "listeners": {
+          "description": "Sessions abonnées au sujet links qui ont reçu l'annonce (0 : application fermée).",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "count",
+        "cut",
+        "listeners"
+      ]
+    }
+  }
+}
