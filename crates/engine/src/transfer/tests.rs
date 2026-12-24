@@ -1129,9 +1129,11 @@ mod limits_and_space {
         let outcome = case.run_opts(&opts, no_stop()).await;
         let elapsed = start.elapsed();
         assert_completed(&case, &outcome, "lent.bin", &content(len));
-        // Trois secondes à ce débit, moins ce que chaque connexion lit d'avance.
+        // Trois secondes à ce débit, moins ce que chaque connexion lit d'avance. La borne haute
+        // n'écarte qu'une limite grossièrement trop lente : 8,9 s sur une machine Windows de
+        // la CI chargée (n° 193, 2026-12-24) avec l'ancienne borne de 8 s.
         assert!(elapsed >= Duration::from_secs(2), "{elapsed:?}");
-        assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(20), "{elapsed:?}");
     }
 
     /// Une connexion qui attend son tour de débit ne lit pas : cette attente ne compte pas
