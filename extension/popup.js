@@ -256,10 +256,14 @@ function smallButton(text, label, onClick) {
 }
 
 /// Téléchargements captés déjà dans la bibliothèque (F-46, étape 8.4c), notés par
-/// l'arrière-plan : « Télécharger quand même » ou « Oublier ».
+/// l'arrière-plan : « Télécharger quand même » ou « Oublier ». Ceux d'une fenêtre privée,
+/// gardés en mémoire, seulement dans une fenêtre privée (SPEC §7.31).
 async function readAlready() {
-  const { already = [] } = await chrome.storage.local.get("already").catch(() => ({}));
-  const items = Array.isArray(already) ? already : [];
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  const answer = await chrome.runtime
+    .sendMessage({ type: "already", incognito: active?.incognito === true })
+    .catch(() => null);
+  const items = Array.isArray(answer?.items) ? answer.items : [];
   $("already").replaceChildren(...items.map((entry) => {
     const name = (entry.kind === "video" && entry.video?.title) || shortName(entry.url);
     const item = document.createElement("li");

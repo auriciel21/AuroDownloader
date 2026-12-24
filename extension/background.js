@@ -45,21 +45,60 @@ let altClickAt = 0;
 /// Les plus récentes seulement ; ni cookies ni en-têtes (relus au moment de l'envoi). Une
 /// vidéo (SPEC §7.29) : `kind: "video"`, sa page, et `video` (qualité, sous-titres, titre,
 /// flux repéré, page et `Referer` d'un flux).
+/// Envoi d'une fenêtre privée (SPEC §7.31) : noté `private`, gardé en mémoire seulement
+/// (`chrome.storage.session`, sinon la mémoire de l'arrière-plan), montré seulement dans la
+/// fenêtre de l'icône d'une fenêtre privée, oublié avec la dernière fenêtre privée.
 const MAX_ALREADY = 10;
+const memoryPrivateAlready = [];
 
-async function alreadyList() {
+async function savedAlready() {
   const { already = [] } = await chrome.storage.local.get("already").catch(() => ({}));
   return Array.isArray(already) ? already : [];
 }
 
-async function rememberAlready(entry) {
-  const kept = [entry, ...(await alreadyList()).filter((e) => e.url !== entry.url)].slice(0, MAX_ALREADY);
+async function privateAlready() {
+  if (!chrome.storage.session) return memoryPrivateAlready;
+  const { alreadyPrivate = [] } = await chrome.storage.session.get("alreadyPrivate").catch(() => ({}));
+  return Array.isArray(alreadyPrivate) ? alreadyPrivate : [];
+}
+
+async function savePrivateAlready(kept) {
+  if (!chrome.storage.session) memoryPrivateAlready.splice(0, memoryPrivateAlready.length, ...kept);
+  else await chrome.storage.session.set({ alreadyPrivate: kept }).catch(() => {});
+}
+
+/// Les adresses notées, les plus récentes d'abord ; celles d'une fenêtre privée seulement si
+/// `incognito` (fenêtre de l'icône d'une fenêtre privée, ou recherche par clé).
+async function alreadyList({ incognito = false } = {}) {
+  const saved = await savedAlready();
+  if (!incognito) return saved;
+  return [...(await privateAlready()), ...saved].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+async function rememberAlready(entry, privately = false) {
+  if (privately) {
+    const noted = { ...entry, private: true };
+    await savePrivateAlready([noted, ...(await privateAlready()).filter((e) => e.url !== entry.url)].slice(0, MAX_ALREADY));
+    return;
+  }
+  const kept = [entry, ...(await savedAlready()).filter((e) => e.url !== entry.url)].slice(0, MAX_ALREADY);
   await chrome.storage.local.set({ already: kept }).catch(() => {});
 }
 
 async function forgetAlready(id) {
-  const kept = (await alreadyList()).filter((e) => e.id !== id);
-  await chrome.storage.local.set({ already: kept }).catch(() => {});
+  const shown = await privateAlready();
+  const unseen = shown.filter((e) => e.id !== id);
+  if (unseen.length !== shown.length) await savePrivateAlready(unseen);
+  const saved = await savedAlready();
+  const kept = saved.filter((e) => e.id !== id);
+  if (kept.length !== saved.length) await chrome.storage.local.set({ already: kept }).catch(() => {});
+}
+
+/// La dernière fenêtre privée fermée : ses adresses notées partent avec elle.
+async function forgetPrivateIfLast() {
+  const windows = await Promise.resolve(chrome.windows?.getAll?.()).catch(() => null);
+  if (!Array.isArray(windows) || windows.some((w) => w.incognito)) return;
+  if ((await privateAlready()).length) await savePrivateAlready([]);
 }
 
 /// Attente du nom choisi par le navigateur, pour le filtre par type.
@@ -127,10 +166,11 @@ function remember(url, reply) {
 }
 
 /// Envoie une demande d'ajout au relais, note le résultat et le montre sur l'icône ;
-/// rend la réponse.
-async function submit(message, shown) {
+/// rend la réponse. Envoi d'une fenêtre privée (`privately`) : montré seulement, jamais noté
+/// (SPEC §7.31).
+async function submit(message, shown, privately = false) {
   const reply = await relay(message);
-  remember(shown, reply);
+  if (!privately) remember(shown, reply);
   if (reply?.ok) flash("✓", "#2b6cb0");
   // Déjà dans la bibliothèque (F-46) : rien de cassé, la fenêtre de l'icône le dit.
   else if (reply?.code === "ALREADY_DOWNLOADED") flash("=", "#2f6f4f");
@@ -158,12 +198,13 @@ async function cookiesFor(url, storeId) {
 /// Confie une adresse à AuroDownloader, avec les en-têtes de sa page ; rend la réponse du
 /// relais. Un lien magnet part seul : ni cookies ni page pour un torrent. La bibliothèque est
 /// vérifiée (`checkDuplicate`, F-46), sauf `force` (« Télécharger quand même ») ; une adresse
-/// qui y est déjà est notée pour la fenêtre de l'icône.
-async function hand(url, key, { page, storeId, force = false } = {}) {
+/// qui y est déjà est notée pour la fenêtre de l'icône. `privately` : envoi d'une fenêtre
+/// privée, rien sur le disque (SPEC §7.31).
+async function hand(url, key, { page, storeId, force = false, privately = false } = {}) {
   const check = force ? {} : { checkDuplicate: true };
   let reply;
   if (isMagnet(url)) {
-    reply = await submit({ type: "add", url, requestId: key, ...check }, url);
+    reply = await submit({ type: "add", url, requestId: key, ...check }, url, privately);
   } else {
     const stored = await chrome.storage.sync.get(null).catch(() => ({}));
     const headers = pageHeaders(stored, {
@@ -172,10 +213,10 @@ async function hand(url, key, { page, storeId, force = false } = {}) {
       userAgent: navigator.userAgent,
       cookies: await cookiesFor(url, storeId),
     });
-    reply = await submit({ type: "add", url, requestId: key, headers, ...check }, url);
+    reply = await submit({ type: "add", url, requestId: key, headers, ...check }, url, privately);
   }
   if (reply?.code === "ALREADY_DOWNLOADED") {
-    await rememberAlready({ id: key, url, page: page ?? null, storeId: storeId ?? null, at: Date.now() });
+    await rememberAlready({ id: key, url, page: page ?? null, storeId: storeId ?? null, at: Date.now() }, privately);
   }
   return reply;
 }
@@ -194,29 +235,42 @@ async function readTorrent(url) {
 }
 
 /// Confie un `.torrent` du navigateur : lu ici, envoyé en base64 ; vrai si le moteur en
-/// a fait un torrent.
-async function handTorrent(url, key) {
+/// a fait un torrent. `privately` : envoi d'une fenêtre privée, jamais noté.
+async function handTorrent(url, key, privately = false) {
   let bytes;
   try {
     bytes = await readTorrent(url);
   } catch (e) {
     const reply = { ok: false, code: "TORRENT_UNREADABLE", message: String(e?.message ?? e) };
-    remember(url, reply);
+    if (!privately) remember(url, reply);
     flash("!", "#b45309");
     return false;
   }
-  return (await submit({ type: "add", torrent: toBase64(bytes), requestId: key }, url))?.ok === true;
+  return (await submit({ type: "add", torrent: toBase64(bytes), requestId: key }, url, privately))?.ok === true;
 }
 
 /// D'où viennent les en-têtes d'une vidéo : le magasin de cookies de son onglet ; pour un flux
 /// repéré (`stream`), le `Referer` que le navigateur lui a envoyé et sa page. Une vidéo notée
-/// déjà téléchargée (`saved`) garde les siens, son onglet a pu se fermer.
+/// déjà téléchargée (`saved`) garde les siens, son onglet a pu se fermer. `privately` : onglet
+/// d'une fenêtre privée (SPEC §7.31).
 async function videoSource(tabId, url, stream, saved) {
-  if (saved) return { storeId: saved.storeId ?? undefined, referer: saved.referer ?? null, page: saved.page ?? undefined };
+  if (saved) {
+    return {
+      storeId: saved.storeId ?? undefined,
+      referer: saved.referer ?? null,
+      page: saved.page ?? undefined,
+      privately: saved.privately === true,
+    };
+  }
   const tab = tabId == null ? null : await chrome.tabs.get(tabId).catch(() => null);
   const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
   const found = stream ? (await tabStreams(tabId)).find((s) => s.url === url) : null;
-  return { storeId, referer: found?.referer ?? null, page: stream ? (found?.page ?? tab?.url) : undefined };
+  return {
+    storeId,
+    referer: found?.referer ?? null,
+    page: stream ? (found?.page ?? tab?.url) : undefined,
+    privately: tab?.incognito === true,
+  };
 }
 
 /// En-têtes d'une vidéo (`Referer`, `User-Agent`, `Cookie`), relus à chaque envoi, jamais
@@ -258,7 +312,7 @@ async function handVideo({ pageUrl, format, subtitles, title, tabId, stream }, {
   const source = await videoSource(tabId, pageUrl, stream === true, saved);
   const headers = await videoHeaders(pageUrl, source);
   if (Object.keys(headers).length) message.headers = headers;
-  const reply = await submit(message, pageUrl);
+  const reply = await submit(message, pageUrl, source.privately);
   if (reply?.code === "ALREADY_DOWNLOADED") {
     await rememberAlready({
       id: key,
@@ -275,7 +329,7 @@ async function handVideo({ pageUrl, format, subtitles, title, tabId, stream }, {
         page: source.page ?? null,
       },
       at: Date.now(),
-    });
+    }, source.privately);
   }
   return reply;
 }
@@ -328,7 +382,11 @@ async function listArchive(id) {
 async function downloadArchive(id) {
   const entry = (await archiveRequests()).find((e) => e.id === id);
   if (!entry) return { ok: false, code: "GONE", message: "" };
-  return hand(entry.url, freshKey("archive"), { page: entry.page ?? undefined, storeId: entry.storeId ?? undefined });
+  return hand(entry.url, freshKey("archive"), {
+    page: entry.page ?? undefined,
+    storeId: entry.storeId ?? undefined,
+    privately: entry.private === true,
+  });
 }
 
 /// Le navigateur ouvre-t-il les pages de l'extension dans une fenêtre privée ? Firefox
@@ -350,7 +408,14 @@ async function openArchive(url, info, tab) {
   }
   const id = freshKey("archive");
   const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
-  await rememberArchive({ id, url, page: info.frameUrl || info.pageUrl || null, storeId: storeId ?? null, at: Date.now() });
+  await rememberArchive({
+    id,
+    url,
+    page: info.frameUrl || info.pageUrl || null,
+    storeId: storeId ?? null,
+    private: tab?.incognito === true,
+    at: Date.now(),
+  });
   const created = { url: chrome.runtime.getURL(`archive.html?id=${encodeURIComponent(id)}`) };
   if (tab) {
     created.windowId = tab.windowId;
@@ -552,7 +617,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const stored = await chrome.storage.sync.get(null).catch(() => ({}));
           if (!settings(stored).captureIncognito) return { ok: false, giveBack: true };
         }
-        const reply = await hand(message.url, freshKey("magnet"));
+        const reply = await hand(message.url, freshKey("magnet"), { privately: sender.tab?.incognito === true });
         return { ok: reply?.ok === true, giveBack: givesBackMagnet(reply) };
       })().then(sendResponse);
       return true;
@@ -574,22 +639,37 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       tabStreams(message.tabId).then((streams) => sendResponse({ ok: true, streams: shown(streams) }));
       return true;
     }
-    // Fenêtre de l'icône : « Télécharger quand même » une adresse déjà dans la bibliothèque,
-    // sans vérification, ou l'« Oublier » (F-46).
+    // Fenêtre de l'icône : les adresses déjà dans la bibliothèque, celles d'une fenêtre privée
+    // seulement dans une fenêtre privée (SPEC §7.31) ; « Télécharger quand même » sans
+    // vérification, ou l'« Oublier » (F-46).
+    case "already": {
+      if (sender.tab) return false;
+      alreadyList({ incognito: message.incognito === true }).then((items) => sendResponse({ ok: true, items }));
+      return true;
+    }
     case "force": {
       if (sender.tab) return false;
       (async () => {
-        const entry = (await alreadyList()).find((e) => e.id === message.id);
+        const entry = (await alreadyList({ incognito: true })).find((e) => e.id === message.id);
         if (!entry) return { ok: false, code: "GONE", message: "" };
         const reply = entry.kind === "video"
           ? await handVideo(
             { pageUrl: entry.url, ...entry.video, stream: entry.video?.stream === true },
-            { force: true, saved: { storeId: entry.storeId, referer: entry.video?.referer, page: entry.video?.page } },
+            {
+              force: true,
+              saved: {
+                storeId: entry.storeId,
+                referer: entry.video?.referer,
+                page: entry.video?.page,
+                privately: entry.private === true,
+              },
+            },
           )
           : await hand(entry.url, freshKey("force"), {
             page: entry.page ?? undefined,
             storeId: entry.storeId ?? undefined,
             force: true,
+            privately: entry.private === true,
           });
         if (reply?.ok) await forgetAlready(entry.id);
         return reply;
@@ -644,7 +724,7 @@ chrome.downloads.onCreated.addListener(async (created) => {
     // Le navigateur attend pendant la lecture ; il reprend si l'ajout échoue. Un
     // `.torrent` déjà fini reste où le navigateur l'a mis.
     await chrome.downloads.pause(item.id).catch(() => {});
-    if (await handTorrent(url, requestId(item))) {
+    if (await handTorrent(url, requestId(item), item.incognito === true)) {
       const cancelled = await chrome.downloads.cancel(item.id).then(() => true, () => false);
       if (cancelled) await chrome.downloads.erase({ id: item.id }).catch(() => {});
     } else {
@@ -653,7 +733,7 @@ chrome.downloads.onCreated.addListener(async (created) => {
     return;
   }
   const page = item.referrer || undefined;
-  const reply = await hand(url, requestId(item), { page, storeId: cookieStore(item) });
+  const reply = await hand(url, requestId(item), { page, storeId: cookieStore(item), privately: item.incognito === true });
   // Confié, ou déjà dans la bibliothèque (décision de l'utilisateur du 2026-12-04 : le
   // navigateur ne le télécharge pas de nouveau ; « Télécharger quand même » dans la fenêtre
   // de l'icône).
@@ -728,7 +808,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const url = info.linkUrl || info.srcUrl;
   if (!url || !(/^https?:/i.test(url) || isMagnet(url))) return;
   const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
-  hand(url, freshKey("menu"), { page: info.frameUrl || info.pageUrl, storeId });
+  hand(url, freshKey("menu"), { page: info.frameUrl || info.pageUrl, storeId, privately: tab?.incognito === true });
+});
+
+// Fenêtre fermée : la dernière fenêtre privée emporte les adresses notées depuis elle.
+chrome.windows?.onRemoved?.addListener(() => {
+  forgetPrivateIfLast();
 });
 
 // Raccourci « Envoyer les liens de cette page » (Alt+Maj+L proposé, changeable dans les

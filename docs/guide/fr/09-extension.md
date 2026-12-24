@@ -96,6 +96,12 @@ sinon il prend les téléchargements avant AuroDownloader.
   téléchargés » avec **Télécharger quand même** et **Oublier**. Il en va de même d'une vidéo
   (fenêtre de l'icône ou menu contextuel) : elle y est listée sous son titre, et **Télécharger
   quand même** reprend la qualité et les sous-titres choisis.
+- **Navigation privée** : ce qui part d'une fenêtre privée (téléchargement confié, lien
+  magnet, `.torrent`, vidéo, menu contextuel) ne laisse rien sur le disque. Les réglages
+  n'en montrent pas le « Dernier envoi » : seule l'icône dit le résultat. Un fichier déjà
+  téléchargé est gardé en mémoire : il n'apparaît sous « Déjà téléchargés » que dans la
+  fenêtre de l'icône d'une fenêtre privée, et il est oublié à la fermeture de la dernière
+  fenêtre privée.
 
 ## Réglages
 

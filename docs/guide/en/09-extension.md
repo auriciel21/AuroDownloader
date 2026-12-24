@@ -89,6 +89,11 @@ downloads before AuroDownloader.
   window lists it under "Already downloaded" with **Download anyway** and **Forget**. The same
   goes for a video (icon window or context menu): it is listed there under its title, and
   **Download anyway** keeps the quality and subtitles chosen.
+- **Private browsing**: what leaves a private window (download handed over, magnet link,
+  `.torrent`, video, context menu) leaves nothing on disk. The settings do not show it as
+  "Last sent": only the icon tells the outcome. A file already downloaded is kept in memory:
+  it appears under "Already downloaded" only in the icon window of a private window, and it
+  is forgotten when the last private window closes.
 
 ## Settings
 

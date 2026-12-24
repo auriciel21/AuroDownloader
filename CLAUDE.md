@@ -656,6 +656,12 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `background.js` (menus `auro-links-page`, `auro-links-selection`, commande `auro-links`,
   message `links` de la fenêtre de l'icône), bouton `send-links` et ligne `links-status` de
   `popup.html` ; permission `scripting` ; essais 49 à 58 de `docs/ESSAI-EXTENSION.md`.
+  Navigation privée en mémoire seulement (phase 10, étape 6, lot 1, SPEC §7.31) : `privately`
+  de `submit`, `hand`, `handTorrent`, `videoSource` (jamais `last`) ; adresses déjà téléchargées
+  d'une fenêtre privée dans `chrome.storage.session` (`alreadyPrivate`, marque `private`),
+  rendues par le message `already` (avec `incognito`) à la fenêtre de l'icône d'une fenêtre
+  privée seulement, oubliées avec la dernière fenêtre privée (`forgetPrivateIfLast`) ; essais
+  59 à 63 de `docs/ESSAI-EXTENSION.md`.
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel

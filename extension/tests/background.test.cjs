@@ -12,7 +12,7 @@ const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8")
 /// déjà fini) ; `found` : ce que `downloads.search` rend (Chrome : pas encore de nom).
 /// `reply` : réponse du relais, ou fonction du message envoyé qui la rend. `frames` :
 /// documents rendus par `chrome.scripting.executeScript` (fonction de l'injection ; sans
-/// elle, la page ne se lit pas).
+/// elle, la page ne se lit pas). `windows` : fenêtres ouvertes (`chrome.windows.getAll`).
 function background({
   cancelFails = false,
   stored = {},
@@ -22,6 +22,7 @@ function background({
   cookies = [],
   firefox = false,
   frames = null,
+  windows = [],
 } = {}) {
   const calls = [];
   // Détection des vidéos : requêtes des onglets, onglets, mémoire de session.
@@ -36,6 +37,7 @@ function background({
   const menus = [];
   let onMenu;
   let onCommand;
+  let onWindowRemoved;
   const changeListeners = new Set();
   const timers = [];
   const note = (name, value) => (...args) => {
@@ -106,6 +108,11 @@ function background({
       },
     },
     commands: { onCommand: { addListener: (fn) => { onCommand = fn; } } },
+    // Navigation privée (SPEC 7.31) : fenêtres ouvertes, fermeture d'une fenêtre.
+    windows: {
+      getAll: () => Promise.resolve(windows),
+      onRemoved: { addListener: (fn) => { onWindowRemoved = fn; } },
+    },
     contextMenus: {
       removeAll: (done) => done?.(),
       create: (menu) => menus.push(menu),
@@ -150,6 +157,11 @@ function background({
   return {
     calls,
     local,
+    /// `chrome.storage.session` (mémoire du navigateur).
+    session: sessionStore,
+    windows,
+    /// Fermeture d'une fenêtre annoncée par le navigateur.
+    windowClosed: (id) => onWindowRemoved(id),
     menus,
     /// Clic sur une entrée du menu contextuel.
     menu: (info, tab) => onMenu(info, tab),
@@ -748,4 +760,125 @@ test("un envoi d'un onglet privé est montré sur l'icône, jamais noté", async
   assert.equal(bg.badge(4), "✓");
   assert.equal(bg.local.last, undefined, "rien d'une page privée sur le disque");
   assert.equal(bg.calls.filter((c) => c[0] === "store").length, 0);
+});
+
+// Navigation privée (SPEC 7.31, décision de l'utilisateur du 2026-12-24 : en mémoire
+// seulement) : ni « dernier envoi » ni adresse notée sur le disque ; une adresse déjà
+// téléchargée gardée dans `chrome.storage.session`, montrée seulement dans une fenêtre privée.
+const stores = (bg) => bg.calls.filter((c) => c[0] === "store").length;
+const plainOf = (v) => JSON.parse(JSON.stringify(v));
+
+test("une fenêtre privée ne laisse rien sur le disque : capté, lien magnet, menu, torrent", async () => {
+  const bg = background({ stored: { captureIncognito: true } });
+  await bg.created({ ...ITEM, incognito: true });
+  assert.equal(bg.calls.filter((c) => c[0] === "relay").length, 1, "confié");
+  assert.ok(bg.calls.some((c) => c[0] === "badge" && c[1]?.text === "✓"), "badge « ✓ »");
+  const magnet = { type: "magnet", url: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" };
+  assert.equal((await bg.message(magnet, { tab: { id: 2, incognito: true } })).ok, true);
+  bg.menu({ menuItemId: "auro-download", linkUrl: "https://exemple.org/b.zip", pageUrl: PAGE }, { id: 2, incognito: true });
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(bg.calls.filter((c) => c[0] === "relay").length, 3);
+  // `.torrent` illisible (pas de `fetch` ici) : « ! », rendu au navigateur, rien de noté.
+  await bg.created({ ...ITEM, id: 9, url: "https://exemple.org/f.torrent", filename: "f.torrent", incognito: true });
+  assert.ok(bg.calls.some((c) => c[0] === "resume"), "rendu au navigateur");
+  assert.equal(stores(bg), 0, "rien sur le disque");
+  assert.equal(bg.local.last, undefined);
+
+  // Une fenêtre ordinaire note toujours le dernier envoi.
+  await bg.created({ ...ITEM, id: 10, url: "https://exemple.org/c.iso" });
+  assert.equal(bg.local.last.url, "https://exemple.org/c.iso");
+});
+
+test("déjà téléchargé en fenêtre privée : gardé en mémoire, montré dans une fenêtre privée seulement", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  const bg = background({
+    stored: { captureIncognito: true },
+    reply: (m) => (m.checkDuplicate ? ALREADY : { ok: true, taskId: "t3" }),
+  });
+  await bg.created({ ...ITEM, url: "https://exemple.org/ordinaire.iso" });
+  await bg.created({ ...ITEM, id: 8, incognito: true });
+  assert.equal(bg.local.already.length, 1, "seule l'adresse ordinaire sur le disque");
+  assert.equal(bg.local.already[0].url, "https://exemple.org/ordinaire.iso");
+  const [kept] = bg.session.alreadyPrivate;
+  assert.equal(kept.url, ITEM.url);
+  assert.equal(kept.private, true);
+
+  // Fenêtre de l'icône : l'adresse privée seulement dans une fenêtre privée ; un script de
+  // contenu ne lit rien.
+  const ordinary = await bg.message({ type: "already", incognito: false }, {});
+  assert.deepEqual(plainOf(ordinary.items).map((e) => e.url), ["https://exemple.org/ordinaire.iso"]);
+  const inPrivate = await bg.message({ type: "already", incognito: true }, {});
+  assert.deepEqual(plainOf(inPrivate.items).map((e) => e.url).sort(), [ITEM.url, "https://exemple.org/ordinaire.iso"].sort());
+  assert.equal(await bg.message({ type: "already", incognito: true }, { tab: { id: 1 } }), undefined);
+
+  // « Télécharger quand même » : sans vérification, avec la page ; toujours rien sur le disque.
+  const before = stores(bg);
+  assert.deepEqual(plainOf(await bg.message({ type: "force", id: kept.id }, {})), { ok: true, taskId: "t3" });
+  const forced = bg.calls.filter((c) => c[0] === "relay").at(-1)[1];
+  assert.equal("checkDuplicate" in forced, false);
+  assert.equal(forced.headers.Referer, ITEM.referrer);
+  assert.equal(stores(bg), before, "ni dernier envoi ni liste réécrite");
+  assert.deepEqual(bg.session.alreadyPrivate, []);
+  assert.equal(bg.local.already.length, 1);
+
+  // « Oublier » une adresse privée.
+  await bg.created({ ...ITEM, id: 11, url: "https://exemple.org/p2.iso", incognito: true });
+  const other = bg.session.alreadyPrivate[0].id;
+  await bg.message({ type: "forget", id: other }, {});
+  assert.deepEqual(bg.session.alreadyPrivate, []);
+  assert.equal(stores(bg), before);
+});
+
+test("une vidéo d'un onglet privé déjà téléchargée est gardée en mémoire, jamais sur le disque", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  const privateTab = { ...TAB, incognito: true };
+  const bg = background({
+    tabs: { 3: privateTab },
+    reply: (m) => (m.type === "video" && m.checkDuplicate ? ALREADY : { ok: true, taskId: "t4" }),
+  });
+  const refused = await bg.message({ type: "video", pageUrl: PAGE, tabId: 3, format: "bv*+ba/b" }, {});
+  assert.equal(refused.code, "ALREADY_DOWNLOADED");
+  const [entry] = bg.session.alreadyPrivate;
+  assert.equal(entry.kind, "video");
+  assert.equal(entry.private, true);
+  assert.equal(bg.local.already, undefined);
+  bg.closed(3);
+  await settle();
+  assert.equal((await bg.message({ type: "force", id: entry.id }, {})).ok, true);
+  assert.equal("checkDuplicate" in bg.calls.filter((c) => c[0] === "relay").at(-1)[1], false);
+  assert.deepEqual(bg.session.alreadyPrivate, []);
+  // Le menu « meilleure qualité » d'un onglet privé : pareil.
+  bg.menu({ menuItemId: "auro-video", pageUrl: PAGE }, privateTab);
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(bg.session.alreadyPrivate.length, 1);
+  assert.equal(stores(bg), 0);
+});
+
+test("sous Firefox, une archive d'une fenêtre privée se télécharge sans rien noter sur le disque", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  let refuse = false;
+  const bg = background({ firefox: true, reply: () => (refuse ? ALREADY : { ok: true, taskId: "t5" }) });
+  const { id } = await openArchivePage(bg, { ...ARCHIVE_TAB, incognito: true, cookieStoreId: "firefox-private" });
+  assert.equal((await bg.message({ type: "archiveDownload", id }, FROM_PAGE)).ok, true);
+  refuse = true;
+  await bg.message({ type: "archiveDownload", id }, FROM_PAGE);
+  assert.equal(bg.session.alreadyPrivate.length, 1);
+  assert.equal(stores(bg), 0);
+});
+
+test("la dernière fenêtre privée fermée emporte les adresses notées depuis elle", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  const windows = [{ id: 1, incognito: false }, { id: 2, incognito: true }, { id: 3, incognito: true }];
+  const bg = background({ stored: { captureIncognito: true }, reply: ALREADY, windows });
+  await bg.created({ ...ITEM, incognito: true });
+  await bg.created({ ...ITEM, id: 8, url: "https://exemple.org/ordinaire.iso" });
+  windows.splice(2, 1);
+  bg.windowClosed(3);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(bg.session.alreadyPrivate.length, 1, "une fenêtre privée reste ouverte");
+  windows.splice(1, 1);
+  bg.windowClosed(2);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual(bg.session.alreadyPrivate, []);
+  assert.equal(bg.local.already.length, 1, "l'adresse ordinaire reste");
 });

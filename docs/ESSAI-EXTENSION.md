@@ -352,3 +352,26 @@ prenant le focus aussitôt (ligne d'état liée au champ d'adresse par `aria-des
 son focus, déliée à la première analyse ou à la fermeture) ; un envoi depuis un onglet privé
 notait l'adresse de la page dans `storage.local` (`noteLinks` : badge seul). Attendus corrigés :
 nombre de liens de l'essai 49, sélection de l'essai 50, « Quitter » de l'essai 54.
+
+
+## 12. Navigation privée en mémoire seulement (phase 10, étape 6, 2026-12-24)
+
+Décision de l'utilisateur du 2026-12-24 (SPEC 7.31) : ce qui part d'une fenêtre privée ne laisse
+rien dans `storage.local` ; une adresse déjà téléchargée est gardée en mémoire, montrée seulement
+dans la fenêtre de l'icône d'une fenêtre privée, oubliée à la fermeture de la dernière fenêtre
+privée. Variante d'essai comme à la section 11 (moteur, relais, base et application d'essai,
+navigateur lancé avec `AURO_ENDPOINT`), l'extension rechargée, permise en navigation privée
+(Firefox : « Exécuter dans les fenêtres privées » ; Chrome et Edge : « Autoriser en mode
+InPrivate / navigation privée »), et « Aussi en navigation privée » coché dans ses réglages. Un
+fichier d'essai servi en local, préparé par Claude. Avant l'essai 59, noter le « Dernier envoi »
+des réglages de l'extension (ou son absence).
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 59 | Téléchargement privé | Dans une fenêtre privée, télécharger le fichier d'essai | « ✓ » sur l'icône, une tâche dans l'application d'essai ; le « Dernier envoi » des réglages n'a pas changé |
+| 60 | Déjà téléchargé, privé | Une fois la tâche finie, le retélécharger dans la fenêtre privée | « = » ; la fenêtre de l'icône de la fenêtre privée le liste sous « Déjà téléchargés » ; celle d'une fenêtre ordinaire ne le liste pas |
+| 61 | Télécharger quand même | « Télécharger quand même » dans la fenêtre de l'icône de la fenêtre privée | « ✓ », une nouvelle tâche ; l'entrée disparaît ; le « Dernier envoi » n'a toujours pas changé |
+| 62 | Fermeture | Refaire l'essai 60 ; fermer toutes les fenêtres privées, en rouvrir une | La fenêtre de l'icône ne montre plus « Déjà téléchargés » |
+| 63 | Vidéo (facultatif) | Dans une fenêtre privée, une vidéo déjà dans la bibliothèque, fenêtre de l'icône, « Télécharger » | Listée sous son titre dans « Déjà téléchargés » de la fenêtre privée seulement |
+
+Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).

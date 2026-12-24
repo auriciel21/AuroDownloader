@@ -44,6 +44,8 @@ function fakeChrome(lang, nativeReply, local = {}, streams = [], onVideo = null)
       sendMessage: async (message) => {
         if (message?.type === "probe") return nativeReply;
         if (message?.type === "streams") return { ok: true, streams };
+        // « Déjà téléchargés » (F-46), lus par l'arrière-plan (SPEC 7.31).
+        if (message?.type === "already") return { ok: true, items: local.already ?? [] };
         // Page `archive.html` (étape 5c) : le contenu lu, puis l'ajout.
         if (message?.type === "archiveList") return nativeReply;
         // Ajout d'une vidéo (SPEC 7.29) : la réponse de l'arrière-plan, qui note un refus.
