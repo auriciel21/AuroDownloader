@@ -1388,6 +1388,24 @@ export function playlistItems(list, choice) {
   });
 }
 
+// ---------- Liens envoyés par le navigateur (SPEC §7.30, phase 10, étape 5) ----------
+
+/// Les liens d'un envoi de l'extension (`linkscan.take`), comme ceux d'une analyse, chacun
+/// avec les en-têtes de son ajout : son `Referer` (ce que le navigateur enverrait) et le
+/// `User-Agent` du navigateur ; jamais de cookies. Un lien magnet n'en a pas.
+export function offeredLinks(offer) {
+  return (offer?.links ?? []).map((l) => {
+    const link = { url: l.url, name: l.name, ext: l.ext ?? null, kind: l.kind };
+    if (l.kind !== "magnet") {
+      const headers = {};
+      if (l.referer) headers.Referer = l.referer;
+      if (offer.userAgent) headers["User-Agent"] = offer.userAgent;
+      if (Object.keys(headers).length) link.headers = headers;
+    }
+    return link;
+  });
+}
+
 /// Langues de sous-titres écrites dans un champ : séparées par des virgules ou des espaces,
 /// casse gardée (« pt-BR ») ; `null` si l'une n'est pas un code (lettres, chiffres, `-`,
 /// `_`, 20 au plus), ou s'il y en a plus de 20 (`valid_languages` du moteur).

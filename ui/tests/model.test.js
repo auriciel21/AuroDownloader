@@ -13,7 +13,7 @@ import {
   splitList, splitArgs, ruleFromFields, ruleForSet, ruleSummary, ruleError, moveRule,
   isFileTransferUrl, sshServer, pendingKeyFor, blockedByHostKey, projectParams, projectFields, sizeField,
   scheduleParams, scheduleFields, feedParams, feedFields, feedPass, subtitleLanguages,
-  videoQualityFormat, PLAYLIST_MAX, playlistWidth, playlistTitle, playlistItems,
+  videoQualityFormat, PLAYLIST_MAX, playlistWidth, playlistTitle, playlistItems, offeredLinks,
 } from "../src/model.js";
 
 const task = (id, state = "queued", extra = {}) => ({
@@ -1477,4 +1477,27 @@ test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets enco
     targets: [{ name: "Téléphone", hasToken: true }, { name: "Autre", hasToken: true }],
     logins: [{ site: "https://a.exemple.org", username: "moi" }],
   }).map((e) => e.name ?? e.kind), ["virustotalKey", "Gotify"]);
+});
+
+test("liens envoyés par le navigateur : Referer de chaque lien, User-Agent, rien pour un lien magnet (SPEC 7.30)", () => {
+  const offer = {
+    userAgent: "Mozilla/5.0",
+    links: [
+      { url: "https://exemple.org/a.zip", name: "a.zip", ext: "zip", kind: "file", referer: "https://exemple.org/page" },
+      { url: "https://cdn.net/b.iso", name: "b.iso", ext: "iso", kind: "file", referer: "https://exemple.org/" },
+      { url: "http://exemple.org/c", name: "c", ext: null, kind: "page" },
+      { url: "magnet:?xt=urn:btih:0123", name: "m", ext: null, kind: "magnet" },
+    ],
+  };
+  assert.deepEqual(offeredLinks(offer), [
+    { url: "https://exemple.org/a.zip", name: "a.zip", ext: "zip", kind: "file", headers: { Referer: "https://exemple.org/page", "User-Agent": "Mozilla/5.0" } },
+    { url: "https://cdn.net/b.iso", name: "b.iso", ext: "iso", kind: "file", headers: { Referer: "https://exemple.org/", "User-Agent": "Mozilla/5.0" } },
+    { url: "http://exemple.org/c", name: "c", ext: null, kind: "page", headers: { "User-Agent": "Mozilla/5.0" } },
+    { url: "magnet:?xt=urn:btih:0123", name: "m", ext: null, kind: "magnet" },
+  ]);
+  // Sans User-Agent ni Referer : pas d'en-têtes du tout.
+  assert.deepEqual(offeredLinks({ links: [{ url: "https://e.org/x", name: "x", kind: "page" }] }), [
+    { url: "https://e.org/x", name: "x", ext: null, kind: "page" },
+  ]);
+  assert.deepEqual(offeredLinks(null), []);
 });

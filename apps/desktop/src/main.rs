@@ -130,6 +130,7 @@ impl WindowSink {
 impl Sink for WindowSink {
     fn send(&self, out: Outgoing) {
         let new_task = out.announces_new_task();
+        let links = out.offers_links();
         let queued_start = self
             .1
             .lock()
@@ -139,10 +140,13 @@ impl Sink for WindowSink {
         // Un téléchargement pris par l'extension ou la ligne de commande, ou qui démarre
         // après avoir attendu dans sa file : la fenêtre passe au premier plan, pour qu'on
         // le voie commencer (SPEC §4.6). Ajouté depuis la fenêtre, il la trouve déjà devant.
-        let wanted = self.0.try_state::<App>().is_some_and(|state| {
-            let prefs = state.prefs.lock().unwrap();
-            (new_task && prefs.show_on_add) || (queued_start && prefs.show_on_start)
-        });
+        // Les liens d'une page envoyés par le navigateur (SPEC §7.30) : toujours, la boîte
+        // « Liens » s'ouvre pour eux.
+        let wanted = links
+            || self.0.try_state::<App>().is_some_and(|state| {
+                let prefs = state.prefs.lock().unwrap();
+                (new_task && prefs.show_on_add) || (queued_start && prefs.show_on_start)
+            });
         if wanted {
             show(&self.0);
         }

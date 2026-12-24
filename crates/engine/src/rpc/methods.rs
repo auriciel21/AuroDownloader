@@ -1317,14 +1317,21 @@ fn hello(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
 /// (§7.18 bis) et copie d'un site (§7.18 ter) : 2026-11-26. Projets (§7.18 quater) :
 /// 2026-11-27. Destinations documents (§7.5 bis) : selon l'hôte, depuis le 2026-12-13.
 /// Contenu des archives (§7.25) : depuis le 2026-12-15. Extraction (§7.28) : depuis le
-/// 2026-12-22.
+/// 2026-12-22. Liens envoyés par l'extension (§7.30, `linkscan.take`) : depuis le 2026-12-24.
 fn capabilities(documents: bool) -> Value {
     let mut all = vec!["torrent"];
     if crate::media::SUPPORTED {
         all.push("media");
     }
     all.extend([
-        "linkscan", "metalink", "crawl", "site", "projects", "archive", "extract",
+        "linkscan",
+        "metalink",
+        "crawl",
+        "site",
+        "projects",
+        "archive",
+        "extract",
+        "browserLinks",
     ]);
     if documents {
         all.push("documents");

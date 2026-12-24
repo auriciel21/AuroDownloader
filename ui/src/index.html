@@ -349,7 +349,7 @@
           <button type="button" id="l-scan" data-i18n="Analyser">Analyser</button>
           <button type="button" id="l-import" data-i18n="Importer une liste (texte, CSV)…">Importer une liste (texte, CSV)…</button>
         </span>
-        <span class="note" id="l-source-note" data-i18n="La page est lue telle quelle, sans JavaScript ; ses pages liées ne sont parcourues qu'avec « Explorer le site ».">La page est lue telle quelle, sans JavaScript ; ses pages liées ne sont parcourues qu'avec « Explorer le site ».</span>
+        <span class="note" id="l-source-note" data-i18n="La page est lue telle quelle, sans JavaScript ; ses pages liées ne sont parcourues qu'avec « Explorer le site ». Une page faite par JavaScript : envoyez ses liens depuis l'extension du navigateur.">La page est lue telle quelle, sans JavaScript ; ses pages liées ne sont parcourues qu'avec « Explorer le site ». Une page faite par JavaScript : envoyez ses liens depuis l'extension du navigateur.</span>
       </div>
       <!-- Exploration d'un site (F-42, SPEC 7.18 bis) : si le moteur annonce `crawl`. -->
       <fieldset id="l-crawl-box" class="link-filters" hidden>
@@ -375,6 +375,8 @@
         <label class="check"><input id="l-ignore-robots" type="checkbox"><span data-i18n="Ignorer robots.txt">Ignorer robots.txt</span></label>
       </fieldset>
       <p id="l-status" class="note flush" role="status"></p>
+      <!-- Liens envoyés par le navigateur qui attendent la fermeture de la boîte (SPEC 7.30). -->
+      <p id="l-offer" class="note flush" role="status"></p>
       <!-- Avancement de l'exploration : affiché, pas annoncé à chaque page (le début et la
            fin le sont, par la zone ci-dessus). -->
       <p class="row flush" id="l-crawling" hidden>

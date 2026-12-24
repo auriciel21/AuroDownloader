@@ -24,6 +24,31 @@ téléchargé » et décochés, et « Tout cocher » les laisse décochés ; coc
 téléchargés de nouveau. Un lien arrivé dans la bibliothèque entre l'analyse et l'ajout reste
 dans la boîte, marqué et décoché.
 
+## Liens d'une page ouverte dans le navigateur
+
+Une page faite par JavaScript (boutique, galerie, page qui se remplit en défilant) n'a souvent
+presque aucun lien pour « Analyser ». L'[extension du navigateur](09-extension.md) envoie
+alors les liens de la page telle que vous la voyez, cadres compris, ou seulement ceux du texte
+sélectionné :
+
+1. Depuis l'extension (clic droit sur la page, ou sur une sélection, bouton de sa fenêtre, ou
+   raccourci clavier), envoyez les liens à AuroDownloader. Rien n'est envoyé sans ce geste.
+2. AuroDownloader passe au premier plan, et « Analyser des liens » s'ouvre avec ces liens ;
+   fermé, il est lancé. Le champ d'adresse montre la page, et la ligne sous les réglages dit
+   « … lien(s) envoyé(s) par le navigateur : » suivi du titre de la page.
+3. Tout se passe ensuite comme pour une analyse : tailles, filtres, liens « Déjà
+   téléchargé », « Démarrer » ou « Télécharger plus tard ».
+
+Chaque fichier ajouté ainsi est demandé avec l'adresse de la page en provenance (`Referer`,
+comme le navigateur : l'adresse du site seule pour un fichier d'un autre site) et
+l'identification du navigateur (`User-Agent`), jamais avec ses cookies. « Explorer le site »,
+la copie du site et les projets relisent l'adresse de la page sans JavaScript : ils ne
+prennent pas les liens envoyés.
+
+Si « Analyser des liens » montre déjà des liens, ou si une autre boîte est ouverte, les liens
+envoyés attendent qu'elle se ferme. Non affichés, ils sont oubliés au bout de dix minutes, et
+ne sont jamais enregistrés sur le disque.
+
 ## Explorer un site
 
 Comme le « Grabber » d'IDM : AuroDownloader lit les pages d'un site de lien en lien et liste

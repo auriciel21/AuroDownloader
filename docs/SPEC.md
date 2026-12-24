@@ -1203,7 +1203,7 @@ Le premier appel d'un client est `engine.hello`. Il annonce la plage de versions
       "rev":1042}}
 ```
 
-Capacités annoncées par ce moteur : `torrent` depuis le 2026-11-09 (section 7.16) ; `media` sous Windows et Linux (section 7.17) ; `linkscan` et `metalink` depuis le 2026-11-11 (sections 7.18 et 7.7) ; `crawl` depuis le 2026-11-26 (section 7.18 bis) ; `site` depuis le 2026-11-26 (étape B2, section 7.18 ter) ; `projects` depuis le 2026-11-27 (section 7.18 quater) ; `documents` selon l'hôte, depuis le 2026-12-13 (section 7.5 bis) ; `archive` depuis le 2026-12-15 (section 7.25) ; `extract` depuis le 2026-12-22 (section 7.28) ; avant, aucune.
+Capacités annoncées par ce moteur : `torrent` depuis le 2026-11-09 (section 7.16) ; `media` sous Windows et Linux (section 7.17) ; `linkscan` et `metalink` depuis le 2026-11-11 (sections 7.18 et 7.7) ; `crawl` depuis le 2026-11-26 (section 7.18 bis) ; `site` depuis le 2026-11-26 (étape B2, section 7.18 ter) ; `projects` depuis le 2026-11-27 (section 7.18 quater) ; `documents` selon l'hôte, depuis le 2026-12-13 (section 7.5 bis) ; `archive` depuis le 2026-12-15 (section 7.25) ; `extract` depuis le 2026-12-22 (section 7.28) ; `browserLinks` depuis le 2026-12-24 (`linkscan.take`, sujet `links`, section 7.30) ; avant, aucune.
 
 Aucune plage commune : le moteur répond par l'erreur `PROTOCOL_UNSUPPORTED` et ferme la connexion.
 
@@ -2982,7 +2982,14 @@ Cadre du plan de la phase 10 (2026-12-18) : les liens de la page ouverte dans le
   - portées : `linkscan.offer` en `add` (le relais), `linkscan.take` en `control` (l'application, jamais le relais), sujet `links` ; tous trois refusés à une connexion à jeton (`UNAUTHORIZED`) ; aucun code d'erreur nouveau (page refusée : `INVALID_PARAMS` ; rien à prendre : résultat vide) ;
   - lancement de l'application par le relais : `aurodownloader` à côté du relais, seulement pour le moteur par défaut (un moteur d'essai ne fait jamais lancer l'application réelle) ; pour les essais, `AURO_DESKTOP` (programme) et `AURO_DESKTOP_ARGS` (arguments, liste JSON) ; lancé détaché, hors du groupe de processus du navigateur et sans hériter de ses entrée et sorties (`launch::spawn_detached`, commun avec `aurod`), sans argument venu de la page ;
   - le message `links` du relais garde la limite d'entrée des messages (24 Mio moins l'enveloppe, section 4.5) : l'extension mesure son envoi une fois écrit en JSON (lot 3).
-- **État** : conception du 2026-12-24 (décisions de l'utilisateur du même jour) ; lot 1 écrit le 2026-12-24.
+- **Précisions de l'écriture (lot 2, bureau et page, 2026-12-24)** :
+  - capacité `browserLinks` du moteur (`engine.hello`) : la page ne demande `linkscan.take` qu'à un moteur qui l'annonce, et seulement dans l'application de bureau (jamais dans la page servie à distance) ;
+  - le pont du bureau s'abonne au sujet `links` en plus des trois autres ; un moteur plus ancien qui refuse le sujet (`INVALID_PARAMS`) est réabonné sans lui ; toute annonce `linkscan.offered` montre la fenêtre et la met au premier plan, même cachée dans la zone de notification ;
+  - l'envoi en attente le plus récent est pris à chaque connexion au moteur (ouverture de l'application, reconnexion), pas seulement au premier lancement ; si plusieurs annonces arrivent pendant que la boîte est occupée, seule la plus récente est gardée (les autres s'oublient d'elles-mêmes après leurs 10 minutes) ;
+  - « boîte occupée » : une autre boîte ouverte, ou la boîte « Liens » avec un résultat, une analyse ou une exploration en cours, ou en mode projet ; la ligne d'attente (`l-offer`, zone `role="status"` créée d'avance) dit « Liens envoyés par le navigateur en attente : ils s'afficheront à la fermeture de cette boîte. », et l'envoi s'affiche dès la fermeture de la boîte qui le retenait ;
+  - ligne de résultat (précision de « Liens envoyés par le navigateur : <titre> ») : « {0} lien(s) envoyé(s) par le navigateur : {1} » (titre, sinon adresse de la page), « {0} lien(s) de la sélection envoyé(s) par le navigateur : {1} » pour une sélection, suivie de « Page trop grande : seule une partie a été lue. » quand l'envoi est coupé ;
+  - à l'ajout, chaque élément de `task.addBatch` reçoit `headers` (`Referer` du lien, `User-Agent` de l'envoi) ; la note sous le champ d'adresse renvoie à l'extension pour une page faite par JavaScript ; guide : rubrique « Liens d'une page ouverte dans le navigateur » de la page 06, dans les deux langues.
+- **État** : conception du 2026-12-24 (décisions de l'utilisateur du même jour) ; lots 1 et 2 écrits le 2026-12-24.
 
 ## 8. Sécurité, vie privée et cadre légal
 

@@ -85,7 +85,16 @@ pub enum Outgoing {
     Resync,
 }
 
+/// Sujets de l'abonnement de l'application : `links` en dernier (SPEC §7.30).
+const LINK_TOPICS: &[&str] = &["tasks", "queues", "progress", "links"];
+
 impl Outgoing {
+    /// Le navigateur envoie les liens d'une page (`linkscan.offered`, SPEC §7.30) : la
+    /// fenêtre passe au premier plan, toujours (l'utilisateur vient de le demander).
+    pub fn offers_links(&self) -> bool {
+        matches!(self, Outgoing::Message { message } if message["method"] == "linkscan.offered")
+    }
+
     /// Le moteur annonce un nouveau téléchargement (`task.added`), d'où qu'il vienne :
     /// extension, ligne de commande ou la fenêtre elle-même.
     pub fn announces_new_task(&self) -> bool {
@@ -326,19 +335,25 @@ impl Bridge {
             .exchange(&mut lines, &mut write, "engine.hello", hello, &mut early)
             .await?
             .map_err(|e| io::Error::other(format!("{} [{}]", e.message, e.code)))?;
-        let topics = json!({
-            "topics": ["tasks", "queues", "progress"],
-            "progressIntervalMs": PROGRESS_INTERVAL_MS,
-        });
-        self.exchange(
-            &mut lines,
-            &mut write,
-            "events.subscribe",
-            topics,
-            &mut early,
-        )
-        .await?
-        .map_err(|e| io::Error::other(format!("{} [{}]", e.message, e.code)))?;
+        // Avec les liens envoyés par l'extension (SPEC §7.30) ; un moteur plus ancien, qui
+        // ne connaît pas ce sujet, est abonné sans lui.
+        let mut subscribed = Err(CallError::engine_down());
+        for topics in [LINK_TOPICS, &LINK_TOPICS[..3]] {
+            let params = json!({"topics": topics, "progressIntervalMs": PROGRESS_INTERVAL_MS});
+            subscribed = self
+                .exchange(
+                    &mut lines,
+                    &mut write,
+                    "events.subscribe",
+                    params,
+                    &mut early,
+                )
+                .await?;
+            if !matches!(&subscribed, Err(e) if e.code == "INVALID_PARAMS") {
+                break;
+            }
+        }
+        subscribed.map_err(|e| io::Error::other(format!("{} [{}]", e.message, e.code)))?;
 
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         let writer = tokio::spawn(async move {

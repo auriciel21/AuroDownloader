@@ -21,6 +21,28 @@ unticked, and "Check all" leaves them unticked; ticked by hand, they are downloa
 link that reached the library between the analysis and the add stays in the box, marked and
 unticked.
 
+## Links of a page open in the browser
+
+A page made by JavaScript (shop, gallery, page that fills up as you scroll) often has almost
+no link for "Analyse". The [browser extension](09-extension.md) then sends the links of the
+page as you see it, frames included, or only those of the selected text:
+
+1. From the extension (right-click on the page or on a selection, button of its window, or
+   keyboard shortcut), send the links to AuroDownloader. Nothing is sent without this gesture.
+2. AuroDownloader comes to the front, and "Analyse links" opens with these links; closed, it
+   is started. The address field shows the page, and the line under the settings reads "…
+   link(s) sent by the browser:" followed by the page title.
+3. Everything then works as for an analysis: sizes, filters, "Already downloaded" links,
+   "Start" or "Download later".
+
+Each file added this way is requested with the page address as its origin (`Referer`, like
+the browser: only the site address for a file on another site) and the browser
+identification (`User-Agent`), never with its cookies. "Explore the site", the site copy and
+projects read the page address again without JavaScript, so they do not take the sent links.
+
+If "Analyse links" already shows links, or another box is open, the sent links wait until it
+closes. Not shown, they are forgotten after ten minutes, and are never saved to disk.
+
 ## Explore a site
 
 Like IDM's "Grabber": AuroDownloader reads the pages of a site link after link and lists the

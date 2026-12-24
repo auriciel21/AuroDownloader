@@ -749,7 +749,7 @@ export const EN = {
   "Guide de l'utilisateur": "User guide",
   "Guide de l'utilisateur (F1)": "User guide (F1)",
   // Exploration d'un site (F-42, SPEC 7.18 bis, 2026-11-26).
-  "La page est lue telle quelle, sans JavaScript ; ses pages liées ne sont parcourues qu'avec « Explorer le site ».": "The page is read as is, without JavaScript; its linked pages are only followed with \"Explore the site\".",
+  "La page est lue telle quelle, sans JavaScript ; ses pages liées ne sont parcourues qu'avec « Explorer le site ». Une page faite par JavaScript : envoyez ses liens depuis l'extension du navigateur.": "The page is read as is, without JavaScript; its linked pages are only followed with \"Explore the site\". For a page built by JavaScript, send its links from the browser extension.",
   "Exploration du site": "Site exploration",
   "Explorer le site : lire aussi les pages liées du même site": "Explore the site: also read the linked pages of the same site",
   "Les pages du même site sont lues de lien en lien, 2 à la fois ; les pages que robots.txt refuse aux robots ne sont pas lues. Les fichiers trouvés, même sur d'autres sites, sont montrés ; rien n'est téléchargé avant votre choix.": "The pages of the same site are read link after link, 2 at a time; the pages that robots.txt refuses to robots are not read. The files found, even on other sites, are shown; nothing is downloaded before you choose.",
@@ -1056,6 +1056,10 @@ export const EN = {
   "Tout décocher": "Uncheck all",
   "Analyse en cours…": "Analysing…",
   "{0} lien(s) trouvé(s) dans {1}": "{0} link(s) found in {1}",
+  "{0} lien(s) envoyé(s) par le navigateur : {1}": "{0} link(s) sent by the browser: {1}",
+  "{0} lien(s) de la sélection envoyé(s) par le navigateur : {1}": "{0} link(s) of the selection sent by the browser: {1}",
+  "Page trop grande : seule une partie a été lue.": "Page too large: only part of it was read.",
+  "Liens envoyés par le navigateur en attente : ils s'afficheront à la fermeture de cette boîte.": "Links sent by the browser are waiting: they will show when this box closes.",
   "le texte collé": "the pasted text",
   "Collez l'adresse d'une page web, ou un texte qui contient des adresses.":
     "Paste the address of a web page, or a text that contains addresses.",

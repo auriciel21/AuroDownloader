@@ -270,6 +270,11 @@ téléchargement.
   application lancée par `relay::desktop_command` (moteur par défaut seulement ; essais :
   `AURO_DESKTOP`, `AURO_DESKTOP_ARGS`) et `launch::spawn_detached`, `Relay::with_app_opener`
   dans les tests (jamais un vrai lancement).
+  Bureau et page (lot 2) : capacité `browserLinks`, pont abonné au sujet `links` (`LINK_TOPICS`,
+  repli sans lui pour un moteur plus ancien ; `Outgoing::offers_links` montre la fenêtre) ; page :
+  `onLinksOffered`, `takeOffer` (à chaque connexion), `linksFree`, `presentOffer`, ligne d'attente
+  `l-offer`, `offeredLinks` de `model.js` (`Referer` et `User-Agent` dans `headers` de
+  `task.addBatch`) ; guide 06.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

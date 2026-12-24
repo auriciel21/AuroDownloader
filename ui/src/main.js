@@ -22,7 +22,7 @@ import {
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
   importDetails, detailValue, IMPORT_FIELD_LABELS,
   plainValue, pendingSecrets,
-  subtitleLanguages, playlistWidth, playlistTitle, playlistItems,
+  subtitleLanguages, playlistWidth, playlistTitle, playlistItems, offeredLinks,
 } from "./model.js";
 import { tauriHost } from "./host.js";
 import { webHost } from "./web.js";
@@ -2020,6 +2020,13 @@ function onStatus(status) {
     // Projets (SPEC §7.18 quater) : depuis le 2026-11-27.
     projectsCapable = status.engine?.capabilities?.includes("projects") === true;
     $("tb-projects").hidden = !projectsCapable;
+    // Liens envoyés par le navigateur (SPEC §7.30) : depuis le 2026-12-24, l'application
+    // seulement. Un envoi qui attendait (application lancée par le relais) est pris.
+    browserLinksCapable = status.engine?.capabilities?.includes("browserLinks") === true;
+    if (browserLinksCapable && caps.app) {
+      waitingOffer ??= "";
+      takeOffer();
+    }
     syncProjectMode();
     $("tab-media").hidden = !mediaCapable;
     resync();
@@ -2066,6 +2073,11 @@ function onEngine(event) {
       // Avancement d'une exploration de cette connexion (SPEC §7.18 bis) : pas un état.
       if (method === "linkscan.progress") {
         onCrawlProgress(params ?? {});
+        return;
+      }
+      // Liens de la page ouverte envoyés par le navigateur (SPEC §7.30) : pas un état.
+      if (method === "linkscan.offered") {
+        onLinksOffered(params ?? {});
         return;
       }
       // Extraction d'une archive (SPEC §7.28) : à la révision courante, sans l'augmenter.
@@ -3376,6 +3388,89 @@ const BATCH_CHUNK = 1000;
 /// Lignes affichées au plus : la liste reste rapide, l'ajout prend tous les liens cochés.
 const MAX_ROWS = 1000;
 
+// ---------- Liens envoyés par le navigateur (SPEC §7.30, phase 10, étape 5) ----------
+
+/// Le moteur garde les liens envoyés par l'extension (capacité `browserLinks`).
+let browserLinksCapable = false;
+/// Envoi annoncé, à prendre (`linkscan.take`) : son identifiant, `""` pour le plus récent ;
+/// `null` : aucun.
+let waitingOffer = null;
+/// Envoi pris, qui attend que la boîte « Liens » soit libre.
+let heldOffer = null;
+
+/// `linkscan.offered` : la fenêtre est déjà passée au premier plan (bureau) ; l'envoi est
+/// pris aussitôt, puis montré dès que la boîte « Liens » est libre.
+function onLinksOffered(params) {
+  if (!caps.app) return;
+  waitingOffer = params.offerId ?? "";
+  takeOffer();
+}
+
+/// Prend l'envoi annoncé : le moteur l'oublie, la page le garde jusqu'à le montrer. Un
+/// envoi plus récent remplace celui qui attendait encore.
+async function takeOffer() {
+  if (waitingOffer === null || !connected || !browserLinksCapable || !caps.app) return;
+  const offerId = waitingOffer;
+  waitingOffer = null;
+  try {
+    const result = await host.call("linkscan.take", offerId ? { offerId } : {});
+    if (result?.offer) heldOffer = result.offer;
+  } catch {
+    // Moteur perdu ou plus ancien : rien à montrer.
+  }
+  presentOffer();
+}
+
+/// La boîte « Liens » peut recevoir un envoi : fermée, sans autre boîte ouverte ; ou ouverte,
+/// vide, sans analyse ni exploration en cours, hors du mode projet. Une boîte qui montre des
+/// liens n'est jamais remplacée en silence.
+function linksFree() {
+  if (!$("links-dialog").open) return !document.querySelector("dialog[open]");
+  return !scanLinks.length && $("l-crawling").hidden && !$("l-scan").disabled && projectEdit === null;
+}
+
+/// Montre l'envoi pris dans la boîte « Liens », ou dit qu'il attend sa fermeture.
+function presentOffer() {
+  if (!heldOffer) return;
+  if (!linksFree()) {
+    if ($("links-dialog").open) {
+      $("l-offer").textContent = t("Liens envoyés par le navigateur en attente : ils s'afficheront à la fermeture de cette boîte.");
+    }
+    return;
+  }
+  const offer = heldOffer;
+  heldOffer = null;
+  if (!$("links-dialog").open) openLinks();
+  if (!$("links-dialog").open) {
+    heldOffer = offer;
+    return;
+  }
+  const seq = ++scanSeq;
+  scanLinks = offeredLinks(offer);
+  linkSizes.clear();
+  linkUnchecked.clear();
+  linkKnown.clear();
+  sizedCount = 0;
+  setCrawled(false);
+  showLinksError("");
+  $("l-offer").textContent = "";
+  $("l-source").value = offer.pageUrl ?? "";
+  const from = offer.title || offer.pageUrl || "";
+  let text = offer.selection
+    ? t("{0} lien(s) de la sélection envoyé(s) par le navigateur : {1}", scanLinks.length, from)
+    : t("{0} lien(s) envoyé(s) par le navigateur : {1}", scanLinks.length, from);
+  if (offer.cut) text += " " + t("Page trop grande : seule une partie a été lue.");
+  $("l-status").textContent = text;
+  renderLinkList();
+  probeSizes();
+  markKnownLinks(seq);
+}
+
+// Une boîte fermée libère la place d'un envoi qui attendait.
+document.addEventListener("close", (event) => {
+  if (heldOffer && event.target?.tagName === "DIALOG") setTimeout(presentOffer, 0);
+}, true);
+
 function openLinks() {
   if (!connected || !linkscanCapable || document.querySelector("dialog[open]")) return;
   $("l-dest").textContent = store.settings["downloads.dir"] ?? t("(aucun)");
@@ -3817,6 +3912,8 @@ async function addLinks(choice) {
       const items = part.map((l) => {
         const item = { sources: [{ url: l.url }], startPaused: choice === "later", ...placed(l) };
         if (!linkKnown.has(l.url)) item.checkDuplicate = true;
+        // Liens envoyés par le navigateur (SPEC §7.30) : `Referer` et `User-Agent`.
+        if (l.headers) item.headers = l.headers;
         return item;
       });
       const result = await host.call("task.addBatch", { items });
@@ -3922,6 +4019,7 @@ function closeLinks() {
     $("l-tree").disabled = false;
   }
   delete $("l-error").dataset.kind;
+  $("l-offer").textContent = "";
   const notice = linksNotice;
   linksNotice = "";
   if (projectsReturn) {

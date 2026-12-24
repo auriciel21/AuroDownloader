@@ -3313,3 +3313,98 @@ test("ajout : fichier d'un Metalink déjà téléchargé, décoché, recoché pu
     await closeAll();
   }
 });
+
+test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-têtes à l'ajout, boîte pleine jamais remplacée (SPEC 7.30)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const takes = [];
+  const batches = [];
+  const link = (name, referer) => ({ url: `https://exemple.org/${name}`, name, ext: "zip", kind: "file", referer });
+  const offers = {
+    "": { offerId: "o1", pageUrl: "https://exemple.org/boutique", title: "Boutique", count: 2, selection: false, cut: false, userAgent: "Navigateur/1",
+      links: [link("a.zip", "https://exemple.org/boutique"), { url: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=m", name: "m", ext: null, kind: "magnet" }] },
+    o2: { offerId: "o2", pageUrl: "https://exemple.org/galerie", title: "Galerie", count: 1, selection: true, cut: true, userAgent: "Navigateur/1",
+      links: [link("g.zip", "https://exemple.org/galerie")] },
+    o3: { offerId: "o3", pageUrl: "https://exemple.org/autre", count: 1, selection: false, cut: false, links: [link("o.zip")] },
+  };
+  ENGINE["linkscan.take"] = (params) => {
+    takes.push(params);
+    const offer = offers[params.offerId ?? ""];
+    delete offers[params.offerId ?? ""];
+    return offer ? { offer } : {};
+  };
+  ENGINE["linkscan.run"] = () => ({ pageUrl: "https://exemple.org/", links: [link("r.zip")] });
+  ENGINE["linkscan.probe"] = ({ urls }) => ({ items: urls.map((url) => ({ url, size: 1000, name: "x", kind: null })) });
+  ENGINE["task.addBatch"] = ({ items }) => {
+    batches.push(items);
+    return { tasks: items.map((_, index) => ({ index, taskId: `b${index}` })), errors: [] };
+  };
+  const up = (capabilities) => listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities, scope: "admin" } } });
+  const rows = () => [...$("l-links").tBodies[0].rows];
+  try {
+    // Un moteur sans la capacité : rien n'est demandé.
+    up(["media", "linkscan", "crawl"]);
+    await settle();
+    assert.equal(takes.length, 0);
+
+    // Connexion : l'envoi qui attendait (application lancée par le relais) s'affiche.
+    up(["media", "linkscan", "crawl", "browserLinks"]);
+    await settle();
+    assert.deepEqual(takes, [{}]);
+    const box = $("links-dialog");
+    assert.ok(box.open);
+    assert.equal($("l-source").value, "https://exemple.org/boutique");
+    assert.equal($("l-status").textContent, "2 lien(s) envoyé(s) par le navigateur : Boutique");
+    $("l-ext").value = "";
+    $("l-ext").dispatchEvent(new window.Event("input"));
+    $("l-all").checked = true;
+    $("l-all").dispatchEvent(new window.Event("change"));
+    assert.equal(rows().length, 2);
+    assert.deepEqual(await audit(box), []);
+    $("l-start").click();
+    await settle();
+    assert.equal(box.open, false, "tout ajouté");
+    assert.deepEqual(batches[0].map((i) => [i.sources[0].url.slice(0, 26), i.headers ?? null]), [
+      ["https://exemple.org/a.zip", { Referer: "https://exemple.org/boutique", "User-Agent": "Navigateur/1" }],
+      ["magnet:?xt=urn:btih:012345", null],
+    ]);
+
+    // Boîte ouverte qui montre des liens : l'envoi attend sa fermeture, et la boîte le dit.
+    $("tb-links").click();
+    await settle();
+    $("l-crawl").checked = false;
+    $("l-source").value = "https://exemple.org/";
+    $("l-scan").click();
+    await settle();
+    assert.equal(rows()[0].cells[1].textContent, "r.zip");
+    notify("linkscan.offered", { offerId: "o2", pageUrl: "https://exemple.org/galerie", title: "Galerie", count: 1, selection: true, cut: true });
+    await settle();
+    assert.deepEqual(takes.at(-1), { offerId: "o2" });
+    assert.equal(rows()[0].cells[1].textContent, "r.zip", "pas remplacée");
+    assert.equal($("l-offer").textContent, "Liens envoyés par le navigateur en attente : ils s'afficheront à la fermeture de cette boîte.");
+    box.close();
+    await settle();
+    assert.ok(box.open, "rouverte pour l'envoi");
+    assert.equal(rows()[0].cells[1].textContent, "g.zip");
+    assert.equal($("l-offer").textContent, "");
+    assert.equal($("l-status").textContent, "1 lien(s) de la sélection envoyé(s) par le navigateur : Galerie Page trop grande : seule une partie a été lue.");
+    box.close();
+    await settle();
+
+    // Une autre boîte ouverte : l'envoi attend qu'elle se ferme ; sans titre, l'adresse.
+    $("tb-add").click();
+    await settle();
+    assert.ok($("add-dialog").open);
+    notify("linkscan.offered", { offerId: "o3", pageUrl: "https://exemple.org/autre", count: 1, selection: false, cut: false });
+    await settle();
+    assert.equal(box.open, false);
+    $("add-dialog").close();
+    await settle();
+    assert.ok(box.open);
+    assert.equal($("l-status").textContent, "1 lien(s) envoyé(s) par le navigateur : https://exemple.org/autre");
+  } finally {
+    for (const m of ["linkscan.take", "linkscan.run", "linkscan.probe", "task.addBatch"]) delete ENGINE[m];
+    await closeAll();
+  }
+});

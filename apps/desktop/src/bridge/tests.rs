@@ -420,3 +420,46 @@ fn a_queued_start_shows_the_window_outside_the_resume_grace() {
     assert!(!starts.shows(&start, later + Duration::from_secs(1)));
     assert!(starts.shows(&start, later + RESUME_GRACE));
 }
+
+/// Liens de la page ouverte (SPEC §7.30) : l'application est abonnée au sujet `links` ;
+/// l'annonce est relayée à la page et fait passer la fenêtre au premier plan.
+#[tokio::test]
+async fn links_sent_by_the_browser_reach_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let served = Served::new(engine(dir.path()));
+    let sink = Arc::new(TestSink::default());
+    let bridge = start(served.connect(), &sink);
+    sink.wait_up(1).await;
+    let (summary, listeners) = served
+        .engine
+        .offer_links(auro_engine::linkscan::offer::Incoming {
+            page_url: "https://exemple.org/page".into(),
+            documents: vec![(
+                "https://exemple.org/page".into(),
+                "<a href=\"a.zip\">a</a>".into(),
+            )],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(listeners, 1, "l'application écoute");
+    let at = sink
+        .wait("linkscan.offered", |log| {
+            log.iter().position(|o| is_message(o, "linkscan.offered"))
+        })
+        .await;
+    let log = sink.log();
+    assert!(log[at].offers_links());
+    for o in &log {
+        assert_eq!(o.offers_links(), is_message(o, "linkscan.offered"));
+    }
+    let taken = bridge
+        .call("linkscan.take", json!({"offerId": summary.id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        taken["offer"]["links"][0]["url"],
+        "https://exemple.org/a.zip"
+    );
+    auro_engine::testing::stop(&served.engine).await;
+}
