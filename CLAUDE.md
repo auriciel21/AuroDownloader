@@ -28,7 +28,9 @@ téléchargement.
   ouverte ; erreur liée au champ avant son focus ; sous Android, l'arbre réel
   (`AccessibilityNodeInfo`), pas celui de Compose ; sous WebKitGTK, nommer les lignes ;
   fermer une boîte avant d'ouvrir une autre application (Explorateur), sinon WebView2 rend
-  le focus au bouton suivant.
+  le focus au bouton suivant ; une boîte ouverte par un événement venu d'ailleurs (envoi de
+  l'extension) lie sa ligne d'état au champ qui prend le focus (`aria-describedby`), sinon
+  rien n'est lu.
 - `docs/AUDIT-BIBLIOTHEQUE.md` : audit de la phase 8 avant la publication de la 0.2.0
   (2026-12-05) : risques de perte, constats B1 à B5, correctifs et suivi.
 - `docs/AUDIT-PHASE9.md` : audit de la phase 9 avant la 0.3.0 (porte, 2026-12-17) : sécurité
@@ -275,6 +277,10 @@ téléchargement.
   `onLinksOffered`, `takeOffer` (à chaque connexion), `linksFree`, `presentOffer`, ligne d'attente
   `l-offer`, `offeredLinks` de `model.js` (`Referer` et `User-Agent` dans `headers` de
   `task.addBatch`) ; guide 06.
+  Essais réels (lot 4, 2026-12-24, Edge et Firefox, essais 49 à 58) : `addSentence` de
+  `main.js` (phrases de la ligne d'état séparées par un point), ligne d'état liée au champ
+  `l-source` avant son focus (`unlinkOfferStatus` la délie), envoi d'un onglet privé jamais
+  noté (`noteLinks` de `background.js`) ; complément de `docs/SECURITE.md`. Étape 5 terminée.
   Analyse antivirus (phase 9, étape 9.6, SPEC §7.26, lot 1 le 2026-12-16) : `scan` (Defender par
   `MpCmdRun.exe`, ClamAV par `clamdscan` puis `clamscan`, programme `custom` vérifié comme une
   commande de fin ; arbre des processus par `media::process`, délai, sortie bornée ; verdict

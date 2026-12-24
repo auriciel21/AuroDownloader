@@ -381,18 +381,21 @@ async function readDocuments(tabId, selection, frameId) {
 }
 
 /// Résultat d'un envoi de liens : noté pour les options, montré sur l'icône (« ✓ » si
-/// l'application l'a reçu ou s'ouvre, « ! » sinon) ; rend la réponse.
-function noteLinks(pageUrl, reply) {
+/// l'application l'a reçu ou s'ouvre, « ! » sinon) ; rend la réponse. Onglet privé : montré
+/// seulement, jamais noté (le dernier résultat est gardé sur le disque ; essai 57, 2026-12-24).
+function noteLinks(tab, reply) {
+  const pageUrl = tab?.url ?? "";
+  const note = tab?.incognito ? () => {} : remember;
   const outcome = linksOutcome(reply);
   if (outcome === "listening" || outcome === "started") {
-    remember(pageUrl, reply);
+    note(pageUrl, reply);
     flash("✓", "#2b6cb0");
   } else {
     const shown = {
       missing: { ok: false, code: "APP_MISSING", message: t("linksOpenApp") },
       none: { ok: false, code: "NO_LINKS", message: t("popupLinksNone") },
     }[outcome];
-    remember(pageUrl, shown ?? reply);
+    note(pageUrl, shown ?? reply);
     flash("!", "#b45309");
   }
   return reply;
@@ -404,11 +407,11 @@ function noteLinks(pageUrl, reply) {
 async function sendLinks(tab, { selection = false, frameId = 0 } = {}) {
   const pageUrl = tab?.url ?? "";
   if (tab?.id == null || !/^https?:/i.test(pageUrl) || !chrome.scripting) {
-    return noteLinks(pageUrl, { ok: false, code: "PAGE_UNREADABLE", message: t("popupLinksUnreadable") });
+    return noteLinks(tab, { ok: false, code: "PAGE_UNREADABLE", message: t("popupLinksUnreadable") });
   }
   const documents = await readDocuments(tab.id, selection, frameId);
   if (!documents) {
-    return noteLinks(pageUrl, { ok: false, code: "PAGE_UNREADABLE", message: t("popupLinksUnreadable") });
+    return noteLinks(tab, { ok: false, code: "PAGE_UNREADABLE", message: t("popupLinksUnreadable") });
   }
   const message = fitMessage(
     {
@@ -420,8 +423,8 @@ async function sendLinks(tab, { selection = false, frameId = 0 } = {}) {
     },
     documents.map(({ url, html }) => ({ url, html })),
   );
-  if (!message) return noteLinks(pageUrl, { ok: true, count: 0, cut: false });
-  return noteLinks(pageUrl, await relay(message));
+  if (!message) return noteLinks(tab, { ok: true, count: 0, cut: false });
+  return noteLinks(tab, await relay(message));
 }
 
 /// Flux repérés d'un onglet : `chrome.storage.session` (mémoire du navigateur, jamais sur

@@ -738,3 +738,14 @@ test("le raccourci et la fenêtre de l'icône envoient la page de l'onglet", asy
   assert.equal(await bg.message({ type: "links", tabId: 4 }, { tab: { id: 4 } }), undefined);
   assert.equal(sentLinks(bg).length, 2);
 });
+
+test("un envoi d'un onglet privé est montré sur l'icône, jamais noté", async () => {
+  const privateTab = { ...PAGE_TAB, incognito: true };
+  const bg = background({ frames: pageFrames, tabs: { 4: privateTab }, reply: { ok: true, count: 2, cut: false, app: "listening" } });
+  bg.menu({ menuItemId: "auro-links-page" }, privateTab);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(sentLinks(bg).length, 1);
+  assert.equal(bg.badge(4), "✓");
+  assert.equal(bg.local.last, undefined, "rien d'une page privée sur le disque");
+  assert.equal(bg.calls.filter((c) => c[0] === "store").length, 0);
+});

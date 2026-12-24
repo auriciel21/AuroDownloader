@@ -2998,7 +2998,14 @@ Cadre du plan de la phase 10 (2026-12-18) : les liens de la page ouverte dans le
   - retours : « ✓ » quand l'application a reçu l'envoi ou s'ouvre (`listening`, `started`) ; « ! » sinon ; dernier résultat des options : `APP_MISSING` (« Ouvrez AuroDownloader pour voir les liens. »), `NO_LINKS`, `PAGE_UNREADABLE` ou le refus du relais ; fenêtre de l'icône : bouton et ligne de résultat à part (zone `role="status"` créée d'avance), sous la vidéo, avec « Page trop grande : seule une partie a été lue. » quand l'envoi est coupé ;
   - le menu de la page vaut aussi dans un cadre (contexte `frame`) et envoie toute la page ; le raccourci prend l'onglet actif quand le navigateur ne le donne pas ; un message `links` n'est accepté que d'une page de l'extension (jamais d'un script de contenu) ;
   - `web-ext lint` ne tourne pas sous le Node 18 de la distribution d'essai : il est vérifié par la CI.
-- **État** : conception du 2026-12-24 (décisions de l'utilisateur du même jour) ; lots 1, 2 et 3 écrits le 2026-12-24.
+- **Précisions des essais réels (lot 4, 2026-12-24)** :
+  - essais 49 à 58 de `docs/ESSAI-EXTENSION.md` conformes sous Edge et Firefox (variante d'essai, page servie en local : liens ajoutés par JavaScript, cadre d'une autre origine, cadre `srcdoc`, sélection) ; en-têtes reçus par le serveur d'essai conformes à la précision du lot 1 (page entière, page du cadre, origine seule vers un autre site ; `User-Agent` du navigateur ; aucun cookie, alors que la page en pose un) ; Chrome non essayé (même code qu'Edge, Chromium) ;
+  - la page d'un cadre est un lien de l'envoi comme un autre (compté dans « N lien(s) envoyé(s) »), masqué par le filtre des pages web comme dans une analyse ;
+  - ligne d'état de la boîte : une phrase ajoutée à la suite (« N déjà téléchargé(s), décoché(s). », coupe d'un envoi, arrêt d'une exploration) est séparée de la précédente par un point (`addSentence` de `main.js`) ;
+  - lecteur d'écran : la boîte prend le focus avant que la fenêtre de l'icône ait lu son résultat ; la ligne de résultat est donc liée au champ d'adresse (`aria-describedby`) avant son focus, et le lecteur la lit avec le champ ; elle en est déliée à la première analyse ou exploration et à la fermeture de la boîte ;
+  - navigation privée (précision de « rien n'en reste ») : un envoi depuis un onglet privé n'est montré que par le badge ; ni son adresse ni son résultat ne sont notés dans `storage.local` (dernier résultat des options) ;
+  - essai 54 : « Quitter et arrêter » arrête aussi le moteur ; un moteur d'essai n'est alors jamais redémarré par le relais (`ENGINE_UNAVAILABLE`), comme prévu (seul le moteur par défaut démarre de lui-même).
+- **État** : conception du 2026-12-24 (décisions de l'utilisateur du même jour) ; lots 1, 2 et 3 écrits le 2026-12-24 ; lot 4 (essais réels sous Edge et Firefox, complément de `docs/SECURITE.md`) fait le même jour : étape 5 terminée.
 
 ## 8. Sécurité, vie privée et cadre légal
 

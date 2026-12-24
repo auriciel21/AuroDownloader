@@ -63,9 +63,9 @@ sinon il prend les téléchargements avant AuroDownloader.
   l'ouvrent pas (elle irait dans une fenêtre ordinaire) et le disent par un message.
 - **Liens de la page** : « Analyser les liens de cette page avec AuroDownloader » (clic droit
   sur la page), « Analyser les liens de la sélection avec AuroDownloader » (clic droit sur un
-  texte sélectionné), le bouton **Liens de cette page** de la fenêtre de l'icône, ou le
-  raccourci Alt+Maj+L envoient les liens de la page telle que vous la voyez (construite par
-  JavaScript, cadres compris), ou de la sélection seule, à la boîte « Analyser des liens »
+  texte sélectionné, à côté de ses liens : un clic droit sur un lien donne le menu du lien), le
+  bouton **Liens de cette page** de la fenêtre de l'icône, ou le raccourci Alt+Maj+L envoient
+  les liens de la page telle que vous la voyez (construite par JavaScript, cadres compris), ou de la sélection seule, à la boîte « Analyser des liens »
   d'AuroDownloader, qui s'ouvre s'il est fermé (voir
   [Liens d'une page ouverte dans le navigateur](06-liens.md#liens-dune-page-ouverte-dans-le-navigateur)).
   Les fichiers ajoutés ensuite partent avec la page en provenance et l'identification du
@@ -73,7 +73,8 @@ sinon il prend les téléchargements avant AuroDownloader.
   liens, « ! » sinon : page que l'extension ne peut pas lire (pages du navigateur, boutique
   d'extensions, PDF affiché par le navigateur), aucun lien, ou AuroDownloader introuvable (les
   liens l'attendent alors dix minutes : ouvrez-le). Une page trop grande n'est lue qu'en
-  partie, et AuroDownloader le dit. Le raccourci se change dans les réglages des raccourcis du
+  partie, et AuroDownloader le dit. Un envoi depuis une fenêtre de navigation privée n'est
+  noté nulle part dans l'extension. Le raccourci se change dans les réglages des raccourcis du
   navigateur (`chrome://extensions/shortcuts`, `edge://extensions/shortcuts`, ou « Gérer les
   raccourcis d'extensions » des modules de Firefox).
 - **Fenêtre de l'icône** : la vidéo de la page, avec le choix de la qualité, du son seul et des

@@ -3438,13 +3438,11 @@ function presentOffer() {
     }
     return;
   }
+  // Boîte à ouvrir : seulement si elle le peut (sinon l'envoi attend).
+  const opening = !$("links-dialog").open;
+  if (opening && (!connected || !linkscanCapable)) return;
   const offer = heldOffer;
   heldOffer = null;
-  if (!$("links-dialog").open) openLinks();
-  if (!$("links-dialog").open) {
-    heldOffer = offer;
-    return;
-  }
   const seq = ++scanSeq;
   scanLinks = offeredLinks(offer);
   linkSizes.clear();
@@ -3459,11 +3457,20 @@ function presentOffer() {
   let text = offer.selection
     ? t("{0} lien(s) de la sélection envoyé(s) par le navigateur : {1}", scanLinks.length, from)
     : t("{0} lien(s) envoyé(s) par le navigateur : {1}", scanLinks.length, from);
-  if (offer.cut) text += " " + t("Page trop grande : seule une partie a été lue.");
+  if (offer.cut) text = addSentence(text, t("Page trop grande : seule une partie a été lue."));
   $("l-status").textContent = text;
+  // La ligne liée au champ d'adresse avant son focus, lue avec lui : sinon NVDA, qui suit le
+  // focus de la boîte qui s'ouvre, laisse l'annonce de la zone d'état (essai 58, 2026-12-24).
+  $("l-source").setAttribute("aria-describedby", "l-status l-source-note");
+  if (opening) openLinks();
   renderLinkList();
   probeSizes();
   markKnownLinks(seq);
+}
+
+/// Le champ d'adresse ne décrit plus que sa note (boîte fermée, nouvelle analyse).
+function unlinkOfferStatus() {
+  $("l-source").setAttribute("aria-describedby", "l-source-note");
 }
 
 // Une boîte fermée libère la place d'un envoi qui attendait.
@@ -3492,6 +3499,7 @@ function showLinksError(text) {
 /// Analyse d'une page ou d'un texte (`linkscan.run`) ; `label` dit d'où viennent les liens.
 async function scanLinksOf(request, label) {
   const seq = ++scanSeq;
+  unlinkOfferStatus();
   showLinksError("");
   $("l-status").textContent = t("Analyse en cours…");
   $("l-scan").disabled = true;
@@ -3554,6 +3562,7 @@ async function startCrawl(pageUrl) {
     return linkedError("l-exclude", "l-error", t("Expression des pages à ne pas ouvrir illisible : {0}", read.message ?? ""));
   }
   const seq = ++scanSeq;
+  unlinkOfferStatus();
   showLinksError("");
   earlyCrawlNotes.clear();
   crawlId = null;
@@ -3636,10 +3645,17 @@ async function finishCrawl(id) {
     ? t("Exploration arrêtée : {0} lien(s) trouvé(s) ({1} page(s) lue(s))", scanLinks.length, result.pagesRead)
     : t("{0} lien(s) trouvé(s) en explorant {1} ({2} page(s) lue(s))", scanLinks.length, result.pageUrl ?? "", result.pagesRead);
   const why = CRAWL_STOPS[result.stop];
-  $("l-status").textContent = why ? `${status} ${t(why)}` : status;
+  $("l-status").textContent = why ? addSentence(status, t(why)) : status;
   renderLinkList();
   probeSizes();
   markKnownLinks(seq);
+}
+
+/// Une phrase ajoutée à une ligne d'état : la ligne finie par un point si elle n'en a pas (elle
+/// peut finir par une adresse ou un titre ; essai réel du 2026-12-24).
+function addSentence(line, sentence) {
+  if (!line) return sentence;
+  return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${sentence}`;
 }
 
 /// Liens déjà téléchargés (SPEC §7.29) : marqués et décochés, puis dit dans l'état.
@@ -3650,7 +3666,7 @@ async function markKnownLinks(seq) {
     linkKnown.set(url, entry);
     linkUnchecked.add(url);
   }
-  $("l-status").textContent += ` ${t("{0} déjà téléchargé(s), décoché(s).", known.size)}`;
+  $("l-status").textContent = addSentence($("l-status").textContent, t("{0} déjà téléchargé(s), décoché(s).", known.size));
   renderLinkList();
 }
 
@@ -4000,6 +4016,7 @@ async function addSite(choice) {
 
 function closeLinks() {
   scanSeq++;
+  unlinkOfferStatus();
   // Fermer la boîte arrête l'exploration (SPEC §7.18 bis).
   if (crawlId) host.call("linkscan.cancel", { crawlId }).catch(() => {});
   crawlId = null;

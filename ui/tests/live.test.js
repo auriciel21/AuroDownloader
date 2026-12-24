@@ -1080,7 +1080,7 @@ test("exploration d'un site : modèle, avancement, colonnes, arborescence, arrê
     await settle();
     assert.equal($("l-crawling").hidden, true);
     assert.equal($("l-scan").disabled, false);
-    assert.match($("l-status").textContent, /^2 lien\(s\) trouvé\(s\) en explorant https:\/\/exemple\.org\/ \(3 page\(s\) lue\(s\)\) Limite de pages/);
+    assert.match($("l-status").textContent, /^2 lien\(s\) trouvé\(s\) en explorant https:\/\/exemple\.org\/ \(3 page\(s\) lue\(s\)\)\. Limite de pages/);
     const table = $("l-links");
     assert.ok(table.classList.contains("crawled"));
     let rows = [...table.tBodies[0].rows];
@@ -3254,7 +3254,8 @@ test("liens : déjà téléchargés marqués et décochés, recochés sans contr
     assert.equal(tick("b.zip").checked, false);
     assert.equal(tick("b.zip").getAttribute("aria-label"), "Télécharger b.zip (déjà téléchargé)");
     assert.equal(rows()[1].cells[1].textContent, "b.zip Déjà téléchargé");
-    assert.match($("l-status").textContent, /1 déjà téléchargé\(s\), décoché\(s\)\.$/);
+    // Une phrase à part, après le point de la ligne (essai réel du 2026-12-24).
+    assert.match($("l-status").textContent, /[^.]\. 1 déjà téléchargé\(s\), décoché\(s\)\.$/);
     assert.deepEqual(await audit($("links-dialog")), []);
     $("l-check-all").click();
     assert.equal(tick("b.zip").checked, false, "« Tout cocher » laisse les connus");
@@ -3342,6 +3343,10 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
   };
   const up = (capabilities) => listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities, scope: "admin" } } });
   const rows = () => [...$("l-links").tBodies[0].rows];
+  // Ce que le lecteur d'écran trouve quand le focus arrive dans le champ d'adresse (essai 58).
+  const atFocus = [];
+  const onFocus = () => atFocus.push([$("l-status").textContent, $("l-source").getAttribute("aria-describedby")]);
+  $("l-source").addEventListener("focus", onFocus);
   try {
     // Un moteur sans la capacité : rien n'est demandé.
     up(["media", "linkscan", "crawl"]);
@@ -3356,6 +3361,9 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
     assert.ok(box.open);
     assert.equal($("l-source").value, "https://exemple.org/boutique");
     assert.equal($("l-status").textContent, "2 lien(s) envoyé(s) par le navigateur : Boutique");
+    // La ligne est déjà là et liée au champ quand il reçoit le focus : lue avec lui.
+    assert.equal($("l-source").ownerDocument.activeElement, $("l-source"));
+    assert.deepEqual(atFocus.at(-1), ["2 lien(s) envoyé(s) par le navigateur : Boutique", "l-status l-source-note"]);
     $("l-ext").value = "";
     $("l-ext").dispatchEvent(new window.Event("input"));
     $("l-all").checked = true;
@@ -3365,6 +3373,7 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
     $("l-start").click();
     await settle();
     assert.equal(box.open, false, "tout ajouté");
+    assert.equal($("l-source").getAttribute("aria-describedby"), "l-source-note");
     assert.deepEqual(batches[0].map((i) => [i.sources[0].url.slice(0, 26), i.headers ?? null]), [
       ["https://exemple.org/a.zip", { Referer: "https://exemple.org/boutique", "User-Agent": "Navigateur/1" }],
       ["magnet:?xt=urn:btih:012345", null],
@@ -3378,6 +3387,7 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
     $("l-scan").click();
     await settle();
     assert.equal(rows()[0].cells[1].textContent, "r.zip");
+    assert.equal($("l-source").getAttribute("aria-describedby"), "l-source-note", "analyse : la note seule");
     notify("linkscan.offered", { offerId: "o2", pageUrl: "https://exemple.org/galerie", title: "Galerie", count: 1, selection: true, cut: true });
     await settle();
     assert.deepEqual(takes.at(-1), { offerId: "o2" });
@@ -3388,7 +3398,7 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
     assert.ok(box.open, "rouverte pour l'envoi");
     assert.equal(rows()[0].cells[1].textContent, "g.zip");
     assert.equal($("l-offer").textContent, "");
-    assert.equal($("l-status").textContent, "1 lien(s) de la sélection envoyé(s) par le navigateur : Galerie Page trop grande : seule une partie a été lue.");
+    assert.equal($("l-status").textContent, "1 lien(s) de la sélection envoyé(s) par le navigateur : Galerie. Page trop grande : seule une partie a été lue.");
     box.close();
     await settle();
 
@@ -3405,6 +3415,7 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
     assert.equal($("l-status").textContent, "1 lien(s) envoyé(s) par le navigateur : https://exemple.org/autre");
   } finally {
     for (const m of ["linkscan.take", "linkscan.run", "linkscan.probe", "task.addBatch"]) delete ENGINE[m];
+    $("l-source").removeEventListener("focus", onFocus);
     await closeAll();
   }
 });

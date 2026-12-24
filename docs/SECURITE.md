@@ -851,6 +851,66 @@ Risques résiduels acceptés :
   depuis l'explorateur de fichiers ;
 - ZipCrypto est un chiffrement faible ; AuroDownloader ne fait que le lire.
 
+## Complément du 2026-12-24 : liens de la page ouverte (phase 10, étape 5, SPEC 7.30)
+
+L'extension envoie désormais au moteur, sur un geste de l'utilisateur, le HTML de la page
+ouverte et de tous ses cadres (ou le fragment d'une sélection) ; le moteur en tire les liens
+et les annonce à l'application de bureau, que le relais peut lancer. Une page hostile choisit
+ce HTML : ce complément couvre son chemin jusqu'à l'ajout.
+
+- **Lecture.** Le HTML envoyé passe par le lecteur de `linkscan`, le même que pour une page
+  lue par le moteur, déjà passé au fuzzing (`any_text_never_panics`,
+  `markup_like_text_never_panics` : jamais de panique, liens toujours absolus, HTTP(S) ou
+  magnet, noms nettoyés). Bornes : 4 Mio par document, 16 Mio et 64 documents en tout,
+  10 000 liens ; titre et `User-Agent` ramenés à une ligne (300 et 512 octets). L'extension
+  applique les mêmes bornes avant l'envoi, puis 20 Mio de JSON, sous la limite d'entrée du
+  relais (24 Mio moins 64 Kio), qui reste la garde. Seule une page web (HTTP ou HTTPS) est
+  acceptée ; un cadre sans adresse web prend celle de la page. Le moteur ne charge rien de
+  ce qu'il lit : aucune requête avant l'ajout, hors tailles des fichiers (`linkscan.probe`,
+  sans en-têtes de la page). Tests : `the_page_and_its_frames_are_read_in_order_without_duplicates`,
+  `only_a_web_page_is_accepted`, `documents_beyond_the_limits_are_cut`,
+  `title_and_user_agent_are_one_short_line` ; extension : `tests/links.test.cjs`.
+- **Canal local seulement.** `linkscan.offer` (portée `add`, le relais), `linkscan.take`
+  (portée `control`, l'application, jamais le relais) et le sujet `links` sont refusés à
+  une connexion à jeton (`UNAUTHORIZED`) : le contenu d'une page du navigateur ne part
+  jamais vers la page servie à distance. Le relais n'accepte le message que de l'extension
+  (manifeste de messagerie native, section 4.5), et l'extension seulement d'une de ses
+  pages, jamais d'un script de contenu. Test :
+  `links_sent_by_the_extension_reach_the_listening_app_once`.
+- **Mémoire seulement.** Un envoi n'est jamais écrit sur disque ni dans un journal : 5 au
+  plus, oublié une fois pris ou après 10 minutes. Navigation privée : l'extension n'en note
+  rien dans son stockage (badge seul ; test « un envoi d'un onglet privé est montré sur
+  l'icône, jamais noté »). Test : `offers_are_taken_once_and_forgotten_when_old_or_too_many`.
+- **Lancement de l'application.** Le relais ne lance que `aurodownloader` de son propre
+  dossier, sans argument venu de la page, détaché du navigateur, et seulement pour le moteur
+  par défaut (un moteur d'essai ne fait jamais lancer l'application réelle ; essais par
+  `AURO_DESKTOP`, posé par l'utilisateur dans l'environnement du navigateur). Les tests ne
+  lancent jamais rien (`Relay::with_app_opener`). Test :
+  `the_relay_hands_page_links_and_opens_the_app_when_none_listens`.
+- **En-têtes des fichiers ajoutés.** `Referer` calculé comme le navigateur
+  (`strict-origin-when-cross-origin` : origine seule vers un autre site, rien de HTTPS vers
+  HTTP, jamais l'ancre ni des identifiants) et `User-Agent` du navigateur ; jamais de
+  cookies. Test : `the_referer_is_what_a_browser_would_send`. Essai réel (lot 4, Edge et
+  Firefox) : le serveur d'essai, qui pose un cookie, n'en a reçu aucun ; `Referer` conforme
+  pour la page, un cadre d'une autre origine et un fichier d'une autre origine.
+- **Fenêtre au premier plan.** Une annonce montre la fenêtre de l'application ; elle ne
+  remplace jamais une boîte occupée (l'envoi attend sa fermeture) et n'ajoute rien seule :
+  l'utilisateur coche et ajoute.
+
+Constat corrigé pendant l'étape :
+
+- **Adresse d'une page privée notée** (essai 57 du lot 4) : un envoi depuis un onglet privé
+  notait l'adresse de la page et le résultat dans le stockage de l'extension (dernier
+  résultat des options), qui survit à la fenêtre privée. Il n'est plus montré que par le
+  badge.
+
+Risques résiduels acceptés :
+
+- une page peut afficher des liens trompeurs (nom et adresse différents) : la boîte montre
+  l'adresse de chaque lien, et rien ne se télécharge sans que l'utilisateur coche ;
+- le `User-Agent` envoyé est celui du navigateur : il dit au serveur la même chose que le
+  navigateur lui dit déjà.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

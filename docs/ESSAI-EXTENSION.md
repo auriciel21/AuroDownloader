@@ -327,15 +327,28 @@ reçus.
 
 | N° | Essai | Ce qu'il faut faire | Résultat attendu |
 | --- | --- | --- | --- |
-| 49 | Menu de la page | Application d'essai ouverte ; clic droit sur la page d'essai, « Analyser les liens de cette page avec AuroDownloader » | « ✓ » sur l'icône ; l'application passe au premier plan, « Analyser des liens » ouverte, la page dans le champ d'adresse, « N lien(s) envoyé(s) par le navigateur : » suivi du titre ; les liens ajoutés par JavaScript et ceux des deux cadres y sont |
-| 50 | Sélection | Fermer la boîte ; sélectionner le paragraphe de deux liens, clic droit, « Analyser les liens de la sélection avec AuroDownloader » | « 2 lien(s) de la sélection envoyé(s) par le navigateur : … », seulement ces deux liens |
+| 49 | Menu de la page | Application d'essai ouverte ; clic droit sur la page d'essai, « Analyser les liens de cette page avec AuroDownloader » | « ✓ » sur l'icône ; l'application passe au premier plan, « Analyser des liens » ouverte, la page dans le champ d'adresse, « N lien(s) envoyé(s) par le navigateur : » suivi du titre ; les liens ajoutés par JavaScript et ceux des deux cadres y sont (page d'essai : 9 liens envoyés, 8 montrés, la page du cadre étant une page web, masquée) |
+| 50 | Sélection | Fermer la boîte ; sélectionner le paragraphe de deux liens (triple clic), clic droit sur le texte sélectionné à côté des liens (sur un lien, c'est le menu du lien), « Analyser les liens de la sélection avec AuroDownloader » | « 2 lien(s) de la sélection envoyé(s) par le navigateur : … », seulement ces deux liens |
 | 51 | Fenêtre de l'icône | Fermer la boîte ; fenêtre de l'icône, « Liens de cette page » | La fenêtre dit « N lien(s) envoyé(s) à AuroDownloader. » ; la boîte comme à l'essai 49 |
 | 52 | Raccourci | Fermer la boîte ; Alt+Maj+L dans la page | Comme l'essai 49 |
 | 53 | Boîte occupée | Laisser la boîte de l'essai 52 ouverte ; renvoyer par le menu de la page | La boîte garde ses liens et dit « Liens envoyés par le navigateur en attente : ils s'afficheront à la fermeture de cette boîte. » ; à sa fermeture, elle se rouvre avec le nouvel envoi |
-| 54 | Application fermée | Quitter l'application d'essai (menu de l'icône de notification, « Quitter ») ; renvoyer par le menu de la page | « ✓ » ; l'application d'essai démarre et montre les liens (jamais l'application installée) |
-| 55 | Ajout | Cocher un fichier de la page, « Démarrer » | Le fichier se télécharge ; le serveur d'essai a reçu `Referer` (la page, ou l'adresse du site seule pour le cadre d'une autre origine) et le `User-Agent` du navigateur, et aucun `Cookie` |
+| 54 | Application fermée | Quitter l'application d'essai (menu de l'icône de notification, « Quitter », jamais « Quitter et arrêter », qui arrête le moteur d'essai : le relais ne démarre que le moteur par défaut) ; renvoyer par le menu de la page | « ✓ » ; l'application d'essai démarre et montre les liens (jamais l'application installée) |
+| 55 | Ajout | Cocher un fichier de la page, « Démarrer » | Le fichier se télécharge ; le serveur d'essai a reçu `Referer` (la page qui porte le lien, page du cadre comprise ; l'adresse du site seule pour un fichier d'une autre origine que cette page) et le `User-Agent` du navigateur, et aucun `Cookie` |
 | 56 | Page illisible | Ouvrir une page du navigateur (`about:addons`, `edge://extensions`) ; fenêtre de l'icône, « Liens de cette page » | « L'extension ne peut pas lire cette page (page du navigateur, boutique d'extensions, PDF…). » ; le menu de la page n'y apparaît pas ; rien dans l'application |
 | 57 | Navigation privée | L'extension permise en navigation privée ; la page d'essai dans une fenêtre privée, menu de la page | Comme l'essai 49 ; rien n'en reste dans l'extension |
-| 58 | Lecteur d'écran (facultatif) | Avec NVDA, l'essai 51 au clavier | « Liens de cette page » lu, puis le résultat annoncé |
+| 58 | Lecteur d'écran (facultatif) | Avec NVDA, l'essai 51 au clavier | « Liens de cette page » lu ; l'application prend le focus avant la lecture du résultat de la fenêtre : la boîte lit le champ d'adresse puis « N lien(s) envoyé(s) par le navigateur : … » |
 
 Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).
+
+**Résultats (2026-12-24)** : essais 49 à 58 conformes sous Edge, 49 à 57 sous Firefox, sur la
+variante d'essai (moteur, relais, application et base d'essai ; le relais a lancé
+l'application d'essai à l'essai 54). Journal du serveur d'essai : `Referer` de la page, de
+la page du cadre d'une autre origine, ou l'origine seule pour un fichier d'une autre origine ;
+`User-Agent` d'Edge ou de Firefox ; aucun `Cookie`, alors que la page en pose un ; tailles lues
+par le moteur sans `Referer`. Corrigés au fil : la ligne d'état de la boîte n'avait pas de
+point avant « N déjà téléchargé(s), décoché(s). » ni avant les phrases de coupe et d'arrêt
+d'une exploration (`addSentence` de `main.js`) ; NVDA ne lisait pas le résultat, la boîte
+prenant le focus aussitôt (ligne d'état liée au champ d'adresse par `aria-describedby` avant
+son focus, déliée à la première analyse ou à la fermeture) ; un envoi depuis un onglet privé
+notait l'adresse de la page dans `storage.local` (`noteLinks` : badge seul). Attendus corrigés :
+nombre de liens de l'essai 49, sélection de l'essai 50, « Quitter » de l'essai 54.
