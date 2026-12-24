@@ -340,7 +340,7 @@ reçus.
 
 Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).
 
-**Résultats (2026-12-24)** : essais 49 à 58 conformes sous Edge, 49 à 57 sous Firefox, sur la
+**Résultats (2026-12-24)** : essais 49 à 58 conformes sous Edge et sous Firefox, sur la
 variante d'essai (moteur, relais, application et base d'essai ; le relais a lancé
 l'application d'essai à l'essai 54). Journal du serveur d'essai : `Referer` de la page, de
 la page du cadre d'une autre origine, ou l'origine seule pour un fichier d'une autre origine ;
