@@ -660,7 +660,8 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   de `submit`, `hand`, `handTorrent`, `videoSource` (jamais `last`) ; adresses déjà téléchargées
   d'une fenêtre privée dans `chrome.storage.session` (`alreadyPrivate`, marque `private`),
   rendues par le message `already` (avec `incognito`) à la fenêtre de l'icône d'une fenêtre
-  privée seulement, oubliées avec la dernière fenêtre privée (`forgetPrivateIfLast`) ; essais
+  privée seulement, oubliées avec la session privée (`privateSession` : fenêtres privées vues,
+  regardées à chaque lecture, Edge n'annonçant pas toujours la dernière fermée) ; essais
   59 à 63 de `docs/ESSAI-EXTENSION.md`.
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son

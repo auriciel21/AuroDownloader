@@ -38,6 +38,7 @@ function background({
   let onMenu;
   let onCommand;
   let onWindowRemoved;
+  let onWindowCreated;
   const changeListeners = new Set();
   const timers = [];
   const note = (name, value) => (...args) => {
@@ -112,6 +113,7 @@ function background({
     windows: {
       getAll: () => Promise.resolve(windows),
       onRemoved: { addListener: (fn) => { onWindowRemoved = fn; } },
+      onCreated: { addListener: (fn) => { onWindowCreated = fn; } },
     },
     contextMenus: {
       removeAll: (done) => done?.(),
@@ -162,6 +164,8 @@ function background({
     windows,
     /// Fermeture d'une fenêtre annoncée par le navigateur.
     windowClosed: (id) => onWindowRemoved(id),
+    /// Ouverture d'une fenêtre annoncée par le navigateur.
+    windowOpened: (win) => onWindowCreated(win),
     menus,
     /// Clic sur une entrée du menu contextuel.
     menu: (info, tab) => onMenu(info, tab),
@@ -794,6 +798,7 @@ test("déjà téléchargé en fenêtre privée : gardé en mémoire, montré dan
   const bg = background({
     stored: { captureIncognito: true },
     reply: (m) => (m.checkDuplicate ? ALREADY : { ok: true, taskId: "t3" }),
+    windows: [{ id: 2, incognito: true }],
   });
   await bg.created({ ...ITEM, url: "https://exemple.org/ordinaire.iso" });
   await bg.created({ ...ITEM, id: 8, incognito: true });
@@ -835,6 +840,7 @@ test("une vidéo d'un onglet privé déjà téléchargée est gardée en mémoir
   const bg = background({
     tabs: { 3: privateTab },
     reply: (m) => (m.type === "video" && m.checkDuplicate ? ALREADY : { ok: true, taskId: "t4" }),
+    windows: [{ id: 2, incognito: true }],
   });
   const refused = await bg.message({ type: "video", pageUrl: PAGE, tabId: 3, format: "bv*+ba/b" }, {});
   assert.equal(refused.code, "ALREADY_DOWNLOADED");
@@ -881,4 +887,30 @@ test("la dernière fenêtre privée fermée emporte les adresses notées depuis 
   for (let i = 0; i < 3; i++) await settle();
   assert.deepEqual(bg.session.alreadyPrivate, []);
   assert.equal(bg.local.already.length, 1, "l'adresse ordinaire reste");
+});
+
+// Essai 62 sous Edge (2026-12-24) : la fermeture de la dernière fenêtre InPrivate n'est pas
+// toujours annoncée ; une nouvelle session privée ne montre pas les adresses de l'ancienne.
+test("une nouvelle session privée ne montre pas les adresses de l'ancienne, même sans annonce", async () => {
+  const ALREADY = { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
+  const windows = [{ id: 1, incognito: false }, { id: 2, incognito: true }];
+  const bg = background({ stored: { captureIncognito: true }, reply: ALREADY, windows });
+  await bg.created({ ...ITEM, incognito: true });
+  const shown = async () => plainOf((await bg.message({ type: "already", incognito: true }, {})).items).map((e) => e.url);
+  assert.deepEqual(await shown(), [ITEM.url]);
+
+  // Une seconde fenêtre privée annoncée, la première fermée sans annonce : même session.
+  windows.push({ id: 3, incognito: true });
+  bg.windowOpened({ id: 3, incognito: true });
+  for (let i = 0; i < 3; i++) await settle();
+  windows.splice(1, 1);
+  assert.deepEqual(await shown(), [ITEM.url]);
+
+  // Toutes fermées puis une nouvelle ouverte, rien d'annoncé : session nouvelle, oubliées.
+  windows.splice(1, 1, { id: 7, incognito: true });
+  assert.deepEqual(await shown(), []);
+  assert.deepEqual(bg.session.alreadyPrivate, []);
+  // Ce qui se note ensuite appartient à la nouvelle session.
+  await bg.created({ ...ITEM, id: 12, url: "https://exemple.org/neuf.iso", incognito: true });
+  assert.deepEqual(await shown(), ["https://exemple.org/neuf.iso"]);
 });

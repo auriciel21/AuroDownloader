@@ -375,3 +375,13 @@ des réglages de l'extension (ou son absence).
 | 63 | Vidéo (facultatif) | Dans une fenêtre privée, une vidéo déjà dans la bibliothèque, fenêtre de l'icône, « Télécharger » | Listée sous son titre dans « Déjà téléchargés » de la fenêtre privée seulement |
 
 Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).
+
+
+**Résultats (2026-12-24)** : essais 59 à 62 conformes sous Edge et sous Firefox, sur la variante
+d'essai (moteur, relais, application et base d'essai ; page et fichiers de 4 Mio servis en local
+à 1 Mio/s). Essai 63 laissé de côté (pas de yt-dlp dans le moteur d'essai ; couvert par les tests
+de l'arrière-plan). Sous Edge, le premier essai 59 n'a rien capté, la permission InPrivate ou le
+réglage « Aussi en navigation privée » manquant (contrôle dans une fenêtre ordinaire capté). Corrigé au fil : essai 62 sous Edge,
+l'adresse notée réapparaissait dans une nouvelle fenêtre InPrivate, Edge n'annonçant pas la
+fermeture de la dernière (`windows.onRemoved`) ; la session privée est maintenant regardée à
+chaque lecture et à chaque adresse notée (`privateSession`, SPEC 7.31).

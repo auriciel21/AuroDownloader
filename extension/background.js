@@ -47,9 +47,10 @@ let altClickAt = 0;
 /// flux repéré, page et `Referer` d'un flux).
 /// Envoi d'une fenêtre privée (SPEC §7.31) : noté `private`, gardé en mémoire seulement
 /// (`chrome.storage.session`, sinon la mémoire de l'arrière-plan), montré seulement dans la
-/// fenêtre de l'icône d'une fenêtre privée, oublié avec la dernière fenêtre privée.
+/// fenêtre de l'icône d'une fenêtre privée, oublié avec la session privée (`privateSession`).
 const MAX_ALREADY = 10;
 const memoryPrivateAlready = [];
+const memoryPrivateWindows = [];
 
 async function savedAlready() {
   const { already = [] } = await chrome.storage.local.get("already").catch(() => ({}));
@@ -72,11 +73,13 @@ async function savePrivateAlready(kept) {
 async function alreadyList({ incognito = false } = {}) {
   const saved = await savedAlready();
   if (!incognito) return saved;
+  await privateSession();
   return [...(await privateAlready()), ...saved].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 
 async function rememberAlready(entry, privately = false) {
   if (privately) {
+    await privateSession();
     const noted = { ...entry, private: true };
     await savePrivateAlready([noted, ...(await privateAlready()).filter((e) => e.url !== entry.url)].slice(0, MAX_ALREADY));
     return;
@@ -94,11 +97,31 @@ async function forgetAlready(id) {
   if (kept.length !== saved.length) await chrome.storage.local.set({ already: kept }).catch(() => {});
 }
 
-/// La dernière fenêtre privée fermée : ses adresses notées partent avec elle.
-async function forgetPrivateIfLast() {
+async function knownPrivateWindows() {
+  if (!chrome.storage.session) return memoryPrivateWindows;
+  const { privateWindows = [] } = await chrome.storage.session.get("privateWindows").catch(() => ({}));
+  return Array.isArray(privateWindows) ? privateWindows : [];
+}
+
+async function saveKnownPrivateWindows(ids) {
+  if (!chrome.storage.session) memoryPrivateWindows.splice(0, memoryPrivateWindows.length, ...ids);
+  else await chrome.storage.session.set({ privateWindows: ids }).catch(() => {});
+}
+
+/// Session privée : les fenêtres privées vues depuis son début. Plus aucune fenêtre privée
+/// ouverte, ou aucune de celles qu'on connaît (session refaite entre deux regards) : la
+/// session est finie, ses adresses notées partent. Edge ne signale pas toujours la fermeture
+/// de sa dernière fenêtre InPrivate (`windows.onRemoved`, essai 62 du 2026-12-24) : regardé
+/// aussi à chaque lecture et à chaque adresse notée. Dans le doute, oubliées plus tôt.
+async function privateSession() {
   const windows = await Promise.resolve(chrome.windows?.getAll?.()).catch(() => null);
-  if (!Array.isArray(windows) || windows.some((w) => w.incognito)) return;
-  if ((await privateAlready()).length) await savePrivateAlready([]);
+  if (!Array.isArray(windows)) return;
+  const open = windows.filter((w) => w.incognito).map((w) => w.id);
+  const known = await knownPrivateWindows();
+  const ended = open.length === 0 || (known.length > 0 && !open.some((id) => known.includes(id)));
+  if (ended && (await privateAlready()).length) await savePrivateAlready([]);
+  const next = ended ? open : [...new Set([...known, ...open])];
+  if (next.length !== known.length || next.some((id, i) => id !== known[i])) await saveKnownPrivateWindows(next);
 }
 
 /// Attente du nom choisi par le navigateur, pour le filtre par type.
@@ -811,9 +834,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   hand(url, freshKey("menu"), { page: info.frameUrl || info.pageUrl, storeId, privately: tab?.incognito === true });
 });
 
-// Fenêtre fermée : la dernière fenêtre privée emporte les adresses notées depuis elle.
+// Fenêtre ouverte ou fermée : la session privée suivie (`privateSession`) ; la dernière
+// fenêtre privée fermée emporte les adresses notées depuis elle.
+chrome.windows?.onCreated?.addListener(() => {
+  privateSession();
+});
 chrome.windows?.onRemoved?.addListener(() => {
-  forgetPrivateIfLast();
+  privateSession();
 });
 
 // Raccourci « Envoyer les liens de cette page » (Alt+Maj+L proposé, changeable dans les
