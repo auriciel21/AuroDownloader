@@ -644,6 +644,12 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   (clé `?id=` seule ; messages `archiveList`, `archiveDownload` acceptés de cette page
   seulement), entrée `auro-archive` du menu ; navigation privée sous Chrome et Edge : message
   `archivePrivate` vers `content.js` (boîte d'alerte).
+  Liens de la page ouverte (phase 10, étape 5, lot 3, SPEC §7.30) : `links.js` (`collect` injectée
+  par `chrome.scripting.executeScript` dans tous les cadres, `frameDocuments`, `fitMessage` :
+  limites du moteur et 20 Mio de JSON pour le relais ; `tests/links.test.cjs`), `sendLinks` de
+  `background.js` (menus `auro-links-page`, `auro-links-selection`, commande `auro-links`,
+  message `links` de la fenêtre de l'icône), bouton `send-links` et ligne `links-status` de
+  `popup.html` ; permission `scripting` ; essais 49 à 58 de `docs/ESSAI-EXTENSION.md`.
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel

@@ -4,8 +4,11 @@
 // l'ajout passe par l'arrière-plan, qui le montre sur l'icône et le note pour les options.
 // Détection des vidéos (2026-12-08) : si l'onglet a des flux repérés, ils sont proposés
 // d'abord, chacun décrit à la demande ; « Analyser la page » garde l'ancien chemin.
+// « Liens de cette page » (SPEC §7.30) : les liens de la page et de ses cadres envoyés à la
+// boîte « Liens » de l'application, par l'arrière-plan ; le résultat dans sa propre ligne.
 const { qualityChoices, formatSize, formatDuration, languageName } = globalThis.AuroVideo;
 const { streamName } = globalThis.AuroSniff;
+const { linksOutcome } = globalThis.AuroLinks;
 const t = (key, ...subs) => chrome.i18n.getMessage(key, subs) || key;
 const $ = (id) => document.getElementById(id);
 const lang = chrome.i18n.getUILanguage();
@@ -286,6 +289,38 @@ async function readAlready() {
   $("already-box").hidden = items.length === 0;
 }
 
+/// Texte du résultat d'un envoi de liens.
+function linksText(reply) {
+  const count = String(reply?.count ?? 0);
+  const cut = reply?.cut ? ` ${t("popupLinksCut")}` : "";
+  switch (linksOutcome(reply)) {
+    case "listening":
+      return t("popupLinksSent", count) + cut;
+    case "started":
+      return t("popupLinksStarted", count) + cut;
+    case "missing":
+      return t("popupLinksMissing", count) + cut;
+    case "none":
+      return t("popupLinksNone");
+    default:
+      return reply?.code === "PAGE_UNREADABLE" ? t("popupLinksUnreadable") : refusalText(reply);
+  }
+}
+
+$("send-links").addEventListener("click", async () => {
+  const button = $("send-links");
+  button.disabled = true;
+  $("links-status").textContent = t("popupLinksSending");
+  if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  let reply;
+  try {
+    reply = await chrome.runtime.sendMessage({ type: "links", tabId: tab?.id });
+  } catch (e) {
+    reply = { ok: false, code: "EXTENSION", message: String(e?.message ?? e) };
+  }
+  button.disabled = false;
+  $("links-status").textContent = linksText(reply);
+});
 $("retry").addEventListener("click", () => (target ? describe(target) : read()));
 $("read-page").addEventListener("click", () => {
   if (tab?.url) describe({ pageUrl: tab.url, tabId: tab.id, stream: false, title: null });

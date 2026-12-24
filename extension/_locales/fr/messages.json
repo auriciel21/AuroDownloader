@@ -122,5 +122,17 @@
   "archiveFileMissing": { "message": "Fichier introuvable sur le disque." },
   "archiveGone": { "message": "Ce lien est oublié : refaites « Voir le contenu de l'archive » sur le lien." },
   "archiveAdded": { "message": "Ajouté à AuroDownloader." },
-  "archiveAlready": { "message": "Déjà dans la bibliothèque d'AuroDownloader : « Télécharger quand même » dans la fenêtre de l'icône." }
+  "archiveAlready": { "message": "Déjà dans la bibliothèque d'AuroDownloader : « Télécharger quand même » dans la fenêtre de l'icône." },
+  "menuLinksPage": { "message": "Analyser les liens de cette page avec AuroDownloader" },
+  "menuLinksSelection": { "message": "Analyser les liens de la sélection avec AuroDownloader" },
+  "commandLinks": { "message": "Envoyer les liens de cette page à AuroDownloader" },
+  "popupLinks": { "message": "Liens de cette page" },
+  "popupLinksSending": { "message": "Envoi des liens…" },
+  "popupLinksSent": { "message": "$1 lien(s) envoyé(s) à AuroDownloader." },
+  "popupLinksStarted": { "message": "$1 lien(s) envoyé(s) : AuroDownloader s'ouvre." },
+  "popupLinksMissing": { "message": "$1 lien(s) envoyé(s) : ouvrez AuroDownloader pour les voir (ils y attendent 10 minutes)." },
+  "popupLinksCut": { "message": "Page trop grande : seule une partie a été lue." },
+  "popupLinksNone": { "message": "Aucun lien trouvé dans cette page." },
+  "popupLinksUnreadable": { "message": "L'extension ne peut pas lire cette page (page du navigateur, boutique d'extensions, PDF…)." },
+  "linksOpenApp": { "message": "Ouvrez AuroDownloader pour voir les liens." }
 }

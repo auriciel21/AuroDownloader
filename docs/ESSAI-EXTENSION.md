@@ -309,3 +309,33 @@ Essais 43 à 48 sous Edge faits par l'utilisateur le 2026-12-24 avec ces correct
 compris (essai 48 : message lu, puis « Télécharger quand même » suivi du titre). Essais de la section 10
 terminés.
 
+
+## 11. Liens de la page ouverte (phase 10, étape 5, 2026-12-24)
+
+Décisions de l'utilisateur du 2026-12-24 (SPEC 7.30) : quatre déclencheurs (menu de la page,
+menu de la sélection, bouton « Liens de cette page » de la fenêtre de l'icône, raccourci
+Alt+Maj+L) ; la page telle que le navigateur la montre, cadres compris ; l'application ouverte
+par le relais si elle est fermée ; fichiers ajoutés avec la page en `Referer` et le
+`User-Agent` du navigateur, jamais de cookies. Il faut l'application et le relais de la version
+qui contient l'étape 5 (variante d'essai : moteur, relais, base et application d'essai,
+navigateur lancé avec `AURO_ENDPOINT`, et `AURO_DESKTOP`, `AURO_DESKTOP_ARGS` pour que le
+relais lance l'application d'essai, jamais la vraie), l'extension rechargée (nouvelle
+permission `scripting`, sans nouvel avertissement), et la page d'essai servie en local, préparée
+par Claude : liens ajoutés par JavaScript après le chargement, un cadre d'une autre origine,
+un cadre `srcdoc`, un paragraphe de deux liens à sélectionner ; son serveur note les en-têtes
+reçus.
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 49 | Menu de la page | Application d'essai ouverte ; clic droit sur la page d'essai, « Analyser les liens de cette page avec AuroDownloader » | « ✓ » sur l'icône ; l'application passe au premier plan, « Analyser des liens » ouverte, la page dans le champ d'adresse, « N lien(s) envoyé(s) par le navigateur : » suivi du titre ; les liens ajoutés par JavaScript et ceux des deux cadres y sont |
+| 50 | Sélection | Fermer la boîte ; sélectionner le paragraphe de deux liens, clic droit, « Analyser les liens de la sélection avec AuroDownloader » | « 2 lien(s) de la sélection envoyé(s) par le navigateur : … », seulement ces deux liens |
+| 51 | Fenêtre de l'icône | Fermer la boîte ; fenêtre de l'icône, « Liens de cette page » | La fenêtre dit « N lien(s) envoyé(s) à AuroDownloader. » ; la boîte comme à l'essai 49 |
+| 52 | Raccourci | Fermer la boîte ; Alt+Maj+L dans la page | Comme l'essai 49 |
+| 53 | Boîte occupée | Laisser la boîte de l'essai 52 ouverte ; renvoyer par le menu de la page | La boîte garde ses liens et dit « Liens envoyés par le navigateur en attente : ils s'afficheront à la fermeture de cette boîte. » ; à sa fermeture, elle se rouvre avec le nouvel envoi |
+| 54 | Application fermée | Quitter l'application d'essai (menu de l'icône de notification, « Quitter ») ; renvoyer par le menu de la page | « ✓ » ; l'application d'essai démarre et montre les liens (jamais l'application installée) |
+| 55 | Ajout | Cocher un fichier de la page, « Démarrer » | Le fichier se télécharge ; le serveur d'essai a reçu `Referer` (la page, ou l'adresse du site seule pour le cadre d'une autre origine) et le `User-Agent` du navigateur, et aucun `Cookie` |
+| 56 | Page illisible | Ouvrir une page du navigateur (`about:addons`, `edge://extensions`) ; fenêtre de l'icône, « Liens de cette page » | « L'extension ne peut pas lire cette page (page du navigateur, boutique d'extensions, PDF…). » ; le menu de la page n'y apparaît pas ; rien dans l'application |
+| 57 | Navigation privée | L'extension permise en navigation privée ; la page d'essai dans une fenêtre privée, menu de la page | Comme l'essai 49 ; rien n'en reste dans l'extension |
+| 58 | Lecteur d'écran (facultatif) | Avec NVDA, l'essai 51 au clavier | « Liens de cette page » lu, puis le résultat annoncé |
+
+Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).

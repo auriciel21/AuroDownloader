@@ -10,7 +10,9 @@ const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8")
 
 /// Un arrière-plan chargé ; `cancelFails` : le navigateur refuse l'annulation (téléchargement
 /// déjà fini) ; `found` : ce que `downloads.search` rend (Chrome : pas encore de nom).
-/// `reply` : réponse du relais, ou fonction du message envoyé qui la rend.
+/// `reply` : réponse du relais, ou fonction du message envoyé qui la rend. `frames` :
+/// documents rendus par `chrome.scripting.executeScript` (fonction de l'injection ; sans
+/// elle, la page ne se lit pas).
 function background({
   cancelFails = false,
   stored = {},
@@ -19,6 +21,7 @@ function background({
   tabs = {},
   cookies = [],
   firefox = false,
+  frames = null,
 } = {}) {
   const calls = [];
   // Détection des vidéos : requêtes des onglets, onglets, mémoire de session.
@@ -32,6 +35,7 @@ function background({
   // Menus contextuels créés, et leur clic.
   const menus = [];
   let onMenu;
+  let onCommand;
   const changeListeners = new Set();
   const timers = [];
   const note = (name, value) => (...args) => {
@@ -93,6 +97,15 @@ function background({
       create: note("tabCreate"),
       sendMessage: note("tabMessage"),
     },
+    // Liens de la page ouverte (SPEC 7.30).
+    scripting: {
+      executeScript: (injection) => {
+        calls.push(["script", JSON.parse(JSON.stringify(injection.target)), [...injection.args]]);
+        if (!frames) return Promise.reject(new Error("page illisible"));
+        return Promise.resolve().then(() => frames(injection));
+      },
+    },
+    commands: { onCommand: { addListener: (fn) => { onCommand = fn; } } },
     contextMenus: {
       removeAll: (done) => done?.(),
       create: (menu) => menus.push(menu),
@@ -121,11 +134,13 @@ function background({
     clearTimeout: () => {},
     console,
     URL,
+    TextEncoder,
   });
   context.globalThis = context;
   vm.runInContext(read("decide.js"), context);
   vm.runInContext(read("sniff.js"), context);
   vm.runInContext(read("archive.js"), context);
+  vm.runInContext(read("links.js"), context);
   vm.runInContext(read("background.js"), context);
   /// Message d'un script de contenu ; rend la réponse.
   const message = (msg, sender) =>
@@ -138,6 +153,8 @@ function background({
     menus,
     /// Clic sur une entrée du menu contextuel.
     menu: (info, tab) => onMenu(info, tab),
+    /// Raccourci du navigateur.
+    command: (name, tab) => onCommand(name, tab),
     created: (item) => onCreated(item),
     message,
     /// Changement d'un téléchargement annoncé par le navigateur.
@@ -598,4 +615,126 @@ test("sous Firefox, un lien d'archive privé s'ouvre dans sa fenêtre privée, a
   assert.ok(bg.calls.some((c) => c[0] === "relay" && c[1].type === "archive"));
   const query = bg.calls.filter((c) => c[0] === "cookies").pop()[1];
   assert.deepEqual(JSON.parse(JSON.stringify(query)), { url: ARCHIVE_URL, storeId: "firefox-private" });
+});
+
+// Liens de la page ouverte (SPEC 7.30) : la page et ses cadres lus par `executeScript`,
+// envoyés au relais sans cookies ; menus, raccourci, fenêtre de l'icône.
+const PAGE_TAB = { id: 4, url: "https://exemple.org/liste", title: "Liste", active: true };
+const pageFrames = (injection) => {
+  if (injection.target.frameIds?.[0] === 2) {
+    return [{ frameId: 2, result: { url: "https://cadre.exemple/", title: "", html: "<a href=sel.zip>s</a>" } }];
+  }
+  return [
+    { frameId: 2, result: { url: "https://cadre.exemple/", title: "", html: "<a href=c.zip>c</a>" } },
+    { frameId: 0, result: { url: "https://exemple.org/liste", title: "Liste", html: "<a href=a.zip>a</a>" } },
+  ];
+};
+const sentLinks = (bg) => bg.calls.filter((c) => c[0] === "relay" && c[1].type === "links").map((c) => JSON.parse(JSON.stringify(c[1])));
+
+test("les menus des liens : la page et la sélection, pages web seulement", () => {
+  const bg = background();
+  const page = bg.menus.find((m) => m.id === "auro-links-page");
+  const selection = bg.menus.find((m) => m.id === "auro-links-selection");
+  assert.deepEqual([...page.contexts], ["page", "frame"]);
+  assert.deepEqual([...selection.contexts], ["selection"]);
+  for (const menu of [page, selection]) assert.deepEqual([...menu.documentUrlPatterns], ["http://*/*", "https://*/*"]);
+});
+
+test("le menu de la page envoie la page et ses cadres, sans cookies ; ✓ si l'application les reçoit", async () => {
+  const bg = background({
+    frames: pageFrames,
+    tabs: { 4: PAGE_TAB },
+    reply: { ok: true, count: 2, cut: false, app: "listening" },
+  });
+  bg.menu({ menuItemId: "auro-links-page", pageUrl: PAGE_TAB.url, frameId: 0 }, PAGE_TAB);
+  await settle();
+  await settle();
+  const script = bg.calls.find((c) => c[0] === "script");
+  assert.deepEqual(script[1], { tabId: 4, allFrames: true });
+  assert.deepEqual([...script[2]], [false]);
+  const [message] = sentLinks(bg);
+  assert.equal(message.pageUrl, "https://exemple.org/liste");
+  assert.equal(message.title, "Liste");
+  assert.equal(message.selection, false);
+  assert.equal(message.userAgent, "essai");
+  assert.equal(message.cut, false);
+  assert.deepEqual(message.documents.map((d) => d.url), ["https://exemple.org/liste", "https://cadre.exemple/"]);
+  assert.ok(!("headers" in message), "jamais d'en-têtes ni de cookies");
+  assert.equal(bg.calls.filter((c) => c[0] === "cookies").length, 0);
+  assert.equal(bg.badge(4), "✓");
+  assert.equal(bg.local.last.ok, true);
+});
+
+test("le menu de la sélection ne lit que son cadre", async () => {
+  const bg = background({ frames: pageFrames, tabs: { 4: PAGE_TAB }, reply: { ok: true, count: 1, cut: false, app: "started" } });
+  bg.menu({ menuItemId: "auro-links-selection", pageUrl: PAGE_TAB.url, frameId: 2, selectionText: "s" }, PAGE_TAB);
+  await settle();
+  await settle();
+  const script = bg.calls.find((c) => c[0] === "script");
+  assert.deepEqual(script[1], { tabId: 4, frameIds: [2] });
+  assert.deepEqual([...script[2]], [true]);
+  const [message] = sentLinks(bg);
+  assert.equal(message.selection, true);
+  assert.equal(message.pageUrl, "https://exemple.org/liste");
+  assert.deepEqual(message.documents.map((d) => d.url), ["https://cadre.exemple/"]);
+  assert.equal(bg.badge(4), "✓");
+});
+
+test("un cadre illisible : la page seule ; une page illisible : « ! » et rien n'est envoyé", async () => {
+  const fallback = background({
+    tabs: { 4: PAGE_TAB },
+    frames: (injection) => {
+      if (injection.target.allFrames) throw new Error("cadre refusé");
+      return [{ frameId: 0, result: { url: PAGE_TAB.url, title: "Liste", html: "<a href=a.zip>a</a>" } }];
+    },
+    reply: { ok: true, count: 1, cut: false, app: "listening" },
+  });
+  fallback.menu({ menuItemId: "auro-links-page" }, PAGE_TAB);
+  for (let i = 0; i < 4; i++) await settle();
+  assert.deepEqual(fallback.calls.filter((c) => c[0] === "script").map((c) => c[1]), [
+    { tabId: 4, allFrames: true },
+    { tabId: 4, frameIds: [0] },
+  ]);
+  assert.equal(sentLinks(fallback).length, 1);
+
+  const unreadable = background({ tabs: { 4: PAGE_TAB } });
+  unreadable.menu({ menuItemId: "auro-links-page" }, PAGE_TAB);
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(sentLinks(unreadable).length, 0);
+  assert.equal(unreadable.badge(4), "!");
+  assert.equal(unreadable.local.last.code, "PAGE_UNREADABLE");
+
+  const browserPage = background({ frames: pageFrames, tabs: { 5: { id: 5, url: "about:addons", active: true } } });
+  browserPage.menu({ menuItemId: "auro-links-page" }, { id: 5, url: "about:addons" });
+  await settle();
+  assert.equal(browserPage.calls.filter((c) => c[0] === "script").length, 0);
+  assert.equal(sentLinks(browserPage).length, 0);
+});
+
+test("application introuvable, ou aucun lien : « ! » et le dernier résultat le dit", async () => {
+  const missing = background({ frames: pageFrames, tabs: { 4: PAGE_TAB }, reply: { ok: true, count: 2, cut: false, app: "missing" } });
+  missing.menu({ menuItemId: "auro-links-page" }, PAGE_TAB);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(missing.badge(4), "!");
+  assert.equal(missing.local.last.code, "APP_MISSING");
+
+  const none = background({ frames: pageFrames, tabs: { 4: PAGE_TAB }, reply: { ok: true, count: 0, cut: false } });
+  none.menu({ menuItemId: "auro-links-page" }, PAGE_TAB);
+  for (let i = 0; i < 3; i++) await settle();
+  assert.equal(none.badge(4), "!");
+  assert.equal(none.local.last.code, "NO_LINKS");
+});
+
+test("le raccourci et la fenêtre de l'icône envoient la page de l'onglet", async () => {
+  const bg = background({ frames: pageFrames, tabs: { 4: PAGE_TAB }, reply: { ok: true, count: 2, cut: false, app: "listening" } });
+  bg.command("autre", PAGE_TAB);
+  bg.command("auro-links", undefined);
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(sentLinks(bg).length, 1, "onglet actif quand le navigateur ne le donne pas");
+  const reply = await bg.message({ type: "links", tabId: 4 }, {});
+  assert.deepEqual({ ...reply }, { ok: true, count: 2, cut: false, app: "listening" });
+  assert.equal(sentLinks(bg).length, 2);
+  // Un script de contenu n'envoie rien.
+  assert.equal(await bg.message({ type: "links", tabId: 4 }, { tab: { id: 4 } }), undefined);
+  assert.equal(sentLinks(bg).length, 2);
 });

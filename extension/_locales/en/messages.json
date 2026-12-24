@@ -122,5 +122,17 @@
   "archiveFileMissing": { "message": "File not found on the disk." },
   "archiveGone": { "message": "This link is forgotten: use \"View archive contents\" on the link again." },
   "archiveAdded": { "message": "Added to AuroDownloader." },
-  "archiveAlready": { "message": "Already in the AuroDownloader library: \"Download anyway\" in the icon window." }
+  "archiveAlready": { "message": "Already in the AuroDownloader library: \"Download anyway\" in the icon window." },
+  "menuLinksPage": { "message": "Analyse the links of this page with AuroDownloader" },
+  "menuLinksSelection": { "message": "Analyse the links of the selection with AuroDownloader" },
+  "commandLinks": { "message": "Send the links of this page to AuroDownloader" },
+  "popupLinks": { "message": "Links of this page" },
+  "popupLinksSending": { "message": "Sending the links…" },
+  "popupLinksSent": { "message": "$1 link(s) sent to AuroDownloader." },
+  "popupLinksStarted": { "message": "$1 link(s) sent: AuroDownloader is opening." },
+  "popupLinksMissing": { "message": "$1 link(s) sent: open AuroDownloader to see them (they wait there for 10 minutes)." },
+  "popupLinksCut": { "message": "Page too large: only part of it was read." },
+  "popupLinksNone": { "message": "No link found on this page." },
+  "popupLinksUnreadable": { "message": "The extension cannot read this page (browser page, extension store, PDF…)." },
+  "linksOpenApp": { "message": "Open AuroDownloader to see the links." }
 }

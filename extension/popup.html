@@ -34,11 +34,17 @@
       <p class="hint" data-i18n="popupAlreadyNote"></p>
       <ul id="already"></ul>
     </section>
+    <!-- Liens de la page ouverte vers la boîte « Liens » de l'application (SPEC 7.30). -->
+    <div class="links-box">
+      <p><button type="button" id="send-links" data-i18n="popupLinks"></button></p>
+      <p class="status" id="links-status" role="status" aria-live="polite"></p>
+    </div>
     <p class="footer"><button type="button" id="retry" hidden data-i18n="popupRetry"></button>
       <a href="#" id="options" data-i18n="popupOptions"></a></p>
   </main>
   <script src="video.js"></script>
   <script src="sniff.js"></script>
+  <script src="links.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

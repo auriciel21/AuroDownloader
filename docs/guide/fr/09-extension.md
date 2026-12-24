@@ -61,6 +61,21 @@ sinon il prend les téléchargements avant AuroDownloader.
   ne permet pas cette lecture donne « Le contenu sera visible après le téléchargement ». En
   navigation privée, Firefox ouvre la liste dans la fenêtre privée ; Chrome et Edge ne
   l'ouvrent pas (elle irait dans une fenêtre ordinaire) et le disent par un message.
+- **Liens de la page** : « Analyser les liens de cette page avec AuroDownloader » (clic droit
+  sur la page), « Analyser les liens de la sélection avec AuroDownloader » (clic droit sur un
+  texte sélectionné), le bouton **Liens de cette page** de la fenêtre de l'icône, ou le
+  raccourci Alt+Maj+L envoient les liens de la page telle que vous la voyez (construite par
+  JavaScript, cadres compris), ou de la sélection seule, à la boîte « Analyser des liens »
+  d'AuroDownloader, qui s'ouvre s'il est fermé (voir
+  [Liens d'une page ouverte dans le navigateur](06-liens.md#liens-dune-page-ouverte-dans-le-navigateur)).
+  Les fichiers ajoutés ensuite partent avec la page en provenance et l'identification du
+  navigateur, jamais avec ses cookies. L'icône montre « ✓ » quand AuroDownloader a reçu les
+  liens, « ! » sinon : page que l'extension ne peut pas lire (pages du navigateur, boutique
+  d'extensions, PDF affiché par le navigateur), aucun lien, ou AuroDownloader introuvable (les
+  liens l'attendent alors dix minutes : ouvrez-le). Une page trop grande n'est lue qu'en
+  partie, et AuroDownloader le dit. Le raccourci se change dans les réglages des raccourcis du
+  navigateur (`chrome://extensions/shortcuts`, `edge://extensions/shortcuts`, ou « Gérer les
+  raccourcis d'extensions » des modules de Firefox).
 - **Fenêtre de l'icône** : la vidéo de la page, avec le choix de la qualité, du son seul et des
   sous-titres, puis « Télécharger ». Une page de liste de lecture est seulement nommée, avec le
   nombre de ses vidéos : ses vidéos se choisissent dans l'application, bouton « Vidéo » (voir

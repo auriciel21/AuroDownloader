@@ -10,9 +10,13 @@
 // proposés par sa fenêtre ; toute vidéo part avec les en-têtes de sa page.
 // Contenu d'une archive (SPEC §7.25, étape 5c) : entrée du menu sur un lien d'archive, page
 // `archive.html` dans un nouvel onglet, lecture par le relais (message `archive`).
+// Liens de la page ouverte (SPEC §7.30, phase 10, étape 5) : menus de la page et de la
+// sélection, bouton de la fenêtre de l'icône, raccourci ; HTML de la page et de ses cadres lu
+// par `chrome.scripting` (`links.js`), envoyé au relais (message `links`), jamais de cookies.
 if (typeof importScripts === "function" && !globalThis.AuroDecide) importScripts("decide.js");
 if (typeof importScripts === "function" && !globalThis.AuroSniff) importScripts("sniff.js");
 if (typeof importScripts === "function" && !globalThis.AuroArchive) importScripts("archive.js");
+if (typeof importScripts === "function" && !globalThis.AuroLinks) importScripts("links.js");
 
 const {
   decide,
@@ -28,6 +32,7 @@ const {
 } = globalThis.AuroDecide;
 const { streamKind, addStream, shown, pageChanged, streamHeaders } = globalThis.AuroSniff;
 const { archiveUrlPatterns } = globalThis.AuroArchive;
+const { collect, frameDocuments, fitMessage, linksOutcome } = globalThis.AuroLinks;
 const HOST = "org.aurodownloader.relay";
 const t = (key, ...subs) => chrome.i18n.getMessage(key, subs) || key;
 const freshKey = (kind) => `${kind}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -355,6 +360,70 @@ async function openArchive(url, info, tab) {
   await chrome.tabs.create(created).catch(() => {});
 }
 
+/// Pages web seulement : les menus des liens n'apparaissent pas ailleurs.
+const WEB_PAGES = ["http://*/*", "https://*/*"];
+
+/// Lit les documents de l'onglet : tous ses cadres, ou la sélection du cadre `frameId` ;
+/// `null` si la page ne se lit pas (page du navigateur, boutique d'extensions, PDF).
+async function readDocuments(tabId, selection, frameId) {
+  const run = (target) => chrome.scripting.executeScript({ target, func: collect, args: [selection] });
+  try {
+    return frameDocuments(await run(selection ? { tabId, frameIds: [frameId] } : { tabId, allFrames: true }));
+  } catch {
+    if (selection) return null;
+  }
+  // Un cadre illisible peut faire tout refuser : la page seule.
+  try {
+    return frameDocuments(await run({ tabId, frameIds: [0] }));
+  } catch {
+    return null;
+  }
+}
+
+/// Résultat d'un envoi de liens : noté pour les options, montré sur l'icône (« ✓ » si
+/// l'application l'a reçu ou s'ouvre, « ! » sinon) ; rend la réponse.
+function noteLinks(pageUrl, reply) {
+  const outcome = linksOutcome(reply);
+  if (outcome === "listening" || outcome === "started") {
+    remember(pageUrl, reply);
+    flash("✓", "#2b6cb0");
+  } else {
+    const shown = {
+      missing: { ok: false, code: "APP_MISSING", message: t("linksOpenApp") },
+      none: { ok: false, code: "NO_LINKS", message: t("popupLinksNone") },
+    }[outcome];
+    remember(pageUrl, shown ?? reply);
+    flash("!", "#b45309");
+  }
+  return reply;
+}
+
+/// Envoie à AuroDownloader les liens de la page de l'onglet, ou ceux de la sélection du cadre
+/// `frameId` (SPEC §7.30) ; rend la réponse du relais, ou un refus de l'extension. Seulement
+/// sur un geste de l'utilisateur (menu, bouton, raccourci).
+async function sendLinks(tab, { selection = false, frameId = 0 } = {}) {
+  const pageUrl = tab?.url ?? "";
+  if (tab?.id == null || !/^https?:/i.test(pageUrl) || !chrome.scripting) {
+    return noteLinks(pageUrl, { ok: false, code: "PAGE_UNREADABLE", message: t("popupLinksUnreadable") });
+  }
+  const documents = await readDocuments(tab.id, selection, frameId);
+  if (!documents) {
+    return noteLinks(pageUrl, { ok: false, code: "PAGE_UNREADABLE", message: t("popupLinksUnreadable") });
+  }
+  const message = fitMessage(
+    {
+      type: "links",
+      pageUrl,
+      title: tab.title || documents[0]?.title || null,
+      selection,
+      userAgent: navigator.userAgent,
+    },
+    documents.map(({ url, html }) => ({ url, html })),
+  );
+  if (!message) return noteLinks(pageUrl, { ok: true, count: 0, cut: false });
+  return noteLinks(pageUrl, await relay(message));
+}
+
 /// Flux repérés d'un onglet : `chrome.storage.session` (mémoire du navigateur, jamais sur
 /// disque), que l'arrière-plan retrouve après une mise en veille (Chrome, Edge) ; sinon la
 /// mémoire de l'arrière-plan.
@@ -529,6 +598,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       forgetAlready(message.id).then(() => sendResponse({ ok: true }));
       return true;
     }
+    // Fenêtre de l'icône : « Liens de cette page » (SPEC §7.30).
+    case "links": {
+      if (sender.tab) return false;
+      chrome.tabs
+        .get(message.tabId)
+        .catch(() => null)
+        .then((tab) => sendLinks(tab))
+        .then(sendResponse);
+      return true;
+    }
     // Page `archive.html` (étape 5c) : lecture du contenu, puis « Télécharger avec
     // AuroDownloader ».
     case "archiveList": {
@@ -584,7 +663,8 @@ chrome.downloads.onCreated.addListener(async (created) => {
 });
 
 // Menus contextuels : un lien, une image, une vidéo, un son (lien magnet compris) ; la
-// vidéo de la page, en meilleure qualité ; le contenu d'un lien d'archive (étape 5c). Recréés à chaque démarrage de l'arrière-plan, et
+// vidéo de la page, en meilleure qualité ; le contenu d'un lien d'archive (étape 5c) ; les
+// liens de la page ou de la sélection (SPEC §7.30). Recréés à chaque démarrage de l'arrière-plan, et
 // pas seulement à l'installation : l'essai sous Edge du 2026-11-10 a montré une extension
 // mise à jour sans son entrée vidéo, revenue seulement après un rechargement.
 function createMenus() {
@@ -606,11 +686,31 @@ function createMenus() {
       contexts: ["link"],
       targetUrlPatterns: archiveUrlPatterns(),
     });
+    chrome.contextMenus.create({
+      id: "auro-links-page",
+      title: t("menuLinksPage"),
+      contexts: ["page", "frame"],
+      documentUrlPatterns: WEB_PAGES,
+    });
+    chrome.contextMenus.create({
+      id: "auro-links-selection",
+      title: t("menuLinksSelection"),
+      contexts: ["selection"],
+      documentUrlPatterns: WEB_PAGES,
+    });
   });
 }
 createMenus();
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "auro-links-page") {
+    sendLinks(tab);
+    return;
+  }
+  if (info.menuItemId === "auro-links-selection") {
+    sendLinks(tab, { selection: true, frameId: info.frameId ?? 0 });
+    return;
+  }
   if (info.menuItemId === "auro-video") {
     const pageUrl = info.pageUrl || tab?.url;
     if (pageUrl && /^https?:/i.test(pageUrl)) handVideo({ pageUrl, tabId: tab?.id });
@@ -626,4 +726,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!url || !(/^https?:/i.test(url) || isMagnet(url))) return;
   const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
   hand(url, freshKey("menu"), { page: info.frameUrl || info.pageUrl, storeId });
+});
+
+// Raccourci « Envoyer les liens de cette page » (Alt+Maj+L proposé, changeable dans les
+// réglages des raccourcis du navigateur) : comme le menu de la page.
+chrome.commands?.onCommand?.addListener(async (command, tab) => {
+  if (command !== "auro-links") return;
+  const active = tab ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0];
+  sendLinks(active);
 });

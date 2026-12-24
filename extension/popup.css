@@ -23,3 +23,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 #already { list-style: none; margin: 4px 0; padding: 0; }
 #already li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 4px 0; }
 #already .name { flex: 1 1 100%; overflow-wrap: anywhere; }
+/* Liens de la page ouverte (SPEC 7.30). */
+.links-box { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.links-box p { margin: 4px 0; }

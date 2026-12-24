@@ -57,6 +57,19 @@ downloads before AuroDownloader.
   A format or a server that does not allow this reading gives "The contents will be visible
   after the download". In private browsing, Firefox opens the list in the private window;
   Chrome and Edge do not open it (it would go to an ordinary window) and say so in a message.
+- **Links of the page**: "Analyse the links of this page with AuroDownloader" (right-click on
+  the page), "Analyse the links of the selection with AuroDownloader" (right-click on selected
+  text), the **Links of this page** button in the icon window, or the Alt+Shift+L shortcut send
+  the links of the page as you see it (built by JavaScript, frames included), or of the
+  selection only, to AuroDownloader's "Analyse links" box, which opens if it is closed (see
+  [Links of a page open in the browser](06-links.md#links-of-a-page-open-in-the-browser)).
+  Files added from there go with the page as their origin and the browser's identification,
+  never with its cookies. The icon shows "✓" when AuroDownloader has received the links, "!"
+  otherwise: a page the extension cannot read (browser pages, extension store, PDF shown by
+  the browser), no link, or AuroDownloader not found (the links then wait ten minutes for it:
+  open it). A page that is too large is only partly read, and AuroDownloader says so. The
+  shortcut can be changed in the browser's shortcut settings (`chrome://extensions/shortcuts`,
+  `edge://extensions/shortcuts`, or Firefox's add-ons "Manage Extension Shortcuts").
 - **Icon window**: the page's video, with the choice of quality, audio only and subtitles,
   then "Download". A playlist page is only named, with the number of its videos: its videos are
   chosen in the application, "Video" button (see [Playlists](05-video.md#playlists)).

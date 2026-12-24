@@ -17,10 +17,16 @@
   },
   "background": {
     "service_worker": "background.js",
-    "scripts": ["decide.js", "sniff.js", "archive.js", "background.js"]
+    "scripts": ["decide.js", "sniff.js", "archive.js", "links.js", "background.js"]
   },
   "options_ui": { "page": "options.html", "open_in_tab": false },
-  "permissions": ["downloads", "nativeMessaging", "contextMenus", "storage", "cookies", "activeTab", "webRequest"],
+  "commands": {
+    "auro-links": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "__MSG_commandLinks__"
+    }
+  },
+  "permissions": ["downloads", "nativeMessaging", "contextMenus", "storage", "cookies", "activeTab", "webRequest", "scripting"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {

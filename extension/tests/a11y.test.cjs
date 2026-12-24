@@ -48,6 +48,8 @@ function fakeChrome(lang, nativeReply, local = {}, streams = [], onVideo = null)
         if (message?.type === "archiveList") return nativeReply;
         // Ajout d'une vidéo (SPEC 7.29) : la réponse de l'arrière-plan, qui note un refus.
         if (message?.type === "video" && onVideo) return onVideo(message, local);
+        // « Liens de cette page » (SPEC 7.30) : l'application s'ouvre, page coupée.
+        if (message?.type === "links") return { ok: true, count: 3, cut: true, app: "started" };
         return { ok: true };
       },
       openOptionsPage: () => {},
@@ -91,7 +93,7 @@ const VIDEO = {
 
 for (const lang of ["fr", "en"]) {
   test(`fenêtre de l'icône, vidéo décrite (${lang})`, async () => {
-    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO);
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO);
     assert.equal(window.document.getElementById("choice").hidden, false, "choix montré");
     assert.equal(window.document.documentElement.lang, lang);
     assert.deepEqual(await audit(window), []);
@@ -103,7 +105,7 @@ for (const lang of ["fr", "en"]) {
       { id: "dl-1", url: "https://exemple.org/pub/notice%20v2.pdf", page: null, storeId: null, at: 0 },
       { id: "dl-2", url: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=debian.iso", page: null, storeId: null, at: 0 },
     ];
-    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO, { already });
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO, { already });
     const doc = window.document;
     assert.equal(doc.getElementById("already-box").hidden, false);
     const names = [...doc.querySelectorAll("#already .name")].map((n) => n.textContent);
@@ -116,7 +118,7 @@ for (const lang of ["fr", "en"]) {
   });
 
   test(`fenêtre de l'icône, relais absent (${lang})`, async () => {
-    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, { ok: false, code: "RELAY_MISSING" });
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, { ok: false, code: "RELAY_MISSING" });
     assert.equal(window.document.getElementById("retry").hidden, false, "« Réessayer » montré");
     assert.deepEqual(await audit(window), []);
   });
@@ -128,7 +130,7 @@ for (const lang of ["fr", "en"]) {
       { url: "https://cdn.exemple.org/v/master.m3u8?t=1", kind: "hls", size: null, frameId: 0 },
       { url: "https://media.exemple.org/film.mp4", kind: "file", size: 52_428_800, frameId: 0 },
     ];
-    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO, {}, streams);
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO, {}, streams);
     const doc = window.document;
     const m = messages(lang);
     assert.equal(doc.getElementById("streams-box").hidden, false);
@@ -149,7 +151,7 @@ for (const lang of ["fr", "en"]) {
   // Listes de lecture (SPEC 7.29) : seulement dites, rien à choisir dans la fenêtre.
   test(`fenêtre de l'icône, liste de lecture (${lang})`, async () => {
     const playlist = { ok: true, playlist: { title: "Cours libre", count: 200, truncated: true } };
-    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, playlist);
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, playlist);
     const doc = window.document;
     assert.equal(doc.getElementById("choice").hidden, true);
     assert.equal(doc.getElementById("retry").hidden, true);
@@ -166,7 +168,7 @@ for (const lang of ["fr", "en"]) {
         video: { format: message.format, subtitles: message.subtitles, title: message.title, stream: false, referer: null, page: null }, at: 0 }];
       return { ok: false, code: "ALREADY_DOWNLOADED", message: "déjà téléchargé" };
     };
-    const window = await open("popup.html", ["video.js", "sniff.js", "popup.js"], lang, VIDEO, {}, [], onVideo);
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO, {}, [], onVideo);
     const doc = window.document;
     doc.getElementById("choice").dispatchEvent(new window.Event("submit", { cancelable: true }));
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -176,6 +178,24 @@ for (const lang of ["fr", "en"]) {
     assert.equal(doc.getElementById("already-box").hidden, false);
     assert.deepEqual([...doc.querySelectorAll("#already .name")].map((n) => n.textContent), ["Une vidéo libre"]);
     assert.equal(doc.activeElement.getAttribute("aria-label"), m.popupForceLabel.message.replace("$1", "Une vidéo libre"));
+    assert.deepEqual(await audit(window), []);
+  });
+
+  // « Liens de cette page » (SPEC 7.30) : résultat dans sa ligne annoncée, créée d'avance.
+  test(`fenêtre de l'icône, liens de cette page (${lang})`, async () => {
+    const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO);
+    const doc = window.document;
+    const m = messages(lang);
+    const button = doc.getElementById("send-links");
+    assert.equal(button.textContent, m.popupLinks.message);
+    assert.equal(doc.getElementById("links-status").getAttribute("role"), "status");
+    button.click();
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(
+      doc.getElementById("links-status").textContent,
+      `${m.popupLinksStarted.message.replace("$1", "3")} ${m.popupLinksCut.message}`,
+    );
+    assert.equal(button.disabled, false);
     assert.deepEqual(await audit(window), []);
   });
 
