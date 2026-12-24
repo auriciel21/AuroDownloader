@@ -122,13 +122,19 @@ a key (`openssl rand -base64 32`, readable by you only) and uncomment the
 
 ### Docker
 
-The repository contains a `Dockerfile` and an example `compose.yaml`; the image is not
-published yet, it is built from the repository:
+The engine image is published with each version, for x86_64 and aarch64:
+`ghcr.io/auriciel21/aurodownloader`, with the tags `latest` (the latest version), `X.Y` (the
+latest X.Y.z) and `X.Y.Z` (a given version). With the example `compose.yaml` of the
+repository:
 
 ```
-docker compose up -d --build
+docker compose up -d
 docker exec aurodownloader auro token create phone
 ```
+
+To update: `docker compose pull`, then `docker compose up -d`; the database and the downloads
+stay in the volumes. To build the image from the repository (its `Dockerfile`) instead,
+follow the commented lines of `compose.yaml`, then `docker compose up -d --build`.
 
 Settings through variables: `PUID` and `PGID` (owner of the downloaded files, 1000 by
 default), `AURO_HOSTS` (accepted names of the server), `AURO_LISTEN` (`0.0.0.0:7380` by

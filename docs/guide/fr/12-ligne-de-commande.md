@@ -123,13 +123,20 @@ clé (`openssl rand -base64 32`, lisible par vous seul) et décommentez la ligne
 
 ### Docker
 
-Le dépôt contient un `Dockerfile` et un exemple `compose.yaml` ; l'image n'est pas encore
-publiée, elle se construit depuis le dépôt :
+L'image du moteur est publiée à chaque version, pour x86_64 et aarch64 :
+`ghcr.io/auriciel21/aurodownloader`, avec les étiquettes `latest` (la dernière version),
+`X.Y` (la dernière X.Y.z) et `X.Y.Z` (une version précise). Avec l'exemple `compose.yaml` du
+dépôt :
 
 ```
-docker compose up -d --build
+docker compose up -d
 docker exec aurodownloader auro token create telephone
 ```
+
+Mise à jour : `docker compose pull`, puis `docker compose up -d` ; la base et les
+téléchargements restent dans les volumes. Pour construire l'image depuis le dépôt (son
+`Dockerfile`) à la place, suivez les lignes en commentaire de `compose.yaml`, puis
+`docker compose up -d --build`.
 
 Réglages par variables : `PUID` et `PGID` (propriétaire des fichiers téléchargés, 1000 par
 défaut), `AURO_HOSTS` (noms du serveur acceptés), `AURO_LISTEN` (`0.0.0.0:7380` par défaut,

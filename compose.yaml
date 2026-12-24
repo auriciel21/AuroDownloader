@@ -1,15 +1,20 @@
-# AuroDownloader pour serveur et NAS : exemple pour Docker Compose (SPEC 4.6, étape 8.6c).
-# Image construite depuis ce dépôt (pas encore publiée) :
+# AuroDownloader pour serveur et NAS : exemple pour Docker Compose (SPEC 4.6, étape 8.6c ;
+# image publiée à chaque version, SPEC 7.31) :
 #
-#   docker compose up -d --build
+#   docker compose up -d
 #   docker exec aurodownloader auro token create telephone
 #
 # puis, sur un autre appareil : https://<nom ou adresse du serveur>:7380, avec ce jeton
 # (le certificat est fabriqué par le moteur : le navigateur le signale la première fois).
+# Mise à jour : docker compose pull, puis docker compose up -d (base et téléchargements
+# restent dans les volumes). Étiquettes : latest, X.Y (dernière X.Y.z) ou X.Y.Z.
 services:
   aurodownloader:
-    build: .
-    image: aurodownloader:local
+    image: ghcr.io/auriciel21/aurodownloader:latest
+    # Image construite depuis ce dépôt à la place : remplacer la ligne `image` par ces deux
+    # lignes, puis docker compose up -d --build.
+    # build: .
+    # image: aurodownloader:local
     container_name: aurodownloader
     restart: unless-stopped
     environment:

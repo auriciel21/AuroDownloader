@@ -15,6 +15,8 @@ Vue d'ensemble :
 | Magasin de clés Android | Machine du mainteneur, secrets GitHub | Oui |
 | Signature Windows par SignPath Foundation | Compte SignPath, secrets et variables GitHub | Non retenue (2026-11-26) : installateurs non signés, utilisateurs avertis |
 | Signature de l'extension Firefox par Mozilla | Compte addons.mozilla.org, secrets GitHub | Non : sans elle, Firefox ne charge l'extension que temporairement (section 7) |
+| Image Docker sur GHCR | Paquet `ghcr.io/auriciel21/aurodownloader`, rendu public une fois | Oui, envoyée d'office à chaque publication (section 8) |
+| Image Docker sur Docker Hub | Compte Docker Hub, secrets et variable GitHub | Non : sans eux, GHCR seul (section 8) |
 
 ## 1. Créer le dépôt et y pousser le code
 
@@ -173,6 +175,11 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
    que consultent les applications installées, doit rendre la nouvelle version. Les
    applications la trouvent alors dans la journée (au plus une recherche par jour), et la
    proposent.
+7. « Publish release » lance aussi le workflow « Image Docker » (`.github/workflows/docker.yml`,
+   onglet « Actions ») : image du moteur construite depuis l'étiquette pour amd64 et arm64,
+   essayée, puis envoyée à GHCR et à Docker Hub (section 8). Attendre son vert, puis vérifier
+   comme à la section 8. Un échec ne touche pas la publication : corriger, puis relancer à la
+   main.
 
 Un brouillon raté : le supprimer, ainsi que l'étiquette (`git push origin
 :refs/tags/v0.2.0`, puis `git tag -d v0.2.0`), corriger, recommencer. Une version
@@ -508,3 +515,65 @@ est immuable. Mozilla peut tarder plusieurs jours (0.2.0, section 6 ter) : fixer
 l'attente acceptable, puis publier sans `.xpi`, qui ira dans la version suivante.
 
 Les clés se révoquent ou se refont sur la même page ; remplacer alors les deux secrets.
+
+## 8. Image Docker (GHCR et Docker Hub)
+
+Décisions du 2026-12-24 (SPEC 7.31) : l'image du moteur part quand une publication est
+publiée, jamais avant, vers GHCR et Docker Hub ; étiquettes `X.Y.Z`, `X.Y` (seulement pour la
+plus haute X.Y.z publiée) et `latest` (seulement pour la publication que GitHub marque
+« Latest ») ; amd64 et arm64 ; attestation de provenance et SBOM. Le workflow construit chaque
+architecture sur sa machine, essaie l'image (`packaging/docker/essai.sh`, le même essai que la
+CI), l'envoie, vérifie que les couches envoyées sont celles de l'image essayée, puis pose les
+étiquettes. Une étiquette `X.Y.Z` déjà présente dans un registre n'est jamais remplacée : le
+workflow échoue.
+
+### GHCR (une fois)
+
+L'envoi se fait par le jeton du workflow ; rien à créer. Le premier envoi crée le paquet
+`aurodownloader`, **privé** :
+
+1. Sur GitHub, profil, onglet « Packages », paquet `aurodownloader`, « Package settings ».
+2. « Danger Zone », « Change visibility », « Public ».
+3. Vérifier, dans « Manage Actions access », que le dépôt `AuroDownloader` y figure avec le rôle
+   « Write » (il y est quand le paquet a été créé par son workflow).
+
+### Docker Hub (facultatif)
+
+1. Créer un compte sur hub.docker.com (gratuit), puis le dépôt public qui recevra l'image
+   (par exemple `aurodownloader`, sous le nom du compte).
+2. « Account settings », « Personal access tokens », « Generate new token » : un nom
+   (`github-auro`), les droits « Read & Write », de préférence limité à ce dépôt. Le jeton ne
+   s'affiche qu'une fois.
+3. Dans le dépôt GitHub (« Settings », « Secrets and variables », « Actions ») :
+   - secret `DOCKERHUB_USERNAME` : le nom du compte ;
+   - secret `DOCKERHUB_TOKEN` : le jeton ;
+   - variable (onglet « Variables ») `DOCKERHUB_REPOSITORY` : `<compte>/<dépôt>`, en minuscules.
+4. Écrire à la main la description du dépôt sur Docker Hub (« Overview ») : le workflow ne la
+   change pas. Reprendre au besoin la rubrique « Docker » du guide anglais
+   (`docs/guide/en/12-command-line.md`).
+
+Sans l'un des trois, le workflow envoie à GHCR seulement et le dit dans son résumé.
+
+### Lancer à la main
+
+« Actions », « Image Docker », « Run workflow », sur la branche `main`, avec l'étiquette d'une
+publication **déjà publiée** (`v0.3.2`) : pour la première image (une publication plus
+ancienne que ce workflow), ou pour reprendre un envoi raté. Un brouillon est refusé. Une
+version déjà présente dans un registre aussi : pour remplacer une image ratée, la supprimer
+d'abord à la main du registre.
+
+### Vérifier
+
+Sous WSL (amd64) :
+
+```
+docker pull ghcr.io/auriciel21/aurodownloader:<version>
+docker buildx imagetools inspect ghcr.io/auriciel21/aurodownloader:<version>
+sh packaging/docker/essai.sh ghcr.io/auriciel21/aurodownloader:<version>
+```
+
+`imagetools inspect` doit lister `linux/amd64` et `linux/arm64`, et l'essai finir par
+« essai : image … conforme ». Même chose avec `docker.io/<compte>/<dépôt>`. La page du paquet
+GHCR doit montrer la description et la licence ; la provenance et le SBOM se lisent par
+`docker buildx imagetools inspect <image>:<version> --format '{{ json .Provenance }}'` (ou
+`.SBOM`).

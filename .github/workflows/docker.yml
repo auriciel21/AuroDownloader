@@ -1,0 +1,295 @@
+name: Image Docker
+
+# Image Docker publiée (SPEC 7.31, phase 10, étape 6 ; décisions de l'utilisateur du
+# 2026-12-24) : quand l'utilisateur publie le brouillon d'une publication GitHub, l'image du
+# moteur est construite depuis son étiquette sur chaque architecture (machines natives, comme
+# la CI), essayée par packaging/docker/essai.sh, puis envoyée à GHCR et, si ses secrets
+# existent, à Docker Hub : étiquettes X.Y.Z, X.Y (la plus haute X.Y.* publiée) et latest
+# (seulement la publication que GitHub marque « Latest »), amd64 et arm64, attestation de
+# provenance et SBOM. Une étiquette X.Y.Z déjà présente n'est jamais remplacée.
+#
+# Lancement à la main (workflow_dispatch) : l'étiquette d'une publication déjà publiée, pour
+# une première publication (v0.3.2, sans ce fichier) ou une reprise. Pour un événement
+# `release`, GitHub prend ce fichier tel qu'il est à l'étiquette ; à la main, tel qu'il est
+# sur la branche choisie : l'essai vient toujours de ce commit, la source de l'étiquette.
+#
+# Audit W3, W4, W17 : actions épinglées par SHA, commandes docker et docker buildx seulement
+# (aucune action tierce) ; aucun cache de GitHub ; aucun job ne garde le jeton de git ; le
+# jeton de Docker Hub n'est donné qu'à l'étape qui se connecte. Procédure : docs/PUBLICATION.md.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Étiquette d'une publication déjà publiée (v0.x.y)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  # Rien ne se construit si l'étiquette n'est pas celle d'une publication publiée, ou si sa
+  # version est déjà dans un registre.
+  prepare:
+    name: vérifications
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      tags: ${{ steps.release.outputs.tags }}
+      revision: ${{ steps.release.outputs.revision }}
+      images: ${{ steps.release.outputs.images }}
+      dockerhub: ${{ steps.release.outputs.dockerhub }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' && vars.DOCKERHUB_REPOSITORY != '' }}
+      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+    steps:
+      - name: Publication, version et étiquettes
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::étiquette « $TAG » : v0.x.y attendue"; exit 1
+          fi
+          # Un brouillon n'a pas d'étiquette publiée : refusé ici.
+          if ! json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"); then
+            echo "::error::aucune publication publiée pour $TAG"; exit 1
+          fi
+          if [ "$(jq -r .draft <<<"$json")" != false ]; then
+            echo "::error::$TAG est encore un brouillon"; exit 1
+          fi
+          prerelease=$(jq -r .prerelease <<<"$json")
+          version=${TAG#v}
+          minor=${version%.*}
+          tags="$version"
+          if [ "$prerelease" = false ]; then
+            # X.Y : seulement la plus haute publication X.Y.* publiée.
+            top=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+                    --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+                  | grep -E "^v${minor//./\\.}\.[0-9]+$" | sort -V | tail -1)
+            [ "$top" = "$TAG" ] && tags="$tags $minor"
+            # latest : seulement la publication que GitHub marque « Latest ».
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            [ "$latest" = "$TAG" ] && tags="$tags latest"
+          fi
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          images="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$HAS_DOCKERHUB" = true ]; then
+            if ! [[ "$DOCKERHUB_REPOSITORY" =~ ^[a-z0-9]+([._-][a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$ ]]; then
+              echo "::error::variable DOCKERHUB_REPOSITORY « $DOCKERHUB_REPOSITORY » : <compte>/<dépôt> en minuscules attendu"
+              exit 1
+            fi
+            images="$images docker.io/$DOCKERHUB_REPOSITORY"
+          else
+            echo "::warning::sans DOCKERHUB_USERNAME, DOCKERHUB_TOKEN et la variable DOCKERHUB_REPOSITORY : image envoyée à GHCR seulement"
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "tags=$tags"
+            echo "revision=$revision"
+            echo "images=$images"
+            echo "dockerhub=$HAS_DOCKERHUB"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Image Docker $TAG"
+            echo
+            echo "- Étiquettes : \`${tags// /\`, \`}\`"
+            echo "- Commit : \`$revision\`"
+            for image in $images; do echo "- Registre : \`$image\`"; done
+            if [ "$HAS_DOCKERHUB" != true ]; then
+              echo "- Docker Hub : secrets absents, GHCR seulement (docs/PUBLICATION.md)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Connexion à GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Connexion à Docker Hub
+        if: steps.release.outputs.dockerhub == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+      # Une image lisible est déjà là ; une lecture refusée ne l'est pas, mais l'envoi, par
+      # les mêmes identifiants, le serait aussi : rien ne peut être remplacé.
+      - name: Version absente des registres
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          IMAGES: ${{ steps.release.outputs.images }}
+        run: |
+          set -eu
+          for image in $IMAGES; do
+            if docker buildx imagetools inspect "$image:$VERSION" >/dev/null 2>&1; then
+              echo "::error::$image:$VERSION existe déjà : jamais remplacée"; exit 1
+            fi
+          done
+      - name: Déconnexion
+        if: always()
+        run: |
+          docker logout ghcr.io || true
+          docker logout docker.io || true
+
+  # Une image par architecture, sur sa machine native : construite, essayée, puis envoyée par
+  # son empreinte seule depuis le cache de cette construction (étiquettes posées par
+  # `publish`, une fois les deux prêtes). Les couches envoyées sont comparées à celles de
+  # l'image essayée.
+  build:
+    name: image ${{ matrix.platform }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-latest, platform: linux/amd64, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, platform: linux/arm64, arch: arm64 }
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      REVISION: ${{ needs.prepare.outputs.revision }}
+      IMAGES: ${{ needs.prepare.outputs.images }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Essai (ce commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: outils
+          persist-credentials: false
+      - name: Source (étiquette de la publication)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          path: source
+          persist-credentials: false
+      - name: Source à la révision de la publication
+        run: test "$(git -C source rev-parse HEAD)" = "$REVISION"
+      - name: Constructeur
+        run: docker buildx create --name auro --driver docker-container --use --bootstrap
+      - name: Image construite et essayée
+        shell: bash
+        run: |
+          set -euo pipefail
+          source outils/packaging/docker/labels.sh
+          docker buildx build --platform "$PLATFORM" "${LABELS[@]}" --load -t aurodownloader:essai source
+          sh outils/packaging/docker/essai.sh aurodownloader:essai
+      - name: Connexion à GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Connexion à Docker Hub
+        if: needs.prepare.outputs.dockerhub == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+      - name: Envoi par empreinte
+        shell: bash
+        run: |
+          set -euo pipefail
+          source outils/packaging/docker/labels.sh
+          names=${IMAGES// /,}
+          docker buildx build --platform "$PLATFORM" "${LABELS[@]}" \
+            --attest type=provenance,mode=max --attest type=sbom \
+            --output "type=image,\"name=$names\",push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/meta.json" source
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::empreinte illisible : $digest"; exit 1; }
+          # Couches envoyées = couches de l'image essayée, dans chaque registre.
+          tested=$(docker image inspect aurodownloader:essai -f '{{json .RootFS.Layers}}' | jq -c .)
+          for image in $IMAGES; do
+            sent=$(docker buildx imagetools inspect "$image@$digest" --format '{{json .Image}}' \
+                   | jq -c --arg p "$PLATFORM" 'if has("rootfs") then .rootfs.diff_ids else .[$p].rootfs.diff_ids end')
+            if [ "$sent" != "$tested" ]; then
+              echo "::error::$image@$digest : couches différentes de l'image essayée"; exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/digests"
+          echo "$digest" > "$RUNNER_TEMP/digests/$ARCH"
+          echo "- $PLATFORM : \`$digest\`, couches de l'image essayée" >> "$GITHUB_STEP_SUMMARY"
+      - name: Déconnexion
+        if: always()
+        run: |
+          docker logout ghcr.io || true
+          docker logout docker.io || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Les deux architectures réunies sous chaque étiquette, dans chaque registre.
+  publish:
+    name: étiquettes
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAGS: ${{ needs.prepare.outputs.tags }}
+      REVISION: ${{ needs.prepare.outputs.revision }}
+      IMAGES: ${{ needs.prepare.outputs.images }}
+    steps:
+      - name: Annotations (ce commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: outils
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - name: Connexion à GHCR
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Connexion à Docker Hub
+        if: needs.prepare.outputs.dockerhub == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+      - name: Étiquettes posées
+        shell: bash
+        run: |
+          set -euo pipefail
+          source outils/packaging/docker/labels.sh
+          amd64=$(cat "$RUNNER_TEMP/digests/amd64")
+          arm64=$(cat "$RUNNER_TEMP/digests/arm64")
+          for image in $IMAGES; do
+            # Dernière garde : une version apparue entre-temps n'est pas remplacée.
+            if docker buildx imagetools inspect "$image:$VERSION" >/dev/null 2>&1; then
+              echo "::error::$image:$VERSION existe déjà : jamais remplacée"; exit 1
+            fi
+            args=()
+            for t in $TAGS; do args+=(-t "$image:$t"); done
+            docker buildx imagetools create "${ANNOTATIONS[@]}" "${args[@]}" "$image@$amd64" "$image@$arm64"
+            docker buildx imagetools inspect "$image:$VERSION"
+            echo "- \`$image\` : ${TAGS// /, }" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Déconnexion
+        if: always()
+        run: |
+          docker logout ghcr.io || true
+          docker logout docker.io || true

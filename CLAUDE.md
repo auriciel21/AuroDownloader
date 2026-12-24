@@ -537,6 +537,15 @@ téléchargement.
   `entrypoint.sh` (`PUID`/`PGID`, `AURO_LISTEN`, `AURO_HOSTS` appliqués par la CLI, puis
   `aurod`), `auro` qui passe à l'utilisateur du moteur sous `docker exec` ; travail `docker`
   de `ci.yml` (construite et essayée, jamais publiée). Docker Desktop seulement sous Windows.
+  Image publiée (phase 10, étape 6, lot 2, SPEC §7.31) : `.github/workflows/docker.yml`
+  (`release: published` ou à la main avec l'étiquette d'une publication publiée ; source de
+  l'étiquette, essai de ce commit ; amd64 et arm64 sur leurs machines ; envoi par empreinte,
+  couches comparées à l'image essayée, puis étiquettes `X.Y.Z`, `X.Y`, `latest` ; GHCR, et
+  Docker Hub si `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, variable `DOCKERHUB_REPOSITORY` ;
+  `X.Y.Z` jamais remplacée), `packaging/docker/essai.sh` (essai commun avec la CI),
+  `packaging/docker/labels.sh` (étiquettes OCI en ligne de commande, pas dans le
+  `Dockerfile`) ; `compose.yaml` prend `ghcr.io/auriciel21/aurodownloader:latest` ;
+  `docs/PUBLICATION.md`, section 8.
 - `third_party` : copies corrigées de `librqbit` et `librqbit-dualstack-sockets` (liaison à une
   interface sous Windows), branchées par `[patch.crates-io]` dans les deux espaces de
   travail, hors de l'espace de travail ; modifications et mise à jour dans
