@@ -480,6 +480,20 @@ Mise à jour depuis l'installation 0.3.1 du mainteneur (Windows x64), proposée 
 « Nouvelle version » au lancement : Options › À propos montre « AuroDownloader 0.3.2, moteur
 0.3.2 » ; journal du moteur : démarrage en 0.3.2, sans avertissement.
 
+## 6 duodecies. Première image Docker (v0.3.2, 2026-12-25)
+
+Compte Docker Hub `auriciel21`, dépôt public `auriciel21/aurodownloader`, jeton « Read & Write »,
+secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` et variable `DOCKERHUB_REPOSITORY` créés par le
+mainteneur (section 8). Workflow « Image Docker » lancé à la main sur `v0.3.2` (déjà publiée,
+sans `docker.yml`) :
+
+- premier lancement : échec à l'envoi, sans rien envoyer (sortie de travail retirée par GitHub,
+  le nom du compte Docker Hub étant un secret ; section 8), corrigé par ff33fea ;
+- second lancement : vert en six minutes et demie (chaque architecture construite, essayée et
+  envoyée en cinq minutes environ) ; `0.3.2`, `0.3` et `latest` sur GHCR et Docker Hub, même
+  liste `sha256:db7a1380…` (amd64, arm64, attestations), annotations OCI justes (révision
+  `c885866`), paquet GHCR public d'emblée, vérifiés sans compte par l'interface des registres.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle
@@ -530,7 +544,8 @@ workflow échoue.
 ### GHCR (une fois)
 
 L'envoi se fait par le jeton du workflow ; rien à créer. Le premier envoi crée le paquet
-`aurodownloader`, **privé** :
+`aurodownloader`, lié au dépôt. Celui du 2026-12-25 est sorti **public** d'emblée (lisible
+sans compte), le dépôt l'étant ; s'il ne l'était pas :
 
 1. Sur GitHub, profil, onglet « Packages », paquet `aurodownloader`, « Package settings ».
 2. « Danger Zone », « Change visibility », « Public ».
@@ -553,6 +568,12 @@ L'envoi se fait par le jeton du workflow ; rien à créer. Le premier envoi cré
    (`docs/guide/en/12-command-line.md`).
 
 Sans l'un des trois, le workflow envoie à GHCR seulement et le dit dans son résumé.
+
+Le nom du compte étant un secret, GitHub le masque (`***`) partout dans les journaux du
+workflow, nom de l'image GHCR compris, et retire toute sortie d'un travail qui le contient :
+le workflow refait donc la liste des registres dans chaque travail
+(`packaging/docker/labels.sh`). Premier lancement du 2026-12-25 raté pour cette raison
+(sortie `images` retirée, envoi sans nom), corrigé par ff33fea.
 
 ### Lancer à la main
 

@@ -123,8 +123,9 @@ clé (`openssl rand -base64 32`, lisible par vous seul) et décommentez la ligne
 
 ### Docker
 
-L'image du moteur est publiée à chaque version, pour x86_64 et aarch64 :
-`ghcr.io/auriciel21/aurodownloader`, avec les étiquettes `latest` (la dernière version),
+L'image du moteur est publiée à chaque version, pour x86_64 et aarch64, sur GHCR
+(`ghcr.io/auriciel21/aurodownloader`) et sur Docker Hub (`auriciel21/aurodownloader`), avec
+les étiquettes `latest` (la dernière version),
 `X.Y` (la dernière X.Y.z) et `X.Y.Z` (une version précise). Avec l'exemple `compose.yaml` du
 dépôt :
 

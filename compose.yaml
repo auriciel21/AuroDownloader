@@ -10,6 +10,7 @@
 # restent dans les volumes). Étiquettes : latest, X.Y (dernière X.Y.z) ou X.Y.Z.
 services:
   aurodownloader:
+    # La même sur Docker Hub : auriciel21/aurodownloader:latest.
     image: ghcr.io/auriciel21/aurodownloader:latest
     # Image construite depuis ce dépôt à la place : remplacer la ligne `image` par ces deux
     # lignes, puis docker compose up -d --build.

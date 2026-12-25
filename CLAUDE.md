@@ -545,7 +545,9 @@ téléchargement.
   `X.Y.Z` jamais remplacée), `packaging/docker/essai.sh` (essai commun avec la CI),
   `packaging/docker/labels.sh` (étiquettes OCI en ligne de commande, pas dans le
   `Dockerfile`) ; `compose.yaml` prend `ghcr.io/auriciel21/aurodownloader:latest` ;
-  `docs/PUBLICATION.md`, section 8.
+  `docs/PUBLICATION.md`, section 8. Première image publiée le 2026-12-25 (`v0.3.2`, lancement à
+  la main ; Docker Hub `auriciel21/aurodownloader`) ; jamais de sortie de travail qui contient
+  la valeur d'un secret (GitHub la retire).
 - `third_party` : copies corrigées de `librqbit` et `librqbit-dualstack-sockets` (liaison à une
   interface sous Windows), branchées par `[patch.crates-io]` dans les deux espaces de
   travail, hors de l'espace de travail ; modifications et mise à jour dans

@@ -122,8 +122,9 @@ a key (`openssl rand -base64 32`, readable by you only) and uncomment the
 
 ### Docker
 
-The engine image is published with each version, for x86_64 and aarch64:
-`ghcr.io/auriciel21/aurodownloader`, with the tags `latest` (the latest version), `X.Y` (the
+The engine image is published with each version, for x86_64 and aarch64, on GHCR
+(`ghcr.io/auriciel21/aurodownloader`) and on Docker Hub (`auriciel21/aurodownloader`), with
+the tags `latest` (the latest version), `X.Y` (the
 latest X.Y.z) and `X.Y.Z` (a given version). With the example `compose.yaml` of the
 repository:
 
