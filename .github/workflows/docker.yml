@@ -47,7 +47,9 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       tags: ${{ steps.release.outputs.tags }}
       revision: ${{ steps.release.outputs.revision }}
-      images: ${{ steps.release.outputs.images }}
+      # Pas de liste des images : GitHub retire une sortie qui contient la valeur d'un secret
+      # (le nom du compte Docker Hub, premier essai du 2026-12-25) ; chaque travail la refait
+      # (packaging/docker/labels.sh, IMAGES).
       dockerhub: ${{ steps.release.outputs.dockerhub }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -100,7 +102,6 @@ jobs:
             echo "version=$version"
             echo "tags=$tags"
             echo "revision=$revision"
-            echo "images=$images"
             echo "dockerhub=$HAS_DOCKERHUB"
           } >> "$GITHUB_OUTPUT"
           {
@@ -126,11 +127,15 @@ jobs:
       # Une image lisible est déjà là ; une lecture refusée ne l'est pas, mais l'envoi, par
       # les mêmes identifiants, le serait aussi : rien ne peut être remplacé.
       - name: Version absente des registres
+        shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
-          IMAGES: ${{ steps.release.outputs.images }}
+          DOCKERHUB: ${{ steps.release.outputs.dockerhub }}
         run: |
-          set -eu
+          set -euo pipefail
+          # Même liste que packaging/docker/labels.sh (IMAGES).
+          IMAGES="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$DOCKERHUB" = true ]; then IMAGES="$IMAGES docker.io/$DOCKERHUB_REPOSITORY"; fi
           for image in $IMAGES; do
             if docker buildx imagetools inspect "$image:$VERSION" >/dev/null 2>&1; then
               echo "::error::$image:$VERSION existe déjà : jamais remplacée"; exit 1
@@ -163,7 +168,8 @@ jobs:
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
       REVISION: ${{ needs.prepare.outputs.revision }}
-      IMAGES: ${{ needs.prepare.outputs.images }}
+      DOCKERHUB: ${{ needs.prepare.outputs.dockerhub }}
+      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
     steps:
@@ -248,7 +254,8 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAGS: ${{ needs.prepare.outputs.tags }}
       REVISION: ${{ needs.prepare.outputs.revision }}
-      IMAGES: ${{ needs.prepare.outputs.images }}
+      DOCKERHUB: ${{ needs.prepare.outputs.dockerhub }}
+      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
     steps:
       - name: Annotations (ce commit)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
