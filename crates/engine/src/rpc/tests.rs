@@ -3168,7 +3168,11 @@ async fn the_clients_corpus_still_works() {
                     .map(|v| v.as_str().unwrap().to_owned())
                     .collect(),
             };
-            let reply = c.call(method, params.clone()).await;
+            // Bornée : un blocage du moteur nomme son pas au lieu de figer la suite des
+            // tests (CI locale du 2026-12-25 : tests arrêtés des heures sans un mot).
+            let reply = timeout(STEP_LIMIT, c.call(method, params.clone()))
+                .await
+                .unwrap_or_else(|_| panic!("{at} : pas de réponse en {STEP_LIMIT:?}"));
             let outcome = match reply.get("error") {
                 None => "ok".to_owned(),
                 Some(e) => e["data"]["code"].as_str().unwrap_or_default().to_owned(),
@@ -3183,8 +3187,13 @@ async fn the_clients_corpus_still_works() {
                 }
             }
         }
-        crate::testing::stop(&engine).await;
+        timeout(STEP_LIMIT, crate::testing::stop(&engine))
+            .await
+            .unwrap_or_else(|_| panic!("{client} : moteur non arrêté en {STEP_LIMIT:?}"));
     }
+
+    /// Délai d'un pas du corpus, et de l'arrêt du moteur.
+    const STEP_LIMIT: Duration = Duration::from_secs(120);
 
     /// `${nom}` seul : la valeur ; dans un texte, `${url:/chemin}` et `${dir}` remplacés.
     fn substitute(value: &Value, vars: &HashMap<String, Value>, server: &Server) -> Value {
