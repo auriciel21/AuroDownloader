@@ -1079,3 +1079,49 @@ d'une seconde ou plus. La veille, le même serveur répondait en 48 ms en média
   n'a pas été mesuré morceau par morceau ; une hypothèse reste à vérifier quand il reviendra :
   la requête doublée ne part que tant que le serveur n'a pas répondu, et ne couvre pas un
   corps figé après les en-têtes.
+
+## 2026-12-26 : mimalloc 3 dans les binaires musl de l'archive pour serveur (phase 10, étape 7)
+
+La SPEC 7.32 (décision du 2026-12-25) ne passe mimalloc à sa version 3 qu'après une mesure
+qui ne recule pas. La crate `mimalloc` 0.1.52 compilait déjà la bibliothèque C de mimalloc
+en version 3.3.2 ; la crate 3.7.3 compile la 3.7.3. Mêmes réglages des deux côtés (sans
+`secure`). Code de e4f60a1, seuls `mimalloc` et `libmimalloc-sys` changent ; rustc 1.101.0,
+distribution WSL 2 Ubuntu-24.04, aria2 1.37.0, Intel Core i7-3930K (12 processeurs
+logiques) ; cible `x86_64-unknown-linux-musl`, 512 Mio, médiane de 5, outils alternés :
+`cargo test --release --target x86_64-unknown-linux-musl -p auro-cli --test perf_vs_aria2
+-- --ignored --nocapture`. Huit passages l'un après l'autre, dans l'ordre 0.1, 3, 3, 0.1,
+deux fois (dérive de la machine annulée).
+
+Processus d'auro et vidage, auro / aria2 (porte), puis cœur à 1 Gbit/s du processus d'auro,
+moyennes des passages (0.1 : 4 passages ; 3 : 3 passages, le septième écarté, voir plus bas) :
+
+| Scénario | mimalloc 0.1 (C 3.3.2) | mimalloc 3 (C 3.7.3) |
+| --- | --- | --- |
+| local, auro -c 4 | 1,08 ; 24,1 % | 1,08 ; 27,4 % |
+| local HTTPS, auro -c 4 | 1,11 ; 42,3 % | 1,04 ; 40,6 % |
+| local bridé, auro -c 16 | 0,99 ; 25,2 % | 0,96 ; 24,6 % |
+| local bridé, auro (automatique) | 1,02 ; 26,1 % | 1,02 ; 26,0 % |
+| HTTPS bridé, auro -c 16 | 1,06 ; 52,8 % | 1,07 ; 50,4 % |
+| HTTPS bridé, auro (automatique) | 1,05 ; 51,9 % | 1,05 ; 49,0 % |
+| moyenne des rapports | 1,05 | 1,04 |
+
+Débits d'auro égaux d'une version à l'autre (168 à 211 Mio/s sans bridage, 107 à 110 à 16
+connexions bridées, 70 à 72 en automatique).
+
+**Lecture :**
+- mimalloc 3 ne recule pas : moyenne des rapports 1,04 contre 1,05 (1,01 contre 1,05 avec
+  les huit passages). En HTTPS à 16 connexions bridées, le scénario qui avait fait choisir
+  mimalloc le 2026-12-05, le cœur passe de 52,8 à 50,4 % (et de 51,9 à 49,0 % en
+  automatique). mimalloc 3 est donc retenu.
+- Sans bridage en clair, le cœur d'auro monte de 24,1 à 27,4 % ; celui d'aria2 aussi dans les
+  mêmes passages (22,3 à 25,4 %), et le rapport ne bouge pas (1,08) : la machine, pas
+  l'allocateur.
+- Bruit : d'un passage à l'autre, un même rapport varie de ±0,1, et aria2 seul de 19 à 30 %
+  d'un cœur sur le même scénario. Le septième passage (mimalloc 3) a été troublé : aria2 y
+  tombe aussi à 58 Mio/s sur les scénarios bridés (70 à 79 ailleurs, débit fixé par le
+  bridage), d'où son retrait des moyennes.
+- Les portes « ⚠ » du tableau du banc (rapports un peu au-dessus de 1,0) touchent les deux
+  versions de la même façon ; sous WSL, à cette échelle, elles restent dans le bruit, comme
+  le 2026-12-05.
+- Archive refaite par `packaging/linux/archive.sh` : `aurod` et `auro` toujours statiques
+  (aucune bibliothèque `NEEDED`), lancés.
