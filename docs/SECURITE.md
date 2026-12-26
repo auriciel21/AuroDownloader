@@ -41,6 +41,7 @@ compte de l'utilisateur. Ils ont de toute façon tous ses droits.
 | Authentification | `Bearer` partout ; cookie seulement pour le WebSocket, `/session` et `/logout`, avec un `Origin` de même origine ; jamais pour `POST /rpc` (CSRF) | `server_tests` |
 | `Host` | Adresse IP écrite telle quelle, ou nom connu, avec le bon port (DNS rebinding) | `server_tests`, fuzzing |
 | `Origin` | Même origine, une seule valeur ; aucun en-tête CORS | `server_tests`, fuzzing |
+| Ouverture du WebSocket | `Upgrade`, `Connection`, version 13 et clé de 16 octets en base64 exigés, sinon `400` (RFC 6455 §4.2.1 ; clé vérifiée depuis le 2026-12-26, tungstenite 0.30) ; messages et trames de 24 Mio au plus | `server_tests` (`a_malformed_websocket_key_is_refused`) |
 | Essais refusés | Plus de 10 échecs en une minute : l'adresse est refusée une minute | `server_tests`, fuzzing (adresses 127.0.0.x) |
 | Épuisement | 64 connexions ; négociation TLS et en-têtes en 10 s ; corps de `/login` 4 Kio, de `/rpc` 24 Mio en 120 s ; tampon de 64 Kio | `remote::fuzz` (clients muets et lents) |
 | TLS | Hors de la boucle locale, toujours ; certificat fabriqué, ou fourni ; empreinte montrée pour la vérifier | `remote::tls::tests` |

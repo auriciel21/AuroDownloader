@@ -512,7 +512,7 @@ async fn websocket(
     let Some(key) = headers.get(header::SEC_WEBSOCKET_KEY).cloned() else {
         return plain(StatusCode::BAD_REQUEST, "WebSocket attendu");
     };
-    if !(upgrade && connection && version) {
+    if !(upgrade && connection && version && valid_websocket_key(&key)) {
         return plain(StatusCode::BAD_REQUEST, "WebSocket attendu");
     }
     let Some(peer) = peer_of(&token) else {
@@ -829,6 +829,17 @@ fn hardened(mut reply: Reply) -> Reply {
         HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
     );
     reply
+}
+
+/// Clé d'ouverture d'un WebSocket : 16 octets en base64, sinon refus (RFC 6455, §4.2.1 ;
+/// tungstenite 0.30 fait de même dans sa propre poignée de main, que ce serveur n'emploie
+/// pas).
+fn valid_websocket_key(key: &HeaderValue) -> bool {
+    use base64::Engine as _;
+    key.len() == 24
+        && base64::engine::general_purpose::STANDARD
+            .decode(key.as_bytes())
+            .is_ok_and(|raw| raw.len() == 16)
 }
 
 #[cfg(test)]

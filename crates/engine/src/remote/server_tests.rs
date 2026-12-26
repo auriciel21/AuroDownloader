@@ -470,6 +470,40 @@ async fn websockets_have_their_own_limit() {
     crate::testing::stop(&engine).await;
 }
 
+/// Clé d'ouverture qui n'est pas 16 octets en base64 : refusée (RFC 6455, §4.2.1).
+#[tokio::test]
+async fn a_malformed_websocket_key_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let (_, token) = engine.create_token("script", "read").await.unwrap();
+    let addr = listening(&engine).await;
+    let bearer = format!("Bearer {token}");
+    for key in [
+        "",
+        "dGhlIHNhbXBsZSBub25jZQ==AAAAAAAAAA",
+        "dGhlIHNhbXBsZSBub25jZQ!!",
+        "AAAAAAAAAAAAAAAAAAAAAAAA",
+    ] {
+        let headers = [
+            ("Authorization", bearer.as_str()),
+            ("Sec-WebSocket-Key", key),
+        ];
+        assert_eq!(
+            refused_with(websocket(addr, &headers).await),
+            400,
+            "{key:?}"
+        );
+    }
+    // La clé du client, valide, ouvre toujours le WebSocket.
+    let mut socket = websocket(addr, &[("Authorization", bearer.as_str())])
+        .await
+        .unwrap();
+    socket.send(Message::text(hello())).await.unwrap();
+    assert!(next_text(&mut socket).await.is_some());
+    drop(socket);
+    crate::testing::stop(&engine).await;
+}
+
 async fn state_until(engine: &Engine, pred: impl Fn(&RemoteState) -> bool) -> RemoteState {
     for _ in 0..200 {
         let state = engine.remote_state();
