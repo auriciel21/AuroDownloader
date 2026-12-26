@@ -1182,7 +1182,9 @@ export const EN = {
   "Pas de jeton dans le texte collé ({0} caractères) : un jeton commence par auro_, suivi de 43 lettres, chiffres, - ou _.":
     "No token in the pasted text ({0} characters): a token starts with auro_, followed by 43 letters, digits, - or _.",
   "Trop d'essais refusés : réessayez dans une minute.": "Too many refused attempts: try again in a minute.",
-  "Ce jeton permet seulement d'ajouter des téléchargements.": "This token only allows adding downloads.",
+  "Ce jeton permet seulement d'ajouter des téléchargements. Le moteur les télécharge, mais cette page ne les montre pas.":
+    "This token only allows adding downloads. The engine downloads them, but this page does not show them.",
+  "{0} : {1}.": "{0}: {1}.",
   "Arrêter {0}": "Stop {0}",
   "Reprendre {0}": "Resume {0}",
   // Contenu d'une archive (phase 9, SPEC §7.25, étape 5b)

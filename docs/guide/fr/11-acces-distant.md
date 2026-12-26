@@ -22,7 +22,7 @@ Options, Accès à distance :
 « Ajouter un appareil… » : un **Nom de l'appareil** (« Téléphone »), puis les **Droits** :
 
 - Tout piloter : ajouter, arrêter, supprimer ;
-- Ajouter seulement ;
+- Ajouter seulement : la page confirme chaque ajout, sans montrer la liste ;
 - Regarder seulement.
 
 « Créer le jeton » montre l'**Adresse de la page** et un **QR code** : scannez-le avec

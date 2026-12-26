@@ -847,6 +847,39 @@ test("boîte d'ajout : moteur perdu, la boîte reste ouverte et le dit", async (
   await settle();
 });
 
+test("jeton « Ajouter seulement » : un ajout se voit, avec son heure (la liste n'est pas montrée)", async () => {
+  await closeAll();
+  const document = window.document;
+  const $ = (id) => document.getElementById(id);
+  const up = (scope) => listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl"], scope } } });
+  const plain = ENGINE["task.add"];
+  const adds = [];
+  ENGINE["task.add"] = (params) => { adds.push(params); return { taskId: "neuve" }; };
+  try {
+    up("add");
+    await settle();
+    const line = $("add-only-status");
+    assert.equal(line.hidden, false, "zone d'annonce présente d'avance");
+    assert.equal(line.textContent, "");
+    assert.equal($("empty-add-only").hidden, false);
+    $("tb-add").click();
+    await settle();
+    $("urls").value = "https://exemple.org/a.iso\nhttps://exemple.org/b.iso";
+    $("add-dialog").querySelector('button[value="start"]').click();
+    await settle();
+    await settle();
+    assert.equal(adds.length, 2);
+    assert.ok(!$("add-dialog").open);
+    assert.match(line.textContent, /^\d.* : 2 téléchargement\(s\) ajouté\(s\)\.$/);
+    assert.deepEqual(await audit(document.querySelector("main")), []);
+  } finally {
+    if (plain) ENGINE["task.add"] = plain; else delete ENGINE["task.add"];
+    up("admin");
+    await settle();
+  }
+  assert.equal($("add-only-status").hidden, true, "une portée qui lit a la liste");
+});
+
 test("boîte d'ajout : un ajout accepté la ferme et rend le focus à la barre d'outils", async () => {
   await closeAll();
   const document = window.document;

@@ -80,6 +80,7 @@ function applyScope(scope) {
   markNeeds(document);
   for (const row of rows.values()) markNeeds(row);
   $("empty-add-only").hidden = caps.read || !caps.add;
+  $("add-only-status").hidden = $("empty-add-only").hidden;
 }
 
 /// Cache (classe `lacks`) les éléments de `root` dont une capacité manque.
@@ -258,6 +259,14 @@ function refused(e) {
 function announce(text) {
   const dialog = topDialog();
   speak(dialog ? dialogLive(dialog, "status") : $("announce"), text);
+}
+
+/// Un ajout réussi, dit une fois la boîte fermée. Un jeton « Ajouter seulement » ne voit pas
+/// la liste : sans une ligne visible, avec l'heure, rien ne montrerait que l'ajout est fait
+/// (essai du 2026-12-26, SPEC §7.32).
+function announceAdded(text) {
+  if (caps.read) announce(text);
+  else speak($("add-only-status"), t("{0} : {1}.", new Date().toLocaleTimeString(lang), text));
 }
 
 // ---------- Textes ----------
@@ -2883,6 +2892,10 @@ async function addFromDialog(choice) {
       failedPages.push(page);
     }
   }
+  // Rien de refusé : tout ce qui était demandé est ajouté.
+  const asked = urls.length + addTorrents.length
+    + addMetalinks.reduce((n, m) => n + (m.doc ? m.chosen.size : 0), 0)
+    + addPluginPages.reduce((n, page) => n + page.chosen.size, 0);
   field.value = failed.join("\n");
   addTorrents = failedTorrents;
   addMetalinks = failedMetalinks;
@@ -2907,8 +2920,10 @@ async function addFromDialog(choice) {
   }
   dialog.close(choice);
   showError("");
-  // Les nouvelles tâches doivent se voir.
+  // Les nouvelles tâches doivent se voir ; dans la liste, ou par la ligne d'un jeton qui ne
+  // la voit pas.
   if (view.startsWith("completed")) chooseView("all");
+  if (!caps.read) announceAdded(t("{0} téléchargement(s) ajouté(s)", asked));
 }
 
 // ---------- Vidéo (SPEC §7.17, étape 5c) ----------
@@ -3233,7 +3248,7 @@ async function addVideo(choice) {
     await host.call("task.add", params);
     $("video-dialog").close("added");
     if (view.startsWith("completed")) chooseView("all");
-    announce(t("Vidéo « {0} » ajoutée", videoProbe.title));
+    announceAdded(t("Vidéo « {0} » ajoutée", videoProbe.title));
   } catch (e) {
     if (e?.code === "ALREADY_DOWNLOADED") {
       // Arrivée dans la bibliothèque depuis l'analyse : dit, puis ajoutée au clic suivant.
@@ -3282,7 +3297,7 @@ async function addListVideos(choice, sub) {
   if (added && view.startsWith("completed")) chooseView("all");
   if (!result.errors.length) {
     $("video-dialog").close("added");
-    announce(t("{0} vidéo(s) ajoutée(s)", added));
+    announceAdded(t("{0} vidéo(s) ajoutée(s)", added));
     return;
   }
   const refusedRanks = new Set();
@@ -3955,7 +3970,7 @@ async function addLinks(choice) {
   if (view.startsWith("completed") && added) chooseView("all");
   if (!refusedLinks.length && !alreadyLinks.length) {
     $("links-dialog").close("added");
-    announce(t("{0} téléchargement(s) ajouté(s)", added));
+    announceAdded(t("{0} téléchargement(s) ajouté(s)", added));
     return;
   }
   const done = new Set(chosen.map((l) => l.url));
@@ -4014,7 +4029,7 @@ async function addSite(choice) {
   }
   if (view.startsWith("completed")) chooseView("all");
   $("links-dialog").close("added");
-  announce(t("Copie du site ajoutée"));
+  announceAdded(t("Copie du site ajoutée"));
 }
 
 function closeLinks() {

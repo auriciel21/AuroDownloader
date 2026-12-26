@@ -21,7 +21,7 @@ Options, Remote access:
 "Add a device…": a **Device name** ("Phone"), then the **Permissions**:
 
 - Full control: add, stop, delete;
-- Add only;
+- Add only: the page confirms each addition, without showing the list;
 - View only.
 
 "Create the token" shows the **Page address** and a **QR code**: scan it with the device,

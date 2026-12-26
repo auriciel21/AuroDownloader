@@ -204,7 +204,15 @@ async fn a_rule_extracts_the_archive_before_the_command() {
     })
     .await
     .expect("fin de l'extraction jamais annoncée");
-    assert!(announced.contains(&ExtractState::Running), "{announced:?}");
+    // La boucle relit la ligne en l'annonçant : une petite archive peut être déjà finie à la
+    // première annonce (CI n° 201). `running` se vérifie sur une extraction ralentie, plus bas.
+    assert!(
+        announced.iter().all(|s| matches!(
+            s,
+            ExtractState::Running | ExtractState::Committing | ExtractState::Done
+        )),
+        "{announced:?}"
+    );
     // Le résultat se voit depuis l'entrée de la bibliothèque, faite après.
     let found = engine
         .latest_extractions(vec![ExtractSource::History(
