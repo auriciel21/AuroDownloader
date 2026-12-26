@@ -50,3 +50,4 @@ pub mod torrent;
 pub mod transfer;
 #[cfg(windows)]
 pub(crate) mod winsec;
+pub mod xmltext;

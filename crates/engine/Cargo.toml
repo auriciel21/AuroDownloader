@@ -37,7 +37,10 @@ network-interface = "2"
 md-5 = "0.10.6"
 percent-encoding = "2.3.2"
 # Fichiers Metalink (F-27) ; déjà présent par librqbit-upnp (MIT).
-quick-xml = "0.41.0"
+quick-xml = "0.43"
+# Flux et Metalink qui ne sont pas en UTF-8 (`xmltext`) : quick-xml 0.43 ne lit que
+# l'UTF-8 ; déjà tirée par librqbit (chardetng).
+encoding_rs = "0.8.44"
 # Certificat auto-signé de l'interface distante (SPEC §7.19, étape 3b), et autorité de
 # certification du serveur HTTPS de test (fonctionnalité `testing`).
 rcgen = { version = "0.14.7", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }

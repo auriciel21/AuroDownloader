@@ -21,6 +21,19 @@ fn names(m: &Metalink) -> Vec<String> {
 }
 
 #[test]
+fn a_metalink_declared_in_iso_8859_1_is_read() {
+    // quick-xml 0.43 ne lit que l'UTF-8 : le document est décodé avant (`xmltext`).
+    let doc = v4(r#"<file name="café.iso"><url>https://a.example/caf%C3%A9.iso</url></file>"#)
+        .replace(r#"encoding="UTF-8""#, r#"encoding="ISO-8859-1""#);
+    let bytes: Vec<u8> = doc
+        .chars()
+        .map(|c| u8::try_from(u32::from(c)).unwrap())
+        .collect();
+    let m = parse(&bytes).unwrap();
+    assert_eq!(names(&m), ["café.iso"]);
+}
+
+#[test]
 fn metalink_4_sources_by_priority_with_the_strongest_checksum() {
     let doc = v4(&format!(
         r#"<file name="debian.iso">

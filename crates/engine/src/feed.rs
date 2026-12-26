@@ -538,7 +538,8 @@ enum Pending {
 
 /// Lit le XML : le format (d'après la racine), le titre du flux et les éléments bruts.
 fn read_xml(bytes: &[u8]) -> Result<(Format, Option<String>, Vec<RawItem>), FeedError> {
-    let mut reader = Reader::from_reader(bytes);
+    let text = crate::xmltext::utf8(bytes);
+    let mut reader = Reader::from_str(&text);
     reader.config_mut().trim_text(false);
     let xml = |e: quick_xml::Error| FeedError::Xml(e.to_string());
     let mut buf = Vec::new();
@@ -625,15 +626,13 @@ fn read_xml(bytes: &[u8]) -> Result<(Format, Option<String>, Vec<RawItem>), Feed
             }
             Event::Text(t) => {
                 if pending.is_some() {
-                    let part = t
-                        .xml_content(XmlVersion::Implicit1_0)
-                        .map_err(|e| FeedError::Xml(e.to_string()))?;
+                    let part = t.xml_content(XmlVersion::Implicit1_0);
                     text.push_str(&part);
                 }
             }
             Event::CData(t) => {
                 if pending.is_some() {
-                    let part = t.decode().map_err(|e| FeedError::Xml(e.to_string()))?;
+                    let part = t.xml_content(XmlVersion::Implicit1_0);
                     text.push_str(&part);
                 }
             }
@@ -669,7 +668,7 @@ fn open_in_item(
     item: &mut RawItem,
     pending: &mut Option<Pending>,
 ) -> Result<(), FeedError> {
-    let prefixed = e.name().as_ref().contains(&b':');
+    let prefixed = e.name().as_ref().contains(':');
     match local {
         // Media RSS : `media:content`, n'importe où dans l'élément (`media:group`) ; le
         // `content` d'Atom n'a pas d'attribut `url`.
@@ -751,7 +750,7 @@ fn close(
 }
 
 fn local_name(e: &BytesStart<'_>) -> String {
-    String::from_utf8_lossy(e.local_name().as_ref()).into_owned()
+    e.local_name().as_ref().to_owned()
 }
 
 fn attr(e: &BytesStart<'_>, name: &str) -> Result<Option<String>, FeedError> {
@@ -776,7 +775,7 @@ fn resolve_ref(r: &quick_xml::events::BytesRef<'_>) -> Result<Cow<'static, str>,
     {
         return Ok(Cow::Owned(c.to_string()));
     }
-    let name = r.decode().map_err(|e| FeedError::Xml(e.to_string()))?;
+    let name = r.xml_content(XmlVersion::Implicit1_0);
     quick_xml::escape::resolve_predefined_entity(&name)
         .map(Cow::Borrowed)
         .ok_or_else(|| FeedError::Xml(format!("entité inconnue &{name};")))

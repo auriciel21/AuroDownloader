@@ -83,6 +83,30 @@ fn a_podcast_feed_gives_its_episodes_with_their_files() {
     assert!(feed.items[2].published.is_none());
 }
 
+/// Le document en ISO-8859-1 : chaque caractère sur un octet.
+fn latin1(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|c| u8::try_from(u32::from(c)).expect("caractère de Latin-1"))
+        .collect()
+}
+
+#[test]
+fn a_feed_declared_in_iso_8859_1_is_read() {
+    // quick-xml 0.43 ne lit que l'UTF-8 : le flux est décodé avant (`xmltext`), accents des
+    // titres compris, et ceux des éléments ignorés (`description`) ne le font plus échouer.
+    let doc = PODCAST.replace(r#"encoding="UTF-8""#, r#"encoding="ISO-8859-1""#);
+    let feed = parse(&latin1(&doc), &base()).unwrap();
+    let same = parse(PODCAST.as_bytes(), &base()).unwrap();
+    assert_eq!(feed.title, same.title);
+    assert_eq!(feed.items.len(), same.items.len());
+    assert_eq!(
+        feed.items[0].title.as_deref(),
+        Some("Épisode 12 : la suite & la fin")
+    );
+    let ignored = doc.replace("Notes <b>longues</b>", "Notes très longues");
+    assert_eq!(parse(&latin1(&ignored), &base()).unwrap().items.len(), 3);
+}
+
 #[test]
 fn files_are_the_attachments_the_filters_keep_named_by_date_and_title() {
     let feed = parse(PODCAST.as_bytes(), &base()).unwrap();

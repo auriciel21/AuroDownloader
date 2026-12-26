@@ -374,7 +374,8 @@ fn strength(algo: Algo) -> u8 {
 
 /// Lit le XML : le format (d'après l'élément racine) et les fichiers bruts.
 fn read_xml(bytes: &[u8]) -> Result<(Format, Vec<RawFile>), MetalinkError> {
-    let mut reader = Reader::from_reader(bytes);
+    let text = crate::xmltext::utf8(bytes);
+    let mut reader = Reader::from_str(&text);
     reader.config_mut().trim_text(false);
     let xml = |e: quick_xml::Error| MetalinkError::Xml(e.to_string());
     let mut buf = Vec::new();
@@ -417,15 +418,13 @@ fn read_xml(bytes: &[u8]) -> Result<(Format, Vec<RawFile>), MetalinkError> {
             }
             Event::Text(t) => {
                 if pending.is_some() {
-                    let part = t
-                        .xml_content(XmlVersion::Implicit1_0)
-                        .map_err(|e| MetalinkError::Xml(e.to_string()))?;
+                    let part = t.xml_content(XmlVersion::Implicit1_0);
                     text.push_str(&part);
                 }
             }
             Event::CData(t) => {
                 if pending.is_some() {
-                    let part = t.decode().map_err(|e| MetalinkError::Xml(e.to_string()))?;
+                    let part = t.xml_content(XmlVersion::Implicit1_0);
                     text.push_str(&part);
                 }
             }
@@ -463,7 +462,7 @@ enum Pending {
 }
 
 fn local_name(e: &BytesStart<'_>) -> String {
-    String::from_utf8_lossy(e.local_name().as_ref()).into_owned()
+    e.local_name().as_ref().to_owned()
 }
 
 fn attr(e: &BytesStart<'_>, name: &str) -> Result<Option<String>, MetalinkError> {
@@ -490,8 +489,8 @@ fn root_format(e: &BytesStart<'_>, local: &str) -> Result<Format, MetalinkError>
     for a in e.attributes() {
         let a = a.map_err(|err| MetalinkError::Xml(err.to_string()))?;
         let key = a.key.as_ref();
-        if key == b"xmlns" || key.starts_with(b"xmlns:") {
-            namespaces.push(String::from_utf8_lossy(&a.value).into_owned());
+        if key == "xmlns" || key.starts_with("xmlns:") {
+            namespaces.push(a.value.into_owned());
         }
     }
     if namespaces.iter().any(|n| n == NS_V4) {
@@ -612,7 +611,7 @@ fn resolve_ref(r: &quick_xml::events::BytesRef<'_>) -> Result<Cow<'static, str>,
     {
         return Ok(Cow::Owned(c.to_string()));
     }
-    let name = r.decode().map_err(|e| MetalinkError::Xml(e.to_string()))?;
+    let name = r.xml_content(XmlVersion::Implicit1_0);
     quick_xml::escape::resolve_predefined_entity(&name)
         .map(Cow::Borrowed)
         .ok_or_else(|| MetalinkError::Xml(format!("entité inconnue &{name};")))
