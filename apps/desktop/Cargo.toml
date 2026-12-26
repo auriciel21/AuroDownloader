@@ -21,7 +21,7 @@ tauri-build = { version = "2.7.4", features = [] }
 [dependencies]
 auro-engine = { path = "../../crates/engine" }
 # Fichiers .torrent lus pour le moteur (`task.add`, SPEC §6.5).
-base64 = "0.22.1"
+base64 = "0.23"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # Presse-papiers (F-30, étape 2c) : texte seul, sans images.
