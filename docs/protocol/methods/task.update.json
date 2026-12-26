@@ -21,6 +21,12 @@
           "type": ["number", "null"],
           "minimum": 0
         },
+        "seedLimitS": {
+          "description": "Durée de partage d'un torrent, en secondes de partage actif (F-20, SPEC 7.32), ou null pour celle du réglage torrent.seedLimitS (depuis le 2026-12-26).",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 31622400
+        },
         "url": {
           "type": "string"
         },

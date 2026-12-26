@@ -31,6 +31,14 @@ pub const TORRENT_RATIO: &str = "torrent.ratioLimit";
 /// Ratio de partage par défaut.
 pub const DEFAULT_RATIO: f64 = 1.0;
 
+/// Durée de partage d'un torrent terminé, en secondes de partage actif (F-20, SPEC §7.32) :
+/// `0` pour ne pas partager, `null` pour sans limite (par défaut). Le partage s'arrête au
+/// ratio ou à cette durée, au premier des deux atteint.
+pub const TORRENT_SEED_LIMIT: &str = "torrent.seedLimitS";
+
+/// Plus longue durée de partage acceptée : un an (au-delà : sans limite).
+pub const SEED_LIMIT_MAX_S: u64 = 366 * 24 * 3600;
+
 /// Demander à la box d'ouvrir le port d'écoute des torrents (UPnP) ; faux par défaut
 /// (décision de l'utilisateur du 2026-11-09).
 pub const TORRENT_UPNP: &str = "torrent.upnp";
@@ -416,6 +424,28 @@ pub fn torrent_ratio(conn: &Connection) -> Result<Option<f64>, StoreError> {
 
 pub fn set_torrent_ratio(conn: &Connection, ratio: Option<f64>) -> Result<(), StoreError> {
     set(conn, TORRENT_RATIO, &ratio.map_or(Value::Null, Value::from))
+}
+
+/// Durée de partage des torrents, en secondes (F-20) ; `None` : sans limite, tant que rien
+/// n'est enregistré aussi.
+pub fn torrent_seed_limit(conn: &Connection) -> Result<Option<u64>, StoreError> {
+    match get(conn, TORRENT_SEED_LIMIT)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_u64() {
+            Some(s) if s <= SEED_LIMIT_MAX_S => Ok(Some(s)),
+            _ => Err(StoreError::BadValue(format!(
+                "réglage {TORRENT_SEED_LIMIT} : {v} n'est pas une durée"
+            ))),
+        },
+    }
+}
+
+pub fn set_torrent_seed_limit(conn: &Connection, seconds: Option<u64>) -> Result<(), StoreError> {
+    set(
+        conn,
+        TORRENT_SEED_LIMIT,
+        &seconds.map_or(Value::Null, Value::from),
+    )
 }
 
 /// Durée de conservation de la bibliothèque, en jours ; `None` : sans limite.

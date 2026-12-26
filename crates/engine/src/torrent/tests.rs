@@ -837,6 +837,112 @@ async fn sharing_resumes_after_an_engine_restart() {
     crate::testing::stop(&engine).await;
 }
 
+/// Temps de partage enregistré d'une tâche (F-20), en millisecondes.
+fn seeded_ms(dir: &Path, task_id: &str) -> u64 {
+    let conn = crate::store::open(&dir.join("auro.db")).unwrap();
+    crate::store::torrents::load_torrent(&conn, task_id)
+        .unwrap()
+        .seeded_ms
+}
+
+/// Durée de partage (F-20, SPEC §7.32) : sans pair qui vienne chercher les octets, le ratio
+/// n'est jamais atteint ; la durée réglée (2 s de partage actif) termine la tâche, et le
+/// temps compté est enregistré.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sharing_ends_at_the_seed_time_limit() {
+    let seed = seeder("duree.bin", &[("", 50 * 1024)], None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], free_addr());
+    engine.set_torrent_seed_limit(Some(2)).await.unwrap();
+    let mut events = engine.subscribe();
+    let id = engine.add(add(dir.path(), &seed.metainfo)).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Seeding).await;
+    let since = std::time::Instant::now();
+    wait_state(&mut events, &id, TaskState::Completed).await;
+    assert!(
+        since.elapsed() >= Duration::from_millis(1500),
+        "{:?}",
+        since.elapsed()
+    );
+    crate::testing::stop(&engine).await;
+    let seeded = seeded_ms(dir.path(), &id);
+    assert!((2000..20_000).contains(&seeded), "{seeded}");
+}
+
+/// Une durée de partage propre à la tâche, à 0, la termine sans partage même sans limite de
+/// ratio ; une tâche HTTP n'en a pas, et une durée au-delà d'un an est refusée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_task_seed_time_of_zero_ends_without_sharing() {
+    use crate::scheduler::TaskUpdate;
+    let seed = seeder("zero.bin", &[("", 50 * 1024)], None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], free_addr());
+    engine.set_torrent_ratio(None).await.unwrap();
+    let mut events = engine.subscribe();
+    let paused = AddTask {
+        start_paused: true,
+        ..add(dir.path(), &seed.metainfo)
+    };
+    let id = engine.add(paused).await.unwrap();
+    let zero = TaskUpdate {
+        seed_limit_s: Some(Some(0)),
+        ..TaskUpdate::default()
+    };
+    engine.update_task(&id, zero.clone()).await.unwrap();
+    engine.resume(&id).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Completed).await;
+
+    let http = engine
+        .add(AddTask {
+            url: "http://127.0.0.1:1/f.bin".into(),
+            dest_dir: Some(dir.path().to_string_lossy().into_owned()),
+            start_paused: true,
+            ..AddTask::default()
+        })
+        .await
+        .unwrap();
+    assert!(engine.update_task(&http, zero).await.is_err());
+    let too_long = TaskUpdate {
+        seed_limit_s: Some(Some(crate::store::settings::SEED_LIMIT_MAX_S + 1)),
+        ..TaskUpdate::default()
+    };
+    assert!(engine.update_task(&id, too_long).await.is_err());
+    assert!(
+        engine
+            .set_torrent_seed_limit(Some(crate::store::settings::SEED_LIMIT_MAX_S + 1))
+            .await
+            .is_err()
+    );
+    crate::testing::stop(&engine).await;
+    assert_eq!(seeded_ms(dir.path(), &id), 0);
+}
+
+/// Le temps de partage compté avant un arrêt du moteur est repris au démarrage suivant :
+/// le partage finit à la durée réglée, temps d'avant compris.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_seed_time_is_kept_across_an_engine_restart() {
+    let seed = seeder("garde.bin", &[("", 50 * 1024)], None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let listen = free_addr();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], listen);
+    engine.set_torrent_seed_limit(Some(4)).await.unwrap();
+    let mut events = engine.subscribe();
+    let id = engine.add(add(dir.path(), &seed.metainfo)).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Seeding).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    crate::testing::stop(&engine).await;
+    assert_eq!(engine_state(dir.path(), &id), TaskState::Seeding);
+    let before = seeded_ms(dir.path(), &id);
+    assert!(before > 0, "{before}");
+
+    let engine = sharing_engine(dir.path(), vec![seed.addr], listen);
+    let mut events = engine.subscribe();
+    wait_state(&mut events, &id, TaskState::Completed).await;
+    crate::testing::stop(&engine).await;
+    let after = seeded_ms(dir.path(), &id);
+    assert!(after >= 4000 && after >= before, "{before} puis {after}");
+}
+
 /// Sur un réseau facturé au volume (Android), le partage attend : rien ne part. Il reprend
 /// quand le réseau ne l'est plus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

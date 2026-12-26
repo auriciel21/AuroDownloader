@@ -89,6 +89,15 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
+/// Durée ronde lisible : « 3 j », « 6 h », sinon comme [`duration`] (durée de partage).
+pub fn span(seconds: u64) -> String {
+    match seconds {
+        s if s > 0 && s % 86_400 == 0 => format!("{} j", s / 86_400),
+        s if s > 0 && s % 3600 == 0 => format!("{} h", s / 3600),
+        s => duration(s),
+    }
+}
+
 /// Avancement d'une tâche, tel qu'affiché.
 pub struct Line {
     pub done: u64,
@@ -100,6 +109,8 @@ pub struct Line {
     pub peers: bool,
     /// Torrent : débit d'envoi aux autres pairs.
     pub upload_bps: Option<u64>,
+    /// Torrent en partage (F-20) : temps de partage actif, en secondes.
+    pub seeded: Option<u64>,
     /// Copie d'un site (SPEC §7.18 ter) : ses éléments, à la place des connexions.
     pub site: Option<SiteLine>,
 }
@@ -224,8 +235,12 @@ impl Line {
             .upload_bps
             .map(|bps| format!("  envoi {}/s", size(bps)))
             .unwrap_or_default();
+        let seeded = self
+            .seeded
+            .map(|s| format!("  partagé {}", duration(s)))
+            .unwrap_or_default();
         format!(
-            "{done}  {}/s  {} {who}{upload}{eta}",
+            "{done}  {}/s  {} {who}{upload}{seeded}{eta}",
             size(self.bps),
             self.connections
         )

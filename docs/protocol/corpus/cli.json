@@ -68,6 +68,7 @@
     {"method": "rules.set", "params": {"rules": [{"name": "Archives", "enabled": true, "match": {"categories": ["compressed"], "extensions": [], "domains": [], "urlRegex": null, "nameRegex": null}, "actions": {"folder": null, "rename": null, "command": null, "extract": {"trash": true}}}]}},
     {"method": "rules.set", "params": {"rules": []}},
     {"method": "settings.set", "params": {"values": {"torrent.ratioLimit": 2, "media.autoUpdate": false}}},
+    {"method": "settings.set", "params": {"values": {"torrent.seedLimitS": 21600}}},
     {"method": "settings.set", "params": {"values": {"remote.enabled": false, "remote.listen": "127.0.0.1:7380"}}},
     {"method": "settings.set", "params": {"values": {"remote.hosts": null}}},
     {"method": "limits.get", "params": {}},

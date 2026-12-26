@@ -47,8 +47,8 @@ use crate::store::tasks::{
     reserved_names,
 };
 use crate::store::torrents::{
-    TorrentFile, files_complete, load_files, load_torrent, save_file_progress, save_metainfo,
-    save_preparation, save_progress, save_uploaded,
+    TorrentFile, TorrentRow, files_complete, load_files, load_torrent, save_file_progress,
+    save_metainfo, save_preparation, save_progress, save_seeded, save_uploaded,
 };
 use crate::transfer::{
     MAX_FAILURES, Outcome, Progress, TransferError, jitter, retry_delay, stopping, wait_stop,
@@ -719,7 +719,8 @@ pub async fn run(
 }
 
 /// Suite d'un torrent dont la commande de fin a réussi (SPEC §7.21) : terminé si son
-/// ratio ne demande aucun envoi, sinon passé au partage (rend vrai : à relancer).
+/// ratio ne demande aucun envoi ou si sa durée de partage est atteinte (F-20), sinon passé
+/// au partage (rend vrai : à relancer).
 pub fn after_command(conn: &mut Connection, task_id: &str) -> Result<bool, TransferError> {
     // Jugé suspect par l'antivirus (SPEC §7.26) : jamais redistribué, terminé sans partage.
     if crate::store::scan::is_suspect(conn, task_id)? {
@@ -728,12 +729,9 @@ pub fn after_command(conn: &mut Connection, task_id: &str) -> Result<bool, Trans
     }
     let task = load_task(conn, task_id)?;
     let row = load_torrent(conn, task_id)?;
-    let ratio = match row.ratio_limit {
-        Some(r) => Some(r),
-        None => settings::torrent_ratio(conn)?,
-    };
     let total = task.total_bytes.unwrap_or(task.done_bytes);
-    if ratio_reached(ratio.map(|r| target_bytes(r, total)), row.uploaded_bytes) {
+    let counters = Counters::new(conn, &row, total, total)?;
+    if counters.sharing_done() {
         crate::postproc::complete(conn, task_id)?;
         return Ok(false);
     }
@@ -797,6 +795,10 @@ struct Counters {
     uploaded: u64,
     /// Octets à envoyer avant de finir le partage ; `None` : sans limite.
     target: Option<u64>,
+    /// Temps de partage actif cumulé, en millisecondes (F-20).
+    seeded_ms: u64,
+    /// Temps de partage avant de le finir ; `None` : sans limite.
+    seed_limit_ms: Option<u64>,
 }
 
 async fn drive(
@@ -856,16 +858,12 @@ async fn drive(
     let top = task.file_name.clone().unwrap_or_else(|| layout.top.clone());
     let paths = layout.final_paths(Path::new(&task.dest_dir), &top);
     let total = task.total_bytes.unwrap_or_else(|| layout.total());
-    let ratio = match row.ratio_limit {
-        Some(r) => Some(r),
-        None => settings::torrent_ratio(conn)?,
-    };
-    let mut counters = Counters {
-        done: if seeding { total } else { task.done_bytes },
+    let mut counters = Counters::new(
+        conn,
+        &row,
+        if seeding { total } else { task.done_bytes },
         total,
-        uploaded: row.uploaded_bytes,
-        target: ratio.map(|r| target_bytes(r, total)),
-    };
+    )?;
     let pass = Pass {
         task_id,
         dest_dir: &task.dest_dir,
@@ -932,7 +930,7 @@ async fn drive(
             .total_bytes
             .unwrap_or(counters.total);
         counters.done = counters.total;
-        counters.target = ratio.map(|r| target_bytes(r, counters.total));
+        counters.retarget(conn, &row)?;
         // Analyse antivirus (SPEC §7.26) et commande de fin (F-34, SPEC §7.21) : fichiers à
         // leur nom, avant le partage. L'exécution les lance, puis partage ou termine
         // (`after_command`).
@@ -940,10 +938,11 @@ async fn drive(
             crate::postproc::enter(conn, task_id, counters.total)?;
             return Ok(End::Completed(Path::new(&task.dest_dir).join(&top)));
         }
-        if ratio_reached(counters.target, counters.uploaded) {
+        if counters.sharing_done() {
             return complete(conn, task_id, &task.dest_dir, &top, counters.total);
         }
-        // Partage (décision de l'utilisateur du 2026-11-09 : jusqu'au ratio 1).
+        // Partage (décision de l'utilisateur du 2026-11-09 : jusqu'au ratio 1 ; F-20 : ou
+        // jusqu'à la durée de partage, au premier des deux atteint).
         change_state(conn, task_id, &Change::to(TaskState::Seeding))?;
         on_progress(counters.progress(0, None, true));
     }
@@ -996,6 +995,48 @@ fn selected_files(conn: &Connection, task_id: &str) -> Result<HashSet<usize>, Tr
 }
 
 impl Counters {
+    /// Compteurs d'un torrent de `total` octets, dont `done` sont là : ratio et durée de
+    /// partage de la tâche, sinon ceux des réglages (lus au début de chaque exécution).
+    fn new(
+        conn: &Connection,
+        row: &TorrentRow,
+        done: u64,
+        total: u64,
+    ) -> Result<Self, TransferError> {
+        let mut counters = Counters {
+            done,
+            total,
+            uploaded: row.uploaded_bytes,
+            target: None,
+            seeded_ms: row.seeded_ms,
+            seed_limit_ms: None,
+        };
+        counters.retarget(conn, row)?;
+        Ok(counters)
+    }
+
+    /// Recalcule les limites du partage pour la taille actuelle.
+    fn retarget(&mut self, conn: &Connection, row: &TorrentRow) -> Result<(), TransferError> {
+        let ratio = match row.ratio_limit {
+            Some(r) => Some(r),
+            None => settings::torrent_ratio(conn)?,
+        };
+        let seconds = match row.seed_time_limit_s {
+            Some(s) => Some(s),
+            None => settings::torrent_seed_limit(conn)?,
+        };
+        self.target = ratio.map(|r| target_bytes(r, self.total));
+        self.seed_limit_ms = seconds.map(|s| s.saturating_mul(1000));
+        Ok(())
+    }
+
+    /// Partage fini : ratio atteint, ou durée de partage atteinte (F-20), au premier des
+    /// deux. Une limite à `0` ne partage pas.
+    fn sharing_done(&self) -> bool {
+        ratio_reached(self.target, self.uploaded)
+            || self.seed_limit_ms.is_some_and(|l| self.seeded_ms >= l)
+    }
+
     fn progress(&self, connections: usize, upload_bps: Option<u64>, seeding: bool) -> Progress {
         Progress {
             received: self.done,
@@ -1009,6 +1050,7 @@ impl Counters {
             merging: false,
             site: None,
             exported: None,
+            seeded_ms: seeding.then_some(self.seeded_ms),
         }
     }
 }
@@ -1097,6 +1139,9 @@ impl Pass<'_> {
         let mut tick = tokio::time::interval(POLL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_saved = Instant::now();
+        // Temps de partage actif (F-20) : compté d'un tour à l'autre, seulement pendant que le
+        // torrent partage vraiment (prêt dans la session, fichiers complets).
+        let mut last_tick = Instant::now();
         // Erreur de la base pendant le passage : le torrent est quand même retiré de la
         // session et ses fichiers fermés avant de la rendre (audit V2).
         let mut db_error: Option<TransferError> = None;
@@ -1108,6 +1153,9 @@ impl Pass<'_> {
                     }
                 }
                 _ = tick.tick() => {
+                    let now = Instant::now();
+                    let elapsed = now.duration_since(last_tick);
+                    last_tick = now;
                     if let Some(e) = first_error.lock().ok().and_then(|mut e| e.take()) {
                         break Passed::Failed(Failure::Disk(e));
                     }
@@ -1155,6 +1203,10 @@ impl Pass<'_> {
                         counters.done = stats.progress_bytes.min(counters.total);
                     }
                     counters.uploaded = before.saturating_add(stats.uploaded_bytes);
+                    if sharing && live.is_some() && stats.finished {
+                        let ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+                        counters.seeded_ms = counters.seeded_ms.saturating_add(ms);
+                    }
                     let connections = live.map_or(0, |l| {
                         usize::try_from(l.snapshot.peer_stats.live).unwrap_or(usize::MAX)
                     });
@@ -1181,7 +1233,7 @@ impl Pass<'_> {
                                 "fichiers changés depuis la fin du téléchargement".into(),
                             ));
                         }
-                        if ratio_reached(counters.target, counters.uploaded) {
+                        if counters.sharing_done() {
                             break Passed::Reached(selected.clone());
                         }
                     }
@@ -1268,8 +1320,8 @@ fn still_open_hook(_: &str) -> bool {
     false
 }
 
-/// Enregistre l'avancement (indicatif), les octets envoyés et, au téléchargement,
-/// l'avancement de chaque fichier.
+/// Enregistre l'avancement (indicatif), les octets envoyés, le temps de partage (F-20) et,
+/// au téléchargement, l'avancement de chaque fichier.
 fn save_counters(
     conn: &mut Connection,
     task_id: &str,
@@ -1278,6 +1330,7 @@ fn save_counters(
 ) -> Result<(), TransferError> {
     save_progress(conn, task_id, counters.done)?;
     save_uploaded(conn, task_id, counters.uploaded)?;
+    save_seeded(conn, task_id, counters.seeded_ms)?;
     if let Some(files) = files {
         let done: Vec<(u32, u64)> = files
             .iter()

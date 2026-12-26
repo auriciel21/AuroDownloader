@@ -541,6 +541,9 @@ async fn describe(
             if let Some(ratio) = update.ratio_limit {
                 params["ratioLimit"] = json!(ratio.map(|r| r.0));
             }
+            if let Some(seconds) = update.seed_limit_s {
+                params["seedLimitS"] = json!(seconds);
+            }
             Some(notification("task.updated", params))
         }
         // Extraction d'une archive (SPEC §7.28) : révision courante, sans l'augmenter.
@@ -878,6 +881,11 @@ impl ProgressBatch {
                 item["uploadedBytes"] = json!(uploaded);
                 item["uploadBps"] = json!(p.upload_bps.unwrap_or(0));
             }
+            // Torrent en partage (F-20, depuis le 2026-12-26) : temps de partage actif, en
+            // secondes.
+            if let Some(ms) = p.seeded_ms {
+                item["seededS"] = json!(ms / 1000);
+            }
             // Copie vers une destination document (SPEC §7.5 bis, depuis le 2026-12-13) :
             // octets copiés.
             if let Some(exported) = p.exported {
@@ -922,6 +930,7 @@ mod tests {
             merging: false,
             site: None,
             exported: None,
+            seeded_ms: None,
         }
     }
 

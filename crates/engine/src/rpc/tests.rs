@@ -3772,6 +3772,8 @@ async fn torrent_settings_limits_and_files_go_through_the_protocol() {
     let values = c.result("settings.get", json!({})).await["values"].clone();
     assert_eq!(values["torrent.ratioLimit"], json!(1.0), "{values}");
     assert_eq!(values["torrent.upnp"], json!(false), "{values}");
+    // Durée de partage (F-20) : sans limite par défaut.
+    assert_eq!(values["torrent.seedLimitS"], Value::Null, "{values}");
 
     let limits = c.result("limits.set", json!({"uploadBps": 4096})).await;
     assert_eq!(limits["uploadBps"], 4096);
@@ -3810,6 +3812,38 @@ async fn torrent_settings_limits_and_files_go_through_the_protocol() {
         );
     }
 
+    // Durée de partage (F-20, SPEC §7.32) : des secondes, annoncées, ou null.
+    let set = c
+        .result(
+            "settings.set",
+            json!({"values": {"torrent.seedLimitS": 21600}}),
+        )
+        .await;
+    assert_eq!(set["values"]["torrent.seedLimitS"], json!(21600));
+    let note = c
+        .notification("settings.updated", |p| {
+            p["values"].get("torrent.seedLimitS").is_some()
+        })
+        .await;
+    assert_eq!(note["values"]["torrent.seedLimitS"], json!(21600));
+    for bad in [
+        json!(-1),
+        json!("6h"),
+        json!(true),
+        json!(1.5),
+        json!(31_622_401),
+    ] {
+        assert_eq!(
+            c.error_code(
+                "settings.set",
+                json!({"values": {"torrent.seedLimitS": bad}})
+            )
+            .await,
+            "INVALID_PARAMS",
+            "{bad}"
+        );
+    }
+
     let network = c
         .result(
             "engine.setNetwork",
@@ -3821,6 +3855,14 @@ async fn torrent_settings_limits_and_files_go_through_the_protocol() {
     assert_eq!(snapshot["networkMetered"], true);
     assert_eq!(snapshot["limits"]["uploadBps"], 4096);
     assert_eq!(snapshot["settings"]["torrent.ratioLimit"], Value::Null);
+    assert_eq!(snapshot["settings"]["torrent.seedLimitS"], json!(21600));
+    let set = c
+        .result(
+            "settings.set",
+            json!({"values": {"torrent.seedLimitS": null}}),
+        )
+        .await;
+    assert_eq!(set["values"]["torrent.seedLimitS"], Value::Null);
 
     // `task.setFiles` : refusé pour une tâche HTTP.
     let added = c
@@ -3852,6 +3894,59 @@ async fn torrent_settings_limits_and_files_go_through_the_protocol() {
         )
         .await;
     assert_eq!(task["files"], json!([]), "{task}");
+    // Durée de partage propre à une tâche (F-20) : un torrent seulement ; pas de temps de
+    // partage pour une tâche HTTP.
+    assert!(task.get("seededS").is_none(), "{task}");
+    assert_eq!(
+        c.error_code(
+            "task.update",
+            json!({"taskId": added["taskId"], "seedLimitS": 3600})
+        )
+        .await,
+        "INVALID_PARAMS"
+    );
+    let magnet = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=duree"}],
+                   "destDir": dir_text(dir.path()), "startPaused": true}),
+        )
+        .await;
+    let task = c
+        .result(
+            "task.update",
+            json!({"taskId": magnet["taskId"], "seedLimitS": 3600}),
+        )
+        .await;
+    assert_eq!(task["taskId"], magnet["taskId"]);
+    for bad in [json!(-1), json!("1h"), json!(31_622_401)] {
+        assert_eq!(
+            c.error_code(
+                "task.update",
+                json!({"taskId": magnet["taskId"], "seedLimitS": bad})
+            )
+            .await,
+            "INVALID_PARAMS",
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        c.error_code(
+            "task.update",
+            json!({"taskId": magnet["taskId"], "seedLimitS": 60, "ratioLimit": 1})
+        )
+        .await,
+        "INVALID_PARAMS"
+    );
+    c.result(
+        "task.update",
+        json!({"taskId": magnet["taskId"], "seedLimitS": null}),
+    )
+    .await;
+    let task = c
+        .result("task.get", json!({"taskId": magnet["taskId"]}))
+        .await;
+    assert_eq!(task["seededS"], json!(0), "{task}");
     crate::testing::stop(&engine).await;
 }
 

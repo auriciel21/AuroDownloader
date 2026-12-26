@@ -692,6 +692,7 @@ async fn download(
         merging: true,
         site: None,
         exported: None,
+        seeded_ms: None,
     });
     finish(conn, ctx, status, task_id, resolution.duration_s).await
 }
@@ -984,6 +985,7 @@ async fn direct(
                 merging: false,
                 site: None,
                 exported: None,
+                seeded_ms: None,
             });
         };
         let outcome = transfer::run(
@@ -1143,6 +1145,7 @@ async fn fragmented(
                                     merging: false,
                                     site: None,
                                     exported: None,
+                                    seeded_ms: None,
                                 });
                             }
                         }

@@ -92,6 +92,29 @@ pub fn set_ratio_limit(
     Ok(())
 }
 
+/// Durée de partage propre à une tâche, en secondes (F-20 ; `None` : celle du réglage
+/// `torrent.seedLimitS`).
+pub fn set_seed_limit(
+    conn: &Connection,
+    task_id: &str,
+    seconds: Option<u64>,
+) -> Result<(), StoreError> {
+    let seconds = seconds
+        .map(i64::try_from)
+        .transpose()
+        .map_err(|_| StoreError::BadValue("durée de partage".into()))?;
+    let changed = conn.execute(
+        "UPDATE torrents SET seed_time_limit_s = ?2 WHERE task_id = ?1",
+        params![task_id, seconds],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::TaskNotFound {
+            task_id: task_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Une tâche non terminée pour ce torrent, s'il y en a une : deux tâches ne téléchargent
 /// pas le même torrent en même temps.
 pub fn unfinished_with_hash(
@@ -119,13 +142,17 @@ pub struct TorrentRow {
     pub metainfo: Option<Vec<u8>>,
     pub uploaded_bytes: u64,
     pub ratio_limit: Option<f64>,
+    /// Durée de partage propre à la tâche (F-20) ; `None` : celle du réglage.
     pub seed_time_limit_s: Option<u64>,
+    /// Temps de partage actif cumulé, en millisecondes (F-20, migration 38).
+    pub seeded_ms: u64,
 }
 
 pub fn load_torrent(conn: &Connection, task_id: &str) -> Result<TorrentRow, StoreError> {
     let row = conn
         .query_row(
-            "SELECT info_hash, magnet, metainfo, uploaded_bytes, ratio_limit, seed_time_limit_s
+            "SELECT info_hash, magnet, metainfo, uploaded_bytes, ratio_limit, seed_time_limit_s,
+                    seeded_ms
              FROM torrents WHERE task_id = ?1",
             [task_id],
             |r| {
@@ -136,6 +163,7 @@ pub fn load_torrent(conn: &Connection, task_id: &str) -> Result<TorrentRow, Stor
                     r.get::<_, i64>(3)?,
                     r.get::<_, Option<f64>>(4)?,
                     r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, i64>(6)?,
                 ))
             },
         )
@@ -154,6 +182,7 @@ pub fn load_torrent(conn: &Connection, task_id: &str) -> Result<TorrentRow, Stor
             .5
             .map(|s| u64::try_from(s).map_err(|_| bad("durée de partage négative")))
             .transpose()?,
+        seeded_ms: u64::try_from(row.6).map_err(|_| bad("temps de partage négatif"))?,
     })
 }
 
@@ -265,6 +294,29 @@ pub fn save_uploaded(conn: &Connection, task_id: &str, uploaded: u64) -> Result<
         params![task_id, uploaded],
     )?;
     Ok(())
+}
+
+/// Temps de partage actif cumulé, en millisecondes (F-20) ; enregistré avec les octets
+/// envoyés.
+pub fn save_seeded(conn: &Connection, task_id: &str, seeded_ms: u64) -> Result<(), StoreError> {
+    let seeded = i64::try_from(seeded_ms).map_err(|_| StoreError::BadValue("durée".into()))?;
+    conn.execute(
+        "UPDATE torrents SET seeded_ms = ?2 WHERE task_id = ?1",
+        params![task_id, seeded],
+    )?;
+    Ok(())
+}
+
+/// Temps de partage actif d'un torrent, en millisecondes ; `None` pour une autre tâche.
+pub fn seeded_ms(conn: &Connection, task_id: &str) -> Result<Option<u64>, StoreError> {
+    let value: Option<i64> = conn
+        .query_row(
+            "SELECT seeded_ms FROM torrents WHERE task_id = ?1",
+            [task_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(value.map(|v| u64::try_from(v).unwrap_or(0)))
 }
 
 /// Choisit les fichiers à télécharger (`task.setFiles`) : ceux de `selected`, par rang,
@@ -393,6 +445,41 @@ mod tests {
             load_torrent(&conn, &id).unwrap().metainfo.as_deref(),
             Some(&b"d4:infod...ee"[..])
         );
+    }
+
+    /// Durée de partage (F-20) : limite propre à la tâche et temps compté, enregistrés ; le
+    /// temps revient à zéro au retéléchargement, les octets envoyés restent cumulés.
+    #[test]
+    fn the_seed_time_and_its_limit_are_kept_and_reset_by_a_restart() {
+        let mut conn = db();
+        let queue = ensure_queue(&conn, "principale").unwrap();
+        let id = create_torrent_task(&mut conn, &new(&queue, None), Default::default()).unwrap();
+        let row = load_torrent(&conn, &id).unwrap();
+        assert_eq!((row.seeded_ms, row.seed_time_limit_s), (0, None));
+        set_seed_limit(&conn, &id, Some(3600)).unwrap();
+        save_seeded(&conn, &id, 61_500).unwrap();
+        save_uploaded(&conn, &id, 4096).unwrap();
+        let row = load_torrent(&conn, &id).unwrap();
+        assert_eq!((row.seeded_ms, row.seed_time_limit_s), (61_500, Some(3600)));
+        assert_eq!(seeded_ms(&conn, &id).unwrap(), Some(61_500));
+        assert_eq!(seeded_ms(&conn, "inconnue").unwrap(), None);
+        assert!(matches!(
+            set_seed_limit(&conn, "inconnue", Some(1)),
+            Err(StoreError::TaskNotFound { .. })
+        ));
+        // Le retéléchargement se fait depuis une tâche arrêtée (ici, en pause).
+        let pause = crate::store::tasks::Change {
+            pause_reason: Some(crate::store::tasks::PauseReason::User),
+            ..crate::store::tasks::Change::to(TaskState::Paused)
+        };
+        crate::store::tasks::change_state(&mut conn, &id, &pause).unwrap();
+        crate::store::tasks::restart_task(&mut conn, &id).unwrap();
+        let row = load_torrent(&conn, &id).unwrap();
+        assert_eq!(row.seeded_ms, 0);
+        assert_eq!(row.uploaded_bytes, 4096);
+        assert_eq!(row.seed_time_limit_s, Some(3600));
+        set_seed_limit(&conn, &id, None).unwrap();
+        assert_eq!(load_torrent(&conn, &id).unwrap().seed_time_limit_s, None);
     }
 
     #[test]

@@ -389,6 +389,7 @@ impl Gauge<'_> {
             merging: false,
             site: None,
             exported: None,
+            seeded_ms: None,
         }
     }
 }

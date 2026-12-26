@@ -169,6 +169,11 @@
             ]
           }
         },
+        "seededS": {
+          "description": "Torrent (F-20, SPEC 7.32) : temps de partage actif cumulé, en secondes, tel qu'enregistré (toutes les 5 s pendant le partage) ; depuis le 2026-12-26.",
+          "type": "integer",
+          "minimum": 0
+        },
         "pieces": {
           "description": "Empreintes de morceaux d'un Metalink (F-12) ; depuis le 2026-11-17.",
           "type": "object",

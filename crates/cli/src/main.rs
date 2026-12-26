@@ -419,7 +419,8 @@ enum Command {
     },
     /// Réglages du moteur : sans argument, tous ; avec une clé, le sien ; avec une valeur,
     /// le change (true/false, un nombre, un texte, ou « none » pour retirer la valeur).
-    /// Par exemple : torrent.ratioLimit 1.5, torrent.interface none, media.autoUpdate false
+    /// Par exemple : torrent.ratioLimit 1.5, torrent.seedLimitS 6h (durée de partage : 90m,
+    /// 6h, 3j ou none), torrent.interface none, media.autoUpdate false
     Config {
         key: Option<String>,
         value: Option<String>,

@@ -61,6 +61,11 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "seededS": {
+                "description": "Torrent en partage (F-20, SPEC 7.32) : temps de partage actif cumulé, en secondes ; depuis le 2026-12-26.",
+                "type": "integer",
+                "minimum": 0
+              },
               "site": {
                 "description": "Copie d'un site (SPEC 7.18 ter) : ses éléments ; depuis le 2026-11-26.",
                 "type": "object",

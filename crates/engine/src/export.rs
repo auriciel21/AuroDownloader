@@ -252,6 +252,7 @@ pub async fn run(
         merging: false,
         site: None,
         exported: Some(copied),
+        seeded_ms: None,
     };
     on_progress(report(0));
     let mut saved = Instant::now();

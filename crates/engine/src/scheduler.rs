@@ -229,11 +229,17 @@ pub struct TaskUpdate {
     /// Ratio de partage d'un torrent (SPEC §7.16) ; `Some(None)` : celui du réglage
     /// `torrent.ratioLimit` (audit V22, décision 5).
     pub ratio_limit: Option<Option<Ratio>>,
+    /// Durée de partage d'un torrent, en secondes (F-20) ; `Some(None)` : celle du réglage
+    /// `torrent.seedLimitS`.
+    pub seed_limit_s: Option<Option<u64>>,
 }
 
 impl TaskUpdate {
     fn is_empty(&self) -> bool {
-        self.speed_limit_bps.is_none() && self.checksum.is_none() && self.ratio_limit.is_none()
+        self.speed_limit_bps.is_none()
+            && self.checksum.is_none()
+            && self.ratio_limit.is_none()
+            && self.seed_limit_s.is_none()
     }
 }
 
@@ -474,6 +480,9 @@ pub struct TaskDetails {
     pub pieces: Option<store::pieces::TaskPieces>,
     /// Copie d'un site (SPEC §7.18 ter) ; `None` pour une autre sorte de tâche.
     pub site: Option<SiteDetails>,
+    /// Torrent (F-20) : temps de partage actif cumulé, en millisecondes, tel qu'enregistré
+    /// (toutes les 5 secondes pendant le partage) ; `None` pour une autre sorte de tâche.
+    pub seeded_ms: Option<u64>,
 }
 
 /// Copie d'un site (SPEC §7.18 ter) : sa demande, ses nombres d'éléments et, sur demande
@@ -508,6 +517,8 @@ pub struct Snapshot {
     pub flags: Vec<(Flag, bool)>,
     /// Ratio de partage des torrents : un nombre, ou `null` pour sans limite.
     pub torrent_ratio: serde_json::Value,
+    /// Durée de partage des torrents, en secondes (F-20) ; `None` : sans limite.
+    pub torrent_seed_limit: Option<u64>,
     /// Durée de conservation de la bibliothèque, en jours (SPEC §7.23) ; `None` : sans limite.
     pub history_keep_days: Option<u64>,
     /// Le réseau convient aux téléchargements (SPEC §7.15).
@@ -1254,6 +1265,8 @@ enum Command {
     SetUploadLimit(Option<u64>, Reply<()>),
     TorrentRatio(Reply<Option<f64>>),
     SetTorrentRatio(Option<f64>, Reply<()>),
+    TorrentSeedLimit(Reply<Option<u64>>),
+    SetTorrentSeedLimit(Option<u64>, Reply<()>),
     TorrentInterface(Reply<Option<String>>),
     /// Les outils de la vidéo ont changé (installation, mise à jour) : à annoncer.
     ToolsChanged(media::tools::Status),
@@ -1891,6 +1904,18 @@ impl Engine {
     /// limite). Vaut pour les partages qui commencent ensuite.
     pub async fn set_torrent_ratio(&self, ratio: Option<f64>) -> Result<(), EngineError> {
         self.ask(|reply| Command::SetTorrentRatio(ratio, reply))
+            .await
+    }
+
+    /// Durée de partage des torrents, en secondes (F-20) ; `None` : sans limite.
+    pub async fn torrent_seed_limit(&self) -> Result<Option<u64>, EngineError> {
+        self.ask(Command::TorrentSeedLimit).await
+    }
+
+    /// Change la durée de partage des torrents (`0` : pas de partage ; `None` : sans
+    /// limite). Comme le ratio, vaut pour les partages qui commencent ensuite.
+    pub async fn set_torrent_seed_limit(&self, seconds: Option<u64>) -> Result<(), EngineError> {
+        self.ask(|reply| Command::SetTorrentSeedLimit(seconds, reply))
             .await
     }
 
@@ -4879,6 +4904,12 @@ impl Scheduler {
             Command::SetTorrentRatio(ratio, reply) => {
                 let _ = reply.send(self.set_torrent_ratio(ratio));
             }
+            Command::TorrentSeedLimit(reply) => {
+                let _ = reply.send(settings::torrent_seed_limit(&self.conn).map_err(Into::into));
+            }
+            Command::SetTorrentSeedLimit(seconds, reply) => {
+                let _ = reply.send(self.set_torrent_seed_limit(seconds));
+            }
             Command::ToolsChanged(status) => {
                 self.emit(|rev| Event::ToolsChanged { rev, status });
             }
@@ -5002,6 +5033,7 @@ impl Scheduler {
                 .map(|f| Ok((f, settings::flag(&self.conn, f)?)))
                 .collect::<Result<_, StoreError>>()?,
             torrent_ratio: ratio_json(settings::torrent_ratio(&self.conn)?),
+            torrent_seed_limit: settings::torrent_seed_limit(&self.conn)?,
             history_keep_days: settings::history_keep_days(&self.conn)?,
             network_usable: self.network_usable,
             network_metered: self.network_metered,
@@ -5156,6 +5188,25 @@ impl Scheduler {
         Ok(())
     }
 
+    /// Durée de partage des torrents (F-20, SPEC §7.32) : des secondes, un an au plus, ou
+    /// `None` pour sans limite.
+    fn set_torrent_seed_limit(&mut self, seconds: Option<u64>) -> Result<(), EngineError> {
+        if seconds.is_some_and(|s| s > settings::SEED_LIMIT_MAX_S) {
+            return Err(EngineError::BadRequest(format!(
+                "{} : des secondes, de 0 à {}, ou null",
+                settings::TORRENT_SEED_LIMIT,
+                settings::SEED_LIMIT_MAX_S
+            )));
+        }
+        settings::set_torrent_seed_limit(&self.conn, seconds)?;
+        self.emit(|rev| Event::SettingChanged {
+            rev,
+            key: settings::TORRENT_SEED_LIMIT,
+            value: seconds.map_or(serde_json::Value::Null, serde_json::Value::from),
+        });
+        Ok(())
+    }
+
     /// Fichiers choisis d'un torrent (`task.setFiles`, SPEC §7.16) : avant la fin du
     /// téléchargement seulement ; une exécution en cours suit le nouveau choix.
     fn set_files(&mut self, task_id: &str, selected: &[u32]) -> Result<TaskRow, EngineError> {
@@ -5247,6 +5298,22 @@ impl Scheduler {
             }
             // Lu au début de chaque exécution (SPEC §7.16) : vaut à la prochaine.
             store::torrents::set_ratio_limit(&self.conn, task_id, ratio.map(|r| r.0))?;
+        }
+        if let Some(seconds) = update.seed_limit_s {
+            let task = load_task(&self.conn, task_id)?;
+            if task.kind != TaskKind::Torrent {
+                return Err(EngineError::BadRequest(
+                    "seedLimitS : un torrent seulement".into(),
+                ));
+            }
+            if seconds.is_some_and(|s| s > settings::SEED_LIMIT_MAX_S) {
+                return Err(EngineError::BadRequest(format!(
+                    "seedLimitS : des secondes, de 0 à {}, ou null",
+                    settings::SEED_LIMIT_MAX_S
+                )));
+            }
+            // Comme le ratio : lue au début de chaque exécution (F-20).
+            store::torrents::set_seed_limit(&self.conn, task_id, seconds)?;
         }
         if let Some(limit) = update.speed_limit_bps {
             Self::check_speed_limit(limit)?;
@@ -6559,6 +6626,7 @@ impl Scheduler {
             files,
             pieces: store::pieces::load(&self.conn, task_id)?,
             site,
+            seeded_ms: store::torrents::seeded_ms(&self.conn, task_id)?,
         })
     }
 

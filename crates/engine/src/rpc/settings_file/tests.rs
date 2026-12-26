@@ -84,6 +84,7 @@ async fn configure(c: &mut TestClient, downloads: &Path) {
             "downloads.dir": dir,
             "downloads.preallocate": false,
             "torrent.ratioLimit": 2.5,
+            "torrent.seedLimitS": 86_400,
             "torrent.interface": "essai9",
             "logs.level": "debug",
             "history.keepDays": 90,
@@ -397,6 +398,7 @@ async fn settings_go_from_one_engine_to_another_without_their_secrets() {
     assert_eq!(entry("y")["note"], "Note locale");
     let settings = d.result("settings.get", json!({})).await["values"].clone();
     assert_eq!(settings["torrent.ratioLimit"], 2.5);
+    assert_eq!(settings["torrent.seedLimitS"], 86_400);
     assert_eq!(settings["logs.level"], "debug");
     // Ce moteur garde toute la bibliothèque : 90 jours l'abrégerait (audit P1).
     assert!(settings["history.keepDays"].is_null());
@@ -507,6 +509,7 @@ async fn an_import_merges_and_explains_what_it_leaves() {
             "torrent.interface": "tun0",
             "réglage.futur": 1,
             "torrent.ratioLimit": "beaucoup",
+            "torrent.seedLimitS": -5,
             "logs.level": "warn",
         },
         "schedules": [{"name": "Extinction", "enabled": true,
@@ -554,6 +557,7 @@ async fn an_import_merges_and_explains_what_it_leaves() {
     assert_eq!(reason("setting", "torrent.interface"), "NOT_IMPORTED");
     assert_eq!(reason("setting", "réglage.futur"), "UNKNOWN_SETTING");
     assert_eq!(reason("setting", "torrent.ratioLimit"), "INVALID");
+    assert_eq!(reason("setting", "torrent.seedLimitS"), "INVALID");
     assert_eq!(item(&done, "setting", "logs.level")["action"], "replace");
     assert_eq!(
         warnings("schedule", "Extinction"),

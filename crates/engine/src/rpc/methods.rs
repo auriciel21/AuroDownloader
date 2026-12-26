@@ -22,7 +22,7 @@ use crate::scheduler::{
 use crate::store::history::{self, Cursor, HistoryFilter, HistoryRow};
 use crate::store::settings::{
     self, DOWNLOAD_DIR, Flag, REMOTE_HOSTS, REMOTE_LISTEN, REMOTE_TLS_CERT, REMOTE_TLS_KEY,
-    TORRENT_INTERFACE, TORRENT_RATIO,
+    TORRENT_INTERFACE, TORRENT_RATIO, TORRENT_SEED_LIMIT,
 };
 use crate::store::tasks::{TaskFilter, TaskRow, TaskState};
 use crate::transfer::MAX_CONNECTIONS;
@@ -712,6 +712,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             if let Some(key) = values.keys().find(|k| {
                 *k != DOWNLOAD_DIR
                     && *k != TORRENT_RATIO
+                    && *k != TORRENT_SEED_LIMIT
                     && *k != TORRENT_INTERFACE
                     && *k != settings::LOGS_LEVEL
                     && *k != settings::HISTORY_KEEP_DAYS
@@ -724,7 +725,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 let known: Vec<_> = Flag::ALL.iter().map(|f| f.key()).collect();
                 return Err(RpcError::invalid_params(format!(
                     "réglage inconnu : {key} (pris en charge : {DOWNLOAD_DIR}, \
-                     {TORRENT_RATIO}, {TORRENT_INTERFACE}, {}, {}, {REMOTE_LISTEN}, \
+                     {TORRENT_RATIO}, {TORRENT_SEED_LIMIT}, {TORRENT_INTERFACE}, {}, {}, {REMOTE_LISTEN}, \
                      {REMOTE_HOSTS}, {REMOTE_TLS_CERT}, {REMOTE_TLS_KEY}, {})",
                     settings::LOGS_LEVEL,
                     settings::HISTORY_KEEP_DAYS,
@@ -788,6 +789,21 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                         return Err(Params::wrong(
                             TORRENT_RATIO,
                             "nombre positif ou nul, ou null",
+                        ));
+                    }
+                },
+            };
+            // Durée de partage des torrents (F-20, SPEC §7.32) : des secondes de partage
+            // actif, ou null pour sans limite.
+            let seed_limit = match values.get(TORRENT_SEED_LIMIT) {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(v) => match v.as_u64() {
+                    Some(s) if s <= settings::SEED_LIMIT_MAX_S => Some(Some(s)),
+                    _ => {
+                        return Err(Params::wrong(
+                            TORRENT_SEED_LIMIT,
+                            "secondes (0 à 31622400) ou null",
                         ));
                     }
                 },
@@ -878,6 +894,9 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             if let Some(ratio) = ratio {
                 ctx.engine.set_torrent_ratio(ratio).await?;
             }
+            if let Some(seconds) = seed_limit {
+                ctx.engine.set_torrent_seed_limit(seconds).await?;
+            }
             if let Some(interface) = interface {
                 ctx.engine.set_torrent_interface(interface).await?;
             }
@@ -931,6 +950,7 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
                 s.download_dir,
                 &s.flags,
                 s.torrent_ratio,
+                s.torrent_seed_limit,
                 s.torrent_interface,
                 s.logs_level,
                 s.history_keep_days,
@@ -1216,6 +1236,7 @@ async fn diagnostic(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         "settings": {
             "downloads.dir": defined(snapshot.download_dir.is_some()),
             "torrent.ratioLimit": snapshot.torrent_ratio,
+            "torrent.seedLimitS": snapshot.torrent_seed_limit,
             "torrent.interface": defined(snapshot.torrent_interface.is_some()),
             "logs.level": snapshot.logs_level.as_str(),
             "flags": flags,
@@ -1350,10 +1371,11 @@ async fn settings(ctx: &Ctx) -> Result<Value, RpcError> {
     }
     let ratio = ctx.engine.torrent_ratio().await?;
     let ratio = ratio.map_or(Value::Null, Value::from);
+    let seed_limit = ctx.engine.torrent_seed_limit().await?;
     let interface = ctx.engine.torrent_interface().await?;
     let level = ctx.engine.logs_level().await?;
     let keep_days = ctx.engine.history_keep_days().await?;
-    let mut values = settings_json(dir, &flags, ratio, interface, level, keep_days);
+    let mut values = settings_json(dir, &flags, ratio, seed_limit, interface, level, keep_days);
     if ctx.engine.is_restricted() {
         hide_remote_settings(&mut values);
         return Ok(json!({"values": values}));
@@ -1386,6 +1408,7 @@ fn settings_json(
     download_dir: Option<String>,
     flags: &[(Flag, bool)],
     ratio: Value,
+    seed_limit: Option<u64>,
     interface: Option<String>,
     logs_level: crate::logs::Level,
     history_keep_days: Option<u64>,
@@ -1393,6 +1416,7 @@ fn settings_json(
     let mut values = json!({
         DOWNLOAD_DIR: download_dir,
         TORRENT_RATIO: ratio,
+        TORRENT_SEED_LIMIT: seed_limit,
         TORRENT_INTERFACE: interface,
         settings::LOGS_LEVEL: logs_level.as_str(),
         settings::HISTORY_KEEP_DAYS: history_keep_days,
@@ -1616,6 +1640,21 @@ async fn task_update(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             }
         },
     };
+    // Durée de partage d'un torrent (F-20, SPEC §7.32) : secondes, ou null pour celle du
+    // réglage.
+    let seed_limit_s = match p.0.get("seedLimitS") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_u64() {
+            Some(s) if s <= settings::SEED_LIMIT_MAX_S => Some(Some(s)),
+            _ => {
+                return Err(Params::wrong(
+                    "seedLimitS",
+                    "secondes (0 à 31622400) ou null",
+                ));
+            }
+        },
+    };
     let relocate = dest_dir.is_some() || file_name.is_some();
     let several = [
         url.is_some(),
@@ -1623,14 +1662,15 @@ async fn task_update(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         speed_limit_bps.is_some(),
         checksum.is_some(),
         ratio_limit.is_some(),
+        seed_limit_s.is_some(),
     ]
     .iter()
     .filter(|b| **b)
     .count();
     if several > 1 {
         return Err(RpcError::invalid_params(
-            "url, destDir et fileName, speedLimitBps, checksum, et ratioLimit se changent par \
-             des appels séparés",
+            "url, destDir et fileName, speedLimitBps, checksum, ratioLimit et seedLimitS se \
+             changent par des appels séparés",
         ));
     }
     let task = if let Some(url) = url {
@@ -1642,6 +1682,7 @@ async fn task_update(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             speed_limit_bps,
             checksum,
             ratio_limit,
+            seed_limit_s,
         };
         ctx.engine.update_task(&id, update).await?
     };
@@ -2824,6 +2865,11 @@ fn details_json(d: &TaskDetails) -> Value {
     }
     // Empreintes de morceaux d'un Metalink (F-12, SPEC §7.9, depuis le 2026-11-17) :
     // nombre, longueur, algorithme, morceaux retéléchargés et tours depuis la relance.
+    // Torrent (F-20, SPEC §7.32, depuis le 2026-12-26) : temps de partage actif cumulé, en
+    // secondes, tel qu'enregistré (toutes les 5 s pendant le partage).
+    if let Some(ms) = d.seeded_ms {
+        task["seededS"] = json!(ms / 1000);
+    }
     if let Some(p) = &d.pieces {
         task["pieces"] = json!({
             "count": p.pieces.count(),

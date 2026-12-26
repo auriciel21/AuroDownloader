@@ -274,6 +274,9 @@ pub struct Progress {
     /// Copie vers une destination document (`post_processing`, SPEC §7.5 bis) : octets
     /// copiés ; `None` hors de la copie.
     pub exported: Option<u64>,
+    /// Torrent en partage (F-20) : temps de partage actif cumulé, en millisecondes ; `None`
+    /// hors du partage.
+    pub seeded_ms: Option<u64>,
 }
 
 /// Un segment qu'une connexion reçoit en ce moment.
@@ -1410,6 +1413,7 @@ async fn read_part<T: Send + 'static>(
         merging: false,
         site: None,
         exported: None,
+        seeded_ms: None,
     };
     on_progress(report(0));
     let read = Arc::new(AtomicU64::new(0));
@@ -2733,6 +2737,7 @@ fn progress(
         merging: false,
         site: None,
         exported: None,
+        seeded_ms: None,
     }
 }
 

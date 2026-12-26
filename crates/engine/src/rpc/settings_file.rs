@@ -819,6 +819,7 @@ fn importable_setting(key: &str) -> bool {
         None => [
             settings::DOWNLOAD_DIR,
             settings::TORRENT_RATIO,
+            settings::TORRENT_SEED_LIMIT,
             settings::LOGS_LEVEL,
             settings::HISTORY_KEEP_DAYS,
             settings::DOWNLOAD_LIMIT,
@@ -858,6 +859,12 @@ fn check_setting(key: &str, value: &Value) -> Result<(), String> {
         settings::DOWNLOAD_DIR => value.is_null() || value.is_string(),
         settings::TORRENT_RATIO => {
             value.is_null() || value.as_f64().is_some_and(|r| r.is_finite() && r >= 0.0)
+        }
+        settings::TORRENT_SEED_LIMIT => {
+            value.is_null()
+                || value
+                    .as_u64()
+                    .is_some_and(|s| s <= settings::SEED_LIMIT_MAX_S)
         }
         settings::LOGS_LEVEL => value
             .as_str()

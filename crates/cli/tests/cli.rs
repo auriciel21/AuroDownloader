@@ -158,6 +158,7 @@ async fn torrents_settings_and_upload_limit() {
     let all = ok(&ep, &["config"]).await;
     for key in [
         "torrent.ratioLimit",
+        "torrent.seedLimitS",
         "torrent.interface",
         "torrent.upnp",
         "media.autoUpdate",
@@ -170,6 +171,16 @@ async fn torrents_settings_and_upload_limit() {
     assert_eq!(update.trim(), "media.autoUpdate = false");
     let none = ok(&ep, &["config", "torrent.ratioLimit", "none"]).await;
     assert_eq!(none.trim(), "torrent.ratioLimit = aucun");
+    // Durée de partage (F-20) : avec des unités, montrée en clair.
+    let seed = ok(&ep, &["config", "torrent.seedLimitS", "6h"]).await;
+    assert_eq!(seed.trim(), "torrent.seedLimitS = 21600 (6 h)");
+    let seed = ok(&ep, &["config", "torrent.seedLimitS", "0"]).await;
+    assert_eq!(seed.trim(), "torrent.seedLimitS = 0 (pas de partage)");
+    let seed = ok(&ep, &["config", "torrent.seedLimitS", "none"]).await;
+    assert_eq!(seed.trim(), "torrent.seedLimitS = aucun");
+    let bad = auro(&ep, &["config", "torrent.seedLimitS", "bientôt"]).await;
+    assert!(!bad.status.success());
+    assert!(text(&bad).1.contains("durée attendue"), "{:?}", text(&bad));
     let unknown = auro(&ep, &["config", "inconnu", "1"]).await;
     assert!(!unknown.status.success());
     assert!(

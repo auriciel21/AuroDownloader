@@ -12,6 +12,11 @@
 //! compare chaque fichier terminé octet par octet ; un torrent terminé ne laisse aucun
 //! `.part`.
 //!
+//! Durée de partage (F-20, SPEC §7.32) : chaque torrent partage ensuite pendant
+//! [`SEED_LIMIT_S`] secondes de partage actif (sans limite de ratio), et des arrêts tombent
+//! pendant le partage. Le temps compté enregistré ne recule jamais d'un arrêt à l'autre, un
+//! torrent terminé en a au moins la durée réglée, et aucun n'en compte beaucoup plus.
+//!
 //! Réglages, par variables d'environnement :
 //! - `AURO_CRASH_CYCLES` : lancements d'`aurod` (défaut 6) ;
 //! - `AURO_CRASH_TASKS` : torrents gardés en cours (défaut 3) ;
@@ -27,13 +32,20 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use auro_engine::store::tasks::{TaskKind, TaskState, list_tasks};
-use auro_engine::store::torrents::load_files;
+use auro_engine::store::torrents::{load_files, load_torrent};
 use auro_engine::testing::content_range;
 use auro_engine::testing::swarm::Seeder;
 use base64::Engine as _;
 use serde_json::{Value, json};
 
 const MIB: u64 = 1024 * 1024;
+
+/// Durée de partage réglée (F-20), en secondes de partage actif.
+const SEED_LIMIT_S: u64 = 2;
+
+/// Marge au-delà de la durée réglée : le temps se compte d'un tour à l'autre (1 s), un peu
+/// plus sur une machine chargée.
+const SEED_SLACK_MS: u64 = 5_000;
 
 /// Générateur pseudo-aléatoire xorshift64* : reproductible à partir de sa graine.
 struct Rng(u64);
@@ -140,6 +152,10 @@ struct Bench {
     /// Arrêts tombés entre le renommage d'un fichier et l'enregistrement de la fin.
     renamed_unrecorded: u64,
     verified: u64,
+    /// Temps de partage enregistré de chaque tâche au dernier contrôle (F-20).
+    seeded: std::collections::HashMap<String, u64>,
+    /// Arrêts tombés pendant le partage d'au moins un torrent.
+    stopped_while_seeding: u64,
 }
 
 impl Bench {
@@ -173,6 +189,8 @@ impl Bench {
             damaged: 0,
             renamed_unrecorded: 0,
             verified: 0,
+            seeded: std::collections::HashMap::new(),
+            stopped_while_seeding: 0,
             dir,
         }
     }
@@ -208,11 +226,12 @@ impl Bench {
             );
             thread::sleep(Duration::from_millis(20));
         }
-        // Pas de partage : le banc n'a pas de pair pour le recevoir.
+        // Partage jusqu'à la durée réglée seulement (F-20) : le banc n'a pas de pair pour
+        // recevoir les envois, le ratio ne serait jamais atteint.
         call(
             &self.endpoint,
             "settings.set",
-            json!({"values": {"torrent.ratioLimit": 0}}),
+            json!({"values": {"torrent.ratioLimit": null, "torrent.seedLimitS": SEED_LIMIT_S}}),
         )
         .expect("settings.set");
         child
@@ -359,7 +378,31 @@ impl Bench {
         let conn = auro_engine::store::open(&self.db).unwrap();
         let tasks = list_tasks(&conn).unwrap();
         self.verified = 0;
+        if tasks.iter().any(|t| t.state == TaskState::Seeding) {
+            self.stopped_while_seeding += 1;
+        }
         for task in &tasks {
+            // Temps de partage (F-20) : jamais en recul, jamais beaucoup plus que la durée,
+            // au moins elle pour un torrent terminé.
+            let seeded = load_torrent(&conn, &task.id).unwrap().seeded_ms;
+            let before = self.seeded.insert(task.id.clone(), seeded).unwrap_or(0);
+            assert!(
+                seeded >= before,
+                "tâche {} : temps de partage {before} puis {seeded} ms",
+                task.id
+            );
+            assert!(
+                seeded <= SEED_LIMIT_S * 1000 + SEED_SLACK_MS,
+                "tâche {} : {seeded} ms de partage pour {SEED_LIMIT_S} s réglées",
+                task.id
+            );
+            if task.state == TaskState::Completed {
+                assert!(
+                    seeded >= SEED_LIMIT_S * 1000,
+                    "tâche {} terminée après {seeded} ms de partage",
+                    task.id
+                );
+            }
             assert_eq!(task.kind, TaskKind::Torrent);
             assert!(
                 !matches!(task.state, TaskState::Failed | TaskState::Cancelled),
@@ -410,7 +453,9 @@ impl Bench {
                     expected.files.len()
                 );
                 self.verified += 1;
-            } else if paths.iter().any(|(p, _, _)| p.is_file()) {
+            } else if task.state != TaskState::Seeding && paths.iter().any(|(p, _, _)| p.is_file())
+            {
+                // Un torrent en partage a ses fichiers à leur nom : ce n'est pas ce cas.
                 self.renamed_unrecorded += 1;
             }
         }
@@ -498,11 +543,13 @@ fn killed_engine_finishes_its_torrents_without_corruption() {
     eprintln!(
         "{kills} arrêts brutaux, {shutdowns} arrêts demandés, {} torrents ajoutés, {} plages \
          effacées dans un .part, {} arrêts entre un renommage et l'enregistrement de la fin, \
-         {} torrents terminés et vérifiés octet par octet (dossier {})",
+         {} torrents terminés et vérifiés octet par octet, {} arrêts pendant un partage, temps \
+         de partage repris (dossier {})",
         bench.expected.len(),
         bench.damaged,
         bench.renamed_unrecorded,
         bench.verified,
+        bench.stopped_while_seeding,
         bench.dir().display()
     );
     assert_eq!(bench.verified, bench.expected.len() as u64);

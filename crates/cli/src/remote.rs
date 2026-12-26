@@ -1218,11 +1218,13 @@ fn report(task: &Value) -> Result<()> {
             }
             Ok(())
         }
-        // Torrent reçu en entier, qui partage jusqu'au ratio (SPEC §7.16).
+        // Torrent reçu en entier, qui partage jusqu'au ratio ou à la durée réglés (SPEC
+        // §7.16, F-20).
         "seeding" => {
             println!(
-                "Terminé : {}\nPartage en cours jusqu'au ratio réglé (auro config \
-                 torrent.ratioLimit) ; pour l'arrêter : auro pause {id}",
+                "Terminé : {}\nPartage en cours jusqu'au ratio ou à la durée réglés, au premier \
+                 atteint (auro config torrent.ratioLimit, torrent.seedLimitS) ; pour \
+                 l'arrêter : auro pause {id}",
                 dir.join(name).display()
             );
             Ok(())
@@ -1982,6 +1984,7 @@ impl Follow {
                                 eta: item["etaS"].as_u64(),
                                 peers: t.kind == "torrent",
                                 upload_bps: item["uploadBps"].as_u64(),
+                                seeded: item["seededS"].as_u64(),
                                 site: SiteLine::of(&item["site"]),
                             });
                         }
@@ -3476,21 +3479,76 @@ pub fn setting_value(text: &str) -> Value {
     }
 }
 
+/// Réglage de la durée de partage des torrents (F-20).
+const SEED_LIMIT: &str = auro_engine::store::settings::TORRENT_SEED_LIMIT;
+
+/// Durée de partage tapée (F-20) : des secondes, ou avec des unités (`90m`, `6h`, `3j`,
+/// `1h30`) ; `none` pour sans limite. `None` si le texte n'est pas une durée.
+pub fn seed_limit_value(text: &str) -> Option<Value> {
+    let text = text.trim().to_lowercase();
+    if matches!(text.as_str(), "none" | "null" | "aucun" | "aucune") {
+        return Some(Value::Null);
+    }
+    if let Ok(seconds) = text.parse::<u64>() {
+        return Some(json!(seconds));
+    }
+    let (mut seconds, mut number, mut last) = (0u64, String::new(), None);
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            number.push(c);
+            continue;
+        }
+        let unit = match c {
+            's' => 1,
+            'm' => 60,
+            'h' => 3600,
+            'j' | 'd' => 86_400,
+            _ => return None,
+        };
+        let value: u64 = number.parse().ok()?;
+        number.clear();
+        seconds = seconds.checked_add(value.checked_mul(unit)?)?;
+        last = Some(unit);
+    }
+    if !number.is_empty() {
+        // « 1h30 » : les minutes après les heures.
+        let value: u64 = number.parse().ok()?;
+        match last {
+            Some(3600) => seconds = seconds.checked_add(value.checked_mul(60)?)?,
+            _ => return None,
+        }
+    }
+    last.map(|_| json!(seconds))
+}
+
 /// Réglages du moteur (`settings.get`) ; avec une valeur, change d'abord le réglage
 /// (`settings.set`).
 pub async fn config(rpc: &mut Rpc, key: Option<&str>, value: Option<&str>) -> Result<()> {
     let settings = match (key, value) {
         (Some(k), Some(v)) => {
             let mut values = serde_json::Map::new();
-            values.insert(k.to_owned(), setting_value(v));
+            let typed = if k == SEED_LIMIT {
+                seed_limit_value(v).with_context(|| {
+                    format!("{k} : durée attendue (secondes, 90m, 6h, 3j, 1h30) ou none")
+                })?
+            } else {
+                setting_value(v)
+            };
+            values.insert(k.to_owned(), typed);
             rpc.call("settings.set", json!({"values": values})).await?
         }
         _ => rpc.call("settings.get", json!({})).await?,
     };
     let values = settings["values"].as_object().cloned().unwrap_or_default();
-    let shown = |v: &Value| match v {
+    let shown = |k: &str, v: &Value| match v {
         Value::Null => "aucun".to_owned(),
         Value::String(s) => s.clone(),
+        // Durée de partage (F-20) : les secondes, et leur durée lisible.
+        Value::Number(n) if k == SEED_LIMIT => match n.as_u64() {
+            Some(0) => "0 (pas de partage)".to_owned(),
+            Some(s) => format!("{s} ({})", display::span(s)),
+            None => n.to_string(),
+        },
         other => other.to_string(),
     };
     match key {
@@ -3498,11 +3556,11 @@ pub async fn config(rpc: &mut Rpc, key: Option<&str>, value: Option<&str>) -> Re
             let v = values
                 .get(k)
                 .with_context(|| format!("réglage inconnu : {k}"))?;
-            println!("{k} = {}", shown(v));
+            println!("{k} = {}", shown(k, v));
         }
         None => {
             for (k, v) in &values {
-                println!("{k:<28} {}", shown(v));
+                println!("{k:<28} {}", shown(k, v));
             }
         }
     }
@@ -4796,6 +4854,31 @@ mod tests {
         }
     }
 
+    /// Durée de partage tapée (F-20) : secondes, unités, heures et minutes, none ; le reste
+    /// est refusé.
+    #[test]
+    fn a_seed_limit_is_read_in_seconds_or_with_units() {
+        for (text, seconds) in [
+            ("3600", 3600),
+            ("90m", 5400),
+            ("6h", 21_600),
+            ("3j", 259_200),
+            ("7d", 604_800),
+            ("1h30", 5400),
+            ("45s", 45),
+            ("0", 0),
+        ] {
+            assert_eq!(seed_limit_value(text), Some(json!(seconds)), "{text}");
+        }
+        assert_eq!(seed_limit_value("none"), Some(Value::Null));
+        for bad in ["", "h", "6x", "1j30", "-1", "une heure"] {
+            assert_eq!(seed_limit_value(bad), None, "{bad}");
+        }
+        assert_eq!(display::span(21_600), "6 h");
+        assert_eq!(display::span(259_200), "3 j");
+        assert_eq!(display::span(5400), "1 h 30 min");
+    }
+
     #[test]
     fn a_site_copy_sends_its_settings_and_only_the_files_it_kept() {
         let dir = Path::new(".");
@@ -4965,6 +5048,7 @@ Inchangées : 5"
             eta: None,
             peers: false,
             upload_bps: None,
+            seeded: None,
             site: Some(line),
         };
         assert!(

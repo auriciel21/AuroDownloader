@@ -490,6 +490,15 @@
             "null"
           ]
         },
+        "torrent.seedLimitS": {
+          "description": "Durée de partage des torrents, en secondes de partage actif (F-20, SPEC 7.32) : 0 pour ne pas partager, null pour sans limite (par défaut) ; le partage s'arrête au ratio ou à cette durée, au premier atteint (depuis le 2026-12-26).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 31622400
+        },
         "history.enabled": {
           "description": "Bibliothèque (SPEC 7.23) : faux pour le mode sans historique (depuis le 2026-12-03).",
           "type": "boolean"
@@ -578,6 +587,15 @@
             "null"
           ],
           "minimum": 0
+        },
+        "torrent.seedLimitS": {
+          "description": "Durée de partage des torrents, en secondes de partage actif (F-20, SPEC 7.32) : 0 pour ne pas partager, null pour sans limite (par défaut) ; le partage s'arrête au ratio ou à cette durée, au premier atteint (depuis le 2026-12-26).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 31622400
         },
         "history.enabled": {
           "description": "Bibliothèque (SPEC 7.23) : faux pour le mode sans historique (depuis le 2026-12-03).",

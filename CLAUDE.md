@@ -380,6 +380,10 @@ téléchargement.
   aiguille selon `TaskRow::kind`. Session ouverte avec le premier torrent en cours, fermée
   avec le dernier ; partage (`seeding`) jusqu'au ratio, hors des places de la file.
   Réglages `torrent.ratioLimit`, `torrent.upnp`, `torrent.listenPort` ; `limits.uploadBps`.
+  Durée de partage (F-20, phase 10, étape 7, lot 4, 2026-12-26) : réglage `torrent.seedLimitS`,
+  `seedLimitS` de `task.update` (`torrents.seed_time_limit_s`), temps compté dans
+  `Counters::seeded_ms` de `torrent.rs` (`torrents.seeded_ms`, migration 38, `seededS` de
+  `task.get` et `task.progress`), fin au premier du ratio ou de la durée (`sharing_done`).
   Liaison à une interface (étape 3d) : réglage `torrent.interface`, `torrent::Binding` et
   `system_interface` ; le planificateur la surveille (`INTERFACE_CHECK`) et arrête les
   torrents quand elle manque ou change (génération de l'interface).
