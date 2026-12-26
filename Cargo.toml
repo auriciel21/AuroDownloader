@@ -7,7 +7,7 @@ exclude = ["third_party"]
 [workspace.package]
 version = "0.3.2"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.95"
 publish = false
 license = "GPL-3.0-or-later"
 
