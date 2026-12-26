@@ -225,7 +225,7 @@ fun ExtractScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit) {
     }
     LaunchedEffect(focusAsk) {
         if (focusAsk == 0) return@LaunchedEffect
-        runCatching { (if (focusTarget == "password") passwordFocus else confirmFocus).requestFocus() }
+        try { (if (focusTarget == "password") passwordFocus else confirmFocus).requestFocus() } catch (_: IllegalStateException) {}
     }
 
     val start = start@{

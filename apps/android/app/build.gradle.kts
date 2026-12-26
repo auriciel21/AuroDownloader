@@ -18,7 +18,7 @@ val auroAbis: List<String> = (findProperty("auroAbis") as String? ?: "arm64-v8a"
 
 android {
     namespace = "org.aurodownloader"
-    compileSdk = 35
+    compileSdk = 36
     // Le NDK qui compile le moteur (CLAUDE.md, compilation Android).
     ndkVersion = "27.2.12479018"
 
@@ -153,17 +153,17 @@ dependencies {
     implementation("org.rustls:rustls-platform-verifier:latest.release")
 
     // Interface (étape 3) : Jetpack Compose et Material 3 (SPEC §4.3).
-    implementation(platform("androidx.compose:compose-bom:2025.05.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-ktx:1.18.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Accessibilité (étape 7c, SPEC 9.1) : tests Compose sur l'appareil, contrôles de
     // l'Accessibility Test Framework de Google (enableAccessibilityChecks).
-    androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
     androidTestImplementation("androidx.test:runner:1.7.0")

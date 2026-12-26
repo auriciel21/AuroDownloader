@@ -205,7 +205,7 @@ private fun Context.refusal(error: Throwable?, source: ArchiveSource): Reading.R
     val code = (error as? EngineError)?.code
     return when {
         code == "ARCHIVE_AFTER_DOWNLOAD" -> Reading.Refused(getString(R.string.archive_after_download), info = true)
-        code == "ARCHIVE_UNSUPPORTED" && source.document && error?.message?.contains(ONLINE_DOCUMENT) == true ->
+        code == "ARCHIVE_UNSUPPORTED" && source.document && error.message?.contains(ONLINE_DOCUMENT) == true ->
             Reading.Refused(getString(R.string.archive_online), info = true)
         code == "ARCHIVE_UNSUPPORTED" -> Reading.Refused(getString(R.string.archive_unsupported), info = false)
         code == "ARCHIVE_DAMAGED" -> Reading.Refused(getString(R.string.archive_damaged), info = false)

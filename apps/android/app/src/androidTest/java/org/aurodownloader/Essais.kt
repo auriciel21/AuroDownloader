@@ -47,7 +47,7 @@ internal class Server(private val body: Body) : AutoCloseable {
         }.start()
     }
 
-    private fun serve(client: Socket) = client.use {
+    private fun serve(client: Socket): Unit = client.use {
         val reader = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
         val request = reader.readLine() ?: return
         synchronized(this) { requests += 1 }
@@ -61,7 +61,7 @@ internal class Server(private val body: Body) : AutoCloseable {
         var end = body.size - 1L
         val partial = range?.startsWith("bytes=") == true
         if (partial) {
-            val (a, b) = range!!.removePrefix("bytes=").split('-', limit = 2)
+            val (a, b) = range.removePrefix("bytes=").split('-', limit = 2)
             start = a.toLong()
             if (b.isNotEmpty()) end = minOf(b.toLong(), end)
             ranges += 1

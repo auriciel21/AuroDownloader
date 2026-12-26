@@ -108,7 +108,7 @@ object NativeEngine {
             "ok\n$fd\n$document\n$realName"
         } catch (e: Exception) {
             // Créé mais pas ouvert : effacé, pour ne pas laisser de document vide.
-            created?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
+            created?.let { try { DocumentsContract.deleteDocument(resolver, it) } catch (_: Exception) {} }
             refusalOf(context, e)
         }
     }

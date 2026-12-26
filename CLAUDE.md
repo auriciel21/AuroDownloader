@@ -699,7 +699,7 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   (Android seulement, `DocumentHost` par les méthodes statiques `createDocument`,
   `deleteDocument`, `documentSize` de `NativeEngine`) et `reply` (leurs réponses, testé
   partout).
-- `apps/android` : application Android (Gradle 8.14.3, AGP 8.10.1, Kotlin ; projet à part,
+- `apps/android` : application Android (Gradle 8.14.9, AGP 8.13.2, Kotlin 2.5 ; projet à part,
   hors de l'espace de travail Cargo). `app/build.gradle.kts` compile la bibliothèque par
   Cargo et le NDK (tâches `cargoBuild-<abi>`, arm64 par défaut ; `-PauroAbis=arm64-v8a,x86_64`
   pour l'émulateur x86_64 de la CI) et prend la partie Kotlin de
