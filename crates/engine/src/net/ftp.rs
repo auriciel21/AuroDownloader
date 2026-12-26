@@ -243,9 +243,9 @@ impl Server {
     /// Clé de la réserve : serveur, chiffrement, identifiant (mot de passe par son
     /// empreinte), chemin réseau.
     fn key(&self, route: &Route) -> String {
-        let pass = Sha256::digest(self.creds.pass.as_bytes());
+        let pass = crate::media::tools::hex(&Sha256::digest(self.creds.pass.as_bytes()));
         format!(
-            "{}|{}|{:?}|{}|{:x}|{:?}",
+            "{}|{}|{:?}|{}|{}|{:?}",
             self.host, self.port, self.security, self.creds.user, pass, route
         )
     }

@@ -193,7 +193,7 @@ pub(crate) const WINZIP_MAC: u64 = 10;
 /// Tours de PBKDF2 fixés par le format.
 const WINZIP_ROUNDS: u32 = 1000;
 
-type HmacSha1 = Hmac<sha1_mac::Sha1>;
+type HmacSha1 = Hmac<sha1::Sha1>;
 
 /// Champ d'extension `0x9901` d'un fichier AES de WinZip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,7 +255,7 @@ impl WinZipKeys {
             return None;
         }
         let mut bytes = Zeroizing::new(vec![0u8; 2 * key_len + 2]);
-        pbkdf2::pbkdf2_hmac::<sha1_mac::Sha1>(password.utf8(), salt, WINZIP_ROUNDS, &mut bytes);
+        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password.utf8(), salt, WINZIP_ROUNDS, &mut bytes);
         Some(WinZipKeys { bytes, key_len })
     }
 
@@ -654,7 +654,7 @@ mod tests {
     #[test]
     fn pbkdf2_sha1_matches_rfc_6070() {
         let mut out = [0u8; 20];
-        pbkdf2::pbkdf2_hmac::<sha1_mac::Sha1>(b"password", b"salt", 2, &mut out);
+        pbkdf2::pbkdf2_hmac::<sha1::Sha1>(b"password", b"salt", 2, &mut out);
         assert_eq!(
             out,
             [

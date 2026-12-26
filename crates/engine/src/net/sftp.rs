@@ -369,9 +369,9 @@ impl Server {
             Login::Password(p) => format!("p:{p}"),
             Login::Key { path, passphrase } => format!("k:{path}:{passphrase}"),
         };
-        let secret = Sha256::digest(secret.as_bytes());
+        let secret = crate::media::tools::hex(&Sha256::digest(secret.as_bytes()));
         format!(
-            "{}|{}|{}|{secret:x}|{:?}",
+            "{}|{}|{}|{secret}|{:?}",
             self.host, self.port, self.user, self.route
         )
     }
