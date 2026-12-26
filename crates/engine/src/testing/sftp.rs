@@ -15,7 +15,7 @@ use russh::keys::{Algorithm, HashAlg, PrivateKey, PublicKey};
 use russh::server::{Auth, Msg, Session};
 use russh::{Channel, ChannelId};
 use russh_sftp::protocol::{
-    Attrs, Data, FileAttributes, Handle, Name, OpenFlags, Status, StatusCode, Version,
+    Attrs, Data, FileAttributes, Handle, Name, OpenFlags, SftpHandle, Status, StatusCode, Version,
 };
 use tokio::net::TcpListener;
 
@@ -74,12 +74,11 @@ impl SftpSite {
         let task = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 counted.fetch_add(1, Ordering::SeqCst);
-                let config = Arc::new(russh::server::Config {
-                    keys: vec![keys.lock().unwrap().clone()],
-                    auth_rejection_time: Duration::from_millis(10),
-                    auth_rejection_time_initial: Some(Duration::ZERO),
-                    ..russh::server::Config::default()
-                });
+                let mut config = russh::server::Config::default();
+                config.keys = vec![keys.lock().unwrap().clone()];
+                config.auth_rejection_time = Duration::from_millis(10);
+                config.auth_rejection_time_initial = Some(Duration::ZERO);
+                let config = Arc::new(config);
                 let handler = SshSession {
                     root: served.clone(),
                     options: options.clone(),
@@ -202,7 +201,7 @@ impl russh::server::Handler for SshSession {
 /// Le dossier servi, en lecture seule.
 struct Files {
     root: PathBuf,
-    open: HashMap<String, std::fs::File>,
+    open: HashMap<SftpHandle, std::fs::File>,
     next: u64,
 }
 
@@ -261,7 +260,7 @@ impl russh_sftp::server::Handler for Files {
         let file =
             std::fs::File::open(self.local(&filename)).map_err(|_| StatusCode::NoSuchFile)?;
         self.next += 1;
-        let handle = self.next.to_string();
+        let handle = SftpHandle::from(self.next.to_string());
         self.open.insert(handle.clone(), file);
         Ok(Handle { id, handle })
     }
@@ -269,7 +268,7 @@ impl russh_sftp::server::Handler for Files {
     async fn read(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         len: u32,
     ) -> Result<Data, Self::Error> {
@@ -285,7 +284,7 @@ impl russh_sftp::server::Handler for Files {
         Ok(Data { id, data })
     }
 
-    async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, handle: SftpHandle) -> Result<Status, Self::Error> {
         self.open.remove(&handle);
         Ok(ok(id))
     }
@@ -298,7 +297,7 @@ impl russh_sftp::server::Handler for Files {
         self.attrs(id, &self.local(&path))
     }
 
-    async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, Self::Error> {
+    async fn fstat(&mut self, id: u32, handle: SftpHandle) -> Result<Attrs, Self::Error> {
         let file = self.open.get(&handle).ok_or(StatusCode::Failure)?;
         let meta = file.metadata().map_err(|_| StatusCode::Failure)?;
         Ok(Attrs {

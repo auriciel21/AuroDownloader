@@ -403,9 +403,12 @@ async fn real_socks5_rebex() {
         );
     };
 
-    let ftp = "ftp://demo:password@test.rebex.net/readme.txt";
-    let probe = client.probe(ftp, &[]).await.unwrap();
-    let whole = client.get_all(ftp, &[], probe.total_bytes).await.unwrap();
+    // Identifiants en en-tête, comme le moteur les passe depuis l'ajout : une adresse qui
+    // écrit le mot de passe est refusée depuis l'audit B2.
+    let auth = vec![("Authorization".to_owned(), basic_header("demo", "password"))];
+    let ftp = "ftp://test.rebex.net/readme.txt";
+    let probe = client.probe(ftp, &auth).await.unwrap();
+    let whole = client.get_all(ftp, &auth, probe.total_bytes).await.unwrap();
     let data = read_all(whole).await.unwrap();
     check(&data);
     let after_ftp = socks.seen();
@@ -414,8 +417,8 @@ async fn real_socks5_rebex() {
     assert_eq!(after_ftp[0].target, "test.rebex.net:21");
     assert!(after_ftp[0].by_name, "nom résolu par le proxy (socks5h)");
 
-    let sftp = "sftp://demo:password@test.rebex.net/readme.txt";
-    let e = client.probe(sftp, &[]).await.unwrap_err();
+    let sftp = "sftp://test.rebex.net/readme.txt";
+    let e = client.probe(sftp, &auth).await.unwrap_err();
     let NetError::HostKeyUnknown {
         host,
         port,
@@ -427,8 +430,11 @@ async fn real_socks5_rebex() {
     };
     println!("SFTP : clé {fingerprint}");
     client.host_keys().accept(&host, port, &fingerprint);
-    let probe = client.probe(sftp, &[]).await.unwrap();
-    let whole = client.get_all(sftp, &[], probe.total_bytes).await.unwrap();
+    let probe = client.probe(sftp, &auth).await.unwrap();
+    let whole = client
+        .get_all(sftp, &auth, probe.total_bytes)
+        .await
+        .unwrap();
     let data = read_all(whole).await.unwrap();
     check(&data);
     let seen = socks.seen();
@@ -445,7 +451,7 @@ async fn real_socks5_rebex() {
     );
 
     let e = client
-        .probe("ftps://demo:password@test.rebex.net/readme.txt", &[])
+        .probe("ftps://test.rebex.net/readme.txt", &auth)
         .await
         .unwrap_err();
     assert!(matches!(e, NetError::Proxy(_)), "{e}");

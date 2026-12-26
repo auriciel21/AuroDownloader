@@ -417,10 +417,9 @@ impl Context<'_> {
             keys: Arc::clone(&self.shared.keys),
             refused: Arc::clone(&refused),
         };
-        let config = Arc::new(russh::client::Config {
-            inactivity_timeout: Some(self.read * 4),
-            ..russh::client::Config::default()
-        });
+        let mut config = russh::client::Config::default();
+        config.inactivity_timeout = Some(self.read * 4);
+        let config = Arc::new(config);
         let connected = russh::client::connect_stream(config, stream, checker).await;
         let refusal = refused
             .lock()
