@@ -1092,6 +1092,12 @@ export const EN = {
   "Après le téléchargement, partager": "After downloading, seed",
   "Le ratio compare ce qui est envoyé aux autres pairs à la taille reçue. Sur un réseau facturé au volume, rien n'est partagé.":
     "The ratio compares what is sent to other peers with the size received. On a metered network, nothing is seeded.",
+  "Durée de partage au plus": "Seed for at most",
+  "Seul le temps où le torrent partage vraiment compte. Le partage s'arrête au ratio ou à la durée, au premier des deux atteint.":
+    "Only the time the torrent really seeds counts. Seeding stops at the ratio or the duration, whichever comes first.",
+  "Sans limite de durée": "No time limit",
+  "Durée de partage réglée": "Seeding duration set",
+  "Partagé pendant": "Seeded for",
   "Limite d'envoi": "Upload limit",
   "Interface réseau des torrents (VPN)": "Network interface for torrents (VPN)",
   "Actualiser la liste": "Refresh the list",

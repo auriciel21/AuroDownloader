@@ -72,6 +72,7 @@ téléchargement.
   **Morceaux** (Metalink) : leur nombre et leur taille, et combien ont été retéléchargés
   parce qu'ils étaient faux.
 - **Envoyé aux autres pairs** (torrent) : ce qui a été partagé ; le statut donne le ratio.
+- **Partagé pendant** (torrent) : le temps de partage actif.
 - **Clé du serveur SSH** (SFTP) : l'empreinte d'une clé encore inconnue, et « Accepter la
   clé… » (voir plus bas).
 - **Segments et connexions** : chaque morceau en cours (N°, Téléchargé, État) et la source

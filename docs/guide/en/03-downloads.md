@@ -68,6 +68,7 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   checked. **Pieces** (Metalink): how many and how big, and how many were downloaded again
   because they were faulty.
 - **Sent to other peers** (torrent): what was shared; the status gives the ratio.
+- **Seeded for** (torrent): the active seeding time.
 - **SSH server key** (SFTP): the fingerprint of a key not yet known, and "Accept the key…"
   (see below).
 - **Segments and connections**: each part in progress (No., Downloaded, State) and the source

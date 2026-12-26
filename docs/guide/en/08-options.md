@@ -100,6 +100,7 @@ Delete.
 ## BitTorrent
 
 - **After downloading, seed**: see [Seeding](04-torrents.md#seeding).
+- **Seed for at most**: the time limit of seeding, none by default.
 - **Upload limit**: the upload speed to other peers.
 - **Network interface for torrents (VPN)**: "Refresh the list" reads the computer's interfaces
   again.

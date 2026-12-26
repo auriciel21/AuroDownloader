@@ -103,6 +103,10 @@ private val PauseIcon: ImageVector = ImageVector.Builder("Pause", 24.dp, 24.dp, 
 private const val RATIO_KEY = "torrent.ratioLimit"
 private val RATIOS: List<Double?> = listOf(0.0, 0.5, 1.0, 2.0, 3.0, null)
 
+/** Durée de partage au plus (`torrent.seedLimitS`, F-20, SPEC §7.32), en secondes ; `null` sans limite. */
+private const val SEED_TIME_KEY = "torrent.seedLimitS"
+private val SEED_TIMES: List<Long?> = listOf(0L, 3_600L, 21_600L, 86_400L, 259_200L, 604_800L, null)
+
 /** Limites d'envoi proposées : plus basses que celles de la réception (connexion d'un
  * téléphone, envoi qui gêne la navigation). */
 private val UPLOAD_LIMITS: List<Long?> = listOf(null, 100L shl 10, 256L shl 10, 512L shl 10, 1L shl 20, 2L shl 20, 5L shl 20)
@@ -599,12 +603,14 @@ private fun DetailsScreen(
             // relues à la fin de chaque extraction, qui peut avoir supprimé l'archive.
             var known by remember(task.id) { mutableStateOf<org.aurodownloader.engine.Extraction?>(null) }
             var present by remember(task.id) { mutableStateOf<Boolean?>(null) }
+            var seeded by remember(task.id) { mutableStateOf<Long?>(null) }
             val latest = latestExtraction(app, known, task.id, null)
             LaunchedEffect(task.id, task.isFinished, latest?.finishedAt) {
                 if (task.isFinished) {
-                    app.lastExtraction(task.id) { extraction, here ->
+                    app.lastExtraction(task.id) { extraction, here, seconds ->
                         known = extraction
                         present = here
+                        seeded = seconds
                     }
                 }
             }
@@ -628,6 +634,10 @@ private fun DetailsScreen(
                     ?: context.bytes(sent)
                 val rate = if (task.uploadBps > 0) " · " + stringResource(R.string.upload_rate, context.rate(task.uploadBps)) else ""
                 Fact(R.string.f_uploaded, text + rate)
+            }
+            // Temps de partage actif (F-20) : l'avancement, sinon ce qu'a lu `task.get`.
+            (task.seededS ?: seeded)?.takeIf { task.isTorrent && task.isFinished && it > 0 }?.let {
+                Fact(R.string.f_seeded, context.duration(it))
             }
             task.checksum?.let { sum ->
                 val algo = when (sum.optString("algo")) {
@@ -998,6 +1008,27 @@ private fun SettingsScreen(
             }
             Text(
                 stringResource(R.string.seed_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.seed_time), style = MaterialTheme.typography.titleSmall)
+            val seedTime = (settings[SEED_TIME_KEY] as? Number)?.toLong()
+            val seedTimes = if (seedTime in SEED_TIMES) SEED_TIMES else (SEED_TIMES + seedTime).sortedBy { it ?: Long.MAX_VALUE }
+            Column(Modifier.selectableGroup()) {
+                for (value in seedTimes) {
+                    val label = when {
+                        value == null -> stringResource(R.string.seed_time_unlimited)
+                        value == 0L -> stringResource(R.string.seed_none)
+                        value % 86_400 == 0L -> stringResource(R.string.seed_time_days, (value / 86_400).toInt())
+                        value % 3_600 == 0L && value < 86_400 -> stringResource(R.string.seed_time_hours, (value / 3_600).toInt())
+                        else -> context.duration(value)
+                    }
+                    Choice(label, selected = seedTime == value) { app.setSetting(SEED_TIME_KEY, value, report) }
+                }
+            }
+            Text(
+                stringResource(R.string.seed_time_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

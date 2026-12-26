@@ -1263,6 +1263,9 @@ function renderDetails() {
   set("connections", (active || seeding) && task.connections > 0 ? String(task.connections) : "");
   const ratio = torrent ? shareRatio(task) : null;
   set("uploaded", ratio === null ? "" : t("{0} (ratio {1})", bytes(task.uploadedBytes, lang, t), ratioText(ratio)));
+  // F-20 : temps de partage actif, lu par `task.get` (relu chaque seconde).
+  const seeded = torrent && detailsFull?.taskId === task.taskId ? detailsFull.seededS : null;
+  set("seeded", seeded > 0 ? duration(seeded, t) : "");
   // F-04 : un serveur sans reprise le dit clairement.
   set("resume", source?.acceptsRanges === true
     ? t("Oui")
@@ -5660,6 +5663,8 @@ function renderLimit() {
 
 /// Ratios proposés ; `null` : sans limite, jusqu'à l'arrêt du partage.
 const RATIOS = [0, 0.5, 1, 2, 3, null];
+/// Durées de partage proposées, en secondes (F-20, SPEC §7.32) ; `null` : sans limite.
+const SEED_TIMES = [0, 3600, 6 * 3600, 24 * 3600, 3 * 86400, 7 * 86400, null];
 /// Interfaces réseau de la machine (`torrent.interfaces`), lues à l'ouverture de la rubrique.
 let interfaces = [];
 
@@ -5676,6 +5681,13 @@ function ratioOption(value) {
   return option;
 }
 
+function seedTimeOption(value) {
+  if (value === null) return new Option(t("Sans limite de durée"), "none");
+  if (value === 0) return new Option(t("Ne pas partager"), "0");
+  // Une durée réglée ailleurs (CLI) peut porter des secondes.
+  return new Option(value % 60 ? duration(value, t) : interval(value / 60, t), String(value));
+}
+
 /// Réglages des torrents : suivis par l'instantané, `settings.updated`, `limits.updated` et
 /// `engine.torrentInterface`.
 function renderTorrentSettings() {
@@ -5685,6 +5697,11 @@ function renderTorrentSettings() {
     (a ?? Infinity) - (b ?? Infinity));
   $("pref-ratio").replaceChildren(...values.map(ratioOption));
   $("pref-ratio").value = current === null ? "none" : String(current);
+  const seedTime = store.settings["torrent.seedLimitS"] ?? null;
+  const times = SEED_TIMES.includes(seedTime) ? SEED_TIMES : [...SEED_TIMES, seedTime].sort((a, b) =>
+    (a ?? Infinity) - (b ?? Infinity));
+  $("pref-seed-time").replaceChildren(...times.map(seedTimeOption));
+  $("pref-seed-time").value = seedTime === null ? "none" : String(seedTime);
   fillLimits($("pref-upload"), store.limits?.uploadBps ?? null);
   $("pref-upnp").checked = store.settings["torrent.upnp"] === true;
   const chosen = store.settings["torrent.interface"] ?? "";
@@ -5702,7 +5719,7 @@ function renderTorrentSettings() {
       ? t("{0} est là : les torrents ne passent que par elle.", chosen)
       : t("{0} est absente : les torrents attendent son retour.", chosen);
   $("pref-interface-state").classList.toggle("warn", Boolean(chosen) && !store.torrentInterfaceUp);
-  for (const id of ["pref-ratio", "pref-upload", "pref-upnp", "pref-interface", "pref-interface-refresh"]) {
+  for (const id of ["pref-ratio", "pref-seed-time", "pref-upload", "pref-upnp", "pref-interface", "pref-interface-refresh"]) {
     $(id).disabled = !connected;
   }
 }
@@ -8288,6 +8305,10 @@ function wire() {
   $("pref-ratio").addEventListener("change", (e) => {
     const value = e.target.value === "none" ? null : Number(e.target.value);
     saveSetting("torrent.ratioLimit", value, t("Partage des torrents réglé"));
+  });
+  $("pref-seed-time").addEventListener("change", (e) => {
+    const value = e.target.value === "none" ? null : Number(e.target.value);
+    saveSetting("torrent.seedLimitS", value, t("Durée de partage réglée"));
   });
   $("pref-upload").addEventListener("change", changeUploadLimit);
   $("pref-upnp").addEventListener("change", (e) =>

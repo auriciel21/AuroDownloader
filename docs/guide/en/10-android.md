@@ -139,8 +139,8 @@ A download goes on when the application is closed: a notification shows the prog
   Wi-Fi, such as a phone hotspot, counts as Wi-Fi.
 - **Resume after the device restarts**: unfinished downloads resume, or a notification offers
   to resume them (Android 14 and later).
-- **BitTorrent**: seeding after downloading, upload limit. Nothing is seeded on a metered
-  connection.
+- **BitTorrent**: seeding after downloading, seeding duration, upload limit. Nothing is seeded on
+  a metered connection.
 
 To go through a VPN, use Android's: it applies to the whole application.
 

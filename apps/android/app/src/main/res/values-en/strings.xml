@@ -144,6 +144,7 @@
     <string name="upload_rate">↑ %1$s</string>
     <string name="f_uploaded">Sent to other peers</string>
     <string name="uploaded_ratio">%1$s (ratio %2$s)</string>
+    <string name="f_seeded">Seeded for</string>
     <string name="choose_torrent">Choose a .torrent file…</string>
     <string name="torrent_unreadable">unreadable .torrent file</string>
     <string name="torrent_too_big">.torrent file over 16 MiB</string>
@@ -162,6 +163,11 @@
     <string name="seed_one">Until as much is sent as received (ratio 1)</string>
     <string name="seed_upto">Up to ratio %1$s</string>
     <string name="seed_unlimited">No limit, until I stop it</string>
+    <string name="seed_time">Seed for at most</string>
+    <string name="seed_time_note">Only the time the torrent really seeds counts. Seeding stops at the ratio or the duration, whichever comes first.</string>
+    <string name="seed_time_hours">%1$d h</string>
+    <string name="seed_time_days">%1$d d</string>
+    <string name="seed_time_unlimited">No time limit</string>
     <string name="upload_limit">Upload limit</string>
     <string name="error_TORRENT_SESSION">torrent session unavailable (network, listening port)</string>
     <string name="error_TORRENT_FAILED">torrent error</string>

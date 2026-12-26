@@ -76,6 +76,7 @@ auro config history.keepDays 365 ; auro config history.enabled false   # sans hi
 auro scan use clamav ; auro scan test ; auro scan on   # antivirus (chapitre 8)
 auro scan run 4f2a9c1e ; auro scan key ; auro scan virustotal 4f2a9c1e   # clé sans écho
 auro config ; auro config torrent.ratioLimit 1.5
+auro config torrent.seedLimitS 6h   # durée de partage : 90m, 6h, 3j, none
 auro diagnostic --save diag.zip
 auro settings export -o reglages.json ; auro settings import reglages.json   # aperçu
 auro settings import reglages.json --yes   # importé (chapitre 8)

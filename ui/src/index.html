@@ -991,6 +991,7 @@
         <div id="f-eta"><dt data-i18n="Temps restant">Temps restant</dt><dd id="d-eta"></dd></div>
         <div id="f-connections"><dt id="d-connections-label" data-i18n="Connexions">Connexions</dt><dd id="d-connections"></dd></div>
         <div id="f-uploaded"><dt data-i18n="Envoyé aux autres pairs">Envoyé aux autres pairs</dt><dd id="d-uploaded"></dd></div>
+        <div id="f-seeded"><dt data-i18n="Partagé pendant">Partagé pendant</dt><dd id="d-seeded"></dd></div>
         <div id="f-resume"><dt data-i18n="Reprise possible">Reprise possible</dt><dd id="d-resume"></dd></div>
         <div id="f-checksum"><dt data-i18n="Empreinte">Empreinte</dt><dd id="d-checksum" class="path"></dd></div>
         <div id="f-pieces"><dt data-i18n="Morceaux">Morceaux</dt><dd id="d-pieces"></dd></div>
@@ -1649,6 +1650,11 @@
           <select id="pref-ratio" aria-describedby="pref-ratio-note"></select>
         </label>
         <p class="note flush" id="pref-ratio-note" data-i18n="Le ratio compare ce qui est envoyé aux autres pairs à la taille reçue. Sur un réseau facturé au volume, rien n'est partagé.">Le ratio compare ce qui est envoyé aux autres pairs à la taille reçue. Sur un réseau facturé au volume, rien n'est partagé.</p>
+        <label class="field">
+          <span data-i18n="Durée de partage au plus">Durée de partage au plus</span>
+          <select id="pref-seed-time" aria-describedby="pref-seed-time-note"></select>
+        </label>
+        <p class="note flush" id="pref-seed-time-note" data-i18n="Seul le temps où le torrent partage vraiment compte. Le partage s'arrête au ratio ou à la durée, au premier des deux atteint.">Seul le temps où le torrent partage vraiment compte. Le partage s'arrête au ratio ou à la durée, au premier des deux atteint.</p>
         <label class="field">
           <span data-i18n="Limite d'envoi">Limite d'envoi</span>
           <select id="pref-upload"></select>

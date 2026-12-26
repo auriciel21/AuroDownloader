@@ -56,6 +56,8 @@
     {"method": "limits.set", "params": {"downloadBps": null}},
     {"method": "limits.set", "params": {"uploadBps": null}},
     {"method": "settings.set", "params": {"values": {"torrent.ratioLimit": 1.5}}},
+    {"method": "settings.set", "params": {"values": {"torrent.seedLimitS": 21600}}},
+    {"method": "settings.set", "params": {"values": {"torrent.seedLimitS": null}}},
     {"method": "settings.set", "params": {"values": {"torrent.interface": null}}},
     {"method": "torrent.interfaces", "params": {}},
     {"method": "metalink.read", "params": {"data": "${metalink}"}},

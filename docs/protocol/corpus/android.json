@@ -47,6 +47,8 @@
     {"method": "limits.set", "params": {"uploadBps": 50000}},
     {"method": "settings.get", "params": {}},
     {"method": "settings.set", "params": {"values": {"torrent.ratioLimit": 1}}},
+    {"method": "settings.set", "params": {"values": {"torrent.seedLimitS": 86400}}},
+    {"method": "settings.set", "params": {"values": {"torrent.seedLimitS": null}}},
     {"method": "settings.set", "params": {"values": {"downloads.dir": "${dir}"}}},
     {"method": "engine.hello", "params": {"client": {"name": "auro-android", "version": "1"}, "protocol": {"min": "1.0", "max": "1.0"}}},
     {"method": "login.set", "params": {"site": "exemple.org", "username": "moi", "allowPlain": false, "password": "secret"}, "save": {"login": "/loginId"}},

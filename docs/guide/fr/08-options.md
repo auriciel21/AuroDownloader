@@ -106,6 +106,7 @@ Monter, Descendre, Désactiver, Supprimer.
 ## BitTorrent
 
 - **Après le téléchargement, partager** : voir [Partage](04-torrents.md#partage).
+- **Durée de partage au plus** : la limite de temps du partage, sans limite par défaut.
 - **Limite d'envoi** : le débit d'envoi aux autres pairs.
 - **Interface réseau des torrents (VPN)** : « Actualiser la liste » relit les interfaces de
   l'ordinateur.

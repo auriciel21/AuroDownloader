@@ -31,6 +31,7 @@ import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
 import org.aurodownloader.engine.VaultKey
+import org.aurodownloader.engine.long
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -335,14 +336,15 @@ class AuroApp : Application() {
 
     /**
      * Dernière extraction d'une tâche (champ `extract` de `task.get`), ou `null`, et `present`
-     * (fichier ou document encore là ; `null` : rien de fini, ou l'hôte ne sait pas).
+     * (fichier ou document encore là ; `null` : rien de fini, ou l'hôte ne sait pas) ; puis le
+     * temps de partage actif d'un torrent, en secondes (`seededS`, F-20).
      */
-    fun lastExtraction(taskId: String, done: (Extraction?, Boolean?) -> Unit) {
+    fun lastExtraction(taskId: String, done: (Extraction?, Boolean?, Long?) -> Unit) {
         engine.call("task.get", JSONObject().put("taskId", taskId)) { reply ->
             val task = reply.getOrNull()
             // `present` : fichier (ou document) encore là ; null si personne ne le sait.
             val present = task?.takeIf { it.has("present") && !it.isNull("present") }?.optBoolean("present")
-            done(task?.let { Extraction.fieldOf(it) }, present)
+            done(task?.let { Extraction.fieldOf(it) }, present, task?.long("seededS"))
         }
     }
 

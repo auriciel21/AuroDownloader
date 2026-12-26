@@ -26,6 +26,12 @@ la limite choisie (Options, BitTorrent, « Après le téléchargement, partager 
 - jusqu'à un autre ratio ;
 - Sans limite, jusqu'à ce que je l'arrête.
 
+« Durée de partage au plus » ajoute une limite de temps : 1 h, 6 h, 1, 3 ou 7 jours, « Ne pas
+partager », ou « Sans limite de durée » (par défaut). Le partage s'arrête au ratio ou à la
+durée, au premier des deux atteint. Seul le temps où le torrent partage vraiment compte : ni
+une attente du réseau, ni le moteur arrêté. Une nouvelle limite vaut pour les partages qui commencent
+ensuite ; les Propriétés du torrent montrent le temps déjà partagé (« Partagé pendant »).
+
 Le partage ne prend pas de place dans la file : d'autres téléchargements démarrent pendant ce
 temps. Sur un réseau facturé au volume (Android), rien n'est partagé.
 

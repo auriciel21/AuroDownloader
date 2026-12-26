@@ -28,6 +28,8 @@ data class Task(
     /** Torrent : octets envoyés aux autres pairs, et débit d'envoi (`task.progress`). */
     val uploadedBytes: Long? = null,
     val uploadBps: Long = 0,
+    /** Torrent qui partage : temps de partage actif, en secondes (`task.progress`, F-20). */
+    val seededS: Long? = null,
     /**
      * Destination document (SPEC §7.5 bis) : nom lisible de l'emplacement, ou `null` pour
      * une tâche écrite par chemin ; état de la copie (`waiting`, `copying`, `done`) et octets
@@ -205,13 +207,15 @@ class Downloads(private val engine: EngineClient) {
     }
 
     private fun load(snapshot: JSONObject) {
-        // Octets envoyés d'un torrent : seulement dans `task.progress` ; gardés d'un
+        // Octets envoyés et temps de partage d'un torrent : seulement dans `task.progress` ; gardés d'un
         // instantané à l'autre.
-        val uploaded = tasks.mapValues { it.value.uploadedBytes }
+        val before = tasks.toMap()
         tasks.clear()
         val list = snapshot.optJSONArray("tasks") ?: JSONArray()
         for (i in 0 until list.length()) {
-            val task = Task.from(list.getJSONObject(i)).let { it.copy(uploadedBytes = uploaded[it.id]) }
+            val task = Task.from(list.getJSONObject(i)).let {
+                it.copy(uploadedBytes = before[it.id]?.uploadedBytes, seededS = before[it.id]?.seededS)
+            }
             tasks[task.id] = task
         }
         settings.clear()
@@ -268,6 +272,7 @@ class Downloads(private val engine: EngineClient) {
                     verifiedBytes = if (item.has("verifiedBytes")) item.long("verifiedBytes") else task.verifiedBytes,
                     uploadedBytes = if (item.has("uploadedBytes")) item.long("uploadedBytes") else task.uploadedBytes,
                     uploadBps = item.optLong("uploadBps"),
+                    seededS = if (item.has("seededS")) item.long("seededS") else task.seededS,
                     exportBytes = if (item.has("exportBytes")) item.long("exportBytes") else task.exportBytes,
                 )
             }

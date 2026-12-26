@@ -160,6 +160,7 @@
     <string name="upload_rate">↑ %1$s</string>
     <string name="f_uploaded">Envoyé aux autres pairs</string>
     <string name="uploaded_ratio">%1$s (ratio %2$s)</string>
+    <string name="f_seeded">Partagé pendant</string>
     <string name="choose_torrent">Choisir un fichier .torrent…</string>
     <string name="torrent_unreadable">fichier .torrent illisible</string>
     <string name="torrent_too_big">fichier .torrent de plus de 16 Mio</string>
@@ -178,6 +179,11 @@
     <string name="seed_one">Jusqu\'à avoir envoyé autant que reçu (ratio 1)</string>
     <string name="seed_upto">Jusqu\'au ratio %1$s</string>
     <string name="seed_unlimited">Sans limite, jusqu\'à ce que je l\'arrête</string>
+    <string name="seed_time">Durée de partage au plus</string>
+    <string name="seed_time_note">Seul le temps où le torrent partage vraiment compte. Le partage s\'arrête au ratio ou à la durée, au premier des deux atteint.</string>
+    <string name="seed_time_hours">%1$d h</string>
+    <string name="seed_time_days">%1$d j</string>
+    <string name="seed_time_unlimited">Sans limite de durée</string>
     <string name="upload_limit">Limite d\'envoi</string>
     <string name="error_TORRENT_SESSION">session des torrents impossible (réseau, port d\'écoute)</string>
     <string name="error_TORRENT_FAILED">erreur du torrent</string>

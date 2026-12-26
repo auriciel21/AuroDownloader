@@ -650,6 +650,73 @@ test("menu « Aide » : la section des raccourcis existe dans chaque langue", ()
   }
 });
 
+test("Options › BitTorrent : durée de partage, et « Partagé pendant » des Propriétés (F-20)", async () => {
+  await closeAll();
+  const document = window.document;
+  const $ = (id) => document.getElementById(id);
+  const original = { set: ENGINE["settings.set"], get: ENGINE["task.get"] };
+  const sent = [];
+  let refuse = false;
+  ENGINE["settings.set"] = ({ values }) => {
+    if (refuse) throw { code: "BAD_REQUEST", message: "refusé" };
+    sent.push(values);
+    return { values };
+  };
+  try {
+    $("tb-settings").click();
+    await settle();
+    $("tab-torrent").click();
+    await settle();
+    const select = $("pref-seed-time");
+    assert.deepEqual([...select.options].map((o) => o.textContent),
+      ["Ne pas partager", "1 h", "6 h", "1 j", "3 j", "7 j", "Sans limite de durée"]);
+    assert.equal(select.value, "none", "sans limite par défaut");
+    const choose = async (value) => {
+      select.value = value;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await settle();
+    };
+    await choose("21600");
+    await choose("0");
+    assert.deepEqual(sent, [{ "torrent.seedLimitS": 21600 }, { "torrent.seedLimitS": 0 }]);
+    assert.equal(select.value, "0");
+    // Refusée : le choix revient à la valeur du moteur.
+    refuse = true;
+    await choose("3600");
+    assert.equal(select.value, "0");
+    refuse = false;
+    // Durée réglée ailleurs : montrée à sa place parmi les autres.
+    ENGINE["settings.set"] = () => ({ values: { "torrent.seedLimitS": 5400 } });
+    await choose("3600");
+    assert.equal(select.value, "5400");
+    assert.deepEqual([...select.options].slice(1, 4).map((o) => o.textContent), ["1 h", "1 h 30 min", "6 h"]);
+    assert.deepEqual(await audit($("settings")), []);
+    ENGINE["settings.set"] = ({ values }) => ({ values });
+    await choose("none");
+    assert.equal(select.value, "none");
+
+    await closeAll();
+    let seededS = 5400;
+    const open = async (id) => {
+      row(id).firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+      await settle();
+    };
+    ENGINE["task.get"] = (params) => ({ ...original.get(params), seededS });
+    await open("partage");
+    assert.equal($("f-seeded").hidden, false);
+    assert.equal($("d-seeded").textContent, "1 h 30 min");
+    await closeAll();
+    seededS = 0;
+    await open("partage");
+    assert.equal($("f-seeded").hidden, true, "rien partagé encore");
+  } finally {
+    ENGINE["settings.set"] = original.set;
+    ENGINE["task.get"] = original.get;
+    if (!original.set) delete ENGINE["settings.set"];
+    await closeAll();
+  }
+});
+
 test("Options, chaque rubrique", async () => {
   await closeAll();
   window.document.getElementById("tb-settings").click();

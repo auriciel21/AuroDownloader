@@ -26,6 +26,12 @@ chosen limit (Options, BitTorrent, "After downloading, seed"):
 - up to another ratio;
 - No limit, until I stop it.
 
+"Seed for at most" adds a time limit: 1 h, 6 h, 1, 3 or 7 days, "Do not seed", or "No time
+limit" (the default). Seeding stops at the ratio or the duration, whichever comes first. Only
+the time the torrent really seeds counts: not a wait for the network, nor the time the engine is stopped.
+A new limit applies to seeding that starts afterwards; the torrent's Properties show the time
+already seeded ("Seeded for").
+
 Seeding does not take a place in the queue: other downloads start meanwhile. On a metered
 network (Android), nothing is seeded.
 
