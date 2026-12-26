@@ -69,7 +69,7 @@
   "popupVideoAlready": { "message": "This video is already in the AuroDownloader library: see “Already downloaded”." },
   "popupPlaylist": { "message": "Playlist “$1” ($2 videos): open it in AuroDownloader, “Video” button, to choose its videos." },
   "popupForce": { "message": "Download anyway" },
-  "popupForceLabel": { "message": "Download $1 anyway" },
+  "popupForceLabel": { "message": "Download anyway: $1" },
   "popupForget": { "message": "Forget" },
   "popupForgetLabel": { "message": "Forget $1" },
   "popupGone": { "message": "Already removed from this list." },

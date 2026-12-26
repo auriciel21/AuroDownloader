@@ -910,9 +910,10 @@ AURO_ARIA2=$LOCALAPPDATA/Microsoft/WinGet/Links/aria2c.exe AURO_PERF_SIZE=536870
 cargo fmt ; cargo clippy --all-targets -- -D warnings ; cargo test
 AURO_DAEMON=../../target/release/aurod cargo run --release -- --endpoint <essai> \
   --db <essai.db> --prefs <essai.json>
-# Page : tests sans navigateur (Node 18 et plus ; installé dans la distribution WSL
-# d'essai Ubuntu-24.04, avec npm 10.9.2 dans ~/tools/npm, lancé par
-# `node ~/tools/npm/bin/npm-cli.js`) ; dépendances des tests d'accessibilité d'abord :
+# Page : tests sans navigateur (Node 22.22 ou 24.15 et plus, exigé par jsdom 31 ; Node 24 de la
+# CI installé dans ~/tools/node de la distribution WSL d'essai Ubuntu-24.04, archive officielle
+# à signature vérifiée, npm 11 compris ; `export PATH=$HOME/tools/node/bin:$PATH` d'abord, le
+# Node 18 d'Ubuntu reste à côté) ; dépendances des tests d'accessibilité d'abord :
 cd ui && npm ci --ignore-scripts && cd ..
 node --test ui/tests/*.test.js
 node --test extension/tests/*.test.cjs

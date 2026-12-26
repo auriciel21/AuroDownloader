@@ -70,7 +70,7 @@ export const EN = {
   "Adresses ou liens magnet, un par ligne": "Addresses or magnet links, one per line",
   "Enregistrer dans": "Save to",
   "Parcourir…": "Browse…",
-  "Changer le dossier de destination": "Change the destination folder",
+  "Parcourir : dossier de destination": "Browse: destination folder",
   "Annuler": "Cancel",
   "Télécharger plus tard": "Download later",
   "Démarrer": "Start",
@@ -97,7 +97,7 @@ export const EN = {
   // Déplacer/Renommer
   "Déplacer/Renommer…": "Move/Rename…",
   "Déplacer/Renommer": "Move/Rename",
-  "Changer le dossier": "Change the folder",
+  "Parcourir : nouveau dossier": "Browse: new folder",
   "Déplacer": "Move",
   "Le fichier partiel est déplacé maintenant ; le téléchargement se terminera à cet endroit.":
     "The partial file is moved now; the download will finish there.",
@@ -423,7 +423,7 @@ export const EN = {
   "Nom du fichier (expression régulière)": "File name (regular expression)",
   "(?i) au début pour ignorer les majuscules.": "(?i) at the start to ignore case.",
   "Alors": "Then",
-  "Choisir le dossier de la règle": "Choose the rule's folder",
+  "Parcourir : dossier de la règle": "Browse: rule's folder",
   "Un chemin complet, ou un sous-dossier du dossier des téléchargements (Vidéos/Séries). Vide : le dossier des téléchargements.":
     "A full path, or a subfolder of the downloads folder (Videos/Series). Empty: the downloads folder.",
   "Vide : le nom d'origine. Sinon un modèle : {nom} (sans l'extension), {ext}, {hôte}, {date} ; par exemple {date} {nom}.{ext}. Pas pour un torrent.":
@@ -465,7 +465,7 @@ export const EN = {
   "exemple.org vaut aussi pour ses sous-domaines, en HTTP, FTP et SFTP ; https://exemple.org/dossier ne vaut que pour ce dossier, sftp://exemple.org que pour SFTP.":
     "example.org also covers its subdomains, over HTTP, FTP and SFTP; https://example.org/folder covers that folder only, sftp://example.org SFTP only.",
   "Clé privée SSH (SFTP, facultative)": "SSH private key (SFTP, optional)",
-  "Choisir le fichier de clé privée": "Choose the private key file",
+  "Parcourir : fichier de clé privée": "Browse: private key file",
   "Avec une clé, le mot de passe est sa phrase de passe (vide si elle n'en a pas). Le fichier reste à sa place : AuroDownloader le relit à chaque connexion.":
     "With a key, the password is its passphrase (empty if it has none). The file stays where it is: AuroDownloader reads it at each connection.",
   "FTP : autoriser sans chiffrement": "FTP: allow without encryption",
@@ -675,9 +675,9 @@ export const EN = {
   "Un certificat et sa clé au format PEM, par exemple ceux d'un nom de domaine de votre réseau. AuroDownloader les relit lui-même ; il ne les copie pas.":
     "A certificate and its key in PEM format, for instance those of a domain name on your network. AuroDownloader reads them itself; it does not copy them.",
   "Certificat (chaîne comprise)": "Certificate (chain included)",
-  "Choisir le certificat": "Choose the certificate",
+  "Parcourir : certificat": "Browse: certificate",
   "Clé privée": "Private key",
-  "Choisir la clé privée": "Choose the private key",
+  "Parcourir : clé privée": "Browse: private key",
   "Utiliser": "Use",
   // Moteur
   "Connexion au moteur…": "Connecting to the engine…",

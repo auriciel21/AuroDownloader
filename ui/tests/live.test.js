@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import axe from "axe-core";
 import { JSDOM } from "jsdom";
+import { plainTextCanvas } from "./text-canvas.cjs";
 
 const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
 
@@ -120,6 +121,8 @@ before(async () => {
   const { document } = window;
   document.elementFromPoint = () => null;
   document.elementsFromPoint = () => [];
+  // Pas de canvas dans jsdom : contexte 2D minimal pour la règle des libellés (text-canvas.cjs).
+  plainTextCanvas(window);
   // jsdom n'ouvre pas les boîtes. Comme un navigateur (HTML, « dialog focusing steps ») :
   // le focus va à l'élément `autofocus`, sinon au premier qui le prend.
   const proto = window.HTMLDialogElement.prototype;
@@ -326,6 +329,10 @@ test("Options : une adresse de proxy refusée est liée à son champ, qui prend 
   ENGINE["proxy.set"] = () => { throw new Error("url : adresse de proxy illisible"); };
   try {
     document.getElementById("tb-settings").click();
+    await settle();
+    // Le proxy est dans la rubrique « Connexion » : hors d'elle, son champ est caché et ne
+    // prend pas le focus (jsdom 31, comme un navigateur).
+    document.getElementById("tab-connection").click();
     await settle();
     document.getElementById("proxy-manual").click();
     await settle();
@@ -622,7 +629,9 @@ test("boîtes déplaçables : par le titre, par Alt+flèches, gardées à la ré
   assert.equal(settings.dataset.offset, undefined);
   // À la souris, par le titre.
   const title = document.getElementById("settings-title");
-  const pointer = (type, x, y) => title.dispatchEvent(new window.MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true }));
+  // Comme un navigateur : un `PointerEvent` de la souris (identifiant 1), seul accepté par
+  // `setPointerCapture` (jsdom 31).
+  const pointer = (type, x, y) => title.dispatchEvent(new window.PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true }));
   pointer("pointerdown", 100, 100);
   pointer("pointermove", 160, 130);
   assert.equal(settings.dataset.offset, "60 30");

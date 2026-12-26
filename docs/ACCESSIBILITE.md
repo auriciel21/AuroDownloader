@@ -27,7 +27,7 @@ Hors périmètre :
 
 | Test | Ce qu'il vérifie | Ses limites |
 |---|---|---|
-| `ui/tests/axe.test.js` | axe-core 4.10 (règles WCAG 2.0 à 2.2, A et AA, et bonnes pratiques) sur le balisage de la fenêtre et de chacune des 23 boîtes. Le contenu caché est montré : messages d'erreur, sections selon l'état | Sans mise en page : ni contraste, ni taille, ni focus |
+| `ui/tests/axe.test.js` | axe-core 4.14 (règles WCAG 2.0 à 2.2, A et AA, et bonnes pratiques) sur le balisage de la fenêtre et de chacune des 23 boîtes. Le contenu caché est montré : messages d'erreur, sections selon l'état | Sans mise en page : ni contraste, ni taille, ni focus |
 | `ui/tests/live.test.js` | La vraie page (`main.js`), branchée à un faux moteur qui tient des tâches dans tous les états. axe-core passe sur ce que le script dessine : lignes, arborescence, Propriétés de chaque état, clé SSH, menu, chaque rubrique des Options, boîtes de la barre d'outils. Le parcours au clavier est vérifié : flèches, Entrée, Maj+F10, Échap, focus qui entre dans une boîte puis revient. Les messages pendant qu'une boîte est ouverte sont vérifiés aussi (A14 à A17) : zones de messages de chaque boîte présentes dès le chargement, erreur dans la boîte et liée au champ avant qu'il prenne le focus, boîte « Ajouter » ouverte jusqu'au succès | jsdom ne montre rien : le focus de `showModal` et de `close` est imité, selon la norme HTML ; ce que lit vraiment un lecteur d'écran (ordre, coupures) ne se voit qu'aux essais réels |
 | `ui/tests/contrast.test.js` | Les contrastes des couleurs de `style.css`, thèmes clair et sombre, couleur par couleur selon leur usage réel : 4,5:1 pour le texte (1.4.3) ; 3:1 pour le focus, les icônes et les bords des champs (1.4.11) | Couleurs pleines seulement ; les dégradés des barres de progression sont vus à la main |
 | `extension/tests/a11y.test.cjs` | axe-core sur la fenêtre de l'icône (vidéo décrite, déjà téléchargés, flux repérés, relais absent), sur les options et sur le contenu d'une archive, avec leurs scripts, en français et en anglais ; contrastes d'`options.css` | Comme la page |
@@ -36,7 +36,10 @@ Hors périmètre :
 **Garde-fous des tests.**
 - **axe.** Une règle qu'axe n'a pas pu exécuter compte comme un échec. Ce n'est pas
   théorique : une boîte ouverte lui faisait sauter toutes ses règles faute
-  d'`elementFromPoint` dans jsdom, et les 20 boîtes « passaient » sans rien vérifier.
+  d'`elementFromPoint` dans jsdom, et les 20 boîtes « passaient » sans rien vérifier. De même,
+  depuis axe-core 4.14, la règle du nom dans l'étiquette (2.5.3) mesure le texte au canvas,
+  absent de jsdom : un contexte 2D minimal (`ui/tests/text-canvas.cjs`) lui fait lire tout texte
+  comme du texte (aucune police d'icônes dans nos pages), et elle s'exécute en entier.
 - **Défaut glissé.** Les tests de la page et de l'extension glissent un défaut (bouton
   sans nom, champ sans étiquette) et exigent qu'il soit vu.
 - **Défauts remis.** Le contrôle de l'arbre réel d'Android a été essayé contre les deux
@@ -103,7 +106,7 @@ Colonnes :
 | 2.4.11 Focus non masqué (minimum) | AA | Corrigé | Oui | Oui | L'en-tête du tableau reste collé en haut : une ligne atteinte en remontant pouvait passer dessous. `scroll-padding-top` la fait s'arrêter dessous. **Essai** |
 | 2.5.1 Gestes de pointeur | A | Oui | Oui | Oui | Aucun geste à plusieurs points ni à tracé |
 | 2.5.2 Annulation du pointeur | A | Oui | Oui | Oui | Les actions partent au relâchement (clics natifs) |
-| 2.5.3 Nom accessible dans l'étiquette | A | Oui | Oui | Oui | Les boutons à texte ont ce texte pour nom. Le bouton de ligne Android, icône seule, ajoute le nom du fichier à l'action |
+| 2.5.3 Nom accessible dans l'étiquette | A | Oui | Oui | Oui | Les boutons à texte ont ce texte pour nom, ou un nom qui commence par lui (« Parcourir : dossier de destination », A21). Le bouton de ligne Android, icône seule, ajoute le nom du fichier à l'action |
 | 2.5.4 Activation par le mouvement | A | S. o. | S. o. | S. o. | Aucune |
 | 2.5.7 Mouvements de glissement | AA | Écart (2026-11-26) | Oui | Oui | Déposer un lien ou un `.torrent` sur la fenêtre, avec « Ajouter » pour équivalent. Le redimensionnement des champs de texte est natif et facultatif. Depuis le 2026-11-26 (décision de l'utilisateur), une boîte se déplace en glissant son titre : commodité seulement, la boîte et la fenêtre restent entièrement utilisables sans la déplacer, et Alt+flèches la déplace au clavier (Alt+Début la remet au centre) ; mais aucun équivalent à un seul pointeur sans glisser : écart, noté |
 | 2.5.8 Taille de la cible (minimum) | AA | Corrigé | Corrigé | Oui | Page : la flèche de l'arborescence faisait 22 px de large, elle fait 24 px ; boutons de 28 px de haut ; cibles de 44 px en disposition étroite. Android : les choix des réglages faisaient 36 dp, ils font 48 dp (ATF) |
@@ -147,7 +150,9 @@ Colonnes :
 | A18 | Ligne du tableau muette sous Orca : sans nom propre, WebKitGTK ne le tire pas de ses cellules (Chromium, oui) | 4.1.2 | page (bureau Linux) | Chaque ligne nommée par ses cellules (`aria-labelledby`) | 2103498 |
 | A19 | Focus rendu au bouton suivant (« Afficher dans le dossier ») au retour de l'Explorateur ouvert par « Ouvrir le dossier » de la boîte « Fichier suspect » : la boîte se fermait après l'ouverture de l'Explorateur, fenêtre inactive, et WebView2 ne rendait pas le focus à ce qui l'avait ouverte (essai NVDA du 2026-12-17) | 2.4.3 | page (bureau Windows) | Boîte fermée d'abord, puis l'Explorateur ; test de la page vivante | lot 3 de l'étape 9.6 |
 | A20 | Résultat d'un envoi de liens par l'extension jamais lu : la boîte « Analyser des liens » de l'application prend le focus aussitôt, avant que NVDA lise la ligne de résultat de la fenêtre de l'icône, et la ligne d'état de la boîte, remplie avant l'ouverture, n'était pas annoncée (essai 58 du 2026-12-24) | 4.1.3 | page (bureau), extension | Ligne d'état liée au champ d'adresse (`aria-describedby`) avant son focus, lue avec lui ; déliée à la première analyse ou exploration et à la fermeture ; test de la page vivante | lot 4 de l'étape 5 de la phase 10 |
+| A21 | Six boutons « Parcourir… » nommés sans leur texte visible (« Changer le dossier de destination », « Choisir le certificat »…), et « Download anyway » de l'extension nommé « Download <nom> anyway » en anglais : un utilisateur de la commande vocale qui dit ce qu'il voit ne les atteint pas (trouvé par axe-core 4.14, 2026-12-26) | 2.5.3 | page, extension | Nom qui commence par le texte visible : « Parcourir : dossier de destination », « Parcourir : certificat »…, « Download anyway: <nom> » | lot 3 de l'étape 7 de la phase 10 |
 | T1 | Les tests axe des boîtes passaient sans rien vérifier | — | tests | `elementFromPoint` fourni, règle sautée = échec, défaut glissé | 960260a |
+| T3 | La règle 2.5.3 (`label-content-name-mismatch`), marquée expérimentale jusqu'à axe-core 4.10, ne tournait pas : A21 passait | — | tests | axe-core 4.14, où elle tourne par défaut, avec un contexte 2D minimal pour jsdom (`text-canvas.cjs`) | lot 3 de l'étape 7 de la phase 10 |
 | T2 | A12 et A13 passaient les contrôles de l'ATF et l'arbre sémantique de Compose, qui les voyaient nommés | — | tests | Contrôle de l'arbre réel d'Android (`assertButtonsNamed`) | 07a08d5 |
 
 ## 5. Restes et risques connus

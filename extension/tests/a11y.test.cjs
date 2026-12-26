@@ -11,6 +11,7 @@ const { createRequire } = require("node:module");
 const fromUi = createRequire(path.join(__dirname, "..", "..", "ui", "package.json"));
 const axe = fromUi("axe-core");
 const { JSDOM } = fromUi("jsdom");
+const { plainTextCanvas } = require("../../ui/tests/text-canvas.cjs");
 
 const dir = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(dir, name), "utf8");
@@ -66,6 +67,8 @@ async function open(page, scripts, lang, nativeReply, local, streams, onVideo) {
   const { window } = dom;
   window.document.elementFromPoint = () => null;
   window.document.elementsFromPoint = () => [];
+  // Pas de canvas dans jsdom : contexte 2D minimal pour la règle des libellés (text-canvas.cjs).
+  plainTextCanvas(window);
   window.HTMLElement.prototype.scrollIntoView ??= () => {};
   window.chrome = fakeChrome(lang, nativeReply, local, streams, onVideo);
   for (const script of scripts) window.eval(read(script));

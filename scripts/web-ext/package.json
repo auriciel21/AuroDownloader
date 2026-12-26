@@ -4,6 +4,6 @@
   "description": "web-ext de Mozilla : contrôle de l'extension (CI) et signature de l'extension Firefox (publication) ; outil seulement, jamais livré (SPEC 4.5).",
   "license": "GPL-3.0-or-later",
   "devDependencies": {
-    "web-ext": "10.8.0"
+    "web-ext": "10.10.0"
   }
 }

@@ -217,7 +217,7 @@
       <div class="field">
         <span data-i18n="Enregistrer dans">Enregistrer dans</span>
         <span class="row"><span id="dest" class="path"></span>
-          <button type="button" id="dest-change" data-needs="folders" data-i18n="Parcourir…" data-i18n-label="Changer le dossier de destination">Parcourir…</button></span>
+          <button type="button" id="dest-change" data-needs="folders" data-i18n="Parcourir…" data-i18n-label="Parcourir : dossier de destination">Parcourir…</button></span>
       </div>
       <label class="field" data-needs="remote">
         <span data-i18n="Sous-dossier (facultatif)">Sous-dossier (facultatif)</span>
@@ -799,7 +799,7 @@
       <div class="field">
         <span data-i18n="Dossier">Dossier</span>
         <span class="row"><span id="move-dir" class="path"></span>
-          <button type="button" id="move-dir-change" data-i18n="Parcourir…" data-i18n-label="Changer le dossier">Parcourir…</button></span>
+          <button type="button" id="move-dir-change" data-i18n="Parcourir…" data-i18n-label="Parcourir : nouveau dossier">Parcourir…</button></span>
       </div>
       <p class="note" id="move-part-note" data-i18n="Le fichier partiel est déplacé maintenant ; le téléchargement se terminera à cet endroit.">Le fichier partiel est déplacé maintenant ; le téléchargement se terminera à cet endroit.</p>
       <p class="note" id="move-later-note" data-i18n="Le téléchargement n'a pas encore commencé : il prendra ce nom et ce dossier.">Le téléchargement n'a pas encore commencé : il prendra ce nom et ce dossier.</p>
@@ -1192,7 +1192,7 @@
       <div class="field">
         <label for="login-key" data-i18n="Clé privée SSH (SFTP, facultative)">Clé privée SSH (SFTP, facultative)</label>
         <span class="row"><input id="login-key" type="text" spellcheck="false" autocomplete="off" aria-describedby="login-key-note">
-          <button type="button" id="login-key-pick" data-i18n="Parcourir…" data-i18n-label="Choisir le fichier de clé privée">Parcourir…</button></span>
+          <button type="button" id="login-key-pick" data-i18n="Parcourir…" data-i18n-label="Parcourir : fichier de clé privée">Parcourir…</button></span>
       </div>
       <p class="note flush" id="login-key-note" data-i18n="Avec une clé, le mot de passe est sa phrase de passe (vide si elle n'en a pas). Le fichier reste à sa place : AuroDownloader le relit à chaque connexion.">Avec une clé, le mot de passe est sa phrase de passe (vide si elle n'en a pas). Le fichier reste à sa place : AuroDownloader le relit à chaque connexion.</p>
       <label class="check"><input type="checkbox" id="login-plain" aria-describedby="login-plain-note">
@@ -1311,7 +1311,7 @@
         <div class="field">
           <label for="rule-folder" data-i18n="Dossier">Dossier</label>
           <span class="row"><input id="rule-folder" type="text" spellcheck="false" autocomplete="off" aria-describedby="rule-folder-note">
-            <button type="button" id="rule-folder-pick" data-needs="folders" data-i18n="Parcourir…" data-i18n-label="Choisir le dossier de la règle">Parcourir…</button></span>
+            <button type="button" id="rule-folder-pick" data-needs="folders" data-i18n="Parcourir…" data-i18n-label="Parcourir : dossier de la règle">Parcourir…</button></span>
         </div>
         <p class="note flush" id="rule-folder-note" data-i18n="Un chemin complet, ou un sous-dossier du dossier des téléchargements (Vidéos/Séries). Vide : le dossier des téléchargements.">Un chemin complet, ou un sous-dossier du dossier des téléchargements (Vidéos/Séries). Vide : le dossier des téléchargements.</p>
         <label class="field">
@@ -1501,12 +1501,12 @@
       <div class="field">
         <label for="cert-file" data-i18n="Certificat (chaîne comprise)">Certificat (chaîne comprise)</label>
         <span class="row"><input id="cert-file" type="text" spellcheck="false" autocomplete="off" required>
-          <button type="button" id="cert-file-pick" data-i18n="Parcourir…" data-i18n-label="Choisir le certificat">Parcourir…</button></span>
+          <button type="button" id="cert-file-pick" data-i18n="Parcourir…" data-i18n-label="Parcourir : certificat">Parcourir…</button></span>
       </div>
       <div class="field">
         <label for="cert-key" data-i18n="Clé privée">Clé privée</label>
         <span class="row"><input id="cert-key" type="text" spellcheck="false" autocomplete="off" required>
-          <button type="button" id="cert-key-pick" data-i18n="Parcourir…" data-i18n-label="Choisir la clé privée">Parcourir…</button></span>
+          <button type="button" id="cert-key-pick" data-i18n="Parcourir…" data-i18n-label="Parcourir : clé privée">Parcourir…</button></span>
       </div>
       <p id="cert-error" class="form-error" role="alert" hidden></p>
       <div class="buttons">
@@ -1587,7 +1587,7 @@
         <div class="field">
           <span data-i18n="Dossier des nouveaux téléchargements">Dossier des nouveaux téléchargements</span>
           <span class="row"><span id="pref-dest" class="path"></span>
-            <button type="button" id="pref-dest-change" data-i18n="Parcourir…" data-i18n-label="Changer le dossier de destination">Parcourir…</button></span>
+            <button type="button" id="pref-dest-change" data-i18n="Parcourir…" data-i18n-label="Parcourir : dossier de destination">Parcourir…</button></span>
         </div>
         <p class="note flush" data-i18n="Les fichiers en cours s'écrivent sous leur nom suivi de .part, dans ce même dossier, puis prennent leur nom à la fin.">Les fichiers en cours s'écrivent sous leur nom suivi de .part, dans ce même dossier, puis prennent leur nom à la fin.</p>
         <label class="check"><input type="checkbox" id="pref-preallocate" aria-describedby="pref-preallocate-note">

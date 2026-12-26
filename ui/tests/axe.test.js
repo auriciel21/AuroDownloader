@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import axe from "axe-core";
 import { JSDOM } from "jsdom";
+import { plainTextCanvas } from "./text-canvas.cjs";
 
 const html = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
 
@@ -23,6 +24,8 @@ function page() {
   // modale ouverte, et sauterait sinon toutes ses règles. Rien sous un point : pas de modale.
   dom.window.document.elementFromPoint = () => null;
   dom.window.document.elementsFromPoint = () => [];
+  // Pas de canvas dans jsdom : contexte 2D minimal pour la règle des libellés (text-canvas.cjs).
+  plainTextCanvas(dom.window);
   dom.window.eval(axe.source);
   return dom.window;
 }
