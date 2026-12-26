@@ -385,3 +385,9 @@ réglage « Aussi en navigation privée » manquant (contrôle dans une fenêtre
 l'adresse notée réapparaissait dans une nouvelle fenêtre InPrivate, Edge n'annonçant pas la
 fermeture de la dernière (`windows.onRemoved`) ; la session privée est maintenant regardée à
 chaque lecture et à chaque adresse notée (`privateSession`, SPEC 7.31).
+
+**Essai 63 (2026-12-26)** : conforme sous Edge, sur la variante d'essai (yt-dlp et ffmpeg officiels
+installés dans le moteur d'essai, vidéo PeerTube courte déjà téléchargée). « Analyser la page »,
+puis « Télécharger » dans la fenêtre InPrivate : rien de téléchargé de nouveau, vidéo listée sous
+son titre dans « Déjà téléchargés » de cette fenêtre, absente de celle d'une fenêtre ordinaire ;
+« Télécharger quand même » : seconde tâche dans l'application d'essai. Non essayé sous Firefox.
