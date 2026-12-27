@@ -237,7 +237,35 @@ sous Linux ; entre un renommage et la fin d'un torrent : 10 sous Linux, aucun so
 CI n° 207 verte sur le même commit, tests instrumentés d'Android 8.0, 10, 13 et 14 compris
 (premier passage de ceux de Q2 et Q4).
 
+### Migration d'une base 0.3.0 (2026-12-27)
+
+Essai sous WSL (`~/mig030`, sockets et corbeille d'essai, jamais la base réelle) : la 0.3.0,
+compilée à son étiquette, fabrique une base (téléchargements, dont trois ZIP, l'un chiffré ;
+tâches en pause, à cookie, en échec ; torrent, copie de site, projet, flux lu puis mis en
+pause, tags et note, verdict de l'antivirus, destination de notification, règle,
+identifiants, jeton, plage horaire, limite, réglages) ; le moteur actuel en migre une copie.
+La 0.3.2 a les mêmes migrations que la 0.3.0 (35).
+
+- Contenu d'avant intact, table par table (colonnes communes, multiensemble des lignes) ;
+  intégrité et clés étrangères bonnes ; migrations 1 à 35 avant, 1 à 38 après ; copie
+  `.bak-v35` faite avant.
+- Bibliothèque et projets : adresses, déjà téléchargé, reprise d'une tâche d'avant avec son
+  SHA-256, tags et note, introuvable puis retrouvé, projet d'avant lancé, flux toujours en
+  pause ; un export des réglages fait par la 0.3.0 se lit, sans rien à changer.
+- Nouveautés de la phase 10 : ZIP d'une tâche d'avant extrait, fichiers identiques à
+  l'archive ; ZIP extrait depuis la bibliothèque, archive à la corbeille ; mot de passe faux
+  refusé, juste accepté, absent de la base et des journaux ; extraction et corbeille par une
+  règle ; durée de partage réglable, torrent d'avant à 0 s.
+- Nouveautés de la phase 9 essayées de nouveau sur la base migrée (recherche, statistiques,
+  contenu d'une archive, antivirus, notifications, pause d'un projet, export et import).
+- La 0.3.0 refuse la base migrée (« la base est en version 38, plus récente que la version
+  35 ») ; la base migrée et la base d'origine restent inchangées (empreintes MD5).
+
+Aucun défaut du moteur. Les échecs des premiers passages venaient du script : dossiers
+d'essai manquants, plage horaire qui fermait la file principale (l'essai attendait sans fin),
+flux ajouté deux fois. Hors de cet essai : listes de lecture et liens de la page ouverte
+(rien de nouveau en base) et la base de l'application Android.
+
 ### Reste à faire
 
-Migration d'une base 0.3.0 (35 vers 38) sur une copie d'essai ; essais réels sur la tablette
-et le téléphone.
+Essais réels sur la tablette et le téléphone.
