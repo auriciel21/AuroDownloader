@@ -266,6 +266,31 @@ d'essai manquants, plage horaire qui fermait la file principale (l'essai attenda
 flux ajouté deux fois. Hors de cet essai : listes de lecture et liens de la page ouverte
 (rien de nouveau en base) et la base de l'application Android.
 
-### Reste à faire
+### Essais réels sur la tablette et le téléphone (2026-12-27)
 
-Essais réels sur la tablette et le téléphone.
+Tablette (Android 15) et téléphone (Android 17), faits avec l'utilisateur : application d'essai
+à identifiant distinct (« Auro Essai », dossier à part), à côté de la sienne ; la 0.3.2, puis le
+code du commit e5433ad installé par-dessus ; archives servies par le PC. Fichiers des appareils
+comparés aux originaux par leur SHA-256.
+
+| Essai | Tablette | Téléphone |
+| --- | --- | --- |
+| Mise à jour de la 0.3.2, base de 35 à 38 : contenu identique, copie `.bak-v35`, reprise d'une tâche en pause, mot de passe d'un site relu du coffre, tag, note, projet | conforme | conforme |
+| Extraction d'un ZIP, jamais par-dessus un dossier existant | conforme | conforme |
+| « Supprimer l'archive ensuite » : archive gardée si une entrée est laissée (Q1), supprimée sinon | conforme | conforme |
+| Archive chiffrée : mot de passe faux refusé, juste accepté | conforme | conforme |
+| Import des réglages : valeurs montrées dans l'aperçu (Q4), destination désactivée | conforme | conforme |
+| Extraction sur la carte SD (documents), 60 fichiers relus | conforme | — |
+| TalkBack : écran d'extraction et aperçu de l'import | conforme | — |
+| Application retirée des récentes pendant un téléchargement (200 Mo), puis pendant une extraction (30 000 fichiers, 2 min 20 s après le retrait) : finis | — | conforme |
+| « Wi-Fi seulement », Wi-Fi coupé 52 s : téléchargement arrêté à 655 Mio, repris seul à 655 Mio au retour ; environ 140 Kio de données mobiles pour tout le téléphone | — | conforme |
+
+Pas essayés à la main : « Mots de passe indisponibles » (Q2 : erreur du Keystore, tests
+instrumentés de la CI) et l'alerte d'une archive suspecte sous Android (Q8 : aucune analyse n'y
+est faite). Remarque, sans défaut : les tags et la note ne se voient que dans la Bibliothèque, pas
+dans les détails d'un téléchargement.
+
+### Suite
+
+Porte de la phase 10 franchie le 2026-12-27, déclarée par l'utilisateur ; suite : publication
+de la 0.4.0.
