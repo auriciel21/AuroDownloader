@@ -1961,6 +1961,8 @@ export function extractRefusal(code) {
       return { field: "password", text: "Mot de passe faux : rien n'a été extrait." };
     case "EXTRACT_CONFIRM":
       return { field: "confirm", text: "Bombe de décompression possible : cochez « Extraire quand même » pour continuer." };
+    case "EXTRACT_BUSY":
+      return { field: null, text: "Cette archive est déjà en cours d'extraction, ou trop d'extractions attendent : réessayez plus tard." };
     default: {
       const failure = archiveFailure(code);
       return failure ? { field: null, text: failure.text } : null;
@@ -1998,11 +2000,25 @@ export function extractReport(report) {
   return notes.filter(([key]) => (report?.[key] ?? 0) > 0).map(([key, text]) => ({ key, count: report[key], text }));
 }
 
+/// Ce qu'est devenue l'archive (`trashed`, `trashKept`, `trashError` du bilan) : phrase (clé
+/// à traduire) et ses valeurs, ou null si rien n'est noté. Une archive aux entrées laissées
+/// de côté, ou changée depuis, est gardée exprès (audit de la phase 10, Q1 et Q5).
+export function trashNote(report) {
+  if (report?.trashed === true) return { text: "Archive mise à la corbeille.", args: [] };
+  if (report?.trashKept === "skipped") {
+    const left = ["skippedUnsafe", "skippedEncrypted", "skippedMethod"].reduce((n, key) => n + (report[key] ?? 0), 0);
+    return { text: "Archive gardée : {0} entrée(s) non extraite(s).", args: [left] };
+  }
+  if (report?.trashKept === "changed") return { text: "Archive gardée : elle a changé depuis le début de l'extraction.", args: [] };
+  if (report?.trashError) return { text: "Archive gardée : la corbeille l'a refusée ({0}).", args: [report.trashError] };
+  return null;
+}
+
 /// Dernière extraction d'une tâche ou d'une entrée de la bibliothèque (champ `extract` de
 /// `task.get` et de `history.list`), pour les Propriétés et la fiche : `head` (clé à traduire,
 /// `{0}` : la date `at`), `reason` (clé à traduire) ou `message` (texte du moteur) d'un échec
 /// ou d'un refus, `path` et `counts` d'une extraction finie, `notes` (bilan, comme la boîte),
-/// `trash` (`done`, `error` avec `trashError`, ou null). null sans extraction.
+/// `trash` (`trashNote`, ou null). null sans extraction.
 export function extractionSummary(e) {
   if (!e?.state) return null;
   const heads = {
@@ -2034,8 +2050,7 @@ export function extractionSummary(e) {
     path: done ? e.path ?? null : null,
     counts: done ? { files: report.files ?? 0, dirs: report.dirs ?? 0, bytes: report.bytes ?? 0 } : null,
     notes: done ? extractReport(report) : [],
-    trash: report.trashed === true ? "done" : report.trashError ? "error" : null,
-    trashError: report.trashError ?? null,
+    trash: trashNote(e.report),
   };
 }
 
@@ -2126,6 +2141,7 @@ export const IMPORT_FIELD_LABELS = {
   "match.domains": "sites",
   "actions.folder": "dossier",
   "actions.rename": "nom",
+  "actions.extract": "extraire l'archive",
   allowPlain: "envoi en clair",
   keyPath: "clé",
 };
@@ -2135,7 +2151,7 @@ export const IMPORT_FIELD_LABELS = {
 const IMPORT_ADD_FIELDS = {
   proxy: ["mode", "url", "exceptions", "username"],
   rule: ["match.categories", "match.extensions", "match.domains", "match.nameRegex", "match.urlRegex",
-    "actions.folder", "actions.rename"],
+    "actions.folder", "actions.rename", "actions.extract"],
   project: ["pageUrl", "destDir"],
   notify: ["kind", "url"],
 };
@@ -2143,9 +2159,10 @@ const IMPORT_ADD_FIELDS = {
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /// Changements feuille par feuille : un objet (`actions`, `match`, `rules` d'une plage) est
-/// déplié en `actions.folder`, `match.extensions`…
+/// déplié en `actions.folder`, `match.extensions`… ; l'extraction se montre d'un bloc
+/// (`extractValue`).
 function leafChanges(field, from, to, out) {
-  if (isPlainObject(from) || isPlainObject(to)) {
+  if (field !== "actions.extract" && (isPlainObject(from) || isPlainObject(to))) {
     const a = isPlainObject(from) ? from : {};
     const b = isPlainObject(to) ? to : {};
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) leafChanges(`${field}.${key}`, a[key], b[key], out);
@@ -2171,6 +2188,10 @@ export function importDetails(row) {
   }
   return out.filter((d) => !d.field.startsWith("actions.command"));
 }
+
+/// L'action d'extraction d'une règle en clair (clé à traduire ; audit de la phase 10, Q3).
+export const extractValue = (value) =>
+  !isPlainObject(value) ? "non" : value.trash ? "oui, puis la mettre à la corbeille" : "oui";
 
 /// Valeur d'un détail en clair : une liste jointe par des virgules.
 export const detailValue = (value, none) =>

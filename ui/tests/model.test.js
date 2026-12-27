@@ -1332,11 +1332,21 @@ test("dernière extraction : résumé pour les Propriétés et la bibliothèque 
   assert.equal(done.path, "/d/a");
   assert.deepEqual(done.counts, { files: 3, dirs: 1, bytes: 10 });
   assert.deepEqual(done.notes.map((n) => n.key), ["skippedEncrypted"]);
-  assert.equal(done.trash, "done");
+  assert.deepEqual(done.trash, { text: "Archive mise à la corbeille.", args: [] });
   assert.equal(extractionSummary({ ...base, state: "done", byRule: true, report: {} }).head, "Extraite par une règle le {0}.");
   // Corbeille refusée : la raison du système, gardée.
   const kept = extractionSummary({ ...base, state: "done", report: { trashError: "trop grand" } });
-  assert.deepEqual([kept.trash, kept.trashError], ["error", "trop grand"]);
+  assert.deepEqual(kept.trash, { text: "Archive gardée : la corbeille l'a refusée ({0}).", args: ["trop grand"] });
+  // Gardée exprès : entrées laissées de côté, ou fichier changé (audit de la phase 10, Q1, Q5).
+  const skipped = extractionSummary({
+    ...base, state: "done",
+    report: { skippedUnsafe: 1, skippedEncrypted: 2, trashed: false, trashKept: "skipped", trashError: "3 entrée(s) non extraite(s)" },
+  });
+  assert.deepEqual(skipped.trash, { text: "Archive gardée : {0} entrée(s) non extraite(s).", args: [3] });
+  const changed = extractionSummary({ ...base, state: "done", report: { trashed: false, trashKept: "changed", trashError: "x" } });
+  assert.equal(changed.trash.text, "Archive gardée : elle a changé depuis le début de l'extraction.");
+  assert.equal(extractionSummary({ ...base, state: "done", report: {} }).trash, null);
+  for (const s of [done, kept, skipped, changed]) assert.ok(s.trash.text in EN, s.trash.text);
   // Échec : la cause traduite, sinon le message du moteur ; jamais de chemin ni de bilan.
   const failed = extractionSummary({ ...base, state: "failed", path: "/d/a", error: { code: "EXTRACT_FAILED", cause: "damaged", message: "m" } });
   assert.equal(failed.reason, "Archive abîmée : extraction arrêtée, rien n'a été gardé.");
@@ -1390,7 +1400,7 @@ test("antivirus : champs, paramètres de scan.set et scan.test, suspect, erreurs
 // Export et import des réglages (phase 9, SPEC 7.27, étape 7, lot 2).
 test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets encore à saisir", async () => {
   const { settingsFileName, readSettingsDocument, settingsGroupsOf, importGroups, toEnterGroup, plainValue, pendingSecrets,
-    importDetails, detailValue } =
+    importDetails, detailValue, extractValue } =
     await import("../src/model.js");
   assert.equal(settingsFileName(new Date(2026, 0, 5, 23, 59)), "aurodownloader-reglages-2026-01-05.json");
   assert.deepEqual(readSettingsDocument("pas du json"), { error: "Ce fichier n'est pas du JSON lisible." });
@@ -1454,6 +1464,13 @@ test("réglages : nom du fichier, lecture, groupes, aperçu rangé, secrets enco
     [{ field: "kind", to: "webhook" }, { field: "url", to: "https://h/n" }]);
   assert.deepEqual(importDetails(row("project", "add", { value: { pageUrl: "https://h/", destDir: "/d", depth: 2 } })),
     [{ field: "pageUrl", to: "https://h/" }, { field: "destDir", to: "/d" }]);
+  // L'extraction d'une règle d'un bloc, et en clair (audit de la phase 10, Q3).
+  assert.deepEqual(importDetails(row("rule", "add", { value: { match: {}, actions: { extract: { trash: false } } } })),
+    [{ field: "actions.extract", to: { trash: false } }]);
+  assert.deepEqual(importDetails(row("rule", "replace", {
+    changes: [{ field: "actions", from: { extract: { trash: true } }, to: { extract: null } }],
+  })), [{ field: "actions.extract", from: { trash: true }, to: null }]);
+  assert.deepEqual([null, { trash: false }, { trash: true }].map(extractValue), ["non", "oui", "oui, puis la mettre à la corbeille"]);
   // Rien pour un réglage simple (sa ligne dit tout), un écarté, un refusé, un identique.
   assert.deepEqual(importDetails(row("setting", "replace", { changes: [{ field: "x", from: 1, to: 2 }] })), []);
   for (const action of ["skip", "failed", "same"]) {

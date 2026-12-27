@@ -241,6 +241,15 @@ téléchargement.
   Lot 6 (essais réels, 2026-12-23) : noyau Linux, 7-Zip, ripgrep, OpenWrt comparés à 7-Zip et
   GNU tar ; données après un flux gzip ignorées (`archive::tar::Gzip`, liste et extraction) ;
   complément « extraction des archives » de `docs/SECURITE.md`. Étape 3 terminée.
+  Audit de la phase 10 (`docs/AUDIT-PHASE10.md`, correctifs du 2026-12-27) : `extract::keep`
+  (`Stamp`, `kept` : archive gardée si des entrées ont été laissées ou si elle a changé ;
+  `trashKept` du bilan ; toute mise à la corbeille d'une archive passe par lui, règles, CLI et
+  Android compris), `EXTRACT_BUSY` (une extraction à la fois par archive,
+  `scheduler::extracts::MAX_WAITING` en attente), `TRASH_DISABLED` (règle importée sans sa mise à
+  la corbeille), résultat d'une archive suspecte suspect (`store::scan::path_is_suspect`),
+  `trashNote` et `extractValue` de `model.js` ; Android : `VaultKey.load` ne touche à rien sur une
+  erreur du Keystore (`UnrecoverableKeyException` ne prouve jamais une clé perdue),
+  `AuroApp.vaultUnavailable` et `resetVault`, `importDetails` de `engine/Accounts.kt`.
   Listes de lecture et « déjà téléchargé » partout (phase 10, étape 4, SPEC §7.29, lot 1 le
   2026-12-23) : `media::extract::describe` (`Described`, `Playlist`, `parse_playlist`,
   `--flat-playlist`, 200 vidéos au plus), `playlist` de `media.probe`

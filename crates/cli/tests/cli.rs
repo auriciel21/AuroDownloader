@@ -1574,6 +1574,29 @@ async fn a_rule_extracts_and_extract_trashes_the_archive() {
     );
     assert_eq!(names_in(&cli_trash), ["local.zip"]);
 
+    // Un fichier laissé de côté : l'archive est gardée (audit de la phase 10, Q1).
+    let partial = dir.path().join("partiel.zip");
+    std::fs::write(&partial, encrypted_fixture("mixed.zip")).unwrap();
+    let out = auro_trash(
+        &ep,
+        &[
+            "extract",
+            partial.to_str().unwrap(),
+            "--no-password",
+            "--trash",
+        ],
+        &cli_trash,
+    )
+    .await;
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("Archive gardée : 1 entrée(s) non extraite(s)."),
+        "{stdout}"
+    );
+    assert!(partial.is_file());
+    assert_eq!(names_in(&cli_trash), ["local.zip"]);
+
     for bad in [
         &["extract", "--list", "--trash"][..],
         &["extract", "--cancel", "x", "--trash"],

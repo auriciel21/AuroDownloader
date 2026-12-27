@@ -261,15 +261,16 @@ async fn extractions_wait_their_turn_and_can_be_canceled() {
     // Une extraction dure 12 × 200 ms : bien plus que l'intervalle de l'avancement (500 ms),
     // qu'il faut voir avant d'annuler la première.
     let engine = Engine::start(config(base.path(), Duration::from_millis(200))).unwrap();
-    let task = downloaded(&engine, &downloads, big(3), "lourd.zip").await;
+    // Une seule extraction à la fois par archive : trois archives.
+    let mut tasks = Vec::new();
+    for name in ["un.zip", "deux.zip", "trois.zip"] {
+        tasks.push(downloaded(&engine, &downloads, big(3), name).await);
+    }
     let mut events = engine.subscribe();
-    let ids: Vec<String> = {
-        let mut ids = Vec::new();
-        for _ in 0..3 {
-            ids.push(engine.extract(of_task(&task), false).await.unwrap().id);
-        }
-        ids
-    };
+    let mut ids = Vec::new();
+    for task in &tasks {
+        ids.push(engine.extract(of_task(task), false).await.unwrap().id);
+    }
     wait_extract(&mut events, &ids[0], ExtractState::Running).await;
     let listed = engine.extractions().await.unwrap();
     assert_eq!(listed.len(), 3);
@@ -299,7 +300,10 @@ async fn extractions_wait_their_turn_and_can_be_canceled() {
     let canceled = wait_extract(&mut events, &ids[0], ExtractState::Canceled).await;
     assert!(canceled.dest_name.is_none());
     wait_extract(&mut events, &ids[1], ExtractState::Done).await;
-    assert_eq!(names(&downloads), ["lourd", "lourd.zip"]);
+    assert_eq!(
+        names(&downloads),
+        ["deux", "deux.zip", "trois.zip", "un.zip"]
+    );
     assert_eq!(claims_left(base.path()), 0);
     testing::stop(&engine).await;
 }
@@ -348,22 +352,25 @@ async fn shutdown_interrupts_extractions() {
     let downloads = base.path().join("dl");
     std::fs::create_dir(&downloads).unwrap();
     let engine = Engine::start(config(base.path(), Duration::from_millis(40))).unwrap();
-    let task = downloaded(&engine, &downloads, big(3), "lourd.zip").await;
+    let mut tasks = Vec::new();
+    for name in ["un.zip", "deux.zip", "trois.zip"] {
+        tasks.push(downloaded(&engine, &downloads, big(3), name).await);
+    }
     let mut events = engine.subscribe();
     let mut ids = Vec::new();
-    for _ in 0..3 {
-        ids.push(engine.extract(of_task(&task), false).await.unwrap().id);
+    for task in &tasks {
+        ids.push(engine.extract(of_task(task), false).await.unwrap().id);
     }
     wait_extract(&mut events, &ids[0], ExtractState::Running).await;
     testing::stop(&engine).await;
-    assert_eq!(names(&downloads), ["lourd.zip"]);
-    // Seule la dernière finie reste au journal : l'une des deux en cours, finies après
-    // celle qui attendait.
+    assert_eq!(names(&downloads), ["deux.zip", "trois.zip", "un.zip"]);
     let conn = store::open(&base.path().join("auro.db")).unwrap();
     assert!(extractions::unfinished(&conn).unwrap().is_empty());
-    let kept = extractions::latest_for_task(&conn, &task).unwrap().unwrap();
-    assert!(kept.id == ids[0] || kept.id == ids[1], "{}", kept.id);
-    assert_eq!(kept.state, ExtractState::Interrupted);
+    for (task, id) in tasks.iter().zip(&ids) {
+        let kept = extractions::latest_for_task(&conn, task).unwrap().unwrap();
+        assert_eq!(&kept.id, id);
+        assert_eq!(kept.state, ExtractState::Interrupted);
+    }
     assert_eq!(claims_left(base.path()), 0);
 }
 
@@ -470,5 +477,200 @@ async fn a_token_extracts_only_under_the_download_folder() {
     wait_extract(&mut events, &started.id, ExtractState::Done).await;
     assert!(inside.join("dedans/a.txt").is_file());
     assert_eq!(names(&outside), ["dehors.zip"]);
+    testing::stop(&engine).await;
+}
+
+/// Moteur dont la corbeille est un dossier d'essai.
+fn engine_with_trash(dir: &Path, pace: Duration) -> Engine {
+    let mut config = config(dir, pace);
+    config.transfer.recycle = crate::recycle::Recycle::Folder(dir.join("corbeille"));
+    Engine::start(config).unwrap()
+}
+
+fn and_trash() -> ExtractAsk {
+    ExtractAsk {
+        trash: true,
+        ..ExtractAsk::default()
+    }
+}
+
+/// Le bilan de l'extraction `id` une fois le sort de l'archive noté (`trashed`).
+async fn wait_trash(events: &mut broadcast::Receiver<Event>, id: &str) -> serde_json::Value {
+    timeout(WAIT, async {
+        loop {
+            match events.recv().await {
+                Ok(Event::Extract { extraction, .. }) if extraction.id == id => {
+                    if let Some(report) = extraction.report
+                        && report.get("trashed").is_some()
+                    {
+                        return report;
+                    }
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("moteur arrêté"),
+            }
+        }
+    })
+    .await
+    .expect("sort de l'archive jamais noté")
+}
+
+/// Une entrée laissée de côté (chemin dangereux ici) n'existe plus que dans l'archive :
+/// elle ne va pas à la corbeille (audit de la phase 10, Q1).
+#[tokio::test]
+async fn an_archive_with_entries_left_out_is_never_trashed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dl = dir.path().join("dl");
+    std::fs::create_dir(&dl).unwrap();
+    let engine = engine_with_trash(dir.path(), Duration::ZERO);
+    let bytes = zip_raw(
+        &[],
+        &[
+            ZipFile::stored("a.txt", b"premier"),
+            ZipFile::stored("../perdu.txt", b"seul exemplaire"),
+        ],
+    );
+    let id = downloaded(&engine, &dl, bytes, "photos.zip").await;
+    let mut events = engine.subscribe();
+    let started = engine
+        .extract_with(of_task(&id), and_trash())
+        .await
+        .unwrap();
+    let report = wait_trash(&mut events, &started.id).await;
+    assert_eq!(report["skippedUnsafe"], 1);
+    assert_eq!(report["trashed"], false, "{report}");
+    assert_eq!(report["trashKept"], "skipped");
+    assert!(
+        report["trashError"].is_string(),
+        "dit aussi aux clients plus anciens"
+    );
+    assert_eq!(names(&dl), ["photos", "photos.zip"]);
+    assert!(!dir.path().join("corbeille").exists());
+    testing::stop(&engine).await;
+}
+
+/// L'archive remplacée pendant son extraction par un autre fichier du même nom : ce
+/// fichier-là n'est pas mis à la corbeille (audit de la phase 10, Q5).
+#[tokio::test]
+async fn another_file_under_the_name_of_the_archive_is_never_trashed() {
+    let dir = tempfile::tempdir().unwrap();
+    let dl = dir.path().join("dl");
+    std::fs::create_dir(&dl).unwrap();
+    // La dernière lecture du fichier est bien avant la fin : pause après les octets écrits.
+    let mut config = config(dir.path(), Duration::ZERO);
+    config.transfer.recycle = crate::recycle::Recycle::Folder(dir.path().join("corbeille"));
+    config.transfer.extract_commit_pace = Duration::from_millis(1500);
+    let engine = Engine::start(config).unwrap();
+    let id = downloaded(&engine, &dl, photos(), "photos.zip").await;
+    let mut events = engine.subscribe();
+    let started = engine
+        .extract_with(of_task(&id), and_trash())
+        .await
+        .unwrap();
+    timeout(WAIT, async {
+        loop {
+            let now = engine.extraction(&started.id).await.unwrap().unwrap();
+            if now.done_bytes >= 13 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("rien d'écrit");
+    std::fs::write(dl.join("photos.zip"), b"un autre fichier, seul exemplaire").unwrap();
+    let report = wait_trash(&mut events, &started.id).await;
+    assert_eq!(report["trashed"], false, "{report}");
+    assert_eq!(report["trashKept"], "changed");
+    assert_eq!(
+        std::fs::read(dl.join("photos.zip")).unwrap(),
+        b"un autre fichier, seul exemplaire"
+    );
+    testing::stop(&engine).await;
+}
+
+/// Une seule extraction à la fois par archive, et 100 en attente au plus (audit de la
+/// phase 10, Q6) ; une place rendue se reprend.
+#[tokio::test]
+async fn the_queue_of_extractions_is_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let dl = dir.path().join("dl");
+    std::fs::create_dir(&dl).unwrap();
+    // Une seconde par morceau de 256 Kio : les deux premières ne finissent pas d'elles-mêmes.
+    let engine = engine_with_trash(dir.path(), Duration::from_secs(1));
+    let id = downloaded(&engine, &dl, big(8), "gros.zip").await;
+    let first = engine.extract(of_task(&id), false).await.unwrap();
+    let again = engine.extract(of_task(&id), false).await.unwrap_err();
+    assert!(again.to_string().contains("déjà en cours"), "{again}");
+
+    // D'autres archives, dans la bibliothèque ; seule la première, qui tourne, est grosse.
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    let mut sources = Vec::new();
+    for i in 0..102 {
+        let path = dl.join(format!("copie{i}.zip"));
+        std::fs::write(&path, if i == 0 { big(8) } else { photos() }).unwrap();
+        let entry = format!("entree{i}");
+        conn.execute(
+            "INSERT INTO history (id, display_name, final_path, finished_at, final_state)
+             VALUES (?1, ?2, ?3, 1, 'completed')",
+            rusqlite::params![entry, format!("copie{i}.zip"), path.to_str().unwrap()],
+        )
+        .unwrap();
+        sources.push(ExtractSource::History(entry));
+    }
+    let mut last = String::new();
+    // Une de plus tourne, puis 100 attendent.
+    for source in &sources[..101] {
+        last = engine.extract(source.clone(), false).await.unwrap().id;
+    }
+    let refused = engine
+        .extract(sources[101].clone(), false)
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("100"), "{refused}");
+    engine.cancel_extract(&last).await.unwrap();
+    engine.extract(sources[101].clone(), false).await.unwrap();
+
+    // Celle de la tâche, annulée puis finie, se relance.
+    let mut events = engine.subscribe();
+    engine.cancel_extract(&first.id).await.unwrap();
+    wait_extract(&mut events, &first.id, ExtractState::Canceled).await;
+    testing::stop(&engine).await;
+}
+
+/// Une archive jugée suspecte s'extrait à la main, mais son résultat est suspect comme elle
+/// (audit de la phase 10, Q8) : le bureau ne l'ouvre pas ; jugée saine, rien ne change.
+#[tokio::test]
+async fn the_result_of_a_suspect_archive_is_suspect() {
+    let dir = tempfile::tempdir().unwrap();
+    let dl = dir.path().join("dl");
+    std::fs::create_dir(&dl).unwrap();
+    let engine = engine_with_trash(dir.path(), Duration::ZERO);
+    let id = downloaded(&engine, &dl, photos(), "photos.zip").await;
+    let mut events = engine.subscribe();
+    let started = engine.extract(of_task(&id), false).await.unwrap();
+    wait_extract(&mut events, &started.id, ExtractState::Done).await;
+    let folder = dl.join("photos");
+    let folder = folder.to_str().unwrap();
+    let conn = crate::store::open(&dir.path().join("auro.db")).unwrap();
+    for (table, other) in [("tasks", "history"), ("history", "tasks")] {
+        conn.execute(
+            &format!("UPDATE {table} SET scan_state = 'suspect', scan_at = 5"),
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            &format!("UPDATE {other} SET scan_state = NULL, scan_at = NULL"),
+            [],
+        )
+        .unwrap();
+        assert!(
+            engine.path_is_suspect(folder, "a.txt").await.unwrap(),
+            "verdict de {table}"
+        );
+    }
+    conn.execute("UPDATE history SET scan_state = 'clean', scan_at = 6", [])
+        .unwrap();
+    assert!(!engine.path_is_suspect(folder, "a.txt").await.unwrap());
     testing::stop(&engine).await;
 }

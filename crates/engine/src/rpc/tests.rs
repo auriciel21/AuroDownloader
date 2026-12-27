@@ -6919,16 +6919,18 @@ async fn an_encrypted_archive_is_extracted_with_its_password() {
 #[tokio::test]
 async fn archives_are_extracted_through_the_protocol() {
     use std::io::Write as _;
-    let zip = {
+    let zip = |names: &[&str]| {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        for name in ["lisez-moi.txt", "setup.exe", "../dehors.txt"] {
-            w.start_file(name, options).unwrap();
+        for name in names {
+            w.start_file(*name, options).unwrap();
             w.write_all(b"contenu").unwrap();
         }
         w.finish().unwrap().into_inner()
     };
-    let (server, _) = crate::testing::serve_bytes(zip, true);
+    let (server, _) =
+        crate::testing::serve_bytes(zip(&["lisez-moi.txt", "setup.exe", "../dehors.txt"]), true);
+    let (whole, _) = crate::testing::serve_bytes(zip(&["a.txt", "b.txt"]), true);
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path());
     let mut c = TestClient::connect(&engine);
@@ -7042,14 +7044,41 @@ async fn archives_are_extracted_through_the_protocol() {
             .await,
         "DEST_FORBIDDEN"
     );
-    // Corbeille (SPEC §7.28, lot 3) : jamais par une connexion à jeton ; par le canal
-    // local, l'archive y va après l'extraction, et le résultat le dit.
+    // Corbeille (SPEC §7.28, lot 3) : jamais par une connexion à jeton ; par le canal local,
+    // l'archive y va après une extraction complète, et le résultat le dit.
     assert_eq!(
         remote
             .error_code("extract.start", json!({"taskId": id, "trash": true}))
             .await,
         "INVALID_PARAMS"
     );
+    // Une entrée laissée de côté : l'archive en garde le seul exemplaire, elle reste.
+    let started = c
+        .result("extract.start", json!({"taskId": id, "trash": true}))
+        .await;
+    let extract_id = started["extractId"].as_str().unwrap().to_owned();
+    let kept = c
+        .notification("extract.updated", |p| {
+            p["extraction"]["extractId"] == extract_id.as_str()
+                && p["extraction"]["report"]["trashKept"].is_string()
+        })
+        .await;
+    assert_eq!(kept["extraction"]["state"], "done");
+    assert_eq!(kept["extraction"]["report"]["trashKept"], "skipped");
+    assert!(dir.path().join("lot.zip").is_file());
+    assert!(!dir.path().join("corbeille").join("lot.zip").exists());
+
+    let added = c
+        .result(
+            "task.add",
+            json!({"sources": [{"url": whole.url("/entier.zip")}], "destDir": dir_text(dir.path())}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    c.notification("task.stateChanged", |p| {
+        p["taskId"] == id.as_str() && p["to"] == "completed"
+    })
+    .await;
     let started = c
         .result("extract.start", json!({"taskId": id, "trash": true}))
         .await;
@@ -7062,8 +7091,9 @@ async fn archives_are_extracted_through_the_protocol() {
         .await;
     assert_eq!(trashed["extraction"]["state"], "done");
     assert_eq!(trashed["extraction"]["report"]["trashError"], Value::Null);
-    assert!(!dir.path().join("lot.zip").exists());
-    assert!(dir.path().join("corbeille").join("lot.zip").is_file());
+    assert_eq!(trashed["extraction"]["report"]["trashKept"], Value::Null);
+    assert!(!dir.path().join("entier.zip").exists());
+    assert!(dir.path().join("corbeille").join("entier.zip").is_file());
     crate::testing::stop(&engine).await;
 
     /// La révision courante, lue par l'instantané.

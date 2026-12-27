@@ -182,7 +182,32 @@ Q4 sont déjà dans la 0.3.2 pour Android.**
 
 ## 3. Décisions et suivi
 
-En attente de l'utilisateur. Aucun correctif n'est écrit.
+Décisions de l'utilisateur du 2026-12-27, à la lecture de ce rapport : Q1 à Q8 corrigés comme
+proposé. Choix écrits dans la SPEC (4.4 pour Q2 et Q4, 6 pour les codes, 7.26 pour Q8, 7.27
+pour Q3, 7.28 pour Q1, Q5, Q6 et Q8).
+
+| Constat | Correctif | Test |
+| --- | --- | --- |
+| Q1 | `extract::keep`, commun au moteur, aux règles, à la CLI et à Android ; `trashKept` du bilan | `an_archive_with_entries_left_out_is_never_trashed`, `an_archive_is_kept_when_incomplete_or_changed`, CLI (`tests/cli.rs`), `live.test.js` |
+| Q2 | `VaultKey.load`, `AuroApp.vaultUnavailable` et `resetVault`, « Repartir d'un coffre vide… » | `VaultTest.uneErreurPassagereDuKeystoreNePerdRien`, `AccessibilityTest.motsDePasseIndisponibles` (instrumentés) |
+| Q3 | `import_rules` (`TRASH_DISABLED`), `extractValue` de la page, `extract_value` de la CLI | `an_import_never_turns_on_the_trash_of_a_rule`, `the_import_preview_shows_values`, `model.test.js`, `live.test.js` |
+| Q4 | `importDetails` de `engine/Accounts.kt`, `ImportLine` | `VaultTest.lApercuDeLImportMontreLesValeurs` (instrumenté) |
+| Q5 | `Stamp` relevé avant la lecture, comparé avant la corbeille | `another_file_under_the_name_of_the_archive_is_never_trashed`, `an_archive_changed_by_the_command_is_kept` |
+| Q6 | `MAX_WAITING` et `extractions::busy` : `EXTRACT_BUSY` | `the_queue_of_extractions_is_bounded` |
+| Q7 | clé « sans tours » dans un `Zeroizing` | aucun : relu dans le code, l'effacement ne se voit pas d'un test sûr |
+| Q8 | alerte de la page et d'Android, `path_is_suspect` | `the_result_of_a_suspect_archive_is_suspect`, `live.test.js` |
+
+Les tests du moteur de Q1, Q5, Q6 et Q8 ont d'abord échoué sur le code d'avant. Ceux de Q3, de
+la page et d'Android ont été écrits avec le correctif, sans être passés sur le code d'avant.
+
+Limites :
+
+- l'extraction d'une règle reprise après un arrêt du moteur ne connaît plus l'état de l'archive
+  avant sa lecture : seules les entrées laissées la font garder ;
+- seule la dernière extraction de chaque archive est au journal : le résultat d'une plus
+  ancienne n'est pas marqué suspect ;
+- sous Android, l'alerte ne vient que d'une entrée de la bibliothèque : aucune analyse n'y est
+  faite.
 
 ## 4. Bancs et migration de la porte
 

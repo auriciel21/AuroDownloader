@@ -161,12 +161,18 @@ puis :
   n'est écrit et le champ le dit. Le mot de passe n'est jamais enregistré ;
 - **Extraire quand même**, quand une bombe de décompression est signalée : sans cette case,
   l'extraction est refusée ;
-- **Mettre l'archive à la corbeille ensuite** : seulement après une extraction réussie, jamais
+- **Mettre l'archive à la corbeille ensuite** : seulement après une extraction complète, jamais
   pour un fichier d'un torrent (il se partage) ni depuis l'interface distante ; la tâche et la
-  bibliothèque marquent ensuite le fichier introuvable. Si la corbeille le refuse (lecteur
-  réseau, fichier trop grand), l'archive reste et la boîte le dit.
+  bibliothèque marquent ensuite le fichier introuvable. L'archive reste, et la boîte dit
+  pourquoi, si des entrées n'ont pas été extraites (elles n'existent alors que dans
+  l'archive), si elle a changé depuis le début de l'extraction, ou si la corbeille la refuse
+  (lecteur réseau, fichier trop grand).
 
-**Extraire** lance l'extraction (deux à la fois, les suivantes attendent), avec son
+Une archive que l'antivirus a jugée suspecte peut être extraite, mais la boîte le rappelle, et
+AuroDownloader n'ouvre pas ce qui en sort.
+
+**Extraire** lance l'extraction (deux à la fois, les suivantes attendent, 100 au plus ; une
+même archive ne s'extrait qu'une fois à la fois), avec son
 avancement et **Annuler l'extraction**. Elle se fait dans un dossier temporaire caché, puis
 prend son nom d'un coup : une extraction annulée, en échec (archive abîmée, place
 insuffisante) ou interrompue par l'arrêt du moteur ne laisse rien. Fermer la boîte ne l'arrête

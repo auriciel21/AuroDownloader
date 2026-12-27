@@ -20,6 +20,7 @@
 //! réservations de noms, la CLI s'en sert telle quelle pour un fichier de la machine.
 
 pub mod input;
+pub mod keep;
 mod sevenz;
 mod tar;
 #[cfg(test)]

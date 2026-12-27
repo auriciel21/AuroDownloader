@@ -544,7 +544,7 @@ enum Command {
         /// Ne demande pas de mot de passe : fichiers chiffrés sautés
         #[arg(long)]
         no_password: bool,
-        /// Met l'archive à la corbeille après une extraction réussie (jamais un fichier d'un
+        /// Met l'archive à la corbeille après une extraction complète (jamais un fichier d'un
         /// torrent ; pas sous Android)
         #[arg(long)]
         trash: bool,
@@ -1807,6 +1807,8 @@ fn extract_local(
     use auro_engine::archive::{ArchiveError, Password};
     use auro_engine::extract::{self, ExtractError};
 
+    // Avant toute lecture : l'archive ne part à la corbeille que si elle n'a pas changé.
+    let stamp = extract::keep::Stamp::of_path(path);
     let plain = extract::Options {
         confirm: yes,
         ..extract::Options::default()
@@ -1891,14 +1893,21 @@ fn extract_local(
         .unwrap_or_default();
     let dest = extract::place(&staging, &staged, &dir, &name).map_err(extract_error)?;
     println!("Extrait : {}", dest.display());
-    print!("{}", remote::extract_report_text(&staged.report.to_json()));
+    let report = staged.report.to_json();
+    print!("{}", remote::extract_report_text(&report));
     if trash {
         // Corbeille du système, ou dossier d'essai d'`AURO_FAKE_TRASH` (SPEC §7.28, lot 3) ;
         // un échec garde l'archive sans faire échouer l'extraction.
         let archive = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
-        match auro_engine::recycle::Recycle::from_env().put(&archive) {
-            Ok(()) => println!("Archive mise à la corbeille."),
-            Err(e) => println!("Archive gardée : {e}"),
+        // Gardée aussi si des entrées n'ont pas été extraites, ou si elle a changé (Q1, Q5).
+        let now = extract::keep::Stamp::of_path(&archive);
+        if let Some(kept) = extract::keep::kept(Some(&report), stamp, now) {
+            println!("Archive gardée : {kept}.");
+        } else {
+            match auro_engine::recycle::Recycle::from_env().put(&archive) {
+                Ok(()) => println!("Archive mise à la corbeille."),
+                Err(e) => println!("Archive gardée : {e}"),
+            }
         }
     }
     Ok(())

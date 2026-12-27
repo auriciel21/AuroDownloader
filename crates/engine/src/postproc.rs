@@ -180,8 +180,8 @@ pub async fn run(
         && !refused
         && load_task(conn, task_id)?.kind == crate::store::tasks::TaskKind::Http
     {
-        for (id, archive) in &extracted.done {
-            extract::trash(conn, ctx, task_id, id, archive).await?;
+        for done in &extracted.done {
+            extract::trash(conn, ctx, task_id, done).await?;
         }
     }
     Ok(Ran::Done)

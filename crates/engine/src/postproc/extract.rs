@@ -22,6 +22,7 @@ use rusqlite::Connection;
 use tokio::sync::watch;
 
 use crate::archive::{self, Kind};
+use crate::extract::keep::{self, Outcome, Stamp};
 use crate::extract::{self, ExtractError};
 use crate::scheduler::extracts::{commit_named, failure, write};
 use crate::store::extractions::{self, ExtractFailure, ExtractState, NewExtraction};
@@ -51,10 +52,21 @@ struct Candidate {
 pub struct Extracted {
     /// Résultats (dossier, ou fichier d'un fichier compressé seul), dans l'ordre.
     pub results: Vec<PathBuf>,
-    /// Extractions réussies : identifiant et archive (corbeille).
-    pub done: Vec<(String, PathBuf)>,
+    /// Extractions réussies, avec leur archive (corbeille).
+    pub done: Vec<DoneArchive>,
     /// Une archive au moins refusée : la commande de fin n'est pas lancée.
     pub refused: bool,
+}
+
+/// Une archive extraite.
+#[derive(Debug)]
+pub struct DoneArchive {
+    /// L'extraction.
+    pub id: String,
+    pub archive: PathBuf,
+    /// L'archive telle qu'elle a été lue ; inconnu quand l'extraction date d'un passage
+    /// d'avant (relance de la fin).
+    pub stamp: Option<Stamp>,
 }
 
 /// Issue de l'extraction des archives d'une tâche.
@@ -71,7 +83,7 @@ pub enum Chain {
 enum One {
     /// Pas une archive (ou un type de fichier jamais extrait par une règle).
     Skipped,
-    Done(String, PathBuf),
+    Done(String, PathBuf, Option<Stamp>),
     Refused,
     Failed(String),
     Stopped,
@@ -107,9 +119,13 @@ pub async fn run(
     for candidate in candidates(conn, &task)? {
         match one(conn, task_id, &candidate, ctx, stop).await? {
             One::Skipped => {}
-            One::Done(id, result) => {
+            One::Done(id, result, stamp) => {
                 out.results.push(result);
-                out.done.push((id, candidate.archive));
+                out.done.push(DoneArchive {
+                    id,
+                    archive: candidate.archive,
+                    stamp,
+                });
             }
             One::Refused => out.refused = true,
             One::Failed(detail) => return Ok(Chain::Failed(detail)),
@@ -173,7 +189,7 @@ async fn one(
         match last.state {
             ExtractState::Done if last.result_path().is_some_and(|p| p.exists()) => {
                 let result = last.result_path().unwrap_or_default();
-                return Ok(One::Done(last.id, result));
+                return Ok(One::Done(last.id, result, None));
             }
             ExtractState::Refused => return Ok(One::Refused),
             _ => {}
@@ -188,6 +204,7 @@ async fn one(
         return Ok(One::Skipped);
     }
     let path = candidate.archive.clone();
+    let stamp = Stamp::of_path(&path);
     let judged = tokio::task::spawn_blocking(move || {
         let kind = archive::sniff_file(&path)
             .map_err(|e| ExtractError::Archive(crate::archive::ArchiveError::Io(e)))?;
@@ -280,7 +297,7 @@ async fn one(
             extractions::finish(conn, &id, ExtractState::Done, None, None)?;
             (ctx.noted)(&id);
             tracing::info!(tache = %task_id, extraction = %id, "extraction par la règle finie");
-            Ok(One::Done(id, result))
+            Ok(One::Done(id, result, stamp))
         }
         Err(f) => {
             let staging = staging.clone();
@@ -345,37 +362,48 @@ fn failed(
 }
 
 /// Met l'archive d'une extraction réussie à la corbeille (SPEC §7.28, lot 3), une seule
-/// fois ; un échec est noté dans le résultat, jamais un échec de la tâche.
+/// fois ; gardée si des entrées n'ont pas été extraites ou si elle a changé depuis
+/// ([`keep::kept`]) ; un échec est noté dans le résultat, jamais un échec de la tâche.
 pub async fn trash(
     conn: &mut Connection,
     ctx: &Context<'_>,
     task_id: &str,
-    id: &str,
-    archive: &Path,
+    done: &DoneArchive,
 ) -> Result<(), StoreError> {
+    let id = done.id.as_str();
     let Some(row) = extractions::get(conn, id)? else {
         return Ok(());
     };
     if extractions::trashed(&row) {
         return Ok(());
     }
-    let (recycle, file) = (ctx.recycle.clone(), archive.to_path_buf());
-    let outcome = tokio::task::spawn_blocking(move || recycle.put(&file))
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
+    let (recycle, file) = (ctx.recycle.clone(), done.archive.clone());
+    let (report, stamp) = (row.report, done.stamp);
+    let outcome = tokio::task::spawn_blocking(move || {
+        match keep::kept(report.as_ref(), stamp, Stamp::of_path(&file)) {
+            Some(kept) => Outcome::Kept(kept),
+            None => recycle.put(&file).into(),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| Outcome::Failed(e.to_string()));
     match &outcome {
-        Ok(()) => tracing::info!(tache = %task_id, extraction = %id, "archive mise à la corbeille"),
-        Err(_) => tracing::warn!(
+        Outcome::Trashed => {
+            tracing::info!(tache = %task_id, extraction = %id, "archive mise à la corbeille")
+        }
+        Outcome::Kept(kept) => tracing::info!(
+            tache = %task_id,
+            extraction = %id,
+            raison = kept.as_str(),
+            "archive gardée"
+        ),
+        Outcome::Failed(_) => tracing::warn!(
             tache = %task_id,
             extraction = %id,
             "archive non mise à la corbeille"
         ),
     }
-    extractions::set_trash(
-        conn,
-        id,
-        outcome.as_ref().map(|_| ()).map_err(String::as_str),
-    )?;
+    extractions::set_trash(conn, id, &outcome)?;
     (ctx.noted)(id);
     Ok(())
 }

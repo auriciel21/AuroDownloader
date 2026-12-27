@@ -55,6 +55,8 @@ L'import ajoute et remplace, sans rien supprimer de cette machine. Par prudence 
 - une règle avec une commande de fin, l'antivirus « Autre programme », une plage horaire
   qui met en veille ou éteint et toute destination de notification ajoutée ou modifiée
   arrivent désactivés ; le programme et ses arguments sont montrés dans l'aperçu ;
+- une règle qui extrait les archives arrive sans leur mise à la corbeille, sauf si la règle du
+  même nom de cette machine le fait déjà : à cocher à la main ;
 - un projet programmé arrive en pause (« Reprendre », dans la boîte « Projets ») ;
 - une clé SSH n'est ajoutée que si le serveur n'en a pas déjà une ; une autre clé déjà
   acceptée n'est jamais remplacée ;

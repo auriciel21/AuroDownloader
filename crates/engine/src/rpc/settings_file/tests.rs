@@ -742,6 +742,66 @@ async fn an_import_never_shortens_the_library_nor_allows_plain_passwords() {
     crate::testing::stop(&b).await;
 }
 
+/// Un fichier de réglages n'active jamais la mise à la corbeille des archives d'une règle
+/// (audit de la phase 10, Q3) : l'extraction reste, à cocher à la main ; une règle d'ici qui
+/// l'a déjà la garde ; importer deux fois ne change plus rien, même une règle sans nom.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_import_never_turns_on_the_trash_of_a_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path());
+    let mut c = client(&e).await;
+    let rule = |name: &str, category: &str, extract: Value| {
+        json!({"name": name, "enabled": true, "match": {"categories": [category]},
+               "actions": {"extract": extract}})
+    };
+    c.result(
+        "rules.set",
+        json!({"rules": [rule("Ici", "compressed", json!({"trash": true}))]}),
+    )
+    .await;
+    let document = json!({"format": "aurodownloader-settings", "version": 1, "rules": [
+        rule("Ailleurs", "compressed", json!({"trash": true})),
+        rule("", "documents", json!({"trash": true})),
+        rule("Ici", "compressed", json!({"trash": true})),
+        rule("Seule", "music", json!({"trash": false})),
+    ]});
+    let preview = c
+        .result("settings.import", json!({"document": document}))
+        .await;
+    for name in ["Ailleurs", ""] {
+        let found = item(&preview, "rule", name);
+        assert_eq!(found["action"], "add");
+        assert_eq!(found["warnings"], json!(["TRASH_DISABLED"]));
+        assert_eq!(
+            found["value"]["actions"]["extract"],
+            json!({"trash": false})
+        );
+        assert_eq!(found["value"]["enabled"], true);
+    }
+    assert_eq!(item(&preview, "rule", "Ici")["action"], "same");
+    assert_eq!(item(&preview, "rule", "Seule")["warnings"], json!([]));
+    c.result(
+        "settings.import",
+        json!({"document": document, "apply": true}),
+    )
+    .await;
+    let rules = c.result("rules.list", json!({})).await["rules"].clone();
+    let trash: Vec<&Value> = rules
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["actions"]["extract"]["trash"])
+        .collect();
+    assert_eq!(json!(trash), json!([true, false, false, false]));
+    let again = c
+        .result("settings.import", json!({"document": document}))
+        .await;
+    for found in again["items"].as_array().unwrap() {
+        assert_eq!(found["action"], "same", "{found}");
+    }
+    crate::testing::stop(&e).await;
+}
+
 /// Documents refusés, groupes, portées.
 #[tokio::test]
 async fn bad_documents_and_other_scopes_are_refused() {

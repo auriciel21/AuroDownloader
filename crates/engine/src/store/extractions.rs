@@ -15,6 +15,7 @@
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 use super::{StoreError, now_ms};
+use crate::extract::keep::Outcome;
 
 /// Étape d'une extraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -290,6 +291,16 @@ pub fn finished(conn: &Connection) -> Result<Vec<Extraction>, StoreError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Une extraction de l'archive `archive` est-elle en attente ou en cours ?
+pub fn busy(conn: &Connection, archive: &str) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM extractions
+                         WHERE archive = ?1 AND state IN ('queued', 'running', 'committing'))",
+        [archive],
+        |r| r.get(0),
+    )?)
+}
+
 /// Dernière extraction de la tâche `task_id`.
 pub fn latest_for_task(conn: &Connection, task_id: &str) -> Result<Option<Extraction>, StoreError> {
     let sql = format!(
@@ -334,18 +345,20 @@ pub fn latest_by_rule(
 }
 
 /// Note dans le résultat d'une extraction finie ce qu'a donné la mise à la corbeille de son
-/// archive (SPEC §7.28, lot 3) : `trashed`, et le message d'un échec (`trashError`).
-pub fn set_trash(conn: &Connection, id: &str, outcome: Result<(), &str>) -> Result<(), StoreError> {
+/// archive (SPEC §7.28, lot 3) : `trashed`, le message d'un échec (`trashError`), et la
+/// raison d'une archive gardée exprès (`trashKept`, que `trashError` dit aussi en clair).
+pub fn set_trash(conn: &Connection, id: &str, outcome: &Outcome) -> Result<(), StoreError> {
+    let (trashed, error, kept) = match outcome {
+        Outcome::Trashed => ("true", None, None),
+        Outcome::Failed(e) => ("false", Some(e.clone()), None),
+        Outcome::Kept(kept) => ("false", Some(kept.to_string()), Some(kept.as_str())),
+    };
     conn.execute(
         "UPDATE extractions
             SET report = json_set(COALESCE(report, '{}'), '$.trashed', json(?2),
-                                  '$.trashError', ?3)
+                                  '$.trashError', ?3, '$.trashKept', ?4)
           WHERE id = ?1",
-        params![
-            id,
-            if outcome.is_ok() { "true" } else { "false" },
-            outcome.err()
-        ],
+        params![id, trashed, error, kept],
     )?;
     Ok(())
 }

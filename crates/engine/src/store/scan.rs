@@ -136,7 +136,7 @@ pub fn task_scan(conn: &Connection, task_id: &str) -> Result<Option<ScanView>, S
 }
 
 /// Le chemin `path` est-il un fichier jugé suspect, ou dans le dossier suspect d'un torrent
-/// ou d'une extraction par une règle (SPEC §7.26 : le bureau n'ouvre jamais un fichier
+/// ou d'une extraction (SPEC §7.26 : le bureau n'ouvre jamais un fichier
 /// suspect) ? Tâches (internes comprises)
 /// et entrées de la bibliothèque ; sous Windows, sans tenir compte de la casse. Le verdict
 /// le plus récent l'emporte (un fichier retéléchargé puis jugé sain n'est plus suspect) ;
@@ -180,6 +180,27 @@ pub fn path_is_suspect(conn: &Connection, path: &Path) -> Result<bool, StoreErro
         let (dir, name): (String, String) = (row.get(0)?, row.get(1)?);
         let state: String = row.get(3)?;
         consider(&Path::new(&dir).join(name), row.get(2)?, &state);
+    }
+    // Extraction à la demande d'une archive jugée suspecte (audit de la phase 10, Q8) : son
+    // résultat l'est aussi. Un verdict sain de l'archive ne dit rien de ce dossier, qui n'a
+    // pas été analysé lui-même.
+    for table in ["tasks", "history"] {
+        let id = if table == "tasks" {
+            "task_id"
+        } else {
+            "history_id"
+        };
+        let mut extracted = conn.prepare(&format!(
+            "SELECT e.dest_dir, e.dest_name, v.scan_at
+               FROM extractions e JOIN {table} v ON v.id = e.{id}
+              WHERE e.origin = 'manual' AND e.state = 'done' AND e.dest_name IS NOT NULL
+                AND v.scan_state = 'suspect'"
+        ))?;
+        let mut rows = extracted.query([])?;
+        while let Some(row) = rows.next()? {
+            let (dir, name): (String, String) = (row.get(0)?, row.get(1)?);
+            consider(&Path::new(&dir).join(name), row.get(2)?, "suspect");
+        }
     }
     let mut history = conn.prepare(
         "SELECT final_path, scan_at, scan_state FROM history

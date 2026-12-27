@@ -191,6 +191,7 @@ impl From<EngineError> for RpcError {
                 ExtractError::Canceled => Self::new(-32011, "INVALID_STATE", message),
             },
             EngineError::ExtractNotFound(_) => Self::new(-32054, "EXTRACT_NOT_FOUND", message),
+            EngineError::ExtractBusy(_) => Self::new(-32055, "EXTRACT_BUSY", message),
             EngineError::Store(_) | EngineError::DeleteFile { .. } | EngineError::Stopped => {
                 Self::internal(message)
             }

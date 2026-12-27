@@ -96,17 +96,58 @@ const val SCREEN_SETTINGS_FILE = "settingsfile"
 
 /** Lignes des Réglages vers les rubriques ; [open] reçoit le nom de l'écran. */
 @Composable
-fun AccountRows(open: (String) -> Unit) {
+fun AccountRows(app: AuroApp, open: (String) -> Unit) {
     Text(
         stringResource(R.string.accounts_section),
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.semantics { heading() },
     )
     Spacer(Modifier.height(4.dp))
+    if (app.vaultUnavailable.value) VaultUnavailable(app::resetVault)
     NavRow(stringResource(R.string.logins_title), stringResource(R.string.logins_row_note)) { open(SCREEN_LOGINS) }
     NavRow(stringResource(R.string.host_keys_title), stringResource(R.string.host_keys_row_note)) { open(SCREEN_HOST_KEYS) }
     NavRow(stringResource(R.string.notify_title), stringResource(R.string.notify_row_note)) { open(SCREEN_NOTIFY) }
     NavRow(stringResource(R.string.settings_file_title), stringResource(R.string.settings_file_row_note)) { open(SCREEN_SETTINGS_FILE) }
+}
+
+/**
+ * La clé du coffre n'a pas pu être lue (SPEC §4.4) : ce que cela change, et, si l'erreur dure,
+ * repartir d'un coffre vide après confirmation ([reset], faux si Android le refuse).
+ */
+@Composable
+internal fun VaultUnavailable(reset: () -> Boolean) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    // `null` : rien demandé ; sinon fait, ou refusé.
+    var done by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val context = LocalContext.current
+    Text(stringResource(R.string.vault_unavailable_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+    Note(stringResource(R.string.vault_unavailable))
+    if (done != true) {
+        OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.vault_start_empty))
+        }
+    }
+    // Zone annoncée présente d'avance.
+    Text(
+        when (done) {
+            true -> context.getString(R.string.vault_start_empty_done)
+            false -> context.getString(R.string.vault_start_empty_failed)
+            null -> ""
+        },
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    if (asking) {
+        Confirm(
+            stringResource(R.string.vault_start_empty_title),
+            stringResource(R.string.vault_start_empty_text),
+            stringResource(R.string.vault_start_empty_confirm),
+            dismiss = { asking = false },
+        ) {
+            asking = false
+            done = reset()
+        }
+    }
 }
 
 /** « À propos », en bas des Réglages : versions de l'application et du moteur, éditeur. */
@@ -867,6 +908,7 @@ private fun noteLabel(code: String): Int? = when (code) {
     "KEEP_DAYS_SHORTER" -> R.string.note_keep_days_shorter
     "PLAIN_NOT_IMPORTED" -> R.string.note_plain_not_imported
     "COMMAND_DISABLED" -> R.string.note_command_disabled
+    "TRASH_DISABLED" -> R.string.note_trash_disabled
     "ANTIVIRUS_DISABLED" -> R.string.note_antivirus_disabled
     "END_ACTION_DISABLED" -> R.string.note_end_action_disabled
     "NOTIFY_DISABLED" -> R.string.note_notify_disabled
@@ -1066,9 +1108,24 @@ private fun ImportPart(
     }
 }
 
-/** Une ligne de l'aperçu : sorte, nom, action, raison et avertissements. */
+/** Libellés des champs de l'aperçu, comme la page (`IMPORT_FIELD_LABELS`) ; un autre garde son nom. */
+private fun fieldLabel(field: String): Int? = when (field) {
+    "url" -> R.string.field_url
+    "mode" -> R.string.field_mode
+    "exceptions" -> R.string.field_exceptions
+    "username" -> R.string.field_username
+    "kind" -> R.string.field_kind
+    "enabled" -> R.string.field_enabled
+    "pageUrl" -> R.string.field_page
+    "destDir" -> R.string.field_folder
+    "allowPlain" -> R.string.field_allow_plain
+    "keyPath" -> R.string.field_key
+    else -> null
+}
+
+/** Une ligne de l'aperçu : sorte, nom, action, valeurs, raison et avertissements. */
 @Composable
-private fun ImportLine(item: ImportItem) {
+internal fun ImportLine(item: ImportItem) {
     val notes = (listOfNotNull(item.reason) + item.warnings).map { code ->
         noteLabel(code)?.let { stringResource(it) } ?: code
     }
@@ -1078,11 +1135,20 @@ private fun ImportLine(item: ImportItem) {
     } else {
         stringResource(R.string.import_line, stringResource(itemKindLabel(item.kind)), item.name, stringResource(actionLabel(item.action)))
     }
-    val folder = item.folder?.takeIf { item.writes }?.let { stringResource(R.string.project_folder, it) }
     val changes = if (item.action == "replace" && item.changes > 0) " " + stringResource(R.string.import_changes, item.changes) else ""
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Text(head + changes, style = MaterialTheme.typography.bodyMedium)
-        val detail = (listOfNotNull(folder) + notes + listOfNotNull(item.detail)).joinToString(" ; ")
+        // Les valeurs, et pas seulement leur nombre (audit de la phase 10, Q4).
+        for (d in item.details) {
+            val none = stringResource(R.string.none)
+            val label = fieldLabel(d.field)?.let { stringResource(it) } ?: d.field
+            Text(
+                if (d.replaced) stringResource(R.string.import_value_replaced, label, d.from ?: none, d.to ?: none)
+                else stringResource(R.string.import_value_added, label, d.to ?: none),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        val detail = (notes + listOfNotNull(item.detail)).joinToString(" ; ")
         if (detail.isNotEmpty()) {
             Text(
                 detail,

@@ -552,7 +552,7 @@
     <string name="extract_password_note">Left empty, protected files are skipped. Never saved.</string>
     <string name="extract_confirm">Extract anyway</string>
     <string name="extract_delete">Delete the archive afterwards</string>
-    <string name="extract_delete_note">Permanent: the archive does not go to a recycle bin. Only after a successful extraction; the task and the library mark it as missing.</string>
+    <string name="extract_delete_note">Permanent: the archive does not go to a recycle bin. Only after a complete extraction; the task and the library mark it as missing.</string>
     <string name="extract_go">Extract</string>
     <string name="extract_cancel">Cancel the extraction</string>
     <string name="extract_leave_note">Leaving this screen does not stop the extraction.</string>
@@ -603,4 +603,29 @@
         <item quantity="one">%1$d archive extraction</item>
         <item quantity="other">%1$d archive extractions</item>
     </plurals>
+    <string name="vault_unavailable_title">Passwords unavailable</string>
+    <string name="vault_unavailable">Android did not return the key that protects them. The saved passwords and tokens are not used this time, and those you enter now will not be kept. Nothing is erased: close the app and open it again, or restart the device.</string>
+    <string name="vault_start_empty">Start with an empty vault…</string>
+    <string name="vault_start_empty_title">Start with an empty vault?</string>
+    <string name="vault_start_empty_text">Only if this message comes back at every start. The saved passwords and tokens will be lost; the site logins remain, their passwords will have to be entered again.</string>
+    <string name="vault_start_empty_confirm">Start with an empty vault</string>
+    <string name="vault_start_empty_done">Done: the vault will be empty the next time the app starts.</string>
+    <string name="vault_start_empty_failed">Android refused: nothing changed. Restart the device, then try again.</string>
+    <string name="note_trash_disabled">moving to the recycle bin not imported, to tick by hand</string>
+    <string name="import_value_replaced">%1$s: %2$s → %3$s</string>
+    <string name="import_value_added">%1$s: %2$s</string>
+    <string name="field_url">address</string>
+    <string name="field_mode">mode</string>
+    <string name="field_exceptions">exceptions</string>
+    <string name="field_username">user</string>
+    <string name="field_kind">service</string>
+    <string name="field_enabled">enabled</string>
+    <string name="field_page">page</string>
+    <string name="field_folder">folder</string>
+    <string name="field_allow_plain">plain-text sending</string>
+    <string name="field_key">key</string>
+    <string name="extract_kept_skipped">Archive kept: %1$d entry(ies) not extracted.</string>
+    <string name="extract_kept_changed">Archive kept: it changed after the extraction started.</string>
+    <string name="extract_busy">This archive is already being extracted, or too many extractions are waiting: try again later.</string>
+    <string name="extract_suspect">The antivirus found this archive suspicious: its files may be dangerous.</string>
 </resources>

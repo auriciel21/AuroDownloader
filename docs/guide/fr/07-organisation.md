@@ -61,7 +61,8 @@ La boîte « Règle de rangement » a un **Nom** et une case **Activée**, puis 
     extrait, même au format ZIP (`.docx`, `.epub`, `.apk`). Une archive suspecte, protégée par
     mot de passe ou signalée comme bombe de décompression n'est pas extraite, et la commande
     ne se lance pas ; une archive abîmée met le téléchargement en échec. La corbeille ne prend
-    l'archive qu'après la commande réussie (ou sans commande), jamais pour un torrent ; le
+    l'archive qu'après la commande réussie (ou sans commande), jamais pour un torrent, ni si
+    des entrées n'ont pas été extraites ou si l'archive a changé entre-temps ; le
     résultat se lit dans « Dernière extraction » des Propriétés et de la bibliothèque ;
   - une **Commande à la fin du téléchargement** : « Programme (chemin complet) »,
     « Arguments, un par ligne », et « Délai (secondes) ». Variables : `{chemin}` (le fichier), `{dossier}`,

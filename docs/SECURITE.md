@@ -912,6 +912,36 @@ Risques résiduels acceptés :
 - le `User-Agent` envoyé est celui du navigateur : il dit au serveur la même chose que le
   navigateur lui dit déjà.
 
+## Complément du 2026-12-27 : audit de la phase 10 (`docs/AUDIT-PHASE10.md`)
+
+Constats Q1 à Q8 de `docs/AUDIT-PHASE10.md`, corrigés. Points de sécurité qui en restent :
+
+- **Archive jetée après l'extraction.** Elle ne va à la corbeille (ou n'est supprimée, sous
+  Android) que si toutes ses entrées ont été extraites et si sa taille et sa date sont celles
+  d'avant sa lecture (`extract::keep`). Tests : `extract::keep`, `scheduler::extracts`,
+  `postproc::extract`, CLI.
+- **Réglages venus d'ailleurs.** Une règle importée n'arrive jamais avec une mise à la corbeille
+  que cette machine n'avait pas (`TRASH_DISABLED`), et l'aperçu montre l'extraction en clair.
+  Sous Android, l'aperçu montre les valeurs, dont l'adresse d'un proxy ou d'une destination.
+- **Coffre d'Android.** Une erreur du Keystore ne fait plus effacer la clé du coffre : les
+  secrets restent en mémoire pour cette fois, et seul l'utilisateur peut repartir d'un coffre
+  vide.
+- **File des extractions.** 100 en attente au plus et une seule à la fois par archive
+  (`EXTRACT_BUSY`) : un jeton de portée `control` ne remplit plus la mémoire du moteur.
+- **Archive suspecte.** L'extraire à la main reste permis, avec une alerte ; ce qui en sort
+  compte comme suspect, et l'application ne l'ouvre pas.
+- **Mot de passe d'une archive 7z « sans tours ».** Sa copie est maintenant effacée de la mémoire
+  comme les autres (relu dans le code, sans test propre).
+
+Risques résiduels acceptés :
+
+- l'extraction d'une règle reprise après un arrêt du moteur ne sait plus si l'archive a changé
+  pendant cet arrêt ;
+- entre le dernier contrôle de l'archive et sa mise à la corbeille, un autre programme peut
+  encore la remplacer ;
+- le journal ne garde que la dernière extraction de chaque archive : le résultat d'une plus
+  ancienne n'est plus reconnu comme suspect.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

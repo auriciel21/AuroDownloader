@@ -30,45 +30,51 @@ import javax.crypto.spec.GCMParameterSpec
  * Format du fichier : [MAGIC], le vecteur d'initialisation (12 octets), puis la clé chiffrée
  * avec son étiquette (48 octets).
  */
-class VaultKey(private val alias: String = ALIAS, private val fileName: String = FILE) {
+class VaultKey(
+    private val alias: String = ALIAS,
+    private val fileName: String = FILE,
+    /** Lecture de la clé du Keystore, `null` si elle est absente (remplacée par les essais). */
+    private val readKey: (KeyStore, String) -> SecretKey? = { store, name -> store.getKey(name, null) as? SecretKey },
+) {
 
     /**
-     * La clé du coffre. Première ouverture, ou clé du Keystore perdue (fichier illisible
-     * par elle, clé invalidée) : une clé neuve, enregistrée avant d'être rendue ; le moteur
-     * met alors de côté un coffre qu'elle n'ouvre pas, et le dit (SPEC §4.4). `null` si le
-     * Keystore ne répond pas : le moteur garde ses secrets en mémoire pour cette fois, et rien
-     * n'est touché.
+     * La clé du coffre. Première ouverture, ou clé vraiment perdue (absente du Keystore,
+     * invalidée, ou fichier illisible par elle) : une clé neuve, enregistrée avant d'être
+     * rendue ; l'ancien fichier est mis de côté (`.illisible`), et le moteur met de côté un
+     * coffre qu'elle n'ouvre pas, et le dit (SPEC §4.4).
+     *
+     * `null` pour toute autre erreur : le moteur garde ses secrets en mémoire pour cette
+     * fois, et rien n'est touché. Android lève [UnrecoverableKeyException] pour toute erreur
+     * de son service de clés autre que « clé absente », erreurs passagères comprises : elle
+     * ne dit pas que la clé est perdue (audit de la phase 10, Q2). Si l'erreur dure, les
+     * Réglages proposent de repartir d'un coffre vide ([reset]).
      */
     fun load(context: Context): ByteArray? {
         val file = File(context.filesDir, fileName)
         return try {
             val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-            val wrapping = try {
-                store.getKey(alias, null) as? SecretKey
-            } catch (e: UnrecoverableKeyException) {
-                Log.w(TAG, "clé du Keystore perdue : clé neuve")
-                store.deleteEntry(alias)
-                null
-            }
-            if (wrapping != null && file.exists()) {
-                try {
-                    return unwrap(wrapping, file.readBytes())
-                } catch (e: AEADBadTagException) {
-                    Log.w(TAG, "clé du coffre illisible : clé neuve")
-                } catch (e: KeyPermanentlyInvalidatedException) {
-                    Log.w(TAG, "clé du Keystore invalidée : clé neuve")
-                    store.deleteEntry(alias)
-                } catch (e: UnrecoverableKeyException) {
-                    Log.w(TAG, "clé du Keystore perdue : clé neuve")
-                    store.deleteEntry(alias)
-                } catch (e: BadFile) {
-                    Log.w(TAG, "fichier de la clé du coffre abîmé : clé neuve")
+            var wrapping = readKey(store, alias)
+            if (file.exists()) {
+                val lost = if (wrapping == null) {
+                    "clé du Keystore absente"
+                } else {
+                    try {
+                        return unwrap(wrapping, file.readBytes())
+                    } catch (e: AEADBadTagException) {
+                        "clé du coffre illisible"
+                    } catch (e: KeyPermanentlyInvalidatedException) {
+                        store.deleteEntry(alias)
+                        wrapping = null
+                        "clé du Keystore invalidée"
+                    } catch (e: BadFile) {
+                        "fichier de la clé du coffre abîmé"
+                    }
                 }
+                Log.w(TAG, "$lost : clé neuve")
+                setAside(file)
             }
-            val usable = (if (store.containsAlias(alias)) store.getKey(alias, null) as? SecretKey else null)
-                ?: create()
             val fresh = ByteArray(KEY_LEN).also { SecureRandom().nextBytes(it) }
-            save(file, wrap(usable, fresh))
+            save(file, wrap(wrapping ?: create(), fresh))
             fresh
         } catch (e: GeneralSecurityException) {
             Log.w(TAG, "Keystore indisponible : secrets en mémoire (${e.javaClass.simpleName})")
@@ -76,12 +82,39 @@ class VaultKey(private val alias: String = ALIAS, private val fileName: String =
         } catch (e: IOException) {
             Log.w(TAG, "clé du coffre non enregistrée : secrets en mémoire (${e.javaClass.simpleName})")
             null
+        } catch (e: RuntimeException) {
+            // `ProviderException` et autres erreurs du service de clés, que rien ne déclare.
+            Log.w(TAG, "Keystore indisponible : secrets en mémoire (${e.javaClass.simpleName})")
+            null
         }
     }
 
+    /**
+     * Repart d'un coffre vide au prochain démarrage, à la demande de l'utilisateur, quand la
+     * clé ne revient pas : la clé du Keystore est effacée, son fichier mis de côté. Faux si le
+     * Keystore le refuse : rien n'est alors mis de côté.
+     */
+    fun reset(context: Context): Boolean = try {
+        KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(alias)
+        val file = File(context.filesDir, fileName)
+        if (file.exists()) setAside(file)
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "coffre non remis à zéro (${e.javaClass.simpleName})")
+        false
+    }
+
+    private fun setAside(file: File) {
+        if (!file.renameTo(asideOf(file))) throw IOException("mise de côté refusée")
+    }
+
+    private fun asideOf(file: File) = File(file.parentFile, "${file.name}.illisible")
+
     /** Efface la clé du Keystore et son fichier (tests seulement). */
     fun forget(context: Context) {
-        File(context.filesDir, fileName).delete()
+        val file = File(context.filesDir, fileName)
+        file.delete()
+        asideOf(file).delete()
         KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(alias)
     }
 

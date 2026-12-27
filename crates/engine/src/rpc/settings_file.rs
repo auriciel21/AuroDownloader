@@ -1106,7 +1106,8 @@ async fn import_scan(
 }
 
 /// Règles de rangement, par nom (sans nom : par leur contenu). Ajoutées à la fin de la
-/// liste ; une commande de fin arrive désactivée. Une seule écriture, la liste entière.
+/// liste ; une commande de fin arrive désactivée, une archive extraite n'est pas mise à la
+/// corbeille. Une seule écriture, la liste entière.
 /// Avec `without`, aucune n'est lue ni écrite : toutes rendues `skip`.
 async fn import_rules(
     ctx: &mut Ctx,
@@ -1162,13 +1163,26 @@ async fn import_rules(
             v.remove("ruleId");
         }
         let fields = ["match", "actions"];
+        // Mise à la corbeille des archives extraites (audit de la phase 10, Q3) : jamais
+        // activée par un fichier, à cocher à la main ; gardée si la règle d'ici l'a déjà.
+        let trashes = |r: &Value| r["actions"]["extract"]["trash"] == json!(true);
+        let mut without_trash = value.clone();
+        if trashes(&value) {
+            without_trash["actions"]["extract"]["trash"] = json!(false);
+        }
         let position = merged.iter().position(|r| {
             if name.is_empty() {
-                r["name"] == json!("") && diff(r, &value, &fields).is_empty()
+                r["name"] == json!("")
+                    && (diff(r, &value, &fields).is_empty()
+                        || diff(r, &without_trash, &fields).is_empty())
             } else {
                 r["name"] == json!(name)
             }
         });
+        if trashes(&value) && !position.is_some_and(|i| trashes(&merged[i])) {
+            value = without_trash;
+            item.warn(Some("TRASH_DISABLED"));
+        }
         if let Some(command) = &rule.actions.command {
             item.warn(path_warning(&command.program));
         }

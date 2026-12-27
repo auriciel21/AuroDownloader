@@ -448,7 +448,8 @@ fn sevenz_props(props: &[u8]) -> Result<SevenZProps<'_>, ArchiveError> {
 fn sevenz_derive(password: &[u8], salt: &[u8], cycles: u8) -> Zeroizing<[u8; 32]> {
     let mut key = Zeroizing::new([0u8; 32]);
     if cycles == RAW_KEY {
-        let raw: Vec<u8> = salt.iter().chain(password).copied().take(32).collect();
+        let mut raw = Zeroizing::new(Vec::with_capacity(32));
+        raw.extend(salt.iter().chain(password).copied().take(32));
         key[..raw.len()].copy_from_slice(&raw);
         return key;
     }

@@ -2620,6 +2620,7 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
   const ITEMS = [
     item("engine", "setting", "downloads.dir", "replace", { changes: [{ field: "downloads.dir", from: "/home/essai/Téléchargements", to: "/home/essai/Autre" }] }),
     item("rules", "rule", "Analyse", "add", { warnings: ["COMMAND_DISABLED"], value: { name: "Analyse", enabled: false, match: { extensions: ["exe"] }, actions: { folder: "/home/essai/Démarrage", command: { program: "/usr/bin/av", args: ["{chemin}"] } } } }),
+    item("rules", "rule", "Archives", "add", { warnings: ["TRASH_DISABLED"], value: { name: "Archives", enabled: true, match: {}, actions: { extract: { trash: false } } } }),
     item("rules", "project", "Veille", "add", { warnings: ["PAUSED"] }),
     item("accounts", "notify", "Téléphone", "replace", { changes: [{ field: "url", from: "https://ntfy.sh/a", to: "https://ntfy.sh/b" }], warnings: ["NOTIFY_DISABLED", "TOKEN_NEEDED"] }),
     item("accounts", "hostKey", "sftp.exemple.org:22", "skip", { reason: "KEY_DIFFERENT" }),
@@ -2701,6 +2702,8 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     // Les valeurs, pas seulement les noms des champs (audit de la phase 9, P2).
     assert.match(list(), /extensions : exe/);
     assert.match(list(), /dossier : \/home\/essai\/Démarrage/);
+    assert.match(list(), /Règle « Archives » ; mise à la corbeille non importée, à cocher à la main/);
+    assert.match(list(), /extraire l'archive : oui/);
     assert.match(list(), /adresse : https:\/\/ntfy\.sh\/a → https:\/\/ntfy\.sh\/b/);
     assert.match(list(), /Ajout — Projet « Veille » ; en pause/);
     assert.match(list(), /Notification « Téléphone » \(url\) ; désactivée, à revoir avant de l'activer ; jeton à saisir/);
@@ -2726,7 +2729,7 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     assert.equal($("im-list-title").textContent, "Ce qui a changé");
     assert.equal($("im-group-engine-count").textContent, "(non importé)");
     assert.match(list(), /Refusé — Projet « Refusé » ; dossier invalide/);
-    assert.equal($("im-status").textContent, "Import terminé : 2 ajout(s), 1 remplacement(s), 1 refusé(s).");
+    assert.equal($("im-status").textContent, "Import terminé : 3 ajout(s), 1 remplacement(s), 1 refusé(s).");
     assert.deepEqual(await audit($("import-dialog")), []);
     // jsdom ne ferme pas une boîte par son formulaire `method="dialog"` : fermée comme le ferait
     // « Fermer ».
@@ -2911,6 +2914,14 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
     await settle();
     assert.equal(report().at(-1), "Archive mise à la corbeille.");
     assert.equal($("xt-summary").textContent, "Archive mise à la corbeille.");
+    // Gardée exprès : entrées laissées de côté, ou fichier changé (audit de la phase 10, Q1, Q5).
+    note({ ...done, report: { ...done.report, skippedUnsafe: 2, trashed: false, trashKept: "skipped", trashError: "2 entrée(s) non extraite(s)" } });
+    await settle();
+    assert.equal(report().at(-1), "Archive gardée : 2 entrée(s) non extraite(s).");
+    assert.equal($("xt-summary").textContent, "Archive gardée : 2 entrée(s) non extraite(s).");
+    note({ ...done, report: { ...done.report, trashed: false, trashKept: "changed", trashError: "x" } });
+    await settle();
+    assert.equal(report().at(-1), "Archive gardée : elle a changé depuis le début de l'extraction.");
     const before = calls.length;
     $("xt-reveal").click();
     await settle();
@@ -2918,6 +2929,31 @@ test("extraction d'une archive : menu, mot de passe refusé, avancement, résult
     dialog.close();
     await settle();
     assert.equal(document.activeElement, row("lot"), "focus rendu à la ligne");
+
+    // Archive jugée suspecte : le verdict est rappelé en premier, extraire reste permis (Q8) ;
+    // une extraction de cette archive déjà en cours : dit en clair (Q6).
+    const scanned = (state) => notify("task.updated", {
+      taskId: "lot", scan: state && { state, detail: "Essai", at: NOW, antivirus: "clamav" },
+    });
+    scanned("suspect");
+    await settle();
+    row("lot").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("lot").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    document.querySelector('#menu [data-command="extract"]').click();
+    await settle();
+    assert.equal($("xt-alerts").firstElementChild.textContent,
+      "Cette archive a été jugée suspecte par l'antivirus : ses fichiers peuvent être dangereux.");
+    assert.match($("xt-summary").textContent, /2 alerte\(s\) ci-dessous\.$/);
+    assert.equal($("xt-go").disabled, false);
+    start = () => { throw { code: "EXTRACT_BUSY", message: "déjà" }; };
+    $("xt-go").click();
+    await settle();
+    assertAlertIn(dialog, /déjà en cours d'extraction/);
+    dialog.close();
+    scanned(null);
+    await settle();
 
     // Propriétés : bombe signalée, refus sans la case, puis confirmée ; annulation.
     list = () => ({ ...listing, alerts: { encrypted: 0, bomb: "ratio" } });

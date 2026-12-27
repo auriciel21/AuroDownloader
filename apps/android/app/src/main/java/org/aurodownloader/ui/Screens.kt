@@ -1043,7 +1043,7 @@ private fun SettingsScreen(
             }
             // Comptes et réglages du moteur (phase 10, étape 2, SPEC §4.4), puis « À propos ».
             Spacer(Modifier.height(16.dp))
-            AccountRows(open)
+            AccountRows(app, open)
             Spacer(Modifier.height(16.dp))
             AboutLines(app)
         }

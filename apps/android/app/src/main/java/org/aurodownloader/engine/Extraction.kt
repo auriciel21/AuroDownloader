@@ -43,6 +43,8 @@ data class Extraction(
         /** Archive supprimée ensuite (vrai), suppression en échec (faux), pas demandée (`null`). */
         val trashed: Boolean?,
         val trashError: String?,
+        /** Archive gardée exprès : `skipped` (entrées non extraites), `changed` (autre fichier). */
+        val trashKept: String? = null,
     )
 
     /** En attente ou en cours : un travail que l'arrière-plan protège (SPEC §7.28, lot 5). */
@@ -85,6 +87,7 @@ data class Extraction(
                         executables = it.optLong("executables"),
                         trashed = if (it.has("trashed") && !it.isNull("trashed")) it.optBoolean("trashed") else null,
                         trashError = if (it.has("trashError")) it.text("trashError") else null,
+                        trashKept = if (it.has("trashKept")) it.text("trashKept") else null,
                     )
                 },
                 errorCode = error?.text("code"),

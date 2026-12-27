@@ -112,6 +112,64 @@ fun documentGroups(doc: JSONObject): List<String> {
     }
 }
 
+/**
+ * Une valeur de l'aperçu de l'import (audit de la phase 10, Q4) : [field] passe de [from] à
+ * [to] ([replaced]), ou vaudra [to] (ajout) ; `null` : aucune valeur.
+ */
+data class ImportDetail(val field: String, val from: String?, val to: String?, val replaced: Boolean)
+
+/** Champs montrés d'un ajout, ceux qui agissent sur l'appareil (`IMPORT_ADD_FIELDS` de `ui/src/model.js`, sans les règles, jamais importées ici). */
+private val IMPORT_ADD_FIELDS = mapOf(
+    "proxy" to listOf("mode", "url", "exceptions", "username"),
+    "project" to listOf("pageUrl", "destDir"),
+    "notify" to listOf("kind", "url"),
+)
+
+/** Une valeur en clair : texte tel quel, liste jointe par des virgules, `null` si vide. */
+private fun plainValue(value: Any?): String? = when (value) {
+    null, JSONObject.NULL -> null
+    is JSONArray -> (0 until value.length()).mapNotNull { plainValue(value.opt(it)) }.joinToString(", ").ifEmpty { null }
+    else -> value.toString()
+}
+
+/** Changements feuille par feuille : un objet (`match`, `rules` d'une plage) est déplié. */
+private fun leafChanges(field: String, from: Any?, to: Any?, out: MutableList<ImportDetail>) {
+    if (from is JSONObject || to is JSONObject) {
+        val a = from as? JSONObject ?: JSONObject()
+        val b = to as? JSONObject ?: JSONObject()
+        for (key in (a.keys().asSequence() + b.keys().asSequence()).distinct()) leafChanges("$field.$key", a.opt(key), b.opt(key), out)
+        return
+    }
+    val (old, new) = plainValue(from) to plainValue(to)
+    if (old != new) out += ImportDetail(field, old, new, replaced = true)
+}
+
+/**
+ * Valeurs d'un élément de `settings.import`, comme `importDetails` de `ui/src/model.js` :
+ * l'ancienne et la nouvelle valeur de chaque champ remplacé (réglages compris), ce qu'un ajout
+ * fera ; rien pour un élément écarté, refusé ou identique.
+ */
+fun importDetails(item: JSONObject): List<ImportDetail> {
+    val out = mutableListOf<ImportDetail>()
+    when (item.optString("action")) {
+        "replace" -> {
+            val changes = item.optJSONArray("changes") ?: JSONArray()
+            for (i in 0 until changes.length()) {
+                val change = changes.optJSONObject(i) ?: continue
+                leafChanges(change.optString("field"), change.opt("from"), change.opt("to"), out)
+            }
+        }
+        "add" -> {
+            val value = item.optJSONObject("value") ?: JSONObject()
+            for (field in IMPORT_ADD_FIELDS[item.optString("kind")].orEmpty()) {
+                val to = plainValue(value.opt(field))?.ifEmpty { null } ?: continue
+                out += ImportDetail(field, null, to, replaced = false)
+            }
+        }
+    }
+    return out
+}
+
 /** Un élément de l'aperçu ou du résultat d'un import (`settings.import`). */
 data class ImportItem(
     val group: String,
@@ -122,8 +180,8 @@ data class ImportItem(
     val detail: String?,
     val changes: Int,
     val warnings: List<String>,
-    /** Dossier d'un projet, tel que l'import l'écrira. */
-    val folder: String? = null,
+    /** Ce que l'import écrira, valeur par valeur. */
+    val details: List<ImportDetail> = emptyList(),
 ) {
     /** Ajouté ou remplacé : écrit par l'import. */
     val writes: Boolean get() = action == "add" || action == "replace"
@@ -140,8 +198,7 @@ data class ImportItem(
                 detail = o.optString("detail").takeUnless { o.isNull("detail") || it.isEmpty() },
                 changes = o.optJSONArray("changes")?.length() ?: 0,
                 warnings = (0 until warnings.length()).map { warnings.getString(it) },
-                folder = o.optJSONObject("value")?.takeIf { o.optString("kind") == "project" }
-                    ?.optString("destDir")?.takeIf { it.isNotEmpty() },
+                details = importDetails(o),
             )
         }
     }

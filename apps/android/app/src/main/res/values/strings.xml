@@ -568,7 +568,7 @@
     <string name="extract_password_note">Laissé vide, les fichiers protégés sont sautés. Jamais enregistré.</string>
     <string name="extract_confirm">Extraire quand même</string>
     <string name="extract_delete">Supprimer l\'archive ensuite</string>
-    <string name="extract_delete_note">Définitif : l\'archive ne va pas dans une corbeille. Seulement après une extraction réussie ; la tâche et la bibliothèque la marquent introuvable.</string>
+    <string name="extract_delete_note">Définitif : l\'archive ne va pas dans une corbeille. Seulement après une extraction complète ; la tâche et la bibliothèque la marquent introuvable.</string>
     <string name="extract_go">Extraire</string>
     <string name="extract_cancel">Annuler l\'extraction</string>
     <string name="extract_leave_note">Quitter cet écran n\'arrête pas l\'extraction.</string>
@@ -619,4 +619,29 @@
         <item quantity="one">%1$d extraction d\'archive</item>
         <item quantity="other">%1$d extractions d\'archives</item>
     </plurals>
+    <string name="vault_unavailable_title">Mots de passe indisponibles</string>
+    <string name="vault_unavailable">Android n\'a pas rendu la clé qui les protège. Les mots de passe et jetons enregistrés ne servent pas pour cette fois, et ceux que vous saisissez maintenant ne seront pas gardés. Rien n\'est effacé : fermez l\'application puis rouvrez-la, ou redémarrez l\'appareil.</string>
+    <string name="vault_start_empty">Repartir d\'un coffre vide…</string>
+    <string name="vault_start_empty_title">Repartir d\'un coffre vide ?</string>
+    <string name="vault_start_empty_text">À faire seulement si ce message revient à chaque démarrage. Les mots de passe et jetons enregistrés seront perdus ; les identifiants de sites restent, leurs mots de passe seront à saisir de nouveau.</string>
+    <string name="vault_start_empty_confirm">Repartir d\'un coffre vide</string>
+    <string name="vault_start_empty_done">C\'est fait : le coffre sera vide au prochain démarrage de l\'application.</string>
+    <string name="vault_start_empty_failed">Android l\'a refusé : rien n\'a changé. Redémarrez l\'appareil, puis réessayez.</string>
+    <string name="note_trash_disabled">mise à la corbeille non importée, à cocher à la main</string>
+    <string name="import_value_replaced">%1$s : %2$s → %3$s</string>
+    <string name="import_value_added">%1$s : %2$s</string>
+    <string name="field_url">adresse</string>
+    <string name="field_mode">mode</string>
+    <string name="field_exceptions">exceptions</string>
+    <string name="field_username">utilisateur</string>
+    <string name="field_kind">service</string>
+    <string name="field_enabled">active</string>
+    <string name="field_page">page</string>
+    <string name="field_folder">dossier</string>
+    <string name="field_allow_plain">envoi en clair</string>
+    <string name="field_key">clé</string>
+    <string name="extract_kept_skipped">Archive gardée : %1$d entrée(s) non extraite(s).</string>
+    <string name="extract_kept_changed">Archive gardée : elle a changé depuis le début de l\'extraction.</string>
+    <string name="extract_busy">Cette archive est déjà en cours d\'extraction, ou trop d\'extractions attendent : réessayez plus tard.</string>
+    <string name="extract_suspect">Cette archive a été jugée suspecte par l\'antivirus : ses fichiers peuvent être dangereux.</string>
 </resources>

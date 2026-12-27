@@ -17,10 +17,10 @@ import {
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
   isExtractableName, readsWhole, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
-  extractionSummary,
+  extractionSummary, trashNote,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
-  importDetails, detailValue, IMPORT_FIELD_LABELS,
+  importDetails, detailValue, extractValue, IMPORT_FIELD_LABELS,
   plainValue, pendingSecrets,
   subtitleLanguages, playlistWidth, playlistTitle, playlistItems, offeredLinks,
 } from "./model.js";
@@ -5093,8 +5093,7 @@ function extractionLines(extraction) {
   if (s.path) lines.push(s.path);
   if (s.counts) lines.push(t("{0} fichier(s), {1} dossier(s), {2}.", s.counts.files, s.counts.dirs, bytes(s.counts.bytes, lang, t)));
   for (const { count, text } of s.notes) lines.push(t(text, count));
-  if (s.trash === "done") lines.push(t("Archive mise à la corbeille."));
-  else if (s.trash === "error") lines.push(t("Archive gardée : la corbeille l'a refusée ({0}).", s.trashError));
+  if (s.trash) lines.push(t(s.trash.text, ...s.trash.args));
   return lines;
 }
 
@@ -5375,6 +5374,11 @@ async function openExtract(source, label, { torrent = false, returnTo = document
   if (seq !== extractSeq || !dialog.open) return;
   const fields = extractFields(listing, { torrent, trash: caps.app && caps.control });
   const alerts = archiveAlerts(listing, { cut: false });
+  // Verdict de l'antivirus rappelé (audit de la phase 10, Q8) : extraire reste permis.
+  const judged = source.taskId ? store.tasks.get(source.taskId) : historyItems.find((e) => e.historyId === source.historyId);
+  if (isSuspect(judged)) {
+    alerts.unshift(t("Cette archive a été jugée suspecte par l'antivirus : ses fichiers peuvent être dangereux."));
+  }
   $("xt-alerts").replaceChildren(...alerts.map((text) => {
     const li = document.createElement("li");
     li.textContent = text;
@@ -5533,8 +5537,8 @@ function renderExtractResult(e, ending) {
   const lines = extractReport(report).map(({ count, text }) => t(text, count));
   let trashText = null;
   if (extractView.trash) {
-    if (report.trashed === true) trashText = t("Archive mise à la corbeille.");
-    else if (report.trashError) trashText = t("Archive gardée : la corbeille l'a refusée ({0}).", report.trashError);
+    const note = trashNote(report);
+    if (note) trashText = t(note.text, ...note.args);
     lines.push(trashText ?? t("Mise de l'archive à la corbeille…"));
   }
   $("xt-report").replaceChildren(...lines.map((text) => {
@@ -7231,6 +7235,7 @@ const IMPORT_NOTE_LABELS = {
   KEEP_DAYS_SHORTER: "conservation plus courte qu'ici : à régler à la main (la bibliothèque serait abrégée)",
   PLAIN_NOT_IMPORTED: "envoi en clair non importé",
   COMMAND_DISABLED: "commande de fin désactivée, à revoir",
+  TRASH_DISABLED: "mise à la corbeille non importée, à cocher à la main",
   ANTIVIRUS_DISABLED: "analyse de chaque fichier désactivée, à revoir",
   END_ACTION_DISABLED: "désactivée (veille ou extinction), à revoir",
   NOTIFY_DISABLED: "désactivée, à revoir avant de l'activer",
@@ -7401,9 +7406,11 @@ function importRow(row) {
     list.append(...details.map((d) => {
       const item = document.createElement("li");
       const label = t(IMPORT_FIELD_LABELS[d.field] ?? d.field);
+      const shown = (value) =>
+        d.field === "actions.extract" ? t(extractValue(value)) : detailValue(value, t("aucun"));
       item.textContent = "from" in d
-        ? t("{0} : {1} → {2}", label, detailValue(d.from, t("aucun")), detailValue(d.to, t("aucun")))
-        : t("{0} : {1}", label, detailValue(d.to, t("aucun")));
+        ? t("{0} : {1} → {2}", label, shown(d.from), shown(d.to))
+        : t("{0} : {1}", label, shown(d.to));
       return item;
     }));
     li.append(list);

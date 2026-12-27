@@ -3783,6 +3783,7 @@ fn import_note(code: &str) -> String {
         }
         "PLAIN_NOT_IMPORTED" => "envoi en clair non importé".into(),
         "COMMAND_DISABLED" => "commande de fin désactivée, à revoir".into(),
+        "TRASH_DISABLED" => "mise à la corbeille non importée, à cocher à la main".into(),
         "ANTIVIRUS_DISABLED" => "analyse de chaque fichier désactivée, à revoir".into(),
         "END_ACTION_DISABLED" => "désactivée (veille ou extinction), à revoir".into(),
         "NOTIFY_DISABLED" => "désactivée, à revoir avant de l'activer".into(),
@@ -3889,15 +3890,17 @@ fn import_field_label(field: &str) -> &str {
         "match.domains" => "sites",
         "actions.folder" => "dossier",
         "actions.rename" => "nom",
+        "actions.extract" => "extraire l'archive",
         "allowPlain" => "envoi en clair",
         "keyPath" => "clé",
         other => other,
     }
 }
 
-/// Changements feuille par feuille : un objet remplacé (`actions`, `match`) se déplie.
+/// Changements feuille par feuille : un objet remplacé (`actions`, `match`) se déplie, sauf
+/// l'extraction, montrée d'un bloc ([`extract_value`]).
 fn leaf_changes(field: &str, from: &Value, to: &Value, out: &mut Vec<(String, Value, Value)>) {
-    if from.is_object() || to.is_object() {
+    if field != "actions.extract" && (from.is_object() || to.is_object()) {
         let empty = serde_json::Map::new();
         let a = from.as_object().unwrap_or(&empty);
         let b = to.as_object().unwrap_or(&empty);
@@ -3925,6 +3928,25 @@ fn detail_value(value: &Value) -> String {
     }
 }
 
+/// L'action d'extraction d'une règle en clair (audit de la phase 10, Q3).
+fn extract_value(value: &Value) -> String {
+    match value["trash"].as_bool() {
+        Some(true) => "oui, puis la mettre à la corbeille",
+        _ if value.is_object() => "oui",
+        _ => "non",
+    }
+    .to_owned()
+}
+
+/// La valeur du champ `field` en clair.
+fn field_value(field: &str, value: &Value) -> String {
+    if field == "actions.extract" {
+        extract_value(value)
+    } else {
+        detail_value(value)
+    }
+}
+
 /// Valeurs d'un élément de l'aperçu, comme `importDetails` de `ui/src/model.js` : chaque
 /// champ remplacé (déplié), ancienne → nouvelle valeur ; pour un ajout, ce qui agit sur la
 /// machine. Rien pour un réglage simple, un élément écarté ou refusé ; la commande à part.
@@ -3949,8 +3971,8 @@ fn import_details(item: &Value) -> Vec<String> {
                 lines.push(format!(
                     "{} : {} → {}",
                     import_field_label(&field),
-                    detail_value(&from),
-                    detail_value(&to)
+                    field_value(&field, &from),
+                    field_value(&field, &to)
                 ));
             }
         }
@@ -3965,6 +3987,7 @@ fn import_details(item: &Value) -> Vec<String> {
                     "match.urlRegex",
                     "actions.folder",
                     "actions.rename",
+                    "actions.extract",
                 ],
                 "project" => &["pageUrl", "destDir"],
                 "notify" => &["kind", "url"],
@@ -3981,7 +4004,7 @@ fn import_details(item: &Value) -> Vec<String> {
                     lines.push(format!(
                         "{} : {}",
                         import_field_label(field),
-                        detail_value(value)
+                        field_value(field, value)
                     ));
                 }
             }
@@ -5139,6 +5162,24 @@ Inchangées : 5"
             "{line}"
         );
         assert!(!line.contains("actions.command"), "{line}");
+        // L'extraction d'une règle, en clair (audit de la phase 10, Q3).
+        let extracts = json!({"kind": "rule", "name": "Archives", "action": "add",
+            "warnings": ["TRASH_DISABLED"],
+            "value": {"match": {}, "actions": {"extract": {"trash": false}}}});
+        assert_eq!(
+            import_line(&extracts).unwrap(),
+            "  + règle « Archives » ; mise à la corbeille non importée, à cocher à la main\n      \
+             extraire l'archive : oui"
+        );
+        let trashes = json!({"kind": "rule", "name": "Archives", "action": "replace",
+            "warnings": [], "value": {},
+            "changes": [{"field": "actions", "from": {"extract": {"trash": true}},
+                         "to": {"extract": null}}]});
+        assert!(
+            import_line(&trashes)
+                .unwrap()
+                .contains("extraire l'archive : oui, puis la mettre à la corbeille → non")
+        );
         let setting = json!({"kind": "setting", "name": "logs.level", "action": "replace",
             "changes": [{"field": "logs.level", "from": "info", "to": "warn"}], "warnings": []});
         assert_eq!(

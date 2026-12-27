@@ -322,6 +322,31 @@ class AccessibilityTest {
     }
 
     /**
+     * Clé du coffre non rendue par le Keystore (SPEC §4.4, audit de la phase 10, Q2) : les
+     * Réglages le disent, et « Repartir d'un coffre vide… » demande confirmation. Jamais
+     * confirmé ici : ce serait le vrai coffre de l'application.
+     */
+    @Test
+    fun motsDePasseIndisponibles() {
+        val app = rule.activity.application as AuroApp
+        val before = app.vaultUnavailable.value
+        rule.runOnUiThread { app.vaultUnavailable.value = true }
+        try {
+            rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
+            rule.onNodeWithText(text(R.string.vault_unavailable_title)).performScrollTo().assertExists()
+            checkWholeScreen("mots de passe indisponibles")
+            rule.onNode(hasText(text(R.string.vault_start_empty)) and hasClickAction()).performScrollTo().performClick()
+            rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+            assertButtonsNamed("repartir d'un coffre vide")
+            rule.onNodeWithText(text(R.string.cancel)).performClick()
+            rule.waitForIdle()
+            rule.onNode(isDialog()).assertDoesNotExist()
+        } finally {
+            rule.runOnUiThread { app.vaultUnavailable.value = before }
+        }
+    }
+
+    /**
      * Déjà téléchargé (phase 10, étape 1, SPEC §7.23) : la même adresse écrite dans la boîte
      * « Ajouter » pose la question « Télécharger quand même ? » au lieu de l'ajouter ;
      * « Annuler » n'ajoute rien.

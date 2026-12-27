@@ -66,7 +66,7 @@ private sealed interface Listing {
 }
 
 /** Résumé, alertes et champs d'après `archive.list` (comme `extractFields` de la page). */
-private fun Context.listing(json: JSONObject): Listing.Read {
+private fun Context.listing(json: JSONObject, suspect: Boolean): Listing.Read {
     val format = when (val f = json.optString("format")) {
         "zip" -> "ZIP"
         "tar" -> "TAR"
@@ -76,6 +76,8 @@ private fun Context.listing(json: JSONObject): Listing.Read {
     val size = total?.let { getString(R.string.archive_size, bytes(it)) } ?: getString(R.string.archive_size_unknown)
     val a = json.optJSONObject("alerts") ?: JSONObject()
     val alerts = mutableListOf<String>()
+    // Verdict de l'antivirus rappelé (audit de la phase 10, Q8) : extraire reste permis.
+    if (suspect) alerts += getString(R.string.extract_suspect)
     if (json.optBoolean("listEncrypted")) alerts += getString(R.string.archive_list_encrypted)
     a.optInt("executables").takeIf { it > 0 }?.let { alerts += getString(R.string.archive_executables, it) }
     a.optInt("unsafePaths").takeIf { it > 0 }?.let { alerts += getString(R.string.archive_unsafe_paths, it) }
@@ -115,6 +117,7 @@ private fun Context.refusalText(code: String?): String? = when (code) {
     "ARCHIVE_UNSUPPORTED" -> getString(R.string.archive_unsupported)
     "ARCHIVE_DAMAGED" -> getString(R.string.archive_damaged)
     "FILE_MISSING" -> getString(R.string.archive_file_missing)
+    "EXTRACT_BUSY" -> getString(R.string.extract_busy)
     else -> null
 }
 
@@ -175,6 +178,11 @@ private fun Context.endText(e: Extraction): String = when (e.state) {
 /** Ligne de la suppression de l'archive demandée : faite, en échec, ou en cours. */
 private fun Context.deletionText(report: Extraction.Report?, asked: Boolean): String? = when {
     report?.trashed == true -> getString(R.string.extract_deleted)
+    report?.trashKept == "skipped" -> getString(
+        R.string.extract_kept_skipped,
+        (report.skippedUnsafe + report.skippedEncrypted + report.skippedMethod).toInt(),
+    )
+    report?.trashKept == "changed" -> getString(R.string.extract_kept_changed)
     report?.trashError != null -> getString(R.string.extract_delete_failed, report.trashError)
     asked -> getString(R.string.extract_deleting)
     else -> null
@@ -220,7 +228,7 @@ fun ExtractScreen(app: AuroApp, source: ArchiveSource, back: () -> Unit) {
         if (extractId != null && app.downloads.extractions[extractId] == null && seen == null) extractId = null
         if (extractId != null) return@LaunchedEffect
         app.listArchive(JSONObject(source.params).put("limit", 1)) { reply ->
-            listing = reply.fold({ context.listing(it) }, { context.unreadable(it, source.document) })
+            listing = reply.fold({ context.listing(it, source.suspect) }, { context.unreadable(it, source.document) })
         }
     }
     LaunchedEffect(focusAsk) {

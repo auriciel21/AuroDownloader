@@ -83,6 +83,7 @@ class AuroApp : Application() {
         documents = staging != null
         // Coffre des secrets (SPEC §4.4) : sa clé, gardée chiffrée par le Keystore.
         val vaultKey = VaultKey().load(this)
+        vaultUnavailable.value = vaultKey == null
         val reason = NativeEngine.start(this, filesDir.resolve("auro.db").path, staging, vaultKey)
         if (reason.isNotEmpty()) {
             failure = reason
@@ -690,6 +691,15 @@ class AuroApp : Application() {
 
     /** Vrai tant que l'avis du coffre mis de côté n'a pas été lu. */
     val vaultNotice = mutableStateOf(false)
+
+    /**
+     * La clé du coffre n'a pas pu être lue : secrets en mémoire pour cette fois, rien n'est
+     * effacé (SPEC §4.4). Les Réglages le disent.
+     */
+    val vaultUnavailable = mutableStateOf(false)
+
+    /** Coffre vide au prochain démarrage, à la demande de l'utilisateur ; faux si refusé. */
+    fun resetVault(): Boolean = VaultKey().reset(this)
 
     /** L'avis du coffre mis de côté a été lu : il ne revient plus. */
     fun vaultNoticeRead() {

@@ -32,6 +32,7 @@ use tokio::time::Instant;
 use super::{ArchiveFile, Command, Engine, EngineError, Event, Scheduler};
 use crate::archive::{ArchiveError, Listing, Password};
 use crate::export::{Documents, Named};
+use crate::extract::keep::{self, Outcome, Stamp};
 use crate::extract::{self, ExtractError, Input, Staged};
 use crate::store::extractions::{self, ExtractFailure, ExtractState, Extraction, NewExtraction};
 use crate::store::{self, StoreError, history, tasks};
@@ -41,6 +42,9 @@ mod tests;
 
 /// Extractions à la fois ; les suivantes attendent.
 pub const EXTRACTIONS: usize = 2;
+/// Extractions en attente au plus : chacune garde la liste de son archive en mémoire (audit
+/// de la phase 10, Q6).
+pub const MAX_WAITING: usize = 100;
 /// Avancement annoncé au plus aussi souvent.
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 
@@ -118,6 +122,8 @@ pub struct ExtractJob {
     password: Option<Password>,
     /// L'archive à la corbeille ensuite.
     trash: bool,
+    /// L'archive telle qu'elle a été jugée.
+    stamp: Option<Stamp>,
     /// Demandée par une connexion à jeton : archive sous le dossier des téléchargements.
     remote: bool,
 }
@@ -127,7 +133,15 @@ struct Waiting {
     id: String,
     listing: Listing,
     password: Option<Password>,
-    trash: bool,
+    trash: Trash,
+}
+
+/// L'archive à la corbeille après une extraction réussie, si elle est encore telle qu'elle
+/// a été jugée.
+#[derive(Debug, Clone, Copy, Default)]
+struct Trash {
+    wanted: bool,
+    stamp: Option<Stamp>,
 }
 
 /// Fin d'une étape d'une extraction, rendue à la boucle.
@@ -156,8 +170,7 @@ struct Live {
     bytes: Arc<AtomicU64>,
     /// Octets annoncés la dernière fois.
     sent: u64,
-    /// L'archive à la corbeille après une extraction réussie.
-    trash: bool,
+    trash: Trash,
     /// Octets copiés vers l'arborescence (lot 5).
     copied: Arc<AtomicU64>,
     /// L'écriture est finie, la copie dans l'arborescence est en cours.
@@ -294,7 +307,7 @@ impl Engine {
                 JobArchive::Document { uri, name, tree }
             }
         };
-        let listing = {
+        let (listing, stamp) = {
             let _slot = self
                 .archive_reads
                 .acquire()
@@ -314,7 +327,10 @@ impl Engine {
             let archive = archive.clone();
             tokio::task::spawn_blocking(move || {
                 let input = open_input(&archive, documents.as_ref())?;
-                extract::check_input(&input, &opts).map_err(EngineError::from)
+                // Avant la lecture : un fichier changé pendant elle a changé aussi.
+                let stamp = input.stamp();
+                let listing = extract::check_input(&input, &opts)?;
+                Ok::<_, EngineError>((listing, stamp))
             })
             .await
             .map_err(|_| EngineError::Stopped)??
@@ -328,6 +344,7 @@ impl Engine {
             confirm,
             password,
             trash,
+            stamp,
             remote: self.remote,
         };
         self.ask(|reply| Command::ExtractStart(Box::new(job), reply))
@@ -433,6 +450,16 @@ impl Scheduler {
                 ));
             }
         }
+        if extractions::busy(&self.conn, &archive)? {
+            return Err(EngineError::ExtractBusy(
+                "une extraction de cette archive est déjà en cours".into(),
+            ));
+        }
+        if self.extracts.waiting.len() >= MAX_WAITING {
+            return Err(EngineError::ExtractBusy(format!(
+                "{MAX_WAITING} extractions attendent déjà : réessayer plus tard"
+            )));
+        }
         let id = store::new_id();
         let staging = format!("{}{id}", extract::STAGING_PREFIX);
         extractions::insert(
@@ -457,7 +484,10 @@ impl Scheduler {
             id: id.clone(),
             listing: job.listing,
             password: job.password,
-            trash: job.trash,
+            trash: Trash {
+                wanted: job.trash,
+                stamp: job.stamp,
+            },
         });
         let row = extractions::get(&self.conn, &id)?
             .ok_or_else(|| EngineError::BadRequest("extraction perdue".into()))?;
@@ -494,7 +524,7 @@ impl Scheduler {
         id: &str,
         listing: Listing,
         password: Option<Password>,
-        trash: bool,
+        trash: Trash,
     ) -> Result<(), EngineError> {
         let row = extractions::get(&self.conn, id)?
             .ok_or_else(|| EngineError::BadRequest("extraction perdue".into()))?;
@@ -645,7 +675,7 @@ impl Scheduler {
             return;
         }
         let live = self.extracts.running.remove(id);
-        let trash = live.as_ref().is_some_and(|l| l.trash);
+        let trash = live.as_ref().map(|l| l.trash).unwrap_or_default();
         // Annulée entre la fin de l'écriture et ici (par l'utilisateur, ou par l'arrêt du
         // moteur, qui lève le même drapeau) : le dossier temporaire est effacé, rien ne prend
         // de nom ; finie `canceled`, ou `interrupted` à l'arrêt, comme pendant l'écriture.
@@ -670,8 +700,8 @@ impl Scheduler {
                 Ok(()) => {
                     tracing::info!(extraction = %id, "extraction finie");
                     self.end_extract(id, ExtractState::Done, None, None);
-                    if trash {
-                        self.trash_archive(id);
+                    if trash.wanted {
+                        self.trash_archive(id, trash.stamp);
                     }
                 }
                 Err(failure) => {
@@ -780,7 +810,7 @@ impl Scheduler {
     /// sur une extraction finie, qui ne change pas.
     fn copied(&mut self, id: &str, result: Result<Named, ExtractError>) {
         let live = self.extracts.running.remove(id);
-        let trash = live.as_ref().is_some_and(|l| l.trash);
+        let trash = live.as_ref().map(|l| l.trash).unwrap_or_default();
         let bytes = live.map(|l| l.bytes.load(Ordering::Relaxed));
         match result {
             Ok(named) => {
@@ -789,8 +819,8 @@ impl Scheduler {
                 }
                 tracing::info!(extraction = %id, "extraction copiée et finie");
                 self.end_extract(id, ExtractState::Done, None, None);
-                if trash {
-                    self.trash_archive(id);
+                if trash.wanted {
+                    self.trash_archive(id, trash.stamp);
                 }
             }
             Err(e) => self.stopped_or_failed(id, &e, bytes),
@@ -816,9 +846,10 @@ impl Scheduler {
     }
 
     /// Met l'archive d'une extraction finie à la corbeille (SPEC §7.28, lot 3), hors de la
-    /// boucle ; le résultat (`trashed`, `trashError`) est noté par une connexion à part,
+    /// boucle ; gardée si des entrées n'ont pas été extraites ou si elle n'est plus telle
+    /// qu'elle a été jugée (`stamp`, [`keep::kept`]) ; le résultat est noté par une connexion à part,
     /// puis annoncé.
-    fn trash_archive(&self, id: &str) {
+    fn trash_archive(&self, id: &str, stamp: Option<Stamp>) {
         let Ok(Some(row)) = extractions::get(&self.conn, id) else {
             return;
         };
@@ -827,26 +858,20 @@ impl Scheduler {
         let db = self.config.db_path.clone();
         let (events, rev) = (self.events.clone(), Arc::clone(&self.rev));
         tokio::task::spawn_blocking(move || {
-            // Archive dans un document (lot 5) : effacée par l'hôte, pour de bon (pas de
-            // corbeille sous Android).
-            let outcome = match (row.in_documents(), &documents) {
-                (true, Some(documents)) => documents
-                    .host
-                    .delete(&row.archive)
-                    .map_err(|e| format!("suppression impossible : {e}")),
-                (true, None) => Err("cet appareil n'ouvre pas les documents".to_owned()),
-                (false, _) => recycle.put(Path::new(&row.archive)),
-            };
+            let outcome = finish_archive(&row, stamp, documents.as_ref(), &recycle);
             match &outcome {
-                Ok(()) => tracing::info!(extraction = %row.id, "archive mise à la corbeille"),
-                Err(_) => tracing::warn!(extraction = %row.id, "archive non mise à la corbeille"),
+                Outcome::Trashed => {
+                    tracing::info!(extraction = %row.id, "archive mise à la corbeille");
+                }
+                Outcome::Kept(kept) => {
+                    tracing::info!(extraction = %row.id, raison = kept.as_str(), "archive gardée");
+                }
+                Outcome::Failed(_) => {
+                    tracing::warn!(extraction = %row.id, "archive non mise à la corbeille");
+                }
             }
             let noted = store::open(&db).and_then(|conn| {
-                extractions::set_trash(
-                    &conn,
-                    &row.id,
-                    outcome.as_ref().map(|_| ()).map_err(String::as_str),
-                )?;
+                extractions::set_trash(&conn, &row.id, &outcome)?;
                 extractions::get(&conn, &row.id)
             });
             match noted {
@@ -961,6 +986,45 @@ impl Scheduler {
             rev: self.current_rev(),
             extraction: Box::new(row.clone()),
         });
+    }
+}
+
+/// L'archive d'une extraction finie : gardée ([`keep::kept`]), sinon à la corbeille.
+/// Bloquant.
+fn finish_archive(
+    row: &Extraction,
+    stamp: Option<Stamp>,
+    documents: Option<&Documents>,
+    recycle: &crate::recycle::Recycle,
+) -> Outcome {
+    let report = row.report.as_ref();
+    if !row.in_documents() {
+        let file = Path::new(&row.archive);
+        return match keep::kept(report, stamp, Stamp::of_path(file)) {
+            Some(kept) => Outcome::Kept(kept),
+            None => recycle.put(file).into(),
+        };
+    }
+    // Archive dans un document (lot 5) : effacée par l'hôte, pour de bon (pas de corbeille
+    // sous Android), donc seulement si l'hôte peut encore la montrer telle qu'elle était.
+    let Some(documents) = documents else {
+        return Outcome::Failed("cet appareil n'ouvre pas les documents".into());
+    };
+    let now = match documents.host.open_read(&row.archive) {
+        Ok(Some(file)) => file.metadata().ok().map(|m| Stamp::of(&m)),
+        Ok(None) => None,
+        Err(e) => return Outcome::Failed(format!("archive illisible : {e}")),
+    };
+    if now.is_none() {
+        return Outcome::Failed("archive illisible".into());
+    }
+    match keep::kept(report, stamp, now) {
+        Some(kept) => Outcome::Kept(kept),
+        None => documents
+            .host
+            .delete(&row.archive)
+            .map_err(|e| format!("suppression impossible : {e}"))
+            .into(),
     }
 }
 

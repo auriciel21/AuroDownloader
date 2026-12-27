@@ -85,7 +85,9 @@ bureau : il lit d'abord la liste et montre ses alertes, puis
 - **Extraire quand même**, quand une bombe de décompression est signalée ;
 - **Supprimer l'archive ensuite** (décochée au départ ; jamais pour un fichier d'un torrent) :
   la suppression est définitive, Android n'ayant pas de corbeille, et n'a lieu qu'après une
-  extraction réussie ; la tâche et la bibliothèque marquent l'archive introuvable.
+  extraction complète : l'archive reste, et l'écran le dit, si des entrées n'ont pas été
+  extraites ou si elle a changé entre-temps. La tâche et la bibliothèque marquent ensuite
+  l'archive introuvable.
 
 **Extraire** lance l'extraction (deux à la fois, les suivantes attendent) dans un dossier neuf
 à côté de l'archive, à son nom (numéroté s'il est pris) : rien n'est remplacé. L'écran montre
@@ -184,11 +186,18 @@ En bas des **Réglages**, la rubrique **Comptes et réglages** ouvre quatre écr
 - **Exporter et importer les réglages** : **Exporter les réglages…** écrit un fichier, à
   l'endroit choisi dans le sélecteur d'Android, sans aucun mot de passe, jeton ni clé.
   **Importer des réglages…** lit un fichier exporté ici ou par l'application de bureau, et
-  montre d'abord **Ce qui changera**, groupe par groupe ; **Importer** applique ce qui est coché,
+  montre d'abord **Ce qui changera**, groupe par groupe, avec les valeurs (l'adresse d'un proxy
+  ou d'une notification, par exemple) : lisez-les si le fichier vient d'ailleurs. **Importer** applique ce qui est coché,
   en ajoutant et en remplaçant, sans rien supprimer. Sous Android, les règles de rangement et
   l'antivirus ne sont pas importés, et chaque projet va dans le dossier des téléchargements,
   dans un sous-dossier à son nom ; une destination de notification arrive désactivée et un
   projet programmé arrive en pause. Les secrets à fournir sont listés sous **À saisir après
   l'import** : **Saisir…** ouvre la boîte des identifiants ou de la notification.
+
+Si **Mots de passe indisponibles** s'affiche dans cette rubrique, Android n'a pas rendu la clé
+qui protège les mots de passe et les jetons. Rien n'est effacé, mais ils ne servent pas pour
+cette fois : fermez l'application puis rouvrez-la, ou redémarrez l'appareil. Si le message
+revient à chaque démarrage, **Repartir d'un coffre vide…** crée un coffre neuf au démarrage
+suivant ; les mots de passe et les jetons sont alors à saisir de nouveau.
 
 La dernière ligne, **À propos**, donne la version de l'application et celle du moteur.

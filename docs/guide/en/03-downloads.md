@@ -150,12 +150,17 @@ The **Extract the archive** box first reads the list and shows its alerts (see a
   says so. The password is never saved;
 - **Extract anyway**, when a decompression bomb is flagged: without this box, the extraction
   is refused;
-- **Move the archive to the recycle bin afterwards**: only after a successful extraction,
+- **Move the archive to the recycle bin afterwards**: only after a complete extraction,
   never for a torrent's file (it is being shared) nor from the remote interface; the task and
-  the library then mark the file as missing. If the recycle bin refuses it (network drive,
-  file too large), the archive stays and the box says so.
+  the library then mark the file as missing. The archive stays, and the box says why, if
+  entries were not extracted (they then exist only in the archive), if it changed after the
+  extraction started, or if the recycle bin refuses it (network drive, file too large).
 
-**Extract** starts the extraction (two at a time, the next ones wait), with its progress and
+An archive the antivirus found suspicious can be extracted, but the box says so, and
+AuroDownloader does not open what comes out of it.
+
+**Extract** starts the extraction (two at a time, the next ones wait, 100 at most; the same
+archive is extracted only once at a time), with its progress and
 **Cancel the extraction**. It is written into a hidden temporary folder, then takes its name
 at once: a canceled extraction, a failed one (damaged archive, not enough space) or one
 interrupted by the engine stopping leaves nothing. Closing the box does not stop it. At the

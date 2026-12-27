@@ -98,10 +98,10 @@ fun archiveAddress(text: String): String? {
 /** Ce que l'écran lit : les paramètres d'`archive.list` (et d'`extract.start`), le nom
  * montré, si la source est une destination document (un refus `ARCHIVE_UNSUPPORTED` y vient
  * alors d'un fournisseur en ligne) et si c'est un fichier d'un torrent (jamais supprimé après
- * l'extraction, SPEC §7.28). Gardé sous forme de texte, pour survivre à une rotation. */
-data class ArchiveSource(val params: String, val label: String, val document: Boolean = false, val torrent: Boolean = false) {
+ * l'extraction, SPEC §7.28) ; [suspect] : jugée suspecte par l'antivirus. Gardé sous forme de texte, pour survivre à une rotation. */
+data class ArchiveSource(val params: String, val label: String, val document: Boolean = false, val torrent: Boolean = false, val suspect: Boolean = false) {
     fun save(): String = JSONObject().put("params", params).put("label", label).put("document", document)
-        .put("torrent", torrent).toString()
+        .put("torrent", torrent).put("suspect", suspect).toString()
 
     /** Une archive déjà sur l'appareil (pas une adresse) : elle peut s'extraire. */
     val onDevice get() = !JSONObject(params).has("url")
@@ -121,11 +121,18 @@ data class ArchiveSource(val params: String, val label: String, val document: Bo
             entry.name,
             entry.isDocument,
             torrent = entry.kind == "torrent",
+            suspect = entry.isSuspect,
         )
 
         fun load(saved: String): ArchiveSource {
             val json = JSONObject(saved)
-            return ArchiveSource(json.getString("params"), json.getString("label"), json.optBoolean("document"), json.optBoolean("torrent"))
+            return ArchiveSource(
+                json.getString("params"),
+                json.getString("label"),
+                json.optBoolean("document"),
+                json.optBoolean("torrent"),
+                json.optBoolean("suspect"),
+            )
         }
     }
 }

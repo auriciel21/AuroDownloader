@@ -57,7 +57,8 @@ The "Filing rule" box has a **Name** and an **Enabled** box, then:
     in ZIP format (`.docx`, `.epub`, `.apk`). A suspect archive, a password-protected one or
     one flagged as a decompression bomb is not extracted, and the command does not run; a
     damaged archive fails the download. The recycle bin only takes the archive after the
-    command succeeds (or without a command), never for a torrent; the outcome shows in "Last
+    command succeeds (or without a command), never for a torrent, nor if entries were not
+    extracted or the archive changed in the meantime; the outcome shows in "Last
     extraction" in Properties and in the library;
   - a **Command when the download ends**: "Program (full path)", "Arguments, one per line",
     and "Time limit (seconds)". Variables: `{path}` (the file), `{dir}`, `{name}`, `{size}`, `{sha256}`,

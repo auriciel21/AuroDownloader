@@ -306,6 +306,11 @@ async fn an_archive_a_rule_cannot_extract_alone_is_refused_without_the_command()
     let report = row.report.as_ref().unwrap();
     assert!(report["skippedEncrypted"].as_u64().unwrap() > 0, "{report}");
     assert!(marks.join("mixte.zip.txt").exists(), "commande lancée");
+    // Des fichiers laissés de côté : l'archive est gardée (audit de la phase 10, Q1).
+    assert_eq!(report["trashed"], false, "{report}");
+    assert_eq!(report["trashKept"], "skipped");
+    assert!(dl.join("mixte.zip").is_file());
+    assert!(!base.path().join("corbeille").exists());
     testing::stop(&engine).await;
 }
 
@@ -502,5 +507,29 @@ async fn an_extraction_on_demand_can_send_the_archive_to_the_trash() {
     assert_eq!(trashed.state, ExtractState::Done);
     assert_eq!(names(&dl), ["photos"]);
     assert!(base.path().join("corbeille").join("photos.zip").is_file());
+    testing::stop(&engine).await;
+}
+
+/// Une commande de fin qui change l'archive : elle n'est plus celle qui a été extraite, et
+/// reste en place (audit de la phase 10, Q5).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_archive_changed_by_the_command_is_kept() {
+    let base = tempfile::tempdir().unwrap();
+    let dl = base.path().join("dl");
+    std::fs::create_dir(&dl).unwrap();
+    let engine = engine(base.path(), Duration::ZERO);
+    let command = writes(&dl.join("photos.zip"), &["autre"], None);
+    rule(
+        &engine,
+        json!({"extract": {"trash": true}, "command": command}),
+    )
+    .await;
+    let (id, end) = download(&engine, &dl, photos(), "photos.zip").await;
+    assert_eq!(end, TaskState::Completed);
+    let [row] = rows(base.path(), &id).try_into().unwrap();
+    let report = row.report.as_ref().unwrap();
+    assert_eq!(report["trashed"], false, "{report}");
+    assert_eq!(report["trashKept"], "changed");
+    assert_eq!(names(&dl), ["photos", "photos.zip"]);
     testing::stop(&engine).await;
 }

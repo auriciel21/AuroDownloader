@@ -686,6 +686,10 @@ pub enum EngineError {
     /// Extraction inconnue (SPEC §7.28).
     #[error("extraction inconnue : {0}")]
     ExtractNotFound(String),
+
+    /// Archive déjà en attente ou en cours d'extraction, ou file pleine (SPEC §7.28).
+    #[error("{0}")]
+    ExtractBusy(String),
 }
 
 /// Tâche à ajouter.

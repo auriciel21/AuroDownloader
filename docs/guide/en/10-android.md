@@ -76,8 +76,9 @@ the list and shows its warnings, then
   skipped; never saved; a wrong password is said under the field, and nothing is extracted;
 - **Extract anyway**, when a decompression bomb is flagged;
 - **Delete the archive afterwards** (unticked at first; never for a file of a torrent): the
-  deletion is permanent, as Android has no recycle bin, and only happens after a successful
-  extraction; the task and the library mark the archive as missing.
+  deletion is permanent, as Android has no recycle bin, and only happens after a complete
+  extraction: the archive stays, and the screen says so, if entries were not extracted or if it
+  changed in the meantime. The task and the library then mark the archive as missing.
 
 **Extract** starts the extraction (two at a time, the next ones wait) into a new folder next to
 the archive, named after it (numbered if the name is taken): nothing is replaced. The screen
@@ -167,10 +168,17 @@ At the bottom of **Settings**, the **Accounts and settings** section opens four 
 - **Export and import settings**: **Export settings…** writes a file, where you choose in
   Android's picker, without any password, token or key. **Import settings…** reads a file
   exported here or by the desktop application, and first shows **What will change**, group by
-  group; **Import** applies what is ticked, adding and replacing, never deleting. On Android,
+  group, with the values (the address of a proxy or a notification, for example): read them if
+  the file comes from elsewhere. **Import** applies what is ticked, adding and replacing, never deleting. On Android,
   filing rules and the antivirus are not imported, and each project goes into the downloads
   folder, in a subfolder named after it; a notification destination arrives disabled and a
   scheduled project arrives paused. The secrets to provide are listed under **To enter after
   the import**: **Enter…** opens the login or notification dialog.
+
+If **Passwords unavailable** shows in this section, Android did not return the key that
+protects the passwords and tokens. Nothing is erased, but they are not used this time: close
+the application and open it again, or restart the device. If the message comes back at every
+start, **Start with an empty vault…** creates a new vault at the next start; the passwords and
+tokens then have to be entered again.
 
 The last line, **About**, gives the application's version and the engine's.

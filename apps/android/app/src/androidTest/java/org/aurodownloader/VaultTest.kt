@@ -3,16 +3,20 @@ package org.aurodownloader
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.aurodownloader.engine.VaultKey
+import org.aurodownloader.engine.importDetails
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -64,6 +68,69 @@ class VaultTest {
             key.forget(app)
         }
         assertFalse(file.exists())
+    }
+
+    /**
+     * Audit de la phase 10, Q2 : une erreur passagère du Keystore ne perd rien ; secrets en
+     * mémoire cette fois (`null`), la même clé revient ensuite. Repartir d'un coffre vide met
+     * l'ancien fichier de côté.
+     */
+    @Test
+    fun uneErreurPassagereDuKeystoreNePerdRien() {
+        val key = VaultKey(alias = "auro-vault-essai2", fileName = "vault-essai2.key")
+        val file = File(app.filesDir, "vault-essai2.key")
+        val aside = File(app.filesDir, "vault-essai2.key.illisible")
+        key.forget(app)
+        try {
+            val first = assertNotNull32(key.load(app))
+            val saved = file.readBytes()
+            for (error in listOf(UnrecoverableKeyException("passagère"), ProviderException("passagère"))) {
+                val failing = VaultKey("auro-vault-essai2", "vault-essai2.key") { _, _ -> throw error }
+                assertNull(failing.load(app))
+                assertArrayEquals("fichier intact", saved, file.readBytes())
+                assertFalse(aside.exists())
+                assertArrayEquals("la clé revient", first, key.load(app))
+            }
+            assertTrue(key.reset(app))
+            assertFalse(file.exists())
+            assertArrayEquals("ancien fichier de côté", saved, aside.readBytes())
+            assertFalse(assertNotNull32(key.load(app)).contentEquals(first))
+        } finally {
+            key.forget(app)
+        }
+    }
+
+    /** Audit de la phase 10, Q4 : l'aperçu de l'import montre les valeurs, comme la page. */
+    @Test
+    fun lApercuDeLImportMontreLesValeurs() {
+        fun shown(json: String) = importDetails(JSONObject(json)).map { Triple(it.field, it.from, it.to) }
+        assertEquals(
+            listOf(Triple("url", "socks5://ici:1080", "http://ailleurs:3128"), Triple("exceptions", null, "a, b")),
+            shown(
+                """{"kind":"proxy","action":"replace","changes":[
+                    {"field":"url","from":"socks5://ici:1080","to":"http://ailleurs:3128"},
+                    {"field":"exceptions","from":[],"to":["a","b"]}]}""",
+            ),
+        )
+        assertEquals(
+            listOf(Triple("logs.level", "info", "debug")),
+            shown("""{"kind":"setting","action":"replace","changes":[{"field":"logs.level","from":"info","to":"debug"}]}"""),
+        )
+        assertEquals(
+            listOf(Triple("rules.days", "1", "2")),
+            shown("""{"kind":"schedule","action":"replace","changes":[{"field":"rules","from":{"days":1,"to":3},"to":{"days":2,"to":3}}]}"""),
+        )
+        assertEquals(
+            listOf(Triple("kind", null, "webhook"), Triple("url", null, "https://h/n")),
+            shown("""{"kind":"notify","action":"add","value":{"kind":"webhook","url":"https://h/n","name":"N"}}"""),
+        )
+        assertEquals(
+            listOf(Triple("pageUrl", null, "https://h/"), Triple("destDir", null, "/d")),
+            shown("""{"kind":"project","action":"add","value":{"pageUrl":"https://h/","destDir":"/d","depth":2}}"""),
+        )
+        for (action in listOf("skip", "failed", "same")) {
+            assertEquals(emptyList<Any>(), shown("""{"kind":"proxy","action":"$action","value":{"url":"x"}}"""))
+        }
     }
 
     @Test

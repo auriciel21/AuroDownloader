@@ -47,6 +47,14 @@ impl Input {
         }
     }
 
+    /// Taille et date de l'archive, pour savoir ensuite si elle a changé.
+    pub fn stamp(&self) -> Option<super::keep::Stamp> {
+        match self {
+            Input::Path(path) => super::keep::Stamp::of_path(path),
+            Input::Shared { file, .. } => file.metadata().ok().map(|m| super::keep::Stamp::of(&m)),
+        }
+    }
+
     /// Un accès neuf, au début du fichier.
     pub fn open(&self) -> io::Result<At> {
         let file = match self {

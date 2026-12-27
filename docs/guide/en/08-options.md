@@ -51,6 +51,8 @@ Importing adds and replaces, and never deletes anything from this machine. As a 
 - a rule with a finishing command, the "Other program" antivirus, a time slot that sleeps or
   shuts down and any notification destination added or changed arrive disabled; the program
   and its arguments are shown in the preview;
+- a rule that extracts archives arrives without moving them to the recycle bin, unless this
+  machine's rule of the same name already does it: tick it by hand;
 - a scheduled project arrives paused ("Resume", in the "Projects" dialog);
 - an SSH key is added only if the server has none yet; another key already accepted is never
   replaced;
