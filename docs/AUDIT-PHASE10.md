@@ -211,6 +211,33 @@ Limites :
 
 ## 4. Bancs et migration de la porte
 
-À faire après les correctifs : bancs longs sous Windows et Linux (dont `crash_extract`),
-migration d'une base 0.3.0 (35 vers 38) sur une copie d'essai, essais réels sur la tablette
+### Bancs longs, sur le commit b35f8ff (2026-12-27)
+
+| | Windows | Linux (WSL) |
+| --- | --- | --- |
+| Licences (moteur, bureau, plugins) | vertes | — |
+| Reprise, 1 000 cycles sur 1 Gio | vert : 814 arrêts brutaux, 782 reprises, 189 fichiers vérifiés | vert : 779 arrêts brutaux, 761 reprises, 221 fichiers vérifiés |
+| `aurod`, 150 cycles | vert (72 fichiers vérifiés) | vert (72) |
+| Extractions vers un dossier, 150 cycles | vert (200 résultats vérifiés) | vert (166) |
+| Extractions vers des documents, 150 cycles | vert (140 résultats) | vert (115) |
+| Extractions par une règle, corbeille d'essai, 150 cycles | vert (168 tâches) | vert (171) |
+| Copie vers un document, 150 cycles | vert (72 documents) | vert (79) |
+| Copies de sites, 150 cycles | vert (22 copies identiques à leur référence) | vert (23) |
+| Vidéos, 150 cycles | vert (87 vidéos) | vert (96) |
+| Torrents, 150 cycles | vert (85 torrents) | vert (55) |
+| Fuzzing de l'interface distante, 5 000 cas | vert | vert |
+| Fuzzing de l'import des réglages, 3 000 cas | vert | vert |
+
+Aucun fichier abîmé, aucun résultat partiel. Les arrêts tombent au hasard : aucun n'est tombé,
+sur aucun des deux systèmes, entre le renommage d'un fichier téléchargé et l'enregistrement
+de sa fin (bancs de reprise et d'`aurod`), ni entre la réservation du nom d'une extraction et
+son renommage. Entre le renommage et la fin d'une extraction : 4 arrêts sous Windows, aucun
+sous Linux ; entre un renommage et la fin d'un torrent : 10 sous Linux, aucun sous Windows.
+
+CI n° 207 verte sur le même commit, tests instrumentés d'Android 8.0, 10, 13 et 14 compris
+(premier passage de ceux de Q2 et Q4).
+
+### Reste à faire
+
+Migration d'une base 0.3.0 (35 vers 38) sur une copie d'essai ; essais réels sur la tablette
 et le téléphone.
