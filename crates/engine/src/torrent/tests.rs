@@ -624,6 +624,27 @@ async fn sharing_goes_on_until_the_ratio_then_ends() {
     assert!(row.uploaded_bytes >= LEN as u64, "{}", row.uploaded_bytes);
 }
 
+/// « Retélécharger » un torrent au ratio déjà atteint (SPEC §7.32) : les octets envoyés se
+/// comptent de nouveau, il partage donc encore une fois retéléchargé.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restarted_torrent_shares_again() {
+    const LEN: usize = 200 * 1024;
+    let seed = seeder("encore.bin", &[("", LEN)], None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let listen = free_addr();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], listen);
+    let mut events = engine.subscribe();
+    let id = engine.add(add(dir.path(), &seed.metainfo)).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Seeding).await;
+    let (peer, _peer_dir) = leecher(&seed.metainfo, listen).await;
+    wait_state(&mut events, &id, TaskState::Completed).await;
+    assert_eq!(leeched(&peer), LEN as u64);
+
+    engine.restart(&id, true).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Seeding).await;
+    crate::testing::stop(&engine).await;
+}
+
 /// Commande de fin (F-34, SPEC §7.21) : lancée quand les fichiers sont à leur nom, avant
 /// le partage, qui suit jusqu'au ratio.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

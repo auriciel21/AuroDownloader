@@ -1277,10 +1277,10 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
     // Fichiers d'un torrent : réappris à la préparation (SPEC §7.16) ; ses métadonnées
     // restent.
     tx.execute("DELETE FROM task_files WHERE task_id = ?1", [task_id])?;
-    // Temps de partage (F-20, SPEC §7.32) : compté de nouveau pour le nouveau téléchargement
-    // (les octets envoyés, eux, restent cumulés).
+    // Partage (F-20, SPEC §7.32) : temps et octets envoyés comptés de nouveau pour le nouveau
+    // téléchargement ; un ratio déjà atteint l'arrêterait dès sa fin.
     tx.execute(
-        "UPDATE torrents SET seeded_ms = 0 WHERE task_id = ?1",
+        "UPDATE torrents SET seeded_ms = 0, uploaded_bytes = 0 WHERE task_id = ?1",
         [task_id],
     )?;
     // Extractions par une règle (SPEC §7.28, lot 3) : celles de l'ancien fichier ne valent

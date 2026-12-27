@@ -475,8 +475,7 @@ mod tests {
         crate::store::tasks::change_state(&mut conn, &id, &pause).unwrap();
         crate::store::tasks::restart_task(&mut conn, &id).unwrap();
         let row = load_torrent(&conn, &id).unwrap();
-        assert_eq!(row.seeded_ms, 0);
-        assert_eq!(row.uploaded_bytes, 4096);
+        assert_eq!((row.seeded_ms, row.uploaded_bytes), (0, 0));
         assert_eq!(row.seed_time_limit_s, Some(3600));
         set_seed_limit(&conn, &id, None).unwrap();
         assert_eq!(load_torrent(&conn, &id).unwrap().seed_time_limit_s, None);
