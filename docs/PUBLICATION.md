@@ -494,6 +494,38 @@ sans `docker.yml`) :
   liste `sha256:db7a1380…` (amd64, arm64, attestations), annotations OCI justes (révision
   `c885866`), paquet GHCR public d'emblée, vérifiés sans compte par l'interface des registres.
 
+## 6 terdecies. Version 0.4.0 (2026-12-28)
+
+Phase 10, étapes 3 à 7 : extraction des archives, listes de lecture vidéo et « déjà téléchargé »
+partout, liens de la page ouverte envoyés par l'extension, navigation privée en mémoire
+seulement, image Docker, durée de partage des torrents, dépendances à jour ; correctifs Q1 à Q8
+de l'audit. Publiée après la porte de la phase 10 (`docs/AUDIT-PHASE10.md`). Version portée par
+le commit b55d27b (CI n° 210 verte). Étiquette `v0.4.0` avec les notes en français et en anglais.
+
+Workflow réussi du premier coup (29 minutes) : 17 fichiers, `.xpi` signé par Mozilla.
+
+Vérifié sur le brouillon, avant la publication (cinq fichiers téléchargés par le mainteneur) :
+empreintes de l'installateur x64, de l'APK, du `.xpi` et de `latest.json` face à `SHA256SUMS` ;
+signature de mise à jour de l'installateur x64 vérifiée avec la clé publique de
+`tauri.conf.json` ; notes de `latest.json` égales à celles de l'étiquette ; APK en
+`versionCode` 400, signatures v2 et v3 valides, même certificat que la 0.3.2 ; `_firefox.xpi`
+en version 0.4.0, avec les fichiers de signature de Mozilla, contenu égal à celui du dépôt.
+Attention : un ancien `SHA256SUMS` resté dans le dossier des téléchargements fait nommer le
+nouveau « SHA256SUMS (1) ».
+
+Vérifié après la publication : publication immuable, dernière version ; les 12 empreintes de
+`SHA256SUMS` égales à celles que GitHub a calculées ; `latest.json` annonce 0.4.0, ses quatre
+paquets pointent vers `v0.4.0` et chaque signature est celle de son `.sig`.
+
+Workflow « Image Docker » lancé pour la première fois par la publication elle-même, vert :
+`0.4.0`, `0.4` et `latest`, même empreinte `sha256:998cb2a5…` sur GHCR et Docker Hub, amd64 et
+arm64.
+
+Mise à jour depuis l'installation 0.3.2 du mainteneur (Windows x64) : Options › À propos montre
+« AuroDownloader 0.4.0, moteur 0.4.0 » ; base migrée de la version 35 à la 38 après sa copie
+`auro.db.bak-v35`, intégrité bonne, toutes les lignes d'avant intactes (182 entrées de la
+bibliothèque, 49 tâches) ; journal du moteur sans avertissement.
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle

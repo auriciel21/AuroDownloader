@@ -1331,7 +1331,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   (étiquette `v0.3.2`, commit c885866, tests stabilisés par 020a1fd ; mise à jour réussie depuis
   la 0.3.1, sans migration ; `docs/PUBLICATION.md`, section 6 undecies). Étapes 3 à 7 terminées le
   2026-12-26 ; porte franchie le 2026-12-27, déclarée par l'utilisateur (audit Q1 à Q8 corrigé,
-  bancs longs, migration 35 vers 38, essais réels : `docs/AUDIT-PHASE10.md`).
+  bancs longs, migration 35 vers 38, essais réels : `docs/AUDIT-PHASE10.md`). **Version 0.4.0
+  publiée le 2026-12-28** (étiquette `v0.4.0`, commit b55d27b ; `.xpi` signé, image Docker
+  publiée d'elle-même) : mise à jour réussie depuis l'installation 0.3.2 de l'utilisateur, base
+  migrée de 35 à 38 (section 6 terdecies).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,

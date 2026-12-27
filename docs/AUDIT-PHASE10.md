@@ -292,5 +292,5 @@ dans les détails d'un téléchargement.
 
 ### Suite
 
-Porte de la phase 10 franchie le 2026-12-27, déclarée par l'utilisateur ; suite : publication
-de la 0.4.0.
+Porte de la phase 10 franchie le 2026-12-27, déclarée par l'utilisateur. Version 0.4.0
+publiée le 2026-12-28 (`docs/PUBLICATION.md`, section 6 terdecies).
