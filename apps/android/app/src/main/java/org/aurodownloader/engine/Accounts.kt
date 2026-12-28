@@ -281,6 +281,17 @@ class Accounts(private val engine: EngineClient) {
         }
     }
 
+    /** Une clé VirusTotal est-elle au coffre ? (`scan.get`, SPEC §7.26 ; la clé ne ressort jamais.) */
+    fun hasVirusTotalKey(done: (Result<Boolean>) -> Unit) {
+        engine.call("scan.get") { reply -> done(reply.map { it.optBoolean("hasVirustotalKey") }) }
+    }
+
+    /** Range la clé VirusTotal au coffre, ou la retire ([key] nul). */
+    fun setVirusTotalKey(key: String?, done: (Result<Boolean>) -> Unit) {
+        val params = JSONObject().put("virustotalKey", key ?: JSONObject.NULL)
+        engine.call("scan.set", params) { reply -> done(reply.map { it.optBoolean("hasVirustotalKey") }) }
+    }
+
     /** Le document de tous les groupes (`settings.export`). */
     fun export(done: (Result<JSONObject>) -> Unit) {
         engine.call("settings.export") { reply -> done(reply.map { it.getJSONObject("document") }) }

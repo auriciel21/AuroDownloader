@@ -2965,6 +2965,7 @@ async fn history_list(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     let filter = HistoryFilter {
         cursor,
         limit,
+        task_id: p.str("taskId")?,
         ..history_filter(p)?
     };
     let rows = ctx.engine.history(filter).await?;
@@ -3119,6 +3120,7 @@ fn history_filter(p: &Params) -> Result<HistoryFilter, RpcError> {
         states,
         duplicates: p.bool("duplicates")?,
         sha256: p.str("sha256")?,
+        task_id: None,
         before: p.i64("before")?,
         cursor: None,
         limit: None,

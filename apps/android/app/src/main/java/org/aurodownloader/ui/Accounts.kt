@@ -93,6 +93,7 @@ const val SCREEN_LOGINS = "logins"
 const val SCREEN_HOST_KEYS = "hostkeys"
 const val SCREEN_NOTIFY = "notify"
 const val SCREEN_SETTINGS_FILE = "settingsfile"
+const val SCREEN_VIRUSTOTAL = "virustotal"
 
 /** Lignes des Réglages vers les rubriques ; [open] reçoit le nom de l'écran. */
 @Composable
@@ -107,6 +108,7 @@ fun AccountRows(app: AuroApp, open: (String) -> Unit) {
     NavRow(stringResource(R.string.logins_title), stringResource(R.string.logins_row_note)) { open(SCREEN_LOGINS) }
     NavRow(stringResource(R.string.host_keys_title), stringResource(R.string.host_keys_row_note)) { open(SCREEN_HOST_KEYS) }
     NavRow(stringResource(R.string.notify_title), stringResource(R.string.notify_row_note)) { open(SCREEN_NOTIFY) }
+    NavRow(stringResource(R.string.vt_key_title), stringResource(R.string.vt_key_row_note)) { open(SCREEN_VIRUSTOTAL) }
     NavRow(stringResource(R.string.settings_file_title), stringResource(R.string.settings_file_row_note)) { open(SCREEN_SETTINGS_FILE) }
 }
 
@@ -592,6 +594,82 @@ fun HostKeysScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit) 
                     say(context.getString(R.string.refused, failure.message ?: ""))
                 }
             }
+        }
+    }
+}
+
+// ---------- Clé VirusTotal (SPEC §7.26) ----------
+
+/** Clé VirusTotal de l'utilisateur : rangée au coffre, jamais montrée ; « Retirer la clé ». */
+@Composable
+fun VirusTotalScreen(app: AuroApp, snackbar: SnackbarHostState, back: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val say: (String) -> Unit = { text -> scope.launch { snackbar.showSnackbar(text) } }
+    var saved by remember { mutableStateOf<Boolean?>(null) }
+    // Pas `rememberSaveable` : un secret n'entre pas dans l'état gardé par Android.
+    var key by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val refused: (Throwable) -> Unit = { error = context.getString(R.string.refused, it.message ?: "") }
+    LaunchedEffect(Unit) { app.accounts.hasVirusTotalKey { it.fold({ has -> saved = has }, refused) } }
+    SubScreen(stringResource(R.string.vt_key_title), snackbar, back) {
+        Note(stringResource(R.string.vt_key_note))
+        Text(
+            when (saved) {
+                null -> stringResource(R.string.loading)
+                true -> stringResource(R.string.vt_key_set)
+                false -> stringResource(R.string.vt_key_unset)
+            },
+        )
+        OutlinedTextField(
+            value = key,
+            onValueChange = {
+                key = it
+                error = ""
+            },
+            label = { Text(stringResource(R.string.vt_key_title)) },
+            singleLine = true,
+            isError = error.isNotEmpty(),
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ErrorZone(error)
+        Button(
+            onClick = {
+                val typed = key.trim()
+                if (typed.isEmpty()) {
+                    error = context.getString(R.string.vt_key_empty)
+                } else {
+                    app.accounts.setVirusTotalKey(typed) { reply ->
+                        reply.fold(
+                            {
+                                saved = it
+                                key = ""
+                                say(context.getString(R.string.vt_key_saved))
+                            },
+                            refused,
+                        )
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.save)) }
+        if (saved == true) {
+            OutlinedButton(
+                onClick = {
+                    app.accounts.setVirusTotalKey(null) { reply ->
+                        reply.fold(
+                            {
+                                saved = it
+                                say(context.getString(R.string.vt_key_removed))
+                            },
+                            refused,
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.vt_key_remove)) }
         }
     }
 }

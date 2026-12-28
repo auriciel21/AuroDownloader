@@ -98,6 +98,8 @@ pub struct HistoryFilter {
     /// Seulement les entrées de cette SHA-256 (hexadécimal, casse ignorée) : les copies
     /// d'un même fichier (F-46).
     pub sha256: Option<String>,
+    /// Seulement les entrées de cette tâche (une par fin ; SPEC §4.4, phase 11).
+    pub task_id: Option<String>,
     /// Suite d'une page précédente.
     pub cursor: Option<Cursor>,
     pub limit: Option<u32>,
@@ -404,6 +406,7 @@ fn filter_sql(filter: &HistoryFilter) -> (String, Vec<Value>) {
            AND (?12 IS NULL OR final_state IN (SELECT value FROM json_each(?12)))
            AND (?13 = 0 OR {DUPLICATE})
            AND (?14 IS NULL OR sha256 = lower(?14))
+           AND (?15 IS NULL OR task_id = ?15)
            {search}"
     );
     let query = filter.query.as_deref().filter(|q| !q.trim().is_empty());
@@ -447,9 +450,10 @@ fn filter_sql(filter: &HistoryFilter) -> (String, Vec<Value>) {
                 .map(str::trim)
                 .filter(|h| !h.is_empty()),
         ),
+        text(filter.task_id.as_deref()),
     ];
-    // Les valeurs de la recherche à syntaxe suivent les 14 fixes (`search_sql` numérote à
-    // partir de 15).
+    // Les valeurs de la recherche à syntaxe suivent les 15 fixes (`search_sql` numérote à
+    // partir de 16).
     (conditions, fixed.into_iter().chain(values).collect())
 }
 
@@ -666,7 +670,7 @@ const DUPLICATE: &str = "(sha256 IS NOT NULL
                      AND d.final_path IS NOT history.final_path))";
 
 /// Nombre de paramètres fixes de [`list`] ; ceux de la recherche à syntaxe suivent.
-const FIXED_VALUES: usize = 14;
+const FIXED_VALUES: usize = 15;
 
 /// Conditions de la recherche à syntaxe (SPEC §7.23), une par terme, chacune précédée de
 /// `AND` ; leurs valeurs vont dans `values`, numérotées après les [`FIXED_VALUES`] fixes.
@@ -1386,6 +1390,24 @@ mod tests {
         assert_eq!(find("foo:bar"), none, "mot-clé inconnu : du texte");
         assert_eq!(find("100%"), none, "% n'est pas un joker");
         assert_eq!(find("site:exemple_org"), none, "_ n'est pas un joker");
+
+        // Une tâche, avec une recherche : les valeurs ne se décalent pas.
+        conn.execute("UPDATE history SET task_id = 'tache-a' WHERE id = 'a'", [])
+            .unwrap();
+        for (task, search, expected) in [
+            ("tache-a", None, vec!["a"]),
+            ("tache-a", Some("site:exemple.org"), vec!["a"]),
+            ("tache-a", Some("foo:bar"), vec![]),
+            ("inconnue", None, vec![]),
+        ] {
+            let filter = HistoryFilter {
+                task_id: Some(task.into()),
+                search: search.map(str::to_owned),
+                limit: Some(1),
+                ..HistoryFilter::default()
+            };
+            assert_eq!(ids(&list(&conn, &filter).unwrap()), expected, "{task}");
+        }
 
         // Avec les autres filtres, en ET.
         let filter = HistoryFilter {

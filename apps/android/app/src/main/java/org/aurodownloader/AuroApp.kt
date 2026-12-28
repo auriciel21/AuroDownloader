@@ -31,6 +31,7 @@ import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
 import org.aurodownloader.engine.VaultKey
+import org.aurodownloader.engine.VirusTotalReport
 import org.aurodownloader.engine.long
 import org.json.JSONArray
 import org.json.JSONObject
@@ -371,6 +372,23 @@ class AuroApp : Application() {
         tags.forEach { list.put(it) }
         val params = JSONObject().put("historyId", id).put("tags", list).put("note", note)
         engine.call("history.update", params) { reply -> done(reply.map { HistoryEntry.from(it) }) }
+    }
+
+    /**
+     * L'entrée de la bibliothèque d'une tâche finie, la plus récente (`history.list`, filtre
+     * `taskId`) ; `null` : aucune (mode sans historique, entrée retirée).
+     */
+    fun entryOfTask(taskId: String, done: (HistoryEntry?) -> Unit) {
+        engine.call("history.list", JSONObject().put("taskId", taskId).put("limit", 1)) { reply ->
+            done(reply.getOrNull()?.optJSONArray("items")?.optJSONObject(0)?.let { HistoryEntry.from(it) })
+        }
+    }
+
+    /** Rapport de VirusTotal sur l'empreinte du fichier d'une entrée, seule envoyée (SPEC §7.26). */
+    fun virusTotal(entryId: String, done: (Result<VirusTotalReport>) -> Unit) {
+        engine.call("scan.virustotal", JSONObject().put("historyId", entryId)) { reply ->
+            done(reply.map { VirusTotalReport.from(it) })
+        }
     }
 
     /** Retire une entrée de la bibliothèque (`history.remove`) ; son fichier reste. */

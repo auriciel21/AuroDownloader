@@ -644,4 +644,24 @@
     <string name="extract_kept_changed">Archive gardée : elle a changé depuis le début de l\'extraction.</string>
     <string name="extract_busy">Cette archive est déjà en cours d\'extraction, ou trop d\'extractions attendent : réessayez plus tard.</string>
     <string name="extract_suspect">Cette archive a été jugée suspecte par l\'antivirus : ses fichiers peuvent être dangereux.</string>
+    <!-- VirusTotal et clé (phase 11, étape 3, SPEC §4.4) -->
+    <string name="vt_search">Chercher sur VirusTotal</string>
+    <string name="vt_searching">Recherche sur VirusTotal…</string>
+    <string name="vt_unknown">VirusTotal ne connaît pas ce fichier : son empreinte n\'y a jamais été analysée.</string>
+    <string name="vt_result">VirusTotal : %1$d antivirus sur %2$d le jugent malveillant, %3$d suspect.</string>
+    <string name="vt_last">Dernière analyse : %1$s.</string>
+    <string name="vt_open">Ouvrir le rapport</string>
+    <string name="vt_no_key">Aucune clé VirusTotal : ajoutez la vôtre dans Réglages, « Clé VirusTotal ».</string>
+    <string name="vt_key_refused">Clé VirusTotal refusée par le service.</string>
+    <string name="vt_rate">Limite de requêtes de la clé VirusTotal atteinte : réessayez plus tard.</string>
+    <string name="vt_unreachable">VirusTotal ne répond pas : réessayez plus tard.</string>
+    <string name="vt_key_title">Clé VirusTotal</string>
+    <string name="vt_key_row_note">Demander l\'avis de VirusTotal sur un fichier</string>
+    <string name="vt_key_note">« Chercher sur VirusTotal » envoie l\'empreinte SHA-256 du fichier, jamais le fichier ni son nom, avec votre clé (compte gratuit sur virustotal.com). La clé est rangée dans le coffre de l\'application et n\'est jamais affichée.</string>
+    <string name="vt_key_set">Une clé est enregistrée.</string>
+    <string name="vt_key_unset">Aucune clé enregistrée.</string>
+    <string name="vt_key_empty">Collez d\'abord la clé de votre compte VirusTotal.</string>
+    <string name="vt_key_saved">Clé VirusTotal rangée dans le coffre.</string>
+    <string name="vt_key_remove">Retirer la clé</string>
+    <string name="vt_key_removed">Clé VirusTotal retirée du coffre.</string>
 </resources>

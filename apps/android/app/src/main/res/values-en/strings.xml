@@ -628,4 +628,24 @@
     <string name="extract_kept_changed">Archive kept: it changed after the extraction started.</string>
     <string name="extract_busy">This archive is already being extracted, or too many extractions are waiting: try again later.</string>
     <string name="extract_suspect">The antivirus found this archive suspicious: its files may be dangerous.</string>
+    <!-- VirusTotal and its key (phase 11, step 3, SPEC §4.4) -->
+    <string name="vt_search">Look up on VirusTotal</string>
+    <string name="vt_searching">Looking up on VirusTotal…</string>
+    <string name="vt_unknown">VirusTotal does not know this file: its hash has never been analysed there.</string>
+    <string name="vt_result">VirusTotal: %1$d of %2$d antivirus engines find it malicious, %3$d suspicious.</string>
+    <string name="vt_last">Last analysis: %1$s.</string>
+    <string name="vt_open">Open the report</string>
+    <string name="vt_no_key">No VirusTotal key: add yours in Settings, “VirusTotal key”.</string>
+    <string name="vt_key_refused">VirusTotal refused the key.</string>
+    <string name="vt_rate">The VirusTotal key has reached its request limit: try again later.</string>
+    <string name="vt_unreachable">VirusTotal does not answer: try again later.</string>
+    <string name="vt_key_title">VirusTotal key</string>
+    <string name="vt_key_row_note">Ask VirusTotal about a file</string>
+    <string name="vt_key_note">“Look up on VirusTotal” sends the file\'s SHA-256 hash, never the file or its name, with your key (free account on virustotal.com). The key is kept in the application\'s vault and is never shown.</string>
+    <string name="vt_key_set">A key is saved.</string>
+    <string name="vt_key_unset">No key saved.</string>
+    <string name="vt_key_empty">First paste the key of your VirusTotal account.</string>
+    <string name="vt_key_saved">VirusTotal key stored in the vault.</string>
+    <string name="vt_key_remove">Remove the key</string>
+    <string name="vt_key_removed">VirusTotal key removed from the vault.</string>
 </resources>

@@ -31,6 +31,7 @@ import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -446,6 +447,65 @@ class AccessibilityTest {
             rule.runOnUiThread {
                 app.importing.value = null
                 app.accounts.deleteLogin(loginId!!) {}
+            }
+        }
+    }
+
+    /**
+     * Détails d'un téléchargement fini (phase 11, étape 3, SPEC §4.4) : tags et note enregistrés
+     * et relus, VirusTotal sans clé (rien n'est envoyé), et l'écran de la clé.
+     */
+    @Test
+    fun tagsEtVirusTotalDansLesDetails() {
+        val app = rule.activity.application as AuroApp
+        // Une clé posée par quelqu'un d'autre ferait partir une vraie requête.
+        var hasKey: Boolean? = null
+        rule.runOnUiThread { app.accounts.hasVirusTotalKey { hasKey = it.getOrThrow() } }
+        rule.waitUntil(20_000) { hasKey != null }
+        assumeTrue("clé VirusTotal présente", hasKey == false)
+        Server(Bytes(ByteArray(4096) { (it * 7).toByte() })).use { server ->
+            val name = "essai-details-${System.currentTimeMillis()}.bin"
+            try {
+                rule.runOnUiThread { app.add("http://127.0.0.1:${server.port}/$name") }
+                val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(done).performClick()
+
+                val edit = hasText(text(R.string.tags_note)) and hasClickAction()
+                rule.waitUntil(20_000) { rule.onAllNodes(edit).fetchSemanticsNodes().isNotEmpty() }
+                checkWholeScreen("détails d'un téléchargement fini")
+                rule.onNode(edit).performScrollTo().performClick()
+                rule.onNode(hasText(text(R.string.tags_field)) and hasSetTextAction()).performTextInput("détails, essai")
+                rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                rule.onNodeWithText(text(R.string.save)).performClick()
+                rule.waitUntil(20_000) { rule.onAllNodes(hasText("détails, essai", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+                rule.onNode(hasText(text(R.string.vt_search)) and hasClickAction()).performScrollTo().performClick()
+                rule.waitUntil(20_000) { rule.onAllNodes(hasText(text(R.string.vt_no_key))).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                assertButtonsNamed("VirusTotal")
+                rule.onNodeWithText(text(R.string.close)).performClick()
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+
+                // Le message d'enregistrement couvre un moment le bas de l'écran.
+                rule.waitUntil(20_000) { rule.onAllNodes(hasText(text(R.string.tags_saved))).fetchSemanticsNodes().isEmpty() }
+                rule.onNodeWithContentDescription(text(R.string.settings)).performClick()
+                rule.onNode(hasText(text(R.string.vt_key_title)) and hasClickAction()).performScrollTo().performClick()
+                rule.waitUntil(20_000) { rule.onAllNodes(hasText(text(R.string.vt_key_unset))).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(hasText(text(R.string.save)) and hasClickAction()).performScrollTo().performClick()
+                rule.onNodeWithText(text(R.string.vt_key_empty)).assertExists()
+                checkWholeScreen("clé VirusTotal")
+                rule.onNode(hasSetTextAction()).performTextInput("cle-d-essai")
+                rule.onNode(hasText(text(R.string.save)) and hasClickAction()).performScrollTo().performClick()
+                val remove = hasText(text(R.string.vt_key_remove)) and hasClickAction()
+                rule.waitUntil(20_000) { rule.onAllNodes(remove).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(remove).performScrollTo().performClick()
+                rule.waitUntil(20_000) { rule.onAllNodes(hasText(text(R.string.vt_key_unset))).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+                rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+            } finally {
+                rule.runOnUiThread { app.accounts.setVirusTotalKey(null) {} }
+                removeTasks(app, name)
             }
         }
     }

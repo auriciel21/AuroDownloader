@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 import org.aurodownloader.AuroApp
 import org.aurodownloader.Destination
 import org.aurodownloader.R
+import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
@@ -242,6 +243,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             },
         )
         screen == SCREEN_HOST_KEYS -> HostKeysScreen(app, snackbar, back = { screen = "settings" })
+        screen == SCREEN_VIRUSTOTAL -> VirusTotalScreen(app, snackbar, back = { screen = "settings" })
         screen == SCREEN_NOTIFY -> NotifyScreen(
             app,
             snackbar,
@@ -315,6 +317,8 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             screen.removePrefix("details:"),
             back = { screen = "list" },
             open = open,
+            openPage = entryActions.openPage,
+            say = { text -> scope.launch { snackbar.showSnackbar(text) } },
             report = report,
             viewArchive = { showArchive(it, screen) },
             extract = { showExtract(it, screen) },
@@ -569,6 +573,8 @@ private fun DetailsScreen(
     id: String,
     back: () -> Unit,
     open: (Task) -> Unit,
+    openPage: (String) -> Unit,
+    say: (String) -> Unit,
     report: (Throwable?) -> Unit,
     viewArchive: (ArchiveSource) -> Unit,
     extract: (ArchiveSource) -> Unit,
@@ -670,6 +676,16 @@ private fun DetailsScreen(
                 HostKey(app, task, report)
             }
             if (task.isTorrent) TorrentFiles(app, task, report, viewArchive, extract)
+            // Entrée de la bibliothèque du téléchargement fini : ses tags et sa note (SPEC §4.4,
+            // phase 11) ; absente en mode sans historique.
+            var entry by remember(task.id) { mutableStateOf<HistoryEntry?>(null) }
+            LaunchedEffect(task.id, task.isFinished) {
+                if (task.isFinished) app.entryOfTask(task.id) { entry = it } else entry = null
+            }
+            entry?.let { found ->
+                Fact(R.string.f_tags, found.tags.joinToString(", ").ifEmpty { stringResource(R.string.none) })
+                found.note?.let { Fact(R.string.f_note, it) }
+            }
             LastExtraction(latest)
             Spacer(Modifier.height(8.dp))
             val wide = Modifier.fillMaxWidth()
@@ -701,6 +717,10 @@ private fun DetailsScreen(
                     OutlinedButton(onClick = { extract(source) }, modifier = wide) { Text(stringResource(R.string.extract_open)) }
                 }
             }
+            entry?.let { found ->
+                TagsButton(app, found, say) { entry = it }
+                VirusTotalButton(app, found, openPage)
+            }
             // Annuler abandonne le téléchargement : son `.part` part avec lui, comme sur le
             // bureau. Un torrent qui partage s'arrête par « Arrêter le partage ».
             if (task.canCancel && task.state != "seeding") {
@@ -726,6 +746,34 @@ private fun DetailsScreen(
             }
         }
     }
+}
+
+/** « Tags et note » d'un téléchargement fini : la boîte de la fiche ; [saved] reçoit l'entrée relue. */
+@Composable
+private fun TagsButton(app: AuroApp, entry: HistoryEntry, say: (String) -> Unit, saved: (HistoryEntry) -> Unit) {
+    val context = LocalContext.current
+    var editing by rememberSaveable(entry.id) { mutableStateOf(false) }
+    OutlinedButton(onClick = { editing = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.tags_note))
+    }
+    if (!editing) return
+    TagsDialog(
+        entry,
+        dismiss = { editing = false },
+        save = { tags, note, failed ->
+            app.updateEntry(entry.id, tags, note) { reply ->
+                reply.fold(
+                    {
+                        app.library.replace(it)
+                        saved(it)
+                        editing = false
+                        say(context.getString(R.string.tags_saved))
+                    },
+                    { failed(it.message ?: "") },
+                )
+            }
+        },
+    )
 }
 
 /**
@@ -1051,7 +1099,7 @@ private fun SettingsScreen(
 }
 
 /** Rubriques ouvertes depuis les Réglages : « Retour » y revient. */
-private val SETTINGS_SECTIONS = setOf(SCREEN_LOGINS, SCREEN_HOST_KEYS, SCREEN_NOTIFY, SCREEN_SETTINGS_FILE)
+private val SETTINGS_SECTIONS = setOf(SCREEN_LOGINS, SCREEN_HOST_KEYS, SCREEN_NOTIFY, SCREEN_SETTINGS_FILE, SCREEN_VIRUSTOTAL)
 
 /** Un choix d'une liste à bouton radio. */
 @Composable

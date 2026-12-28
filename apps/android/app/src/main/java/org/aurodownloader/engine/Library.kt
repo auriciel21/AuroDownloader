@@ -84,6 +84,32 @@ data class HistoryEntry(
     }
 }
 
+/** Rapport de VirusTotal sur l'empreinte d'un fichier (`scan.virustotal`, SPEC §7.26). */
+data class VirusTotalReport(
+    val found: Boolean,
+    val malicious: Int,
+    val suspicious: Int,
+    val total: Int,
+    val lastAnalysis: Long?,
+    /** Page du rapport, HTTPS seulement ; `null` pour un fichier inconnu. */
+    val link: String?,
+) {
+    companion object {
+        fun from(json: JSONObject): VirusTotalReport {
+            val malicious = json.optInt("malicious")
+            val suspicious = json.optInt("suspicious")
+            return VirusTotalReport(
+                found = json.optBoolean("found"),
+                malicious = malicious,
+                suspicious = suspicious,
+                total = malicious + suspicious + json.optInt("harmless") + json.optInt("undetected"),
+                lastAnalysis = json.long("lastAnalysis"),
+                link = json.text("link")?.takeIf { it.startsWith("https://") },
+            )
+        }
+    }
+}
+
 /** Types de fichier des puces (ceux des règles, SPEC §7.21, sans « autres »). */
 val LIBRARY_TYPES = listOf("video", "music", "documents", "compressed", "images", "programs")
 

@@ -23,6 +23,8 @@ choisit un autre pour ce téléchargement seul.
 
 Touchez un téléchargement pour ses détails : statut, taille, débit, temps restant, empreinte ;
 Pause, Reprendre, Relancer, Annuler le téléchargement, Retirer de la liste, Ouvrir ;
+pour un téléchargement terminé, ses tags et sa note, avec **Tags et note** pour les changer, et
+**Chercher sur VirusTotal** ;
 pour un torrent, le choix de ses fichiers ; pour un serveur SFTP inconnu, l'empreinte de sa
 clé et « Accepter la clé… ».
 
@@ -42,7 +44,7 @@ la version de bureau.
 - Touchez une entrée pour sa **Fiche** : taille, date, site, adresse, page d'origine,
   emplacement, SHA-256, analyse antivirus, tags et note ; puis **Ouvrir**, **Partager**
   (jamais un fichier suspect), **Ouvrir la page d'origine**, **Copier l'adresse**, **Tags et
-  note**, **Voir le contenu** et **Extraire…** (archive présente), **Retélécharger** (pas une
+  note**, **Chercher sur VirusTotal**, **Voir le contenu** et **Extraire…** (archive présente), **Retélécharger** (pas une
   vidéo ni une copie de site), **Effacer le fichier** (après
   confirmation ; l'entrée reste, « Introuvable » ; refusé tant que le téléchargement est en
   cours ou partage) et **Retirer de la bibliothèque** (après confirmation ; le fichier reste).
@@ -162,7 +164,7 @@ Pour passer par un VPN, utilisez celui d'Android : il vaut pour toute l'applicat
 
 ### Comptes et réglages
 
-En bas des **Réglages**, la rubrique **Comptes et réglages** ouvre quatre écrans.
+En bas des **Réglages**, la rubrique **Comptes et réglages** ouvre cinq écrans.
 
 - **Identifiants de sites** : un nom et un mot de passe pour un site qui en demande un (HTTP,
   FTP, SFTP). **Ajouter des identifiants** ouvre la boîte : **Site** (`exemple.org` vaut aussi
@@ -183,6 +185,11 @@ En bas des **Réglages**, la rubrique **Comptes et réglages** ouvre quatre écr
   le coffre), les événements, la langue, **Discrète** (les nombres seulement). **Essayer**
   envoie un message d'essai. Sous Android, les messages partent quand l'application tourne avec
   le réseau.
+- **Clé VirusTotal** : la clé de votre compte (gratuit) sur virustotal.com, rangée dans le coffre et
+  jamais affichée. **Chercher sur VirusTotal**, dans les détails d'un téléchargement terminé et
+  dans la fiche, demande alors l'avis de ses antivirus : seule l'empreinte SHA-256 du fichier est
+  envoyée, jamais le fichier ni son nom. **Ouvrir le rapport** montre la page dans le
+  navigateur. **Retirer la clé** l'efface.
 - **Exporter et importer les réglages** : **Exporter les réglages…** écrit un fichier, à
   l'endroit choisi dans le sélecteur d'Android, sans aucun mot de passe, jeton ni clé.
   **Importer des réglages…** lit un fichier exporté ici ou par l'application de bureau, et

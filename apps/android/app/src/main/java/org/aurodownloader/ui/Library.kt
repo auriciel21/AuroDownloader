@@ -69,7 +69,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.aurodownloader.AuroApp
 import org.aurodownloader.R
+import org.aurodownloader.engine.EngineError
 import org.aurodownloader.engine.HistoryEntry
+import org.aurodownloader.engine.VirusTotalReport
 import org.aurodownloader.engine.LIBRARY_PERIODS
 import org.aurodownloader.engine.LIBRARY_TYPES
 import org.aurodownloader.engine.LibraryStats
@@ -421,6 +423,7 @@ fun EntryScreen(
                 }, modifier = wide) { Text(stringResource(R.string.copy_address)) }
             }
             OutlinedButton(onClick = { editing = true }, modifier = wide) { Text(stringResource(R.string.tags_note)) }
+            VirusTotalButton(app, entry, actions.openPage)
             if (entry.canRedo) {
                 OutlinedButton(onClick = {
                     app.add(entry.url ?: "") { error ->
@@ -553,7 +556,7 @@ private fun Fact(label: String, value: String, mono: Boolean = false) {
  * annoncée présente d'avance (docs/ACCESSIBILITE.md).
  */
 @Composable
-private fun TagsDialog(entry: HistoryEntry, dismiss: () -> Unit, save: (List<String>, String, (String) -> Unit) -> Unit) {
+internal fun TagsDialog(entry: HistoryEntry, dismiss: () -> Unit, save: (List<String>, String, (String) -> Unit) -> Unit) {
     var tags by rememberSaveable(entry.id) { mutableStateOf(entry.tags.joinToString(", ")) }
     var note by rememberSaveable(entry.id) { mutableStateOf(entry.note ?: "") }
     var error by rememberSaveable(entry.id) { mutableStateOf("") }
@@ -593,6 +596,63 @@ private fun TagsDialog(entry: HistoryEntry, dismiss: () -> Unit, save: (List<Str
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/**
+ * « Chercher sur VirusTotal » (SPEC §7.26 et §4.4) : l'empreinte SHA-256 seule part, sur ce
+ * geste seulement. Le résultat arrive dans la boîte déjà ouverte, dans une zone annoncée
+ * présente d'avance ; [openPage] ouvre le rapport dans le navigateur.
+ */
+@Composable
+internal fun VirusTotalButton(app: AuroApp, entry: HistoryEntry, openPage: (String) -> Unit) {
+    if (entry.sha256 == null || entry.kind == "site" || entry.finalState != "completed") return
+    val context = LocalContext.current
+    var text by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
+    var link by rememberSaveable(entry.id) { mutableStateOf<String?>(null) }
+    OutlinedButton(
+        onClick = {
+            text = context.getString(R.string.vt_searching)
+            link = null
+            app.virusTotal(entry.id) { reply ->
+                // Boîte fermée entre-temps : la réponse ne la rouvre pas.
+                if (text != null) {
+                    reply.fold(
+                        {
+                            text = context.reportText(it)
+                            link = it.link
+                        },
+                        { text = context.virusTotalFailure(it) },
+                    )
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(R.string.vt_search)) }
+    val shown = text ?: return
+    val close = { text = null }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("VirusTotal") },
+        text = { Text(shown, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) },
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
+        dismissButton = link?.let { page ->
+            { TextButton(onClick = { openPage(page) }) { Text(stringResource(R.string.vt_open)) } }
+        },
+    )
+}
+
+private fun Context.reportText(report: VirusTotalReport): String {
+    if (!report.found) return getString(R.string.vt_unknown)
+    val head = getString(R.string.vt_result, report.malicious, report.total, report.suspicious)
+    return report.lastAnalysis?.let { head + " " + getString(R.string.vt_last, date(it)) } ?: head
+}
+
+private fun Context.virusTotalFailure(error: Throwable): String = when ((error as? EngineError)?.code) {
+    "SCAN_NO_KEY" -> getString(R.string.vt_no_key)
+    "SCAN_KEY_REFUSED" -> getString(R.string.vt_key_refused)
+    "SCAN_RATE_LIMITED" -> getString(R.string.vt_rate)
+    "SOURCE_UNREACHABLE" -> getString(R.string.vt_unreachable)
+    else -> getString(R.string.refused, error.message ?: "")
 }
 
 /**

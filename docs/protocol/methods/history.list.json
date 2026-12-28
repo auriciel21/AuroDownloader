@@ -67,6 +67,10 @@
           "description": "Seulement les doublons : entrées dont la SHA-256 est aussi celle d'une autre, à un autre chemin (F-46, depuis le 2026-12-03 ; même chemin écarté depuis l'audit B3 de la 0.2.0).",
           "type": "boolean"
         },
+        "taskId": {
+          "description": "Seulement les entrées de cette tâche, une par fin (depuis le 2026-12-28).",
+          "type": "string"
+        },
         "sha256": {
           "description": "Seulement les entrées de cette SHA-256, casse ignorée : les copies d'un même fichier (F-46, depuis le 2026-12-03).",
           "type": "string"

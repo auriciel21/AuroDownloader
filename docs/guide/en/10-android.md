@@ -24,6 +24,9 @@ Tap a download for its details: status, size, speed, time left, checksum; Pause,
 Cancel the download, Remove from the list, Open; for a torrent, the choice of its files; for an
 unknown SFTP server, its key fingerprint and "Accept the key…".
 
+For a finished download, its details also show its tags and note, with **Tags and note** to change
+them, and **Look up on VirusTotal**.
+
 ## Library
 
 The **Library** tab, at the bottom of the screen, shows finished downloads, even those removed
@@ -38,7 +41,7 @@ version.
   it so, "Failed" or "Cancelled".
 - Tap an entry for its **Entry** screen: size, date, site, address, source page, location,
   SHA-256, antivirus scan, tags and note; then **Open**, **Share** (never a suspect file),
-  **Open the source page**, **Copy the address**, **Tags and note**, **View contents** and
+  **Open the source page**, **Copy the address**, **Tags and note**, **Look up on VirusTotal**, **View contents** and
   **Extract…** (archive present), **Download again** (not a video or a site copy), **Delete the file** (after confirmation; the entry stays, "Missing";
   refused while the download is in progress or seeding) and **Remove from the library** (after
   confirmation; the file stays).
@@ -147,7 +150,7 @@ To go through a VPN, use Android's: it applies to the whole application.
 
 ### Accounts and settings
 
-At the bottom of **Settings**, the **Accounts and settings** section opens four screens.
+At the bottom of **Settings**, the **Accounts and settings** section opens five screens.
 
 - **Site logins**: a name and a password for a site that asks for one (HTTP, FTP, SFTP). **Add
   a login** opens the dialog: **Site** (`example.org` also covers its subdomains;
@@ -165,6 +168,10 @@ At the bottom of **Settings**, the **Accounts and settings** section opens four 
   destination**, then the service, the address, the token (kept in the vault), the events, the
   language, **Discreet** (numbers only). **Try** sends a test message. On Android, messages go
   out while the application runs with the network.
+- **VirusTotal key**: the key of your (free) account on virustotal.com, kept in the vault and never
+  shown. **Look up on VirusTotal**, in the details of a finished download and in its entry, then
+  asks what its antivirus engines think: only the file's SHA-256 hash is sent, never the file or
+  its name. **Open the report** shows the page in the browser. **Remove the key** erases it.
 - **Export and import settings**: **Export settings…** writes a file, where you choose in
   Android's picker, without any password, token or key. **Import settings…** reads a file
   exported here or by the desktop application, and first shows **What will change**, group by
