@@ -1335,6 +1335,14 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   publiée le 2026-12-28** (étiquette `v0.4.0`, commit b55d27b ; `.xpi` signé, image Docker
   publiée d'elle-même) : mise à jour réussie depuis l'installation 0.3.2 de l'utilisateur, base
   migrée de 35 à 38 (section 6 terdecies).
+- Phase 11 « Compléter et consolider », plan du 2026-12-28 (validé par l'utilisateur, SPEC 9.3) :
+  1. fiabilité (faite) ; 2. lien expiré (SPEC 7.13 bis, faite le 2026-12-28 : `scheduler::refresh`,
+  migration 39 `tasks.page_url`, `refresh.*`, `offer_refresh` du relais, `auro refresh <id>` ;
+  page : `openOriginPage`, `setLinkWait`, `presentMismatch` ; bureau : `asks_about_link` de
+  `bridge.rs` ; extension : `originPage` de `decide.js`, `likelyTabs` ; essais 64 à 69 conformes
+  sous Edge et Firefox) ; 3. Android (tags et note, miroirs, Metalink, analyse de liens,
+  VirusTotal) ; 4. rangement selon l'âge ; 5. lecteur d'écran (boîtes jamais essayées, essai 70
+  compris) ; 6. porte, puis 0.5.0.
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,

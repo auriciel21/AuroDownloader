@@ -235,7 +235,9 @@ donne deux est écartée.
   haut de la fenêtre dit jusqu'à quand le lien est attendu, 10 minutes au plus ; « Ne plus
   attendre » arrête l'attente. Si le lien donne un autre fichier, il est ajouté à part, en
   pause, et AuroDownloader demande : « Le télécharger », « L'oublier » ou « Laisser en pause ».
-  Si la page d'origine n'est pas connue, collez l'adresse.
+  Si la page d'origine n'est pas connue, collez l'adresse. La page s'ouvre dans votre navigateur
+  par défaut : si l'extension est dans un autre, ouvrez-y la page vous-même. Une page déjà
+  ouverte se recharge d'abord, ses anciens liens étant expirés.
 - **Retélécharger…** : recommence depuis le début. « Remplacer le fichier déjà téléchargé »
   l'écrase ; sinon le nouveau prend un autre nom.
 

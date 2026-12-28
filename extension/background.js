@@ -740,12 +740,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 /// Onglets d'où un téléchargement a pu partir : l'actif, puis celui qui l'a ouvert (lien
-/// ouvert dans un nouvel onglet, vite refermé).
+/// ouvert dans un nouvel onglet, vite refermé) ; `others` : tous les onglets, le plus
+/// récemment regardé d'abord.
 async function likelyTabs() {
-  const [active] = await Promise.resolve(chrome.tabs.query({ active: true, lastFocusedWindow: true })).catch(() => []);
-  if (!active) return [];
+  const query = (filter) => Promise.resolve(chrome.tabs.query(filter)).catch(() => []);
+  const [[active], all] = await Promise.all([query({ active: true, lastFocusedWindow: true }), query({})]);
+  const others = [...all].sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+  if (!active) return { near: [], others };
   const opener = active.openerTabId == null ? null : await chrome.tabs.get(active.openerTabId).catch(() => null);
-  return [active, opener].filter(Boolean);
+  return { near: [active, opener].filter(Boolean), others };
 }
 
 chrome.downloads.onCreated.addListener(async (created) => {
@@ -775,9 +778,10 @@ chrome.downloads.onCreated.addListener(async (created) => {
     return;
   }
   const page = item.referrer || undefined;
+  const { near, others } = await tabs;
   const reply = await hand(url, requestId(item), {
     page,
-    origin: originPage(item, await tabs),
+    origin: originPage(item, near, others),
     storeId: cookieStore(item),
     privately: item.incognito === true,
   });

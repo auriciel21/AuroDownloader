@@ -94,7 +94,7 @@ function background({
     },
     tabs: {
       get: (id) => (tabs[id] ? Promise.resolve(tabs[id]) : Promise.reject(new Error("pas d'onglet"))),
-      query: () => Promise.resolve(Object.values(tabs).filter((tab) => tab.active)),
+      query: ({ active } = {}) => Promise.resolve(Object.values(tabs).filter((tab) => !active || tab.active)),
       onUpdated: { addListener: (fn) => { tabListeners.updated = fn; } },
       onRemoved: { addListener: (fn) => { tabListeners.removed = fn; } },
       create: note("tabCreate"),
@@ -226,6 +226,20 @@ test("la page d'origine part avec le téléchargement", async () => {
   // Onglet d'un autre site : rien.
   bg = background({ tabs: { 1: { id: 1, active: true, url: "https://banque.example/compte" } } });
   await bg.created(item);
+  assert.equal("pageUrl" in sent(bg), false);
+
+  // Actif ailleurs (volet, autre fenêtre) : l'onglet du site annoncé, le plus récent.
+  bg = background({
+    tabs: {
+      1: { id: 1, active: true, url: "https://volet.example/" },
+      3: { id: 3, url: "https://site.org/ancienne", lastAccessed: 10 },
+      4: { id: 4, url: page, lastAccessed: 20 },
+    },
+  });
+  await bg.created(item);
+  assert.equal(sent(bg).pageUrl, page);
+  // Sans page annoncée, un onglet en arrière-plan n'est jamais deviné.
+  await bg.created({ ...item, id: 9, url: "https://site.org/b.iso", referrer: undefined });
   assert.equal("pageUrl" in sent(bg), false);
 
   bg = background({ tabs, stored: { sendCookies: false } });

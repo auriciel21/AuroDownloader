@@ -337,14 +337,17 @@
   /// `null` : inconnue. Le navigateur ne la dit entière que pour son propre site ; vers un
   /// autre, seulement l'accueil : l'onglet d'où part le téléchargement (`tabs`, l'actif puis
   /// celui qui l'a ouvert) la donne s'il est bien de ce site. Sans page annoncée, l'onglet doit
-  /// être du site du fichier. Un onglet d'un autre site n'est jamais transmis.
-  function originPage(item, tabs) {
+  /// être du site du fichier. Sinon, et seulement pour une page annoncée, un autre onglet
+  /// ouvert de son site (`others`, le plus récemment regardé d'abord) : l'onglet actif n'est pas
+  /// toujours celui de la page (volet latéral, essai 64 du 2026-12-28). Un onglet d'un autre
+  /// site n'est jamais transmis.
+  function originPage(item, tabs, others = []) {
     const referrer = webPage(item.referrer);
     if (referrer && referrer.pathname + referrer.search !== "/") return referrer.href;
     const from = referrer ?? webPage(item.url);
     if (!from) return null;
     const files = [item.url, item.finalUrl].map((address) => webPage(address)?.href);
-    for (const tab of tabs ?? []) {
+    for (const tab of [...(tabs ?? []), ...(referrer ? others : [])]) {
       if (!tab || Boolean(tab.incognito) !== Boolean(item.incognito)) continue;
       const page = webPage(tab.url);
       if (page?.origin === from.origin && !files.includes(page.href)) return page.href;

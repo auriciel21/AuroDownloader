@@ -391,3 +391,38 @@ installés dans le moteur d'essai, vidéo PeerTube courte déjà téléchargée)
 puis « Télécharger » dans la fenêtre InPrivate : rien de téléchargé de nouveau, vidéo listée sous
 son titre dans « Déjà téléchargés » de cette fenêtre, absente de celle d'une fenêtre ordinaire ;
 « Télécharger quand même » : seconde tâche dans l'application d'essai. Non essayé sous Firefox.
+
+
+## 13. Lien expiré : page d'origine et lien neuf (phase 11, étape 2, 2026-12-28)
+
+Décisions de l'utilisateur du 2026-12-28 (SPEC 7.13 bis) : « Ouvrir la page d'origine » dans
+« Actualiser l'adresse » ; le prochain téléchargement capté remplace l'adresse s'il a la même
+taille, sinon l'application demande ; 10 minutes au plus, annulable ; reprise d'elle-même.
+Variante d'essai (moteur, relais, base et application d'essai), l'extension rechargée. Page
+d'essai servie en local, préparée par Claude : ses liens mènent à un autre site, avec un jeton
+neuf à chaque ouverture ; « Faire expirer les liens » coupe les envois en cours et refuse les
+jetons déjà donnés ; débit de 2 Mio/s.
+
+| N° | Essai | Ce qu'il faut faire | Résultat attendu |
+| --- | --- | --- | --- |
+| 64 | Page d'origine | Télécharger `film-essai.bin` ; pendant qu'il avance, « Faire expirer les liens » sur la page ; dans l'application, clic droit sur la ligne, « Actualiser l'adresse… » | Le téléchargement s'arrête en échec (le serveur refuse) ; la boîte montre la page d'origine entière (`…/essai/liens.html?dossier=7`), le focus sur « Ouvrir la page d'origine » |
+| 65 | Lien neuf | « Ouvrir la page d'origine » ; dans l'onglet qui s'ouvre, cliquer sur `film-essai.bin` | La bande « Lien neuf attendu pour « film-essai.bin » jusqu'à … » s'affiche, la page s'ouvre dans le navigateur par défaut (si ce n'est pas celui de l'essai, recharger la page d'essai dans celui-ci) ; après le clic, la bande disparaît et le téléchargement reprend là où il en était, sans nouvelle ligne ; le navigateur ne garde pas le sien |
+| 66 | Autre fichier | De nouveau « Faire expirer les liens », puis « Ouvrir la page d'origine » ; cliquer sur `autre-fichier.bin` | L'application passe au premier plan et demande « Nouveau téléchargement ? », avec les deux noms et les deux tailles ; « L'oublier » : la ligne disparaît, la bande reste ; `film-essai.bin` cliqué ensuite reprend |
+| 67 | Le télécharger | Comme l'essai 66, avec « Le télécharger » | `autre-fichier.bin` se télécharge à part ; la bande reste |
+| 68 | Ne plus attendre | « Ne plus attendre » dans la bande, puis cliquer sur `autre-fichier.bin` dans la page | La bande disparaît ; le fichier est traité comme d'habitude (déjà téléchargé après l'essai 67 : « = » sur l'icône) |
+| 69 | Option coupée | Décocher « Transmettre les cookies et la page d'origine » dans les réglages de l'extension ; retirer `film-essai.bin` de l'application, le télécharger de nouveau, faire expirer les liens, « Actualiser l'adresse… » | « Page d'origine inconnue : collez l'adresse d'un lien neuf. », aucun bouton ; recocher l'option ensuite |
+| 70 | Lecteur d'écran (facultatif) | Avec NVDA, les essais 65 et 66 au clavier | Le bouton et son explication sont lus à l'ouverture de la boîte ; la question est lue avec ses deux noms ; au retour du navigateur, le focus est dans la liste |
+
+Pour ces essais, renvoyer les messages exacts quand ils diffèrent (jamais d'adresse privée).
+
+### Résultat sous Edge (2026-12-28)
+
+Essais 64 à 69 conformes. L'essai 64 a d'abord montré l'accueil du site au lieu de la page entière :
+l'extension cherche maintenant la page parmi tous les onglets du même site quand l'onglet actif ne
+convient pas (`originPage`), et l'essai refait est conforme. Après « Faire expirer les liens », la page
+doit être rechargée : ses anciens liens sont refusés par le serveur, et Edge montre lui-même son échec.
+
+### Résultat sous Firefox (2026-12-28)
+
+Extension en module temporaire : essais 64 à 69 conformes. Essai 70 (lecteur d'écran, facultatif)
+pas fait : reporté à l'étape 5 de la phase 11.

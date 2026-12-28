@@ -1155,13 +1155,17 @@ async function openRefresh() {
   $("refresh-page").textContent = page;
   $("refresh-page-box").hidden = !page;
   $("refresh-page-unknown").hidden = !awaits || Boolean(page);
+  // Page connue : c'est elle qui est proposée d'abord (essai 64 du 2026-12-28).
+  const offered = Boolean(page) && caps.app && caps.control && caps.pages;
+  $("refresh-open").classList.toggle("primary", offered);
+  $("refresh-save").classList.toggle("primary", !offered);
   $("refresh-url").value = "";
   $("refresh-note").hidden = !task.totalBytes || ["completed", "cancelled"].includes(task.state);
   $("refresh-error").hidden = true;
   const dialog = $("refresh-dialog");
   dialog.returnValue = "";
   dialog.showModal();
-  $(page && caps.app && caps.control && caps.pages ? "refresh-open" : "refresh-url").focus();
+  $(offered ? "refresh-open" : "refresh-url").focus();
 }
 
 async function saveRefresh() {

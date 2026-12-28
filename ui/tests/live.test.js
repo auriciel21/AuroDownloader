@@ -3635,6 +3635,7 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
     // Page connue : l'attente commence, la boîte se ferme, puis la page s'ouvre.
     await open("echec");
     assert.equal($("refresh-page").textContent, page);
+    assert.ok($("refresh-open").classList.contains("primary") && !$("refresh-save").classList.contains("primary"));
     assert.equal(document.activeElement, $("refresh-open"));
     assert.deepEqual(await audit($("refresh-dialog")), []);
     LIBRARY.pages.length = 0;

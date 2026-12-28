@@ -942,6 +942,29 @@ Risques résiduels acceptés :
 - le journal ne garde que la dernière extraction de chaque archive : le résultat d'une plus
   ancienne n'est plus reconnu comme suspect.
 
+## Complément du 2026-12-28 : lien neuf attendu du navigateur (phase 11, étape 2, SPEC 7.13 bis)
+
+Pendant une attente demandée par l'utilisateur, un téléchargement capté par l'extension peut
+remplacer l'adresse d'une tâche arrêtée.
+
+- **Canal local seulement.** `refresh.start`, `refresh.get`, `refresh.cancel` (portée `control`)
+  et `refresh.offer` (portée `add`, le relais) sont refusés à une connexion à jeton.
+- **Bornes.** Une seule attente, en mémoire, commencée par l'utilisateur, 10 minutes au plus,
+  annulable. Test : `a_wait_ends_by_itself_and_never_takes_a_late_link`.
+- **Rien ne change avant la vérification.** L'adresse n'est prise que si elle donne la même
+  taille ; sinon le fichier est ajouté à part, en pause, et l'application demande. Les secrets
+  de l'ancienne adresse sont oubliés. Test :
+  `the_next_link_of_the_browser_replaces_an_expired_one`.
+- **Page d'origine.** Gardée en base sans ancre, nom ni mot de passe
+  (`a_page_keeps_neither_anchor_nor_password`) ; jamais donnée depuis une fenêtre privée ni
+  quand l'option de l'extension est coupée ; un onglet d'un autre site n'est jamais pris.
+
+Risques résiduels acceptés :
+
+- un autre fichier de même taille passerait, sauf empreinte fournie (SPEC 7.13 bis) ;
+- l'adresse de la page est gardée entière, paramètres compris, dans la base locale, comme celle
+  du fichier.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

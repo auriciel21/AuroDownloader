@@ -217,7 +217,9 @@ preferably from another source; a source that gives two faulty pieces is set asi
   of the window says until when the link is awaited, 10 minutes at most; "Stop waiting" ends
   it. If the link gives a different file, it is added separately, paused, and AuroDownloader
   asks: "Download it", "Discard it" or "Leave paused". If the source page is not known, paste
-  the address.
+  the address. The page opens in your default browser: if the extension is in another one, open
+  the page there yourself. Reload a page that is already open first, as its old links have
+  expired.
 - **Download again…**: starts over. "Replace the file already downloaded" overwrites it;
   otherwise the new one gets another name.
 
