@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/notifications/refresh.updated.json",
+  "title": "refresh.updated",
+  "description": "Lien neuf attendu du navigateur (SPEC 7.13 bis, depuis le 2026-12-28) ; sujet tasks. Ni adresse ni page. Porte la révision courante sans l'augmenter.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "description": "La tâche qui attend.",
+          "type": "string"
+        },
+        "state": {
+          "description": "waiting : attente commencée ; taken : lien pris, la tâche reprend ; mismatch : autre fichier, ajouté à part en pause (addedTaskId), l'attente continue ; unreachable : adresse illisible par le moteur, laissée au navigateur, l'attente continue ; cancelled ; expired.",
+          "enum": [
+            "waiting",
+            "taken",
+            "mismatch",
+            "unreachable",
+            "cancelled",
+            "expired"
+          ]
+        },
+        "addedTaskId": {
+          "type": "string"
+        },
+        "expectedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "foundBytes": {
+          "description": "null : taille inconnue.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "rev": {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/rev"
+        }
+      },
+      "required": [
+        "taskId",
+        "state",
+        "rev"
+      ]
+    }
+  }
+}

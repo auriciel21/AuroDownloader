@@ -238,6 +238,10 @@
         "scan": {
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/scan"
         },
+        "pageUrl": {
+          "description": "task.get seulement : page où le lien a été trouvé (celle d'un plugin, celle donnée par l'extension, sinon le Referer), ou null (SPEC 7.13 bis, depuis le 2026-12-28).",
+          "type": ["string", "null"]
+        },
         "present": {
           "description": "task.get seulement : fichier (ou dossier) d'une tâche terminée ou en partage encore à son emplacement, lu à chaque demande ; null tant que rien n'est fini. Destination document (Android, SPEC 7.5 bis) : document demandé à l'hôte, null s'il ne sait pas (SPEC 7.23, depuis le 2026-12-23).",
           "type": ["boolean", "null"]
@@ -1441,6 +1445,10 @@
         "checkDuplicate": {
           "description": "Vérifier la bibliothèque (F-46, SPEC 7.23, depuis le 2026-12-03) : ALREADY_DOWNLOADED si l'adresse (ou la page d'une vidéo) y est déjà, terminée ; pause duplicate à la préparation devant un fichier terminé de même nom et de même taille. Absent : pas de vérification.",
           "type": "boolean"
+        },
+        "pageUrl": {
+          "description": "Page où le lien a été trouvé, adresse entière (SPEC 7.13 bis, depuis le 2026-12-28) ; ignorée si ce n'est pas une adresse HTTP(S). Gardée sans ancre ni mot de passe.",
+          "type": "string"
         },
         "idempotencyKey": {
           "type": "string",

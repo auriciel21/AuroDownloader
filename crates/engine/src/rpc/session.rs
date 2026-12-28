@@ -556,6 +556,23 @@ async fn describe(
             "linkscan.offered",
             super::offer_summary_json(&offer, rev),
         )),
+        // Lien neuf attendu du navigateur (SPEC §7.13 bis) : révision courante ; ni adresse
+        // ni page, une connexion à jeton peut écouter.
+        Event::Refresh { rev, task_id, step } if topics.tasks => {
+            use crate::scheduler::refresh::Step;
+            let mut params = json!({"rev": rev, "taskId": task_id, "state": step.as_str()});
+            if let Step::Mismatch {
+                added,
+                expected,
+                found,
+            } = &step
+            {
+                params["addedTaskId"] = json!(added);
+                params["expectedBytes"] = json!(expected);
+                params["foundBytes"] = json!(found);
+            }
+            Some(notification("refresh.updated", params))
+        }
         // Verdict de l'analyse antivirus (SPEC §7.26).
         Event::Scanned {
             rev,

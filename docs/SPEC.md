@@ -1118,6 +1118,10 @@ ALTER TABLE extractions ADD COLUMN result_uri TEXT;
 -- (migration 1, inemployée jusque-là ; `null` : le réglage `torrent.seedLimitS`).
 ALTER TABLE torrents ADD COLUMN seeded_ms INTEGER NOT NULL DEFAULT 0;
 
+-- Migration 0039 (2026-12-28, section 7.13 bis) : page d'origine d'un téléchargement, donnée
+-- par l'extension (adresse entière, sans ancre ni mot de passe) ; null : inconnue.
+ALTER TABLE tasks ADD COLUMN page_url TEXT;
+
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
 CREATE INDEX idx_sources_task      ON sources (task_id, rank);
@@ -1213,7 +1217,7 @@ Le premier appel d'un client est `engine.hello`. Il annonce la plage de versions
       "rev":1042}}
 ```
 
-Capacités annoncées par ce moteur : `torrent` depuis le 2026-11-09 (section 7.16) ; `media` sous Windows et Linux (section 7.17) ; `linkscan` et `metalink` depuis le 2026-11-11 (sections 7.18 et 7.7) ; `crawl` depuis le 2026-11-26 (section 7.18 bis) ; `site` depuis le 2026-11-26 (étape B2, section 7.18 ter) ; `projects` depuis le 2026-11-27 (section 7.18 quater) ; `documents` selon l'hôte, depuis le 2026-12-13 (section 7.5 bis) ; `archive` depuis le 2026-12-15 (section 7.25) ; `extract` depuis le 2026-12-22 (section 7.28) ; `browserLinks` depuis le 2026-12-24 (`linkscan.take`, sujet `links`, section 7.30) ; avant, aucune.
+Capacités annoncées par ce moteur : `torrent` depuis le 2026-11-09 (section 7.16) ; `media` sous Windows et Linux (section 7.17) ; `linkscan` et `metalink` depuis le 2026-11-11 (sections 7.18 et 7.7) ; `crawl` depuis le 2026-11-26 (section 7.18 bis) ; `site` depuis le 2026-11-26 (étape B2, section 7.18 ter) ; `projects` depuis le 2026-11-27 (section 7.18 quater) ; `documents` selon l'hôte, depuis le 2026-12-13 (section 7.5 bis) ; `archive` depuis le 2026-12-15 (section 7.25) ; `extract` depuis le 2026-12-22 (section 7.28) ; `browserLinks` depuis le 2026-12-24 (`linkscan.take`, sujet `links`, section 7.30) ; `browserRefresh` depuis le 2026-12-28 (`refresh.start`, section 7.13 bis) ; avant, aucune.
 
 Aucune plage commune : le moteur répond par l'erreur `PROTOCOL_UNSUPPORTED` et ferme la connexion.
 
@@ -1225,7 +1229,7 @@ Paramètre facultatif `scope` (depuis le 2026-11-07) : la portée que le client 
 | --- | --- | --- |
 | `engine.hello` | `client`, `protocol`, `scope` | Version retenue, capacités, `rev`, `scope` |
 | `engine.shutdown` | `graceful` | Arrêt après sauvegarde de l'état |
-| `task.add` | `sources[]`, `queueId`, `destDir`, `subDir`, `fileName`, `maxConnections`, `speedLimitBps`, `checksum`, `headers`, `startPaused`, `idempotencyKey`, `plugin` (faux : l'adresse telle quelle même pour un site d'un plugin, section 7.20), `site` (copie d'un site à la place de `sources`, section 7.18 ter, depuis le 2026-11-26), `checkDuplicate` (vérifier la bibliothèque, section 7.23, depuis le 2026-12-03), `destTree` et `destLabel` (destination document à la place de `destDir`, capacité `documents`, section 7.5 bis, depuis le 2026-12-13) | `taskId` |
+| `task.add` | `sources[]`, `queueId`, `destDir`, `subDir`, `fileName`, `maxConnections`, `speedLimitBps`, `checksum`, `headers`, `pageUrl` (page du lien, section 7.13 bis, depuis le 2026-12-28), `startPaused`, `idempotencyKey`, `plugin` (faux : l'adresse telle quelle même pour un site d'un plugin, section 7.20), `site` (copie d'un site à la place de `sources`, section 7.18 ter, depuis le 2026-11-26), `checkDuplicate` (vérifier la bibliothèque, section 7.23, depuis le 2026-12-03), `destTree` et `destLabel` (destination document à la place de `destDir`, capacité `documents`, section 7.5 bis, depuis le 2026-12-13) | `taskId` |
 | `task.addBatch` | `items[]` de paramètres `task.add` (1 000 au plus) | `tasks[]` (`index`, `taskId`), `errors[]` (`index`, `code`, `message` ; `entry` d'un refus `ALREADY_DOWNLOADED` pour une portée `read`, depuis le 2026-12-23, section 7.29) |
 | `task.get` | `taskId`, `include` (`segments`, `sources`, `files`, `items`) | Tâche complète ; pour une copie de site, `site` et, avec `items`, ses éléments (section 7.18 ter, depuis le 2026-11-26 ; chaque élément a `scan`, verdict de l'antivirus d'un fichier coché, section 7.26, depuis le 2026-12-16) ; pour une tâche venue d'un plugin, `plugin` : `page`, `pluginId`, `name` (null si le plugin a été retiré) (section 7.20, depuis le 2026-11-12) ; pour une tâche aux empreintes de morceaux, `pieces` : `count`, `length`, `algo`, `redone` (morceaux retéléchargés), `rounds` (tours depuis la dernière relance) ; chaque source a `badPieces` (section 7.9, depuis le 2026-11-17) ; `extract` : dernière extraction de ses archives, comme `extract.list` la décrit, ou `null` (section 7.28, depuis le 2026-12-22) ; `present` : fichier (ou dossier) d'une tâche terminée ou en partage encore à son emplacement, lu à chaque demande, `null` tant que rien n'est fini ; pour une destination document, le document est demandé à l'hôte comme pour `history.list`, `null` s'il ne sait pas (section 7.23, depuis le 2026-12-23) |
 | `task.list` | `queueId`, `states[]`, `limit` (au moins 1), `cursor` | `items[]`, `nextCursor`, `rev` |
@@ -1265,6 +1269,10 @@ Paramètre facultatif `scope` (depuis le 2026-11-07) : la portée que le client 
 | `linkscan.probe` | `urls[]` (50 au plus) | `items[]` (`url`, `size`, `name`, `kind`, ou `error`) |
 | `linkscan.crawl` | `pageUrl`, `depth`, `maxPages`, `exclude`, `sameFolder`, `ignoreRobots` | `crawlId` aussitôt ; l'avancement par `linkscan.progress` (section 7.18 bis, conçue le 2026-11-26) |
 | `linkscan.crawlResult` / `linkscan.cancel` | `crawlId` | État, nombres et `links[]` (`depth`, `foundOn`, `sitePath`, `visit` en plus) ; arrêt de l'exploration (section 7.18 bis) |
+| `refresh.start` | `taskId` | Attend du navigateur le lien neuf d'une tâche HTTP arrêtée : `wait` (`taskId`, `pageUrl`, `until`). Canal local ; portée `control` (section 7.13 bis, depuis le 2026-12-28) |
+| `refresh.get` | | L'attente en cours : `wait`, ou `null`. Canal local ; portée `control` |
+| `refresh.cancel` | `taskId` | Finit l'attente de cette tâche : `cancelled`. Canal local ; portée `control` |
+| `refresh.offer` | `url`, `headers`, `pageUrl`, `idempotencyKey` | Téléchargement capté, proposé à la tâche qui attend : `outcome` (`none`, `taken`, `added`), `taskId` ; `SOURCE_UNREACHABLE`. Canal local ; portée `add` |
 | `linkscan.offer` | `pageUrl`, `documents[]` (`url`, `html`), `title`, `selection`, `userAgent`, `cut` | Liens de la page ouverte envoyés par l'extension, gardés en mémoire et annoncés par `linkscan.offered` : `offerId` (absent sans lien), `count`, `cut`, `listeners` ; canal local seulement, portée `add` (section 7.30, depuis le 2026-12-24) |
 | `linkscan.take` | `offerId` (facultatif : le plus récent) | `offer` (résumé, `userAgent`, `links[]` avec `referer`), alors oublié ; rien à prendre : résultat vide ; canal local seulement, portée `control` (section 7.30) |
 | `archive.list` | une source parmi `url` (et `headers` : `Referer`, `User-Agent`, `Cookie` de la page ; `destination` : dossier de l'alerte de place libre, ignoré pour une connexion à jeton), `taskId` (et `fileIndex` d'un torrent) et `historyId` ; `limit` (entrées rendues, 10 000 au plus) ; `password` (1 à 1 024 caractères, sans `url` : liste d'un 7z chiffrée déchiffrée et mot de passe vérifié, section 7.28, depuis le 2026-12-22) | `format`, `archiveSize`, `entryCount`, `totalSize`, `entries[]` (`path`, `dir`, `size`, `packedSize`, `modified`, `encrypted`, `link`, `executable`, `unsafePath`), `truncated`, `listEncrypted`, `multiVolume`, `alerts` (`executables`, `unsafePaths`, `encrypted`, `bomb`). Portée `add` avec `url`, `read` sinon (section 7.25, depuis le 2026-12-15) |
@@ -1311,6 +1319,7 @@ Un client abonné reçoit ces notifications, sans y répondre. Chacune porte la 
 | `schedule.updated` | Planification créée, modifiée, ou dont l'ouverture vient de changer, comme `schedule.list` la décrit (depuis le 2026-11-07) |
 | `schedule.removed` | `scheduleId` (depuis le 2026-11-07) |
 | `project.updated` | `projectId`, `project` comme `project.list` le décrit, ou `null` pour un projet supprimé (depuis le 2026-11-27, section 7.18 quater) |
+| `refresh.updated` | `taskId`, `state` (`waiting`, `taken`, `mismatch`, `unreachable`, `cancelled`, `expired`), `addedTaskId`, `expectedBytes`, `foundBytes` (`mismatch`) : lien neuf attendu du navigateur ; sujet `tasks`, révision courante sans l'augmenter (section 7.13 bis, depuis le 2026-12-28) |
 | `linkscan.offered` | `offerId`, `pageUrl`, `title`, `count`, `selection`, `cut` : liens envoyés par l'extension, à prendre par `linkscan.take` ; sujet `links`, révision courante sans l'augmenter (section 7.30, depuis le 2026-12-24) |
 | `linkscan.progress` | `crawlId`, `state`, `pagesRead`, `pagesQueued`, `links`, `bytesRead`, `stop` ou `error` à la fin : seulement à la connexion qui a lancé l'exploration, sans abonnement (section 7.18 bis, conçue le 2026-11-26) |
 | `extract.updated` | `extraction`, comme `extract.list` la décrit : notée, commencée, avancée (au plus toutes les 500 ms) ou finie ; porte la révision courante sans l'augmenter, comme `task.progress` : les extractions ne font pas partie de l'instantané (section 7.28, depuis le 2026-12-22) |
@@ -1583,8 +1592,8 @@ Mise en œuvre (décision du 2026-11-07, phase 3) :
 - **Portées exigées** :
   - aucune : `engine.hello` ;
   - `read` : `task.get`, `task.list`, `queue.list`, `limits.get`, `settings.get`, `schedule.list`, `history.list`, `events.subscribe`, `events.unsubscribe`, `sync.snapshot`, `media.tools`, `rules.list` (sans les commandes pour un jeton) ;
-  - `add` : `task.add`, `task.addBatch`, `media.probe`, `linkscan.run`, `linkscan.probe` (depuis le 2026-11-11), `linkscan.crawl`, `linkscan.crawlResult` et `linkscan.cancel` (depuis le 2026-11-26), `linkscan.offer` (canal local seulement, depuis le 2026-12-24), `metalink.read` et `metalink.add` (depuis le 2026-11-11), `torrent.fetch` (depuis le 2026-11-24), `plugin.match`, `plugin.resolve` et `plugin.add` (section 7.20) ;
-  - `control` : `task.pause`, `task.resume`, `task.cancel`, `task.remove`, `task.restart`, `task.update`, `task.addSource`, `task.setFiles`, `queue.create` et `queue.update` sans `scheduleId`, `limits.set`, `engine.cancelEndAction`, `engine.setNetwork`, `history.clear`, `history.remove`, `linkscan.take` (canal local seulement, section 7.30 ; jamais le relais) ;
+  - `add` : `task.add`, `task.addBatch`, `media.probe`, `linkscan.run`, `linkscan.probe` (depuis le 2026-11-11), `linkscan.crawl`, `linkscan.crawlResult` et `linkscan.cancel` (depuis le 2026-11-26), `refresh.offer` (canal local seulement, section 7.13 bis), `linkscan.offer` (canal local seulement, depuis le 2026-12-24), `metalink.read` et `metalink.add` (depuis le 2026-11-11), `torrent.fetch` (depuis le 2026-11-24), `plugin.match`, `plugin.resolve` et `plugin.add` (section 7.20) ;
+  - `control` : `task.pause`, `task.resume`, `task.cancel`, `task.remove`, `task.restart`, `task.update`, `task.addSource`, `task.setFiles`, `queue.create` et `queue.update` sans `scheduleId`, `limits.set`, `engine.cancelEndAction`, `engine.setNetwork`, `history.clear`, `history.remove`, `linkscan.take` (canal local seulement, section 7.30 ; jamais le relais), `refresh.start`, `refresh.get` et `refresh.cancel` (canal local seulement, section 7.13 bis) ;
   - projets (section 7.18 quater, depuis le 2026-11-27) : `project.list` en `read`, `project.run` en `control`, `project.set` et `project.delete` en `admin` (un projet fait lire le réseau à heure fixe) ;
   - extraction des archives (section 7.28, depuis le 2026-12-22) : `extract.start` et `extract.cancel` en `control` (un jeton n'extrait qu'une archive sous le dossier des téléchargements), `extract.list` en `read` ;
   - analyse antivirus (section 7.26, depuis le 2026-12-16) : `scan.run` en `control` (l'antivirus réglé, sur un fichier que le moteur a enregistré), `scan.virustotal` en `control` (il se sert de la clé de l'utilisateur et envoie une empreinte au-dehors ; depuis le 2026-12-16), `scan.get`, `scan.set`, `scan.test` (lance le programme donné) et `scan.verdict` (pour le bureau ; un jeton n'a pas à sonder des chemins) en `admin` (le réglage choisit un programme que le moteur lance) ;
@@ -1957,7 +1966,25 @@ Décisions du 2026-11-07 : une planification s'attache à une file ; ses actions
 - **Cookies** : si l'hôte change, les en-têtes secrets de la tâche (`Cookie`, `Authorization`, `Proxy-Authorization`) ne suivent pas. Ils sont effacés, référence d'abord puis coffre (section 5.1), et la vérification se fait sans eux. Les autres en-têtes (`Referer`, `User-Agent`) restent.
 - **Échecs** : les échecs comptés de la source sont oubliés. L'état de la tâche ne change pas ; l'application relance d'elle-même une tâche en échec après l'actualisation.
 - **Annonce** : `task.updated` avec `displayName`.
-- **Pas encore** : la capture du nouveau lien par l'extension (IDM ouvre la page d'origine et attend le prochain clic) ; aujourd'hui, l'adresse se colle.
+- **Lien neuf capté par l'extension** : section 7.13 bis.
+
+### 7.13 bis Lien neuf attendu du navigateur (phase 11, étape 2, conception du 2026-12-28)
+
+À la manière d'IDM : la page d'origine s'ouvre dans le navigateur, et le lien que l'utilisateur y relance remplace l'adresse expirée. Les décisions de l'utilisateur du 2026-12-28 sont marquées « décision » ; le reste est un choix par défaut, à revoir avant la porte.
+
+- **Départ** (décision) : bouton « Ouvrir la page d'origine » de la boîte « Actualiser l'adresse ». Page inconnue : l'adresse se colle, comme avant. Tâches HTTP arrêtées seulement (`queued`, `retry_wait`, `paused`, `failed`).
+- **Page d'origine** : colonne `tasks.page_url` (migration 39), adresse entière donnée par l'extension (`pageUrl` du message `add` et de `task.add`), sans ancre, nom ni mot de passe. Le `Referer` ne suffit pas : vers un autre site, le navigateur n'envoie que l'accueil. Jamais donnée depuis une fenêtre privée, ni quand l'option « Transmettre les cookies et la page d'origine » est coupée. `task.get` rend `pageUrl` : la page d'un plugin, sinon celle-ci, sinon le `Referer` ; la bibliothèque suit le même ordre.
+- **Attente** (décision : 10 minutes au plus, annulable) : une seule à la fois, en mémoire ; une nouvelle remplace la précédente, un arrêt du moteur l'oublie.
+- **Capture** (décision : le prochain téléchargement capté) : le relais propose chaque adresse HTTP(S) captée au moteur (`refresh.offer`) avant de l'ajouter. Rien ne change dans la tâche avant la vérification de l'adresse, faite avec les en-têtes du navigateur :
+  - même taille (ou tâche jamais préparée, sans taille à comparer) : adresse, en-têtes et page de la tâche remplacés ; les secrets de l'ancienne adresse sont oubliés ; la tâche reprend d'elle-même (décision) ;
+  - autre taille, ou taille inconnue : la tâche garde son adresse, l'attente continue ; le fichier est ajouté à part, en pause, et l'application demande s'il faut le télécharger ou l'oublier (décision). Ajouté avant la question : rien n'est perdu si l'application ou le moteur s'arrête ;
+  - adresse illisible par le moteur : refusée (`SOURCE_UNREACHABLE`), le navigateur garde son téléchargement ; l'attente continue ;
+  - un autre lien capté pendant cette vérification s'ajoute comme d'habitude.
+- **Protocole** : `refresh.start`, `refresh.get`, `refresh.cancel` (portée `control`), `refresh.offer` (portée `add`, le relais), notification `refresh.updated` (sujet `tasks`), capacité `browserRefresh` ; canal local seulement, le navigateur étant celui de la machine.
+- **CLI** : `auro refresh <tâche>` sans adresse montre la page et attend le lien.
+- **Limite** : la validation reste celle de la section 7.13 (la taille seule) ; un autre fichier de même taille passerait, sauf empreinte fournie.
+- **Lots** : 1. moteur, protocole, relais et CLI ; 2. bureau, page et guide ; 3. extension (`pageUrl`) ; 4. essais réels dans les navigateurs.
+- **État** : lot 1 écrit le 2026-12-28.
 
 ### 7.14 Identifiants de sites (F-06, depuis le 2026-11-08)
 

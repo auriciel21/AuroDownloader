@@ -291,6 +291,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0038_seed_time.sql"),
         rebuild: None,
     },
+    Migration {
+        version: 39,
+        name: "task_page",
+        sql: include_str!("../migrations/0039_task_page.sql"),
+        rebuild: None,
+    },
 ];
 
 /// Contrainte de `tasks.kind` avant la migration 18, et après (SPEC §7.18 ter).

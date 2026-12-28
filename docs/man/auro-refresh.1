@@ -4,15 +4,15 @@
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH NAME
-auro\-refresh \- Remplace l\*(Aqadresse d\*(Aqune tâche qui ne tourne pas, par exemple un lien expiré ; pour une tâche commencée, la nouvelle adresse doit donner le même fichier
+auro\-refresh \- Remplace l\*(Aqadresse d\*(Aqune tâche qui ne tourne pas, par exemple un lien expiré ; pour une tâche commencée, la nouvelle adresse doit donner le même fichier. Sans adresse, montre la page d\*(Aqorigine et attend 10 minutes au plus le lien neuf que l\*(Aqextension captera dans le navigateur
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro refresh\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fITASK_ID\fR> <\fIURL\fR> 
+\fBauro refresh\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-ca\-cert\fR] <\fITASK_ID\fR> [\fIURL\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
-Remplace l\*(Aqadresse d\*(Aqune tâche qui ne tourne pas, par exemple un lien expiré ; pour une tâche commencée, la nouvelle adresse doit donner le même fichier
+Remplace l\*(Aqadresse d\*(Aqune tâche qui ne tourne pas, par exemple un lien expiré ; pour une tâche commencée, la nouvelle adresse doit donner le même fichier. Sans adresse, montre la page d\*(Aqorigine et attend 10 minutes au plus le lien neuf que l\*(Aqextension captera dans le navigateur
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH OPTIONS
@@ -32,5 +32,5 @@ Autorités de certification à ajouter à celles du système (fichier PEM) : pou
 <\fITASK_ID\fR>
 
 .TP
-<\fIURL\fR>
+[\fIURL\fR]
 

@@ -57,6 +57,7 @@ use crate::transfer::{self, LiveSegment, Options, Outcome, Progress, TransferErr
 pub(crate) mod extracts;
 mod planning;
 mod projects;
+pub mod refresh;
 #[cfg(test)]
 mod tests;
 
@@ -315,6 +316,13 @@ pub enum Event {
     LinksOffered {
         rev: u64,
         offer: Box<crate::linkscan::offer::Summary>,
+    },
+    /// Lien neuf attendu du navigateur (SPEC §7.13 bis) ; porte la révision courante sans
+    /// l'augmenter.
+    Refresh {
+        rev: u64,
+        task_id: String,
+        step: refresh::Step,
     },
     QueueUpdated {
         rev: u64,
@@ -746,6 +754,9 @@ pub struct AddTask {
     /// Lien rendu par un plugin d'hébergeur (SPEC §7.20) : la page et le plugin, pour
     /// redemander un lien neuf quand celui-ci expire.
     pub plugin: Option<PluginOrigin>,
+    /// Page où le lien a été trouvé (`pageUrl` de `task.add`, SPEC §7.13 bis), adresse
+    /// entière ; pas pour une vidéo ni une copie de site, qui ont la leur.
+    pub page_url: Option<String>,
     /// Adresse ajoutée telle quelle, même si un plugin prend son site en charge
     /// (`plugin: false` de `task.add`, SPEC §7.20).
     pub no_plugin: bool,
@@ -1353,6 +1364,18 @@ enum Command {
     PluginOrigin(String, Reply<Option<(String, String)>>),
     /// En-têtes d'une tâche remplacés (lien neuf rendu par un plugin).
     ReplaceHeaders(String, Vec<(String, String)>, Reply<()>),
+    /// Page d'origine d'une tâche (SPEC §7.13 bis).
+    OriginPage(String, Reply<Option<String>>),
+    /// Lien neuf du navigateur, déjà vérifié : adresse, en-têtes et page de la tâche
+    /// remplacés d'un coup (SPEC §7.13 bis).
+    TakeLink {
+        task_id: String,
+        url: String,
+        facts: Option<SourceFacts>,
+        headers: Vec<(String, String)>,
+        page_url: Option<String>,
+        reply: Reply<()>,
+    },
     /// Secrets relevés dans le coffre au démarrage, pour le ramassage, et l'instant du
     /// démarrage (millisecondes Unix).
     CollectSecrets(Vec<String>, i64),
@@ -1417,6 +1440,8 @@ pub struct Engine {
     /// Liens envoyés par l'extension (SPEC §7.30), en mémoire seulement, et les sessions qui
     /// les écoutent.
     offers: Arc<crate::linkscan::offer::Offers>,
+    /// Lien neuf attendu du navigateur (SPEC §7.13 bis), en mémoire seulement.
+    waits: Arc<refresh::Waits>,
 }
 
 impl Engine {
@@ -1559,6 +1584,7 @@ impl Engine {
             recycle_available,
             notify_signal: Arc::new(notify_signal),
             offers: Arc::default(),
+            waits: Arc::default(),
         };
         // Liens expirés des tâches venues d'un plugin (SPEC §7.20) : poignée faible, qui
         // n'empêche pas le moteur de s'arrêter quand ses poignées disparaissent.
@@ -4780,6 +4806,30 @@ impl Scheduler {
             Command::PluginOrigin(id, reply) => {
                 let _ = reply.send(tasks::plugin_origin(&self.conn, &id).map_err(Into::into));
             }
+            Command::OriginPage(id, reply) => {
+                let page = history::origin(&self.conn, &id).map(|(_, page)| page);
+                let _ = reply.send(page.map_err(Into::into));
+            }
+            Command::TakeLink {
+                task_id,
+                url,
+                facts,
+                headers,
+                page_url,
+                reply,
+            } => {
+                let taken = self.visible(&task_id).and_then(|()| {
+                    // Les secrets de l'ancien hôte partent avec son adresse ; ceux du lien
+                    // neuf n'arrivent qu'une fois la sienne enregistrée.
+                    self.replace_url(&task_id, &url, facts, false, false)?;
+                    self.replace_headers(&task_id, headers)?;
+                    if let Some(page) = page_url.as_deref().and_then(refresh::clean_page) {
+                        tasks::set_page(&self.conn, &task_id, &page)?;
+                    }
+                    Ok(())
+                });
+                let _ = reply.send(taken);
+            }
             Command::ReplaceHeaders(id, headers, reply) => {
                 let _ = reply.send(self.replace_headers(&id, headers));
             }
@@ -5588,6 +5638,9 @@ impl Scheduler {
         };
         if let Some(origin) = &task.plugin {
             tasks::set_plugin_origin(&self.conn, &task_id, &origin.page, &origin.plugin_id)?;
+        }
+        if let Some(page) = task.page_url.as_deref().and_then(refresh::clean_page) {
+            tasks::set_page(&self.conn, &task_id, &page)?;
         }
         Ok(self.added(task_id, start))
     }

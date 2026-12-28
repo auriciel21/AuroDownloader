@@ -2085,6 +2085,62 @@ pub async fn refresh(rpc: &mut Rpc, id: &str, url: &str) -> Result<()> {
     Ok(())
 }
 
+/// Attend du navigateur le lien neuf d'une tâche (`refresh.start`, SPEC §7.13 bis), jusqu'à
+/// ce qu'il soit pris, à l'annulation (Ctrl-C) ou à la fin du délai.
+pub async fn await_link(rpc: &mut Rpc, id: &str) -> Result<()> {
+    rpc.call("events.subscribe", json!({"topics": ["tasks"]}))
+        .await?;
+    let started = rpc.call("refresh.start", json!({"taskId": id})).await?;
+    match started["wait"]["pageUrl"].as_str() {
+        Some(page) => println!("Page d'origine, à ouvrir dans le navigateur : {page}"),
+        None => println!("Page d'origine inconnue : ouvrir la page du fichier dans le navigateur."),
+    }
+    println!("En attente du lien neuf : lancer le téléchargement sur la page (Ctrl-C annule).");
+    loop {
+        let event = tokio::select! {
+            n = rpc.notification() => Some(n?),
+            _ = tokio::signal::ctrl_c() => None,
+        };
+        let Some((method, params)) = event else {
+            rpc.call("refresh.cancel", json!({"taskId": id})).await?;
+            println!("Attente annulée.");
+            return Ok(());
+        };
+        let state = match method.as_str() {
+            "refresh.updated" if params["taskId"] == id => params["state"].as_str(),
+            // Annonces perdues : l'attente relue. Finie, l'issue n'est plus connue.
+            "engine.warning" if params["code"] == "EVENTS_LOST" => {
+                let current = rpc.call("refresh.get", json!({})).await?;
+                if current["wait"]["taskId"] != id {
+                    bail!("attente finie sans que son issue soit connue : voir auro list");
+                }
+                None
+            }
+            _ => None,
+        };
+        match state {
+            Some("taken") => {
+                println!("Lien neuf pris : le téléchargement reprend.");
+                return Ok(());
+            }
+            Some("mismatch") => {
+                let added = params["addedTaskId"].as_str().unwrap_or_default();
+                println!(
+                    "Ce fichier n'a pas la même taille : ajouté à part, en pause ({added}).\n  \
+                     Pour le télécharger : auro resume {added}\n  \
+                     Pour l'oublier : auro cancel {added}\nL'attente continue."
+                );
+            }
+            Some("unreachable") => println!(
+                "Lien laissé au navigateur : le moteur n'a pas pu le lire. L'attente continue."
+            ),
+            Some("cancelled") => bail!("attente annulée"),
+            Some("expired") => bail!("aucun lien neuf reçu en 10 minutes"),
+            _ => {}
+        }
+    }
+}
+
 /// Ajoute un miroir à une tâche (`task.addSource`, SPEC §7.7). Une tâche préparée le voit
 /// vérifié tout de suite : un autre fichier est refusé ici.
 pub async fn add_mirror(rpc: &mut Rpc, id: &str, url: &str) -> Result<()> {

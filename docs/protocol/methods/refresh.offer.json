@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/refresh.offer.json",
+  "title": "refresh.offer",
+  "description": "Téléchargement capté par l'extension, proposé par le relais à la tâche qui attend un lien neuf (SPEC 7.13 bis, depuis le 2026-12-28). SOURCE_UNREACHABLE : le moteur ne peut pas lire l'adresse, le navigateur garde son téléchargement. Canal local seulement ; portée add.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "description": "En-têtes de la page (Referer, User-Agent, Cookie), comme task.add.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "pageUrl": {
+          "description": "Page du lien, adresse entière.",
+          "type": "string"
+        },
+        "idempotencyKey": {
+          "description": "Clé du téléchargement à part, si le fichier est un autre.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "description": "none : rien n'attendait, à ajouter par task.add ; taken : adresse de la tâche remplacée, elle reprend ; added : fichier d'une autre taille, ajouté à part en pause.",
+          "enum": [
+            "none",
+            "taken",
+            "added"
+          ]
+        },
+        "taskId": {
+          "description": "La tâche qui a pris le lien, ou celle ajoutée à part ; absent avec none.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome"
+      ]
+    }
+  }
+}

@@ -7228,3 +7228,91 @@ async fn links_sent_by_the_extension_reach_the_listening_app_once() {
     drop((app, relay, remote));
     crate::testing::stop(&engine).await;
 }
+
+/// Lien neuf attendu du navigateur (SPEC §7.13 bis) : demandé par l'application, donné par
+/// le relais (`add`), annoncé au sujet `tasks` ; jamais par une connexion à jeton.
+#[tokio::test]
+async fn a_captured_link_goes_to_the_task_that_waits_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut app = TestClient::connect(&engine);
+    app.result("engine.hello", hello()).await;
+    app.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let mut relay = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("add");
+    relay.result("engine.hello", params).await;
+
+    let added = app
+        .result(
+            "task.add",
+            json!({"sources": [{"url": "http://127.0.0.1:1/a.bin"}], "startPaused": true,
+                   "destDir": dir.path(), "pageUrl": "https://exemple.org/dossier/page#bas",
+                   "headers": {"Referer": "https://exemple.org/"}}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    let task = app.result("task.get", json!({"taskId": id})).await;
+    assert_eq!(task["pageUrl"], "https://exemple.org/dossier/page");
+
+    let offer = json!({"url": "http://127.0.0.1:1/neuf.bin", "headers": {"User-Agent": "Essai"}});
+    assert_eq!(
+        relay.result("refresh.offer", offer.clone()).await,
+        json!({"outcome": "none"})
+    );
+    assert_eq!(
+        relay
+            .error_code("refresh.start", json!({"taskId": id}))
+            .await,
+        "UNAUTHORIZED"
+    );
+    assert!(app.result("refresh.get", json!({})).await["wait"].is_null());
+    let started = app.result("refresh.start", json!({"taskId": id})).await;
+    assert_eq!(
+        started["wait"]["pageUrl"],
+        "https://exemple.org/dossier/page"
+    );
+    assert_eq!(app.result("refresh.get", json!({})).await, started);
+    app.notification("refresh.updated", |p| p["state"] == "waiting")
+        .await;
+
+    // Une connexion à jeton n'attend, n'annule ni ne donne rien.
+    let token = app
+        .result("token.create", json!({"name": "nas", "scope": "control"}))
+        .await;
+    let peer = super::Peer::token(token["id"].as_str().unwrap(), super::Scope::Control);
+    let mut remote = TestClient::connect_as(&engine, peer);
+    remote.result("engine.hello", hello()).await;
+    for (method, params) in [
+        ("refresh.start", json!({"taskId": id})),
+        ("refresh.get", json!({})),
+        ("refresh.cancel", json!({"taskId": id})),
+        ("refresh.offer", offer.clone()),
+    ] {
+        assert_eq!(
+            remote.error_code(method, params).await,
+            "UNAUTHORIZED",
+            "{method}"
+        );
+    }
+
+    // Jamais préparée : aucune taille à comparer, le lien est pris.
+    assert_eq!(
+        relay.result("refresh.offer", offer).await,
+        json!({"outcome": "taken", "taskId": id})
+    );
+    let note = app
+        .notification("refresh.updated", |p| p["state"] == "taken")
+        .await;
+    assert_eq!(note["taskId"], id.as_str());
+    let cancelled = app.result("refresh.cancel", json!({"taskId": id})).await;
+    assert_eq!(cancelled["cancelled"], false);
+    assert_eq!(
+        app.error_code("refresh.start", json!({"taskId": "inconnue"}))
+            .await,
+        "TASK_NOT_FOUND"
+    );
+    drop((app, relay, remote));
+    crate::testing::stop(&engine).await;
+}

@@ -753,6 +753,7 @@ async fn each_change_raises_the_revision_by_one() {
             match events.recv().await.unwrap() {
                 Event::Progress { rev, .. }
                 | Event::Extract { rev, .. }
+                | Event::Refresh { rev, .. }
                 | Event::LinksOffered { rev, .. } => {
                     // L'avancement porte la révision courante, sans l'augmenter.
                     assert!(rev <= start + revs.len() as u64);

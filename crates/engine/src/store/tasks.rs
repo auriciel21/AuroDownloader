@@ -871,6 +871,20 @@ pub fn set_plugin_origin(
     Ok(())
 }
 
+/// Note la page où le lien d'une tâche a été trouvé (SPEC §7.13 bis, migration 39).
+pub fn set_page(conn: &Connection, task_id: &str, page: &str) -> Result<(), StoreError> {
+    let changed = conn.execute(
+        "UPDATE tasks SET page_url = ?2 WHERE id = ?1",
+        params![task_id, page],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::TaskNotFound {
+            task_id: task_id.to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// La page et le plugin d'où vient le lien d'une tâche, s'il vient d'un plugin.
 pub fn plugin_origin(
     conn: &Connection,

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/refresh.get.json",
+  "title": "refresh.get",
+  "description": "L'attente d'un lien neuf en cours, ou null (SPEC 7.13 bis, depuis le 2026-12-28). Canal local seulement ; portée control.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "wait": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "taskId": {
+              "type": "string"
+            },
+            "pageUrl": {
+              "description": "Page d'origine à ouvrir dans le navigateur ; null : inconnue.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "until": {
+              "description": "Fin de l'attente (millisecondes Unix).",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "taskId",
+            "pageUrl",
+            "until"
+          ]
+        }
+      },
+      "required": [
+        "wait"
+      ]
+    }
+  }
+}

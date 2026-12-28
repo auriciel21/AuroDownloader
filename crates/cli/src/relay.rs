@@ -14,8 +14,12 @@
 //!   (`Referer`, `User-Agent`, `Cookie`), transmis à `task.add`. `url` peut être un lien
 //!   magnet ; `torrent` (un fichier `.torrent` en base64) la remplace. `checkDuplicate: true`
 //!   (F-46, étape 8.4c) fait vérifier la bibliothèque : refus `ALREADY_DOWNLOADED` si
-//!   l'adresse y est déjà (sans l'entrée : le relais n'a que la portée `add`). Réponse
-//!   `{"ok": true, "taskId": …}`.
+//!   l'adresse y est déjà (sans l'entrée : le relais n'a que la portée `add`). `pageUrl`
+//!   (facultatif) : adresse entière de la page du lien. Réponse `{"ok": true, "taskId": …}`.
+//!   Une adresse HTTP(S) est d'abord proposée à la tâche qui attend un lien neuf (SPEC §7.13
+//!   bis, `refresh.offer`) : `"refresh": "taken"` si elle l'a prise (`taskId` est la sienne),
+//!   `"added"` si c'est un autre fichier, ajouté à part en pause ; `SOURCE_UNREACHABLE` si le
+//!   moteur ne peut pas la lire (le navigateur garde son téléchargement).
 //! - `{"type": "probe", "pageUrl": …, "headers": {…}}` : décrit la vidéo d'une page
 //!   (`media.probe`) : `{"ok": true, "title", "durationS", "formats": […], "subtitles": […]}`,
 //!   chaque format réduit à ce qu'il faut pour choisir une qualité. `pageUrl` peut être un
@@ -268,7 +272,39 @@ impl Relay {
             Some(headers @ Value::Object(_)) => params["headers"] = headers.clone(),
             Some(_) => return refusal("BAD_MESSAGE", "headers : un objet est attendu"),
         }
+        if let Some(page) = text("pageUrl") {
+            params["pageUrl"] = json!(page);
+        }
+        if let Some(url) = text("url").filter(|u| is_web_address(u))
+            && let Some(reply) = self.offer_refresh(url, &params).await
+        {
+            return reply;
+        }
         self.added(params).await
+    }
+
+    /// Propose un téléchargement capté à la tâche qui attend un lien neuf (SPEC §7.13 bis) ;
+    /// `None` : rien ne l'attendait, à ajouter comme d'habitude. Un moteur plus ancien, sans
+    /// cette méthode, ou une panne : l'ajout dira ce qu'il en est.
+    async fn offer_refresh(&mut self, url: &str, add: &Value) -> Option<Value> {
+        let mut params = json!({"url": url});
+        for key in ["headers", "pageUrl", "idempotencyKey"] {
+            if let Some(value) = add.get(key) {
+                params[key] = value.clone();
+            }
+        }
+        match self.call("refresh.offer", params).await {
+            Ok(result) => match result["outcome"].as_str() {
+                Some(outcome @ ("taken" | "added")) => {
+                    Some(json!({"ok": true, "taskId": result["taskId"], "refresh": outcome}))
+                }
+                _ => None,
+            },
+            Err(e) => match e.downcast_ref::<EngineRefused>() {
+                Some(refused) if refused.code == "SOURCE_UNREACHABLE" => Some(engine_refusal(e)),
+                _ => None,
+            },
+        }
     }
 
     /// `task.add`, réponse `{"ok": true, "taskId"}`.
@@ -475,6 +511,12 @@ fn page_headers(message: &Value, params: &mut Value) -> Result<(), Value> {
         }
         Some(_) => Err(refusal("BAD_MESSAGE", "headers : un objet est attendu")),
     }
+}
+
+/// Adresse HTTP(S), la seule qui remplace un lien expiré.
+fn is_web_address(url: &str) -> bool {
+    let start = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    start.starts_with("http://") || start == "https://"
 }
 
 /// Refus du moteur, ou moteur injoignable.

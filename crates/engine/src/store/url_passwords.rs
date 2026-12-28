@@ -88,7 +88,7 @@ pub fn keep(conn: &mut Connection, held: &Held, secret_ref: &str) -> Result<(), 
 
 /// Colonnes des adresses données par l'utilisateur, ou tirées d'elles (une copie de site
 /// garde l'hôte, et ses identifiants, de sa page de départ).
-const COLUMNS: [(&str, &str); 10] = [
+const COLUMNS: [(&str, &str); 11] = [
     ("sources", "url"),
     ("history", "url"),
     ("history", "page_url"),
@@ -99,6 +99,7 @@ const COLUMNS: [(&str, &str); 10] = [
     ("site_items", "final_url"),
     ("projects", "page_url"),
     ("tasks", "plugin_page"),
+    ("tasks", "page_url"),
 ];
 
 /// Retire nom et mot de passe de toute adresse enregistrée qui en porte un, en une

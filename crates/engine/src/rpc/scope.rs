@@ -88,6 +88,8 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         | "linkscan.cancel"
         // Liens de la page ouverte, envoyés par le relais de l'extension (SPEC §7.30).
         | "linkscan.offer"
+        // Téléchargement capté, proposé à la tâche qui attend un lien neuf (SPEC §7.13 bis).
+        | "refresh.offer"
         // Plugins d'hébergeurs (SPEC §7.20) : s'en servir à l'ajout, jamais en installer.
         | "plugin.match"
         | "plugin.resolve"
@@ -115,6 +117,8 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         // Prendre les liens envoyés par l'extension (SPEC §7.30) : l'application, jamais le
         // relais (`add`).
         "linkscan.take" => Scope::Control,
+        // Attendre du navigateur un lien neuf (SPEC §7.13 bis) : change l'adresse d'une tâche.
+        "refresh.start" | "refresh.get" | "refresh.cancel" => Scope::Control,
         "engine.shutdown" | "schedule.set" | "schedule.delete" | "settings.set" => Scope::Admin,
         // Projets (SPEC §7.18 quater) : un projet fait lire le réseau à heure fixe ; le
         // lancer est un ajout, à la main.

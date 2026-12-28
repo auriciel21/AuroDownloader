@@ -223,8 +223,13 @@ enum Command {
         name: Option<String>,
     },
     /// Remplace l'adresse d'une tâche qui ne tourne pas, par exemple un lien expiré ; pour
-    /// une tâche commencée, la nouvelle adresse doit donner le même fichier
-    Refresh { task_id: String, url: String },
+    /// une tâche commencée, la nouvelle adresse doit donner le même fichier. Sans adresse,
+    /// montre la page d'origine et attend 10 minutes au plus le lien neuf que l'extension
+    /// captera dans le navigateur
+    Refresh {
+        task_id: String,
+        url: Option<String>,
+    },
     /// Ajoute un miroir à une tâche pas encore terminée (le même fichier ailleurs) ; sans
     /// adresse, montre ses sources : rang, état, débit, raison d'un refus
     Mirror {
@@ -2124,9 +2129,10 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                 Command::Move { task_id, dir, name } => {
                     remote::relocate(&mut rpc, &task_id, dir.as_deref(), name.as_deref()).await
                 }
-                Command::Refresh { task_id, url } => {
-                    remote::refresh(&mut rpc, &task_id, &url).await
-                }
+                Command::Refresh { task_id, url } => match url {
+                    Some(url) => remote::refresh(&mut rpc, &task_id, &url).await,
+                    None => remote::await_link(&mut rpc, &task_id).await,
+                },
                 Command::Mirror { task_id, url } => match url {
                     Some(url) => remote::add_mirror(&mut rpc, &task_id, &url).await,
                     None => remote::sources(&mut rpc, &task_id).await,

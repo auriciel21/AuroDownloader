@@ -5,6 +5,8 @@
     {"method": "engine.hello", "params": {"client": {"name": "auro-relay", "version": "0.1.0"}, "protocol": {"min": "1.0", "max": "1.0"}, "scope": "add"}},
     {"method": "task.add", "params": {"sources": [{"url": "${url:/capture.bin}"}], "startPaused": false, "idempotencyKey": "extension-1", "headers": {"Referer": "https://exemple.org/page", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}},
     {"method": "task.add", "params": {"sources": [{"url": "${url:/capture.bin}"}], "startPaused": false, "idempotencyKey": "extension-1"}},
+    {"method": "refresh.offer", "params": {"url": "${url:/capture.bin}", "idempotencyKey": "extension-6", "pageUrl": "https://exemple.org/page", "headers": {"Referer": "https://exemple.org/page", "Cookie": "session=1", "User-Agent": "Mozilla/5.0"}}},
+    {"method": "task.add", "params": {"sources": [{"url": "${url:/capture-page.bin}"}], "startPaused": false, "idempotencyKey": "extension-6", "pageUrl": "https://exemple.org/page"}},
     {"method": "task.add", "params": {"sources": [{"torrent": "${torrent}"}], "startPaused": true, "idempotencyKey": "extension-2"}},
     {"method": "task.add", "params": {"sources": [{"url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=essai"}], "startPaused": true}},
     {"method": "media.probe", "params": {"pageUrl": "${url:/video.html}"}, "expect": ["TOOLS_MISSING", "EXTRACTOR_FAILED"]},

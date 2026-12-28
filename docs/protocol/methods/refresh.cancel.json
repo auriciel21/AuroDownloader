@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/refresh.cancel.json",
+  "title": "refresh.cancel",
+  "description": "Finit l'attente d'un lien neuf de cette tâche ; cancelled faux si elle n'attendait pas (SPEC 7.13 bis, depuis le 2026-12-28). Canal local seulement ; portée control.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "taskId"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "cancelled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ]
+    }
+  }
+}

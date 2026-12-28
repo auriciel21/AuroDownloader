@@ -156,7 +156,8 @@ pub fn clean_note(note: &str) -> Result<Option<String>, String> {
 }
 
 /// Adresse d'origine et page source d'une tâche, pour son entrée (SPEC §7.23) : la source de
-/// rang le plus faible ; la page d'un plugin, sinon le `Referer` en clair de ses en-têtes.
+/// rang le plus faible ; la page d'un plugin, sinon celle donnée par l'extension (SPEC
+/// §7.13 bis), sinon le `Referer` en clair de ses en-têtes.
 pub fn origin(
     conn: &Connection,
     task_id: &str,
@@ -171,7 +172,7 @@ pub fn origin(
     let page: Option<String> = conn
         .query_row(
             "SELECT COALESCE(
-               (SELECT plugin_page FROM tasks WHERE id = ?1),
+               (SELECT COALESCE(plugin_page, page_url) FROM tasks WHERE id = ?1),
                (SELECT value FROM task_headers
                  WHERE task_id = ?1 AND lower(name) = 'referer' AND value IS NOT NULL))",
             [task_id],
@@ -1245,6 +1246,15 @@ mod tests {
             "la page du plugin d'abord"
         );
         assert_eq!(origin(&conn, "absente").unwrap(), (None, None));
+
+        // La page donnée par l'extension (SPEC §7.13 bis) passe avant le `Referer`, après
+        // celle d'un plugin.
+        for id in ["t1", "t2"] {
+            crate::store::tasks::set_page(&conn, id, "https://exemple.org/dossier/page").unwrap();
+        }
+        let page = |id| origin(&conn, id).unwrap().1.unwrap();
+        assert_eq!(page("t1"), "https://exemple.org/dossier/page");
+        assert_eq!(page("t2"), "https://hebergeur.example/page");
     }
 
     /// Recherche à syntaxe (phase 9, SPEC §7.23) : chaque mot-clé, phrase, exclusion, sans

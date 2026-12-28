@@ -288,6 +288,10 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
         "linkscan.cancel" => linkscan_cancel(ctx, &p),
         "linkscan.offer" => linkscan_offer(ctx, &p).await,
         "linkscan.take" => linkscan_take(ctx, &p),
+        "refresh.start" => refresh(ctx, method, &p).await,
+        "refresh.get" => refresh(ctx, method, &p).await,
+        "refresh.cancel" => refresh(ctx, method, &p).await,
+        "refresh.offer" => refresh(ctx, method, &p).await,
         "task.get" => task_get(ctx, &p).await,
         "task.list" => task_list(ctx, &p).await,
         "task.update" => task_update(ctx, &p).await,
@@ -1338,7 +1342,8 @@ fn hello(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
 /// (§7.18 bis) et copie d'un site (§7.18 ter) : 2026-11-26. Projets (§7.18 quater) :
 /// 2026-11-27. Destinations documents (§7.5 bis) : selon l'hôte, depuis le 2026-12-13.
 /// Contenu des archives (§7.25) : depuis le 2026-12-15. Extraction (§7.28) : depuis le
-/// 2026-12-22. Liens envoyés par l'extension (§7.30, `linkscan.take`) : depuis le 2026-12-24.
+/// 2026-12-22. Lien neuf attendu du navigateur (§7.13 bis, `refresh.start`) : depuis le
+/// 2026-12-28. Liens envoyés par l'extension (§7.30, `linkscan.take`) : depuis le 2026-12-24.
 fn capabilities(documents: bool) -> Value {
     let mut all = vec!["torrent"];
     if crate::media::SUPPORTED {
@@ -1353,6 +1358,7 @@ fn capabilities(documents: bool) -> Value {
         "archive",
         "extract",
         "browserLinks",
+        "browserRefresh",
     ]);
     if documents {
         all.push("documents");
@@ -1689,12 +1695,10 @@ async fn task_update(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     Ok(task_json(&task))
 }
 
-async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
-    if !matches!(p.get("plugin"), None | Some(Value::Null | Value::Bool(_))) {
-        return Err(Params::wrong("plugin", "booléen"));
-    }
-    let idempotency_key = p.str("idempotencyKey")?;
-    if idempotency_key
+/// Clé d'idempotence d'un ajout (SPEC §6.1).
+fn idempotency_key(p: &Params) -> Result<Option<String>, RpcError> {
+    let key = p.str("idempotencyKey")?;
+    if key
         .as_ref()
         .is_some_and(|k| k.is_empty() || k.len() > MAX_IDEMPOTENCY_KEY)
     {
@@ -1702,6 +1706,14 @@ async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             "idempotencyKey : de 1 à {MAX_IDEMPOTENCY_KEY} octets"
         )));
     }
+    Ok(key)
+}
+
+async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
+    if !matches!(p.get("plugin"), None | Some(Value::Null | Value::Bool(_))) {
+        return Err(Params::wrong("plugin", "booléen"));
+    }
+    let idempotency_key = idempotency_key(p)?;
     // Vidéo d'une page (SPEC §7.17) : `media` à la place de `sources`.
     let media = match p.get("media") {
         None | Some(Value::Null) => None,
@@ -1817,6 +1829,7 @@ async fn task_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
             remote: false,
             public_only: false,
             plugin: None,
+            page_url: p.str("pageUrl")?,
             // `plugin: false` : l'adresse telle quelle, même pour un site d'un plugin
             // (SPEC §7.20).
             no_plugin: matches!(p.get("plugin"), Some(Value::Bool(false))),
@@ -2049,6 +2062,44 @@ fn linkscan_take(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
     }
     offer_json["links"] = json!(links);
     Ok(json!({"offer": offer_json}))
+}
+
+/// Lien neuf attendu du navigateur (SPEC §7.13 bis, depuis le 2026-12-28) : `refresh.start`
+/// et `refresh.get` rendent l'attente, `refresh.cancel` la finit, `refresh.offer` (le relais)
+/// lui propose un téléchargement capté. Canal local seulement : le navigateur est celui de
+/// cette machine.
+async fn refresh(ctx: &Ctx, method: &str, p: &Params) -> Result<Value, RpcError> {
+    use crate::scheduler::refresh::{Offered, Outcome, View};
+    if ctx.engine.is_restricted() {
+        return Err(RpcError::unauthorized(format!(
+            "{method} : canal local seulement"
+        )));
+    }
+    let view_json =
+        |v: &View| json!({"taskId": v.task_id, "pageUrl": v.page_url, "until": v.until});
+    Ok(match method {
+        "refresh.start" => {
+            let view = ctx.engine.start_refresh(&p.required_str("taskId")?).await?;
+            json!({"wait": view_json(&view)})
+        }
+        "refresh.get" => json!({"wait": ctx.engine.refresh_wait().as_ref().map(view_json)}),
+        "refresh.cancel" => {
+            json!({"cancelled": ctx.engine.cancel_refresh(&p.required_str("taskId")?)})
+        }
+        _ => {
+            let offered = Offered {
+                url: p.required_str("url")?,
+                headers: p.string_map("headers")?,
+                page_url: p.str("pageUrl")?,
+                idempotency_key: idempotency_key(p)?,
+            };
+            match ctx.engine.offer_refresh(offered).await? {
+                Outcome::NotWaiting => json!({"outcome": "none"}),
+                Outcome::Taken(id) => json!({"outcome": "taken", "taskId": id}),
+                Outcome::Added(id) => json!({"outcome": "added", "taskId": id}),
+            }
+        }
+    })
 }
 
 /// Identifiants des explorations, uniques pendant la vie du moteur.
@@ -2736,6 +2787,8 @@ async fn task_get(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
     // comme `present` de la bibliothèque (SPEC §7.23) ; `null` tant que rien n'est fini. Une
     // destination document : demandé à l'hôte (SPEC §7.5 bis, depuis la pièce 5c).
     task["present"] = json!(task_present(ctx, &details.task).await);
+    // Page d'origine (SPEC §7.13 bis, depuis le 2026-12-28), comme dans la bibliothèque.
+    task["pageUrl"] = json!(ctx.engine.origin_page(&task_id).await?);
     // Tâche venue d'un plugin (SPEC §7.20, depuis le 2026-11-12) : sa page et le plugin,
     // dont le nom est null s'il a été retiré depuis.
     if let Some((page, plugin_id)) = ctx.engine.plugin_origin(&task_id).await? {

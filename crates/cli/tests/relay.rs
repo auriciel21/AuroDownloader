@@ -175,6 +175,27 @@ async fn the_relay_adds_downloads_and_nothing_else() {
     assert_eq!(video["ok"], false, "{video}");
     assert_eq!(video["code"], "ALREADY_DOWNLOADED", "{video}");
 
+    // Lien neuf attendu (SPEC §7.13 bis) : le téléchargement capté remplace l'adresse de la
+    // tâche, sans en ajouter ; un autre fichier s'ajoute à part ; une adresse que le moteur ne
+    // peut pas lire reste au navigateur.
+    let count = engine.list(Default::default()).await.unwrap().0.len();
+    engine.start_refresh(&task_id).await.unwrap();
+    let taken = ask(json!({
+        "type": "add",
+        "url": site.url("/extension.bin?neuf=1"),
+        "requestId": "dl-50",
+        "pageUrl": "https://exemple.org/dossier/page",
+        "checkDuplicate": true,
+    }))
+    .await;
+    assert_eq!(taken["ok"], true, "{taken}");
+    assert_eq!(taken["refresh"], "taken", "{taken}");
+    assert_eq!(taken["taskId"], task_id.as_str());
+    let page = engine.origin_page(&task_id).await.unwrap();
+    assert_eq!(page.as_deref(), Some("https://exemple.org/dossier/page"));
+    let after = engine.list(Default::default()).await.unwrap().0.len();
+    assert_eq!(after, count);
+
     for (message, code) in [
         (json!({"type": "add"}), "BAD_MESSAGE"),
         (
