@@ -4,7 +4,7 @@
 <resources>
     <string name="app_name">AuroDownloader</string>
     <string name="engine_failed">Le moteur n\'a pas démarré : %1$s</string>
-    <string name="empty">Aucun téléchargement. Touchez « Ajouter », ou partagez un lien, un lien magnet ou un fichier .torrent vers AuroDownloader depuis une autre application.</string>
+    <string name="empty">Aucun téléchargement. Touchez « Ajouter », ou partagez un lien, un lien magnet, un fichier .torrent ou un Metalink vers AuroDownloader depuis une autre application.</string>
 
     <!-- Actions -->
     <string name="add">Ajouter</string>
@@ -161,10 +161,10 @@
     <string name="f_uploaded">Envoyé aux autres pairs</string>
     <string name="uploaded_ratio">%1$s (ratio %2$s)</string>
     <string name="f_seeded">Partagé pendant</string>
-    <string name="choose_torrent">Choisir un fichier .torrent…</string>
-    <string name="torrent_unreadable">fichier .torrent illisible</string>
-    <string name="torrent_too_big">fichier .torrent de plus de 16 Mio</string>
-    <string name="torrent_invalid">ce n\'est pas un fichier .torrent</string>
+    <string name="choose_torrent">Choisir un fichier .torrent ou Metalink…</string>
+    <string name="torrent_unreadable">fichier illisible</string>
+    <string name="torrent_too_big">fichier de plus de 16 Mio</string>
+    <string name="torrent_invalid">ce n\'est ni un fichier .torrent ni un Metalink</string>
     <string name="torrent_to_default">Torrent enregistré dans %1$s : les torrents ne vont pas vers le dossier choisi.</string>
     <string name="torrent_files">Fichiers du torrent</string>
     <string name="torrent_files_wait">La liste des fichiers arrive avec les métadonnées du torrent, une fois qu\'il a démarré.</string>
@@ -664,4 +664,34 @@
     <string name="vt_key_saved">Clé VirusTotal rangée dans le coffre.</string>
     <string name="vt_key_remove">Retirer la clé</string>
     <string name="vt_key_removed">Clé VirusTotal retirée du coffre.</string>
+    <!-- Sources, miroirs et Metalink (phase 11, étape 3, SPEC §4.4) -->
+    <string name="sources">Sources</string>
+    <string name="source_main">Principale</string>
+    <string name="source_mirror">Miroir %1$d</string>
+    <string name="source_unknown">À vérifier</string>
+    <string name="source_ok">Bonne</string>
+    <string name="source_slow">Lente</string>
+    <string name="source_failed">Écartée</string>
+    <string name="source_why">%1$s : %2$s</string>
+    <string name="source_bad_pieces">%1$d morceau(x) faux</string>
+    <string name="mirror_add">Ajouter un miroir…</string>
+    <string name="mirror_title">Ajouter un miroir</string>
+    <string name="mirror_note">Une autre adresse du même fichier : le moteur vérifie qu\'il est bien le même, puis télécharge depuis les deux.</string>
+    <string name="mirror_scheme">Un miroir est une adresse http:// ou https://.</string>
+    <string name="mirror_checking">Vérification du miroir…</string>
+    <string name="mirror_added">Miroir ajouté</string>
+    <string name="metalink_title">Fichiers du Metalink</string>
+    <string name="metalink_reading">Lecture du Metalink…</string>
+    <string name="metalink_count">Fichiers : %1$d</string>
+    <string name="metalink_known">%1$s — déjà téléchargé</string>
+    <string name="metalink_size">%1$s (%2$s)</string>
+    <string name="metalink_ignored">Écarté : %1$s (%2$s)</string>
+    <string name="metalink_none">Cochez au moins un fichier.</string>
+    <string name="metalink_folder_note">Un Metalink ne va pas vers le dossier choisi : ses fichiers vont dans %1$s.</string>
+    <string name="check_all">Tout cocher</string>
+    <string name="check_none">Tout décocher</string>
+    <string name="batch_added">%1$d téléchargement(s) ajouté(s)</string>
+    <string name="batch_refused">%1$d ajouté(s), %2$d refusé(s) : %3$s</string>
+    <string name="batch_added_short">%1$d ajouté(s).</string>
+    <string name="batch_known">%1$d déjà téléchargé(s), décoché(s) : cochez-les pour les télécharger quand même.</string>
 </resources>

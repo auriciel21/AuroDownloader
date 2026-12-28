@@ -25,14 +25,19 @@ import org.aurodownloader.engine.Extraction
 import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Library
 import org.aurodownloader.engine.LibraryStats
+import org.aurodownloader.engine.MetalinkFile
+import org.aurodownloader.engine.MetalinkSheet
 import org.aurodownloader.engine.NativeEngine
 import org.aurodownloader.engine.Projects
 import org.aurodownloader.engine.Task
+import org.aurodownloader.engine.TaskSource
 import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
 import org.aurodownloader.engine.VaultKey
 import org.aurodownloader.engine.VirusTotalReport
+import org.aurodownloader.engine.isMetalinkUrl
 import org.aurodownloader.engine.long
+import org.aurodownloader.engine.looksLikeXml
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -144,9 +149,12 @@ class AuroApp : Application() {
      * Ajout demandé par l'utilisateur (boîte « Ajouter », lien partagé ou ouvert) : le moteur
      * vérifie la bibliothèque (SPEC §7.23, « Déjà téléchargé ») ; une adresse déjà téléchargée
      * n'est pas ajoutée, la question est posée par la fenêtre ([already]) et [done] n'est pas
-     * appelé. « Télécharger » refait l'ajout sans vérification.
+     * appelé. « Télécharger » refait l'ajout sans vérification. L'adresse d'un Metalink ouvre
+     * la liste de ses fichiers ([metalink]), sans appeler [done] non plus.
      */
     fun addChecked(url: String, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
+        // Un Metalink décrit des fichiers à choisir (SPEC §4.4, phase 11) : il s'ouvre.
+        if (isMetalinkUrl(url)) return openMetalink(url.trim(), dest)
         add(url, dest, check = true) { error ->
             val refusal = error as? EngineError
             if (refusal?.code == "ALREADY_DOWNLOADED") {
@@ -155,6 +163,182 @@ class AuroApp : Application() {
             } else {
                 done(error)
             }
+        }
+    }
+
+    // ---------- Metalink et miroirs (SPEC §7.7 et §4.4, phase 11) ----------
+
+    /** Metalink à montrer par la fenêtre ; `null` : aucun. */
+    val metalink = mutableStateOf<MetalinkSheet?>(null)
+
+    /** Ouvre le Metalink d'une adresse HTTP(S), que le moteur lit lui-même. */
+    fun openMetalink(url: String, dest: Destination? = null) {
+        val sheet = MetalinkSheet(url, dest)
+        metalink.value = sheet
+        background.whenUsable { readMetalink(sheet, JSONObject().put("url", url)) }
+    }
+
+    /** Ouvre un Metalink choisi ou reçu, par son contenu. */
+    private fun openMetalink(name: String, bytes: ByteArray, dest: Destination?) {
+        val sheet = MetalinkSheet(name, dest)
+        sheet.data = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        metalink.value = sheet
+        readMetalink(sheet, JSONObject().put("data", sheet.data))
+    }
+
+    private fun readMetalink(sheet: MetalinkSheet, params: JSONObject) {
+        engine.call("metalink.read", params) { reply ->
+            reply.mapCatching { doc ->
+                val list = doc.getJSONArray("files")
+                val left = doc.getJSONArray("ignored")
+                sheet.data = sheet.data ?: doc.getString("data")
+                sheet.ignored.value = (0 until left.length()).map { i ->
+                    left.getJSONObject(i).let { it.optString("name") to it.optString("reason") }
+                }
+                (0 until list.length()).map { MetalinkFile.from(list.getJSONObject(it)) }
+            }.fold(
+                { files ->
+                    knownAddresses(files.map { it.url }) { known ->
+                        val already = files.filter { it.url in known }.map { it.index }.toSet()
+                        sheet.known.value = already
+                        sheet.chosen.value = files.map { it.index }.toSet() - already
+                        sheet.files.value = files
+                    }
+                },
+                { sheet.error.value = getString(R.string.refused, it.message ?: "") },
+            )
+        }
+    }
+
+    /**
+     * Celles de ces adresses que la bibliothèque a déjà (`history.known`, 1 000 par appel) ; un
+     * refus ne marque rien : l'ajout vérifiera.
+     */
+    fun knownAddresses(urls: List<String>, done: (Set<String>) -> Unit) {
+        val found = mutableSetOf<String>()
+        val parts = urls.filter { it.isNotEmpty() }.distinct().chunked(1000)
+        fun next(i: Int) {
+            if (i >= parts.size) return done(found)
+            engine.call("history.known", JSONObject().put("urls", JSONArray(parts[i]))) { reply ->
+                val known = reply.getOrNull()?.optJSONArray("known") ?: JSONArray()
+                for (k in 0 until known.length()) known.optJSONObject(k)?.optString("url")?.let { found += it }
+                next(i + 1)
+            }
+        }
+        next(0)
+    }
+
+    /**
+     * Ajoute les fichiers cochés (`metalink.add`) : vérifiés face à la bibliothèque, sauf ceux
+     * marqués « déjà téléchargé » que l'utilisateur a recochés (SPEC §7.29). Tout ajouté, la
+     * liste se ferme ; sinon elle garde cochés les seuls refusés, et le dit.
+     */
+    fun addMetalink(sheet: MetalinkSheet) {
+        val chosen = sheet.chosen.value
+        if (chosen.isEmpty()) {
+            sheet.error.value = getString(R.string.metalink_none)
+            return
+        }
+        sheet.error.value = ""
+        sheet.busy.value = true
+        val known = sheet.known.value
+        val calls = listOf((chosen - known).sorted() to true, (chosen intersect known).sorted() to false)
+            .filter { it.first.isNotEmpty() }
+        var added = 0
+        val refused = mutableSetOf<Int>()
+        val already = mutableSetOf<Int>()
+        var reason = ""
+        afterFolder {
+            fun finish() {
+                sheet.busy.value = false
+                if (refused.isEmpty() && already.isEmpty()) {
+                    if (metalink.value === sheet) metalink.value = null
+                    Toast.makeText(this, getString(R.string.batch_added, added), Toast.LENGTH_LONG).show()
+                    return
+                }
+                // Ce qui est ajouté quitte la liste : « Ajouter » de nouveau ne le reprend pas.
+                sheet.files.value = sheet.files.value?.filter { it.index !in chosen || it.index in refused || it.index in already }
+                sheet.known.value = known + already
+                sheet.chosen.value = refused
+                sheet.error.value = listOfNotNull(
+                    if (refused.isEmpty()) getString(R.string.batch_added_short, added)
+                    else getString(R.string.batch_refused, added, refused.size, reason),
+                    if (already.isEmpty()) null else getString(R.string.batch_known, already.size),
+                ).joinToString(" ")
+            }
+            fun send(i: Int, dir: String?) {
+                if (i >= calls.size) return finish()
+                val (ranks, check) = calls[i]
+                val params = JSONObject().put("data", sheet.data).put("select", JSONArray(ranks))
+                if (dir != null) params.put("destDir", dir)
+                if (check) params.put("checkDuplicate", true)
+                engine.call("metalink.add", params) { reply ->
+                    reply.fold(
+                        { result ->
+                            added += result.optJSONArray("tasks")?.length() ?: 0
+                            val errors = result.optJSONArray("errors") ?: JSONArray()
+                            for (k in 0 until errors.length()) {
+                                val e = errors.getJSONObject(k)
+                                if (e.optString("code") == "ALREADY_DOWNLOADED") {
+                                    already += e.getInt("index")
+                                } else {
+                                    refused += e.getInt("index")
+                                    if (reason.isEmpty()) reason = e.optString("message")
+                                }
+                            }
+                        },
+                        {
+                            refused += ranks
+                            if (reason.isEmpty()) reason = it.message ?: ""
+                        },
+                    )
+                    send(i + 1, dir)
+                }
+            }
+            when (val target = sheet.dest ?: tree.value) {
+                is Destination.Folder -> send(0, target.path)
+                is Destination.Tree -> {
+                    // `metalink.add` n'a pas de destination document : comme un torrent.
+                    val dir = defaultFolder()
+                    if (!dir.isDirectory && !dir.mkdirs()) Log.e(TAG, "dossier par défaut impossible à créer : ${storageState()}")
+                    send(0, dir.path)
+                }
+                null -> ensureDefaultFolder { send(0, null) }
+            }
+        }
+    }
+
+    /** Sources d'une tâche (`task.get` avec `sources`), la référence d'abord. */
+    fun sources(taskId: String, done: (List<TaskSource>) -> Unit) {
+        val params = JSONObject().put("taskId", taskId).put("include", JSONArray().put("sources"))
+        engine.call("task.get", params) { reply ->
+            val list = reply.getOrNull()?.optJSONArray("sources") ?: return@call
+            done((0 until list.length()).map { TaskSource.from(list.getJSONObject(it)) }.sortedBy { it.rank })
+        }
+    }
+
+    /** Ajoute un miroir (`task.addSource`) : le moteur le vérifie, et refuse un autre fichier. */
+    fun addMirror(taskId: String, url: String, done: (Throwable?) -> Unit) {
+        engine.call("task.addSource", JSONObject().put("taskId", taskId).put("url", url)) { done(it.exceptionOrNull()) }
+    }
+
+    /**
+     * Ajoute un fichier choisi, partagé ou ouvert : un `.torrent` aussitôt, un Metalink par la
+     * liste de ses fichiers ([metalink] ; [done] n'est alors pas appelé). Reconnu à son contenu :
+     * les fournisseurs ne connaissent pas tous ces types.
+     */
+    fun addFile(uri: Uri, dest: Destination? = null, done: (Throwable?) -> Unit = {}) {
+        readTorrent(uri) { read ->
+            read.fold(
+                { bytes ->
+                    if (looksLikeXml(bytes)) {
+                        openMetalink(uri.lastPathSegment?.substringAfterLast('/') ?: "Metalink", bytes, dest)
+                    } else {
+                        addTorrent(bytes, dest, done)
+                    }
+                },
+                done,
+            )
         }
     }
 
@@ -243,11 +427,11 @@ class AuroApp : Application() {
     }
 
     /**
-     * Lit un fichier `.torrent` choisi ou ouvert (`content:` ou `file:`) hors du fil
+     * Lit un fichier `.torrent` ou Metalink choisi ou ouvert (`content:` ou `file:`) hors du fil
      * principal ; une adresse `http(s)` est lue par le moteur (`torrent.fetch`), qui suit son
      * proxy et « Wi-Fi seulement » (audit C16). [done] reçoit son contenu, sur le fil
      * principal. Refusé au-delà de 16 Mio, ou s'il ne commence pas comme un dictionnaire
-     * bencode (une page d'erreur, par exemple).
+     * bencode ni comme un document XML.
      */
     fun readTorrent(uri: Uri, done: (Result<ByteArray>) -> Unit) {
         if (uri.scheme == "http" || uri.scheme == "https") {
@@ -273,7 +457,7 @@ class AuroApp : Application() {
                     }
                     out.toByteArray()
                 }
-                if (bytes.isEmpty() || bytes[0] != 'd'.code.toByte()) error(getString(R.string.torrent_invalid))
+                if (bytes.isEmpty() || (bytes[0] != 'd'.code.toByte() && !looksLikeXml(bytes))) error(getString(R.string.torrent_invalid))
                 bytes
             }
             main.post { done(result) }

@@ -2,7 +2,7 @@
 <!-- English texts; French is the source (values/strings.xml). -->
 <resources>
     <string name="engine_failed">The engine did not start: %1$s</string>
-    <string name="empty">No downloads yet. Tap “Add”, or share a link, a magnet link or a .torrent file with AuroDownloader from another app.</string>
+    <string name="empty">No downloads yet. Tap “Add”, or share a link, a magnet link, a .torrent file or a Metalink with AuroDownloader from another app.</string>
 
     <string name="add">Add</string>
     <string name="add_title">Add a download</string>
@@ -145,10 +145,10 @@
     <string name="f_uploaded">Sent to other peers</string>
     <string name="uploaded_ratio">%1$s (ratio %2$s)</string>
     <string name="f_seeded">Seeded for</string>
-    <string name="choose_torrent">Choose a .torrent file…</string>
-    <string name="torrent_unreadable">unreadable .torrent file</string>
-    <string name="torrent_too_big">.torrent file over 16 MiB</string>
-    <string name="torrent_invalid">not a .torrent file</string>
+    <string name="choose_torrent">Choose a .torrent or Metalink file…</string>
+    <string name="torrent_unreadable">unreadable file</string>
+    <string name="torrent_too_big">file over 16 MiB</string>
+    <string name="torrent_invalid">neither a .torrent file nor a Metalink</string>
     <string name="torrent_to_default">Torrent saved in %1$s: torrents do not go to the chosen folder.</string>
     <string name="torrent_files">Torrent files</string>
     <string name="torrent_files_wait">The file list arrives with the torrent\'s metadata, once it has started.</string>
@@ -648,4 +648,34 @@
     <string name="vt_key_saved">VirusTotal key stored in the vault.</string>
     <string name="vt_key_remove">Remove the key</string>
     <string name="vt_key_removed">VirusTotal key removed from the vault.</string>
+    <!-- Sources, miroirs et Metalink (phase 11, étape 3, SPEC §4.4) -->
+    <string name="sources">Sources</string>
+    <string name="source_main">Main</string>
+    <string name="source_mirror">Mirror %1$d</string>
+    <string name="source_unknown">To check</string>
+    <string name="source_ok">Good</string>
+    <string name="source_slow">Slow</string>
+    <string name="source_failed">Set aside</string>
+    <string name="source_why">%1$s: %2$s</string>
+    <string name="source_bad_pieces">%1$d wrong piece(s)</string>
+    <string name="mirror_add">Add a mirror…</string>
+    <string name="mirror_title">Add a mirror</string>
+    <string name="mirror_note">Another address of the same file: the engine checks that it is the same one, then downloads from both.</string>
+    <string name="mirror_scheme">A mirror is an http:// or https:// address.</string>
+    <string name="mirror_checking">Checking the mirror…</string>
+    <string name="mirror_added">Mirror added</string>
+    <string name="metalink_title">Metalink files</string>
+    <string name="metalink_reading">Reading the Metalink…</string>
+    <string name="metalink_count">Files: %1$d</string>
+    <string name="metalink_known">%1$s — already downloaded</string>
+    <string name="metalink_size">%1$s (%2$s)</string>
+    <string name="metalink_ignored">Set aside: %1$s (%2$s)</string>
+    <string name="metalink_none">Check at least one file.</string>
+    <string name="metalink_folder_note">A Metalink does not go to the chosen folder: its files go to %1$s.</string>
+    <string name="check_all">Check all</string>
+    <string name="check_none">Uncheck all</string>
+    <string name="batch_added">%1$d download(s) added</string>
+    <string name="batch_refused">%1$d added, %2$d refused: %3$s</string>
+    <string name="batch_added_short">%1$d added.</string>
+    <string name="batch_known">%1$d already downloaded, unchecked: check them to download them anyway.</string>
 </resources>

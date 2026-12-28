@@ -9,6 +9,10 @@ est pas.
 - **Ajouter**, puis l'adresse : `https://…`, `ftp://…`, `sftp://…` ou un lien magnet.
 - **Partager** un lien depuis une autre application (navigateur, messagerie), ou **ouvrir**
   un lien magnet ou un fichier `.torrent` avec AuroDownloader : il est ajouté directement.
+- Un **Metalink** (`.meta4` ou `.metalink`), par son adresse, partagé, ouvert, ou choisi par
+  **Choisir un fichier .torrent ou Metalink…** : l'application montre les fichiers qu'il décrit,
+  à cocher, puis **Ajouter**. Ceux déjà téléchargés sont marqués et décochés ; ceux qui ne
+  peuvent pas l'être sont montrés avec la raison.
 - Une adresse déjà téléchargée (dans la bibliothèque) n'est pas ajoutée d'office : l'application
   montre le fichier trouvé et demande « Télécharger quand même ? » (**Télécharger** ou
   **Annuler**). Un téléchargement qui trouve, avant de commencer, un fichier de même nom et de
@@ -25,6 +29,8 @@ Touchez un téléchargement pour ses détails : statut, taille, débit, temps re
 Pause, Reprendre, Relancer, Annuler le téléchargement, Retirer de la liste, Ouvrir ;
 pour un téléchargement terminé, ses tags et sa note, avec **Tags et note** pour les changer, et
 **Chercher sur VirusTotal** ;
+pour un fichier HTTP(S) pas encore terminé, **Ajouter un miroir…** (une autre adresse du même
+fichier) et, dès qu'il y en a plusieurs, ses **Sources** et leur état ;
 pour un torrent, le choix de ses fichiers ; pour un serveur SFTP inconnu, l'empreinte de sa
 clé et « Accepter la clé… ».
 
@@ -147,7 +153,8 @@ notifications au premier téléchargement.
   carte défectueuse donne un échec plutôt qu'un fichier abîmé. Si la copie échoue (carte
   retirée, accès retiré, plus de place, copie relue différente), le fichier reste chez
   AuroDownloader, et **Relancer** refait
-  seulement la copie. Les torrents ne vont pas vers un tel dossier : ils vont dans
+  seulement la copie. Les torrents et les
+  fichiers d'un Metalink ne vont pas vers un tel dossier : ils vont dans
   `Download/AuroDownloader`, et l'application le dit. Les téléchargements déjà ajoutés
   gardent leur dossier.
 - **Limite de débit globale**.

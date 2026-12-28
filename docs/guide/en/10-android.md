@@ -9,6 +9,10 @@ there.
 - **Add**, then the address: `https://…`, `ftp://…`, `sftp://…` or a magnet link.
 - **Share** a link from another application (browser, messaging), or **open** a magnet link
   or a `.torrent` file with AuroDownloader: it is added directly.
+- A **Metalink** (`.meta4` or `.metalink`), by its address, shared, opened, or chosen with
+  **Choose a .torrent or Metalink file…**: the application shows the files it describes, to
+  tick, then **Add**. Those already downloaded are marked and unticked; those that cannot be
+  downloaded are shown with the reason.
 - An address already downloaded (in the library) is not added straight away: the application
   shows the file found and asks "Download anyway?" (**Download** or **Cancel**). A download
   that finds, before starting, a file with the same name and size in the library stops
@@ -21,7 +25,9 @@ download only.
 ## The list and the details
 
 Tap a download for its details: status, size, speed, time left, checksum; Pause, Resume, Retry,
-Cancel the download, Remove from the list, Open; for a torrent, the choice of its files; for an
+Cancel the download, Remove from the list, Open; for an HTTP(S) file not yet finished,
+**Add a mirror…** (another address of the same file) and, once there are several, its **Sources**
+and their state; for a torrent, the choice of its files; for an
 unknown SFTP server, its key fingerprint and "Accept the key…".
 
 For a finished download, its details also show its tags and note, with **Tags and note** to change
@@ -134,7 +140,8 @@ A download goes on when the application is closed: a notification shows the prog
   copied. On the device's memory, an SD card or a USB drive, the copy is then read back and
   compared with the downloaded file: a faulty card gives a failure rather than a damaged
   file. If the copy fails (card removed, access withdrawn, no space left, copy read back
-  different), the file stays with AuroDownloader, and **Retry** only redoes the copy. Torrents do not go to such a
+  different), the file stays with AuroDownloader, and **Retry** only redoes the copy. Torrents and the files
+  of a Metalink do not go to such a
   folder: they go to `Download/AuroDownloader`, and the application says so. Downloads
   already added keep their folder.
 - **Global speed limit**.

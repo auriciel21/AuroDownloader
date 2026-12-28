@@ -93,11 +93,15 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/x-bittorrent" />
+                <data android:mimeType="application/metalink4+xml" />
+                <data android:mimeType="application/metalink+xml" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/x-bittorrent" />
+                <data android:mimeType="application/metalink4+xml" />
+                <data android:mimeType="application/metalink+xml" />
             </intent-filter>
         </activity>
 

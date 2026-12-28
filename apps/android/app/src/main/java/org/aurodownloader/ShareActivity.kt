@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import org.aurodownloader.engine.isMetalinkType
 
 /**
  * Reçoit un lien partagé depuis une autre application (« Partager ») ou ouvert avec elle,
@@ -31,9 +32,9 @@ class ShareActivity : Activity() {
             when (val received = receivedOf(intent)) {
                 // Déjà téléchargé (SPEC §7.23) : la fenêtre ouverte ci-dessous pose la question.
                 is Received.Link -> app.addChecked(received.url, done = report)
-                is Received.TorrentFile -> app.readTorrent(received.uri) { read ->
-                    read.fold({ app.addTorrent(it, done = report) }, report)
-                }
+                is Received.TorrentFile -> app.addFile(received.uri, done = report)
+                // La fenêtre ouverte ci-dessous montre ses fichiers, à cocher.
+                is Received.Metalink -> app.openMetalink(received.url)
                 null -> {}
             }
         }
@@ -42,10 +43,14 @@ class ShareActivity : Activity() {
         finish()
     }
 
-    /** Ce qu'une autre application confie : une adresse (http, https, magnet) ou un `.torrent`. */
+    /** Ce qu'une autre application confie : une adresse (http, https, magnet), un `.torrent` ou un Metalink. */
     sealed interface Received {
         data class Link(val url: String) : Received
+        /** Un fichier (`.torrent` ou Metalink, reconnu à son contenu), ou l'adresse d'un `.torrent`. */
         data class TorrentFile(val uri: Uri) : Received
+
+        /** Une adresse annoncée comme un Metalink par son type. */
+        data class Metalink(val url: String) : Received
     }
 
     companion object {
@@ -65,7 +70,11 @@ class ShareActivity : Activity() {
                 when (uri.scheme?.lowercase()) {
                     "magnet" -> Received.Link(uri.toString())
                     "ftp", "ftps", "sftp" -> Received.Link(uri.toString())
-                    "http", "https" -> if (isTorrent(intent.type, uri)) Received.TorrentFile(uri) else Received.Link(uri.toString())
+                    "http", "https" -> when {
+                        isTorrent(intent.type, uri) -> Received.TorrentFile(uri)
+                        isMetalinkType(intent.type) -> Received.Metalink(uri.toString())
+                        else -> Received.Link(uri.toString())
+                    }
                     "content", "file" -> Received.TorrentFile(uri)
                     else -> null
                 }

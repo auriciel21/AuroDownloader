@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -506,6 +509,98 @@ class AccessibilityTest {
             } finally {
                 rule.runOnUiThread { app.accounts.setVirusTotalKey(null) {} }
                 removeTasks(app, name)
+            }
+        }
+    }
+
+    /**
+     * Metalink (phase 11, étape 3, lot 2, SPEC §4.4) : la liste de ses fichiers, un fichier
+     * écarté, l'ajout ; puis le même, dont le fichier est marqué « déjà téléchargé » et décoché.
+     */
+    @Test
+    fun fichiersDUnMetalink() {
+        val app = rule.activity.application as AuroApp
+        val stamp = System.currentTimeMillis()
+        val name = "essai-metalink-$stamp.bin"
+        val other = "essai-autre-$stamp.bin"
+        Server(Bytes(ByteArray(4096) { (it * 5).toByte() })).use { files ->
+            val xml = "<?xml version=\"1.0\"?><metalink xmlns=\"urn:ietf:params:xml:ns:metalink\">" +
+                listOf(name, other).joinToString("") { "<file name=\"$it\"><size>4096</size><url>http://127.0.0.1:${files.port}/$it</url></file>" } +
+                "<file name=\"sans-adresse.bin\"><size>1</size></file></metalink>"
+            Server(Bytes(xml.toByteArray())).use { site ->
+                val url = "http://127.0.0.1:${site.port}/lot-$stamp.meta4"
+                fun row(file: String) = hasText(file, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+                val add = hasText(text(R.string.add)) and hasClickAction() and hasAnyAncestor(isDialog())
+                try {
+                    rule.runOnUiThread { app.addChecked(url) }
+                    rule.waitUntil(30_000) { rule.onAllNodes(row(name)).fetchSemanticsNodes().isNotEmpty() }
+                    rule.onNode(hasText("sans-adresse.bin", substring = true)).assertExists()
+                    rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                    assertButtonsNamed("Metalink")
+                    rule.onNode(row(name)).assertIsOn()
+                    rule.onNode(row(other)).performClick()
+                    rule.onNode(add).performClick()
+                    val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                    rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+                    assertTrue("le fichier décoché a été ajouté", app.downloads.list().none { it.name == other || it.fileName == other })
+
+                    rule.runOnUiThread { app.addChecked(url) }
+                    rule.waitUntil(30_000) { rule.onAllNodes(row(other)).fetchSemanticsNodes().isNotEmpty() }
+                    rule.onNode(row(name)).assertIsOff()
+                    rule.onNode(row(other)).assertIsOn().performClick()
+                    rule.onNode(add).performClick()
+                    rule.onNodeWithText(text(R.string.metalink_none)).assertExists()
+                    rule.onNodeWithText(text(R.string.cancel)).performClick()
+                    rule.waitUntil(10_000) { app.metalink.value == null }
+                } finally {
+                    rule.runOnUiThread { app.metalink.value = null }
+                    removeTasks(app, name)
+                    removeTasks(app, other)
+                }
+            }
+        }
+    }
+
+    /** « Ajouter un miroir… » et les sources d'une tâche en pause (phase 11, étape 3, lot 2). */
+    @Test
+    fun sourcesEtMiroirs() {
+        val app = rule.activity.application as AuroApp
+        val name = "essai-miroir-${System.currentTimeMillis()}.bin"
+        val body = Bytes(ByteArray(4096) { (it * 3).toByte() })
+        Server(body).use { main ->
+            Server(body).use { mirror ->
+                try {
+                    var reply: Result<JSONObject>? = null
+                    rule.runOnUiThread {
+                        val source = JSONObject().put("url", "http://127.0.0.1:${main.port}/$name")
+                        app.engine.call("task.add", JSONObject().put("sources", JSONArray().put(source)).put("startPaused", true)) { reply = it }
+                    }
+                    rule.waitUntil(20_000) { reply != null }
+                    reply!!.getOrThrow()
+                    val row = hasText(name, substring = true)
+                    rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+                    rule.onNode(row).performClick()
+                    val open = hasText(text(R.string.mirror_add)) and hasClickAction()
+                    rule.waitUntil(20_000) { rule.onAllNodes(open).fetchSemanticsNodes().isNotEmpty() }
+                    rule.onNode(open).performScrollTo().performClick()
+                    val field = hasSetTextAction() and hasAnyAncestor(isDialog())
+                    val add = hasText(text(R.string.add)) and hasClickAction() and hasAnyAncestor(isDialog())
+                    rule.onNode(field).performTextInput("ftp://exemple.invalid/f")
+                    rule.onNode(add).performClick()
+                    rule.onNodeWithText(text(R.string.mirror_scheme)).assertExists()
+                    rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                    assertButtonsNamed("ajouter un miroir")
+                    rule.onNode(field).performTextReplacement("http://127.0.0.1:${mirror.port}/$name")
+                    rule.onNode(add).performClick()
+                    val second = hasText(rule.activity.getString(R.string.source_mirror, 1), substring = true)
+                    rule.waitUntil(20_000) { rule.onAllNodes(second).fetchSemanticsNodes().isNotEmpty() }
+                    // Le message « Miroir ajouté » couvre un moment le bas de l'écran.
+                    rule.waitUntil(20_000) { rule.onAllNodes(hasText(text(R.string.mirror_added))).fetchSemanticsNodes().isEmpty() }
+                    checkWholeScreen("sources d'une tâche")
+                    rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+                } finally {
+                    removeTasks(app, name)
+                }
             }
         }
     }

@@ -350,10 +350,10 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             report(error)
         }
     }
-    // Fichier `.torrent` choisi par le sélecteur du système (étape 5e). Les fournisseurs ne
+    // Fichier `.torrent` ou Metalink choisi par le sélecteur du système (étape 5e). Les fournisseurs ne
     // connaissent pas tous son type : tous les fichiers sont proposés, le contenu est vérifié.
     val pickTorrent = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) app.readTorrent(uri) { read -> read.fold({ app.addTorrent(it, addDest, done = added) }, report) }
+        if (uri != null) app.addFile(uri, addDest, added)
     }
     val pickAddFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
@@ -379,6 +379,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             confirmButton = { TextButton(onClick = app::vaultNoticeRead) { Text(stringResource(android.R.string.ok)) } },
         )
     }
+    app.metalink.value?.let { MetalinkDialog(app, it) }
     val question = app.already.value
     if (question != null) {
         AlreadyDialog(
@@ -686,6 +687,7 @@ private fun DetailsScreen(
                 Fact(R.string.f_tags, found.tags.joinToString(", ").ifEmpty { stringResource(R.string.none) })
                 found.note?.let { Fact(R.string.f_note, it) }
             }
+            SourcesSection(app, task, say)
             LastExtraction(latest)
             Spacer(Modifier.height(8.dp))
             val wide = Modifier.fillMaxWidth()
