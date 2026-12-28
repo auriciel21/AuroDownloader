@@ -686,7 +686,12 @@ pub async fn run(
             End::Stopped
         }
     } else {
-        match open_session(conn, torrents, &mut stop).await {
+        let opened = if seeding {
+            open_session_for_sharing(conn, torrents, task_id, &mut stop).await
+        } else {
+            open_session(conn, torrents, &mut stop).await
+        };
+        match opened {
             Ok(None) if seeding => End::SeedingStopped,
             Ok(None) => End::Stopped,
             Ok(Some(session)) => {
@@ -1389,6 +1394,33 @@ async fn open_session(
         tokio::select! {
             _ = tokio::time::sleep(POLL) => {}
             _ = wait_stop(stop) => return Ok(None),
+        }
+    }
+}
+
+/// [`open_session`] pour un partage : une session qui ne s'ouvre pas (port d'écoute pris un
+/// instant, souvent au redémarrage) se réessaie comme un téléchargement (SPEC §7.8, mêmes
+/// délais, [`MAX_FAILURES`] essais), la tâche restant `seeding`. Sans cela, le partage
+/// finissait pour de bon à la première erreur.
+async fn open_session_for_sharing(
+    conn: &mut Connection,
+    torrents: &Torrents,
+    task_id: &str,
+    stop: &mut watch::Receiver<bool>,
+) -> anyhow::Result<Option<Arc<Session>>> {
+    let mut failures = 0;
+    loop {
+        let error = match open_session(conn, torrents, stop).await {
+            Err(e) if failures + 1 < MAX_FAILURES => e,
+            other => return other,
+        };
+        let delay = retry_delay(failures, None, jitter());
+        failures += 1;
+        tracing::warn!(tache = %task_id, essai = failures, "partage en attente de la session");
+        tracing::debug!(tache = %task_id, detail = %format!("{error:#}"), "partage en attente");
+        tokio::select! {
+            () = tokio::time::sleep(delay) => {}
+            () = wait_stop(stop) => return Ok(None),
         }
     }
 }

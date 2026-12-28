@@ -964,6 +964,35 @@ async fn the_seed_time_is_kept_across_an_engine_restart() {
     assert!(after >= 4000 && after >= before, "{before} puis {after}");
 }
 
+/// Port d'écoute pris au redémarrage du moteur : le partage n'est pas perdu (CI n° 211). Il
+/// attend, reprend quand le port se libère, et finit à la durée réglée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sharing_waits_for_a_busy_listen_port() {
+    let seed = seeder("port.bin", &[("", 50 * 1024)], None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let listen = free_addr();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], listen);
+    engine.set_torrent_seed_limit(Some(3)).await.unwrap();
+    let mut events = engine.subscribe();
+    let id = engine.add(add(dir.path(), &seed.metainfo)).await.unwrap();
+    wait_state(&mut events, &id, TaskState::Seeding).await;
+    crate::testing::stop(&engine).await;
+    assert_eq!(engine_state(dir.path(), &id), TaskState::Seeding);
+    let before = seeded_ms(dir.path(), &id);
+
+    let busy = std::net::TcpListener::bind(listen).unwrap();
+    let engine = sharing_engine(dir.path(), vec![seed.addr], listen);
+    let mut events = engine.subscribe();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(engine_state(dir.path(), &id), TaskState::Seeding);
+    assert_eq!(seeded_ms(dir.path(), &id), before);
+    drop(busy);
+    wait_state(&mut events, &id, TaskState::Completed).await;
+    crate::testing::stop(&engine).await;
+    let after = seeded_ms(dir.path(), &id);
+    assert!(after >= 3000, "{before} puis {after}");
+}
+
 /// Sur un réseau facturé au volume (Android), le partage attend : rien ne part. Il reprend
 /// quand le réseau ne l'est plus.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
