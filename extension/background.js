@@ -23,6 +23,8 @@ const {
   settings,
   requestId,
   pageHeaders,
+  webPage,
+  originPage,
   cookieStore,
   isMagnet,
   givesBackMagnet,
@@ -222,8 +224,9 @@ async function cookiesFor(url, storeId) {
 /// relais. Un lien magnet part seul : ni cookies ni page pour un torrent. La bibliothèque est
 /// vérifiée (`checkDuplicate`, F-46), sauf `force` (« Télécharger quand même ») ; une adresse
 /// qui y est déjà est notée pour la fenêtre de l'icône. `privately` : envoi d'une fenêtre
-/// privée, rien sur le disque (SPEC §7.31).
-async function hand(url, key, { page, storeId, force = false, privately = false } = {}) {
+/// privée, rien sur le disque (SPEC §7.31). `origin` : page où retrouver un lien neuf (SPEC
+/// §7.13 bis), transmise avec l'option des cookies et de la page, jamais d'une fenêtre privée.
+async function hand(url, key, { page, origin, storeId, force = false, privately = false } = {}) {
   const check = force ? {} : { checkDuplicate: true };
   let reply;
   if (isMagnet(url)) {
@@ -236,10 +239,12 @@ async function hand(url, key, { page, storeId, force = false, privately = false 
       userAgent: navigator.userAgent,
       cookies: await cookiesFor(url, storeId),
     });
-    reply = await submit({ type: "add", url, requestId: key, headers, ...check }, url, privately);
+    const from = privately || !settings(stored).sendCookies ? null : webPage(origin);
+    const pageUrl = from ? { pageUrl: from.href } : {};
+    reply = await submit({ type: "add", url, requestId: key, headers, ...pageUrl, ...check }, url, privately);
   }
   if (reply?.code === "ALREADY_DOWNLOADED") {
-    await rememberAlready({ id: key, url, page: page ?? null, storeId: storeId ?? null, at: Date.now() }, privately);
+    await rememberAlready({ id: key, url, page: page ?? null, origin: origin ?? null, storeId: storeId ?? null, at: Date.now() }, privately);
   }
   return reply;
 }
@@ -407,6 +412,7 @@ async function downloadArchive(id) {
   if (!entry) return { ok: false, code: "GONE", message: "" };
   return hand(entry.url, freshKey("archive"), {
     page: entry.page ?? undefined,
+    origin: entry.origin ?? undefined,
     storeId: entry.storeId ?? undefined,
     privately: entry.private === true,
   });
@@ -435,6 +441,7 @@ async function openArchive(url, info, tab) {
     id,
     url,
     page: info.frameUrl || info.pageUrl || null,
+    origin: info.pageUrl || null,
     storeId: storeId ?? null,
     private: tab?.incognito === true,
     at: Date.now(),
@@ -690,6 +697,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           )
           : await hand(entry.url, freshKey("force"), {
             page: entry.page ?? undefined,
+            origin: entry.origin ?? undefined,
             storeId: entry.storeId ?? undefined,
             force: true,
             privately: entry.private === true,
@@ -731,7 +739,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
+/// Onglets d'où un téléchargement a pu partir : l'actif, puis celui qui l'a ouvert (lien
+/// ouvert dans un nouvel onglet, vite refermé).
+async function likelyTabs() {
+  const [active] = await Promise.resolve(chrome.tabs.query({ active: true, lastFocusedWindow: true })).catch(() => []);
+  if (!active) return [];
+  const opener = active.openerTabId == null ? null : await chrome.tabs.get(active.openerTabId).catch(() => null);
+  return [active, opener].filter(Boolean);
+}
+
 chrome.downloads.onCreated.addListener(async (created) => {
+  // Lus d'emblée : l'utilisateur peut changer d'onglet pendant l'attente du nom.
+  const tabs = likelyTabs();
   const stored = await chrome.storage.sync.get(null).catch(() => ({}));
   // Instant et clic avec Alt de la création : l'attente du nom n'y change rien.
   const when = { now: Date.now(), altClickAt, selfId: chrome.runtime.id };
@@ -756,7 +775,12 @@ chrome.downloads.onCreated.addListener(async (created) => {
     return;
   }
   const page = item.referrer || undefined;
-  const reply = await hand(url, requestId(item), { page, storeId: cookieStore(item), privately: item.incognito === true });
+  const reply = await hand(url, requestId(item), {
+    page,
+    origin: originPage(item, await tabs),
+    storeId: cookieStore(item),
+    privately: item.incognito === true,
+  });
   // Confié, ou déjà dans la bibliothèque (décision de l'utilisateur du 2026-12-04 : le
   // navigateur ne le télécharge pas de nouveau ; « Télécharger quand même » dans la fenêtre
   // de l'icône).
@@ -831,7 +855,12 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const url = info.linkUrl || info.srcUrl;
   if (!url || !(/^https?:/i.test(url) || isMagnet(url))) return;
   const storeId = tab?.cookieStoreId ?? (tab?.incognito ? "1" : undefined);
-  hand(url, freshKey("menu"), { page: info.frameUrl || info.pageUrl, storeId, privately: tab?.incognito === true });
+  hand(url, freshKey("menu"), {
+    page: info.frameUrl || info.pageUrl,
+    origin: info.pageUrl,
+    storeId,
+    privately: tab?.incognito === true,
+  });
 });
 
 // Fenêtre ouverte ou fermée : la session privée suivie (`privateSession`) ; la dernière

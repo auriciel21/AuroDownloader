@@ -210,6 +210,47 @@ test("un téléchargement confié est annulé puis effacé du navigateur", async
   assert.deepEqual(names, ["relay", "cancel", "erase"]);
 });
 
+// Lien expiré (SPEC 7.13 bis) : la page entière, que le navigateur ne dit pas vers un autre
+// site ; ni d'une fenêtre privée, ni quand l'option de la page est coupée.
+test("la page d'origine part avec le téléchargement", async () => {
+  const page = "https://site.org/fichiers?id=4";
+  const item = { ...ITEM, url: "https://cdn.exemple.net/a.iso", referrer: "https://site.org/" };
+  const tabs = { 1: { id: 1, active: true, url: "about:blank", openerTabId: 2 }, 2: { id: 2, url: `${page}#bas` } };
+  const sent = (bg) => bg.calls.filter((c) => c[0] === "relay").at(-1)[1];
+
+  let bg = background({ tabs });
+  await bg.created(item);
+  assert.equal(sent(bg).pageUrl, page);
+  assert.equal(sent(bg).headers.Referer, "https://site.org/", "l'en-tête reste celui du navigateur");
+
+  // Onglet d'un autre site : rien.
+  bg = background({ tabs: { 1: { id: 1, active: true, url: "https://banque.example/compte" } } });
+  await bg.created(item);
+  assert.equal("pageUrl" in sent(bg), false);
+
+  bg = background({ tabs, stored: { sendCookies: false } });
+  await bg.created(item);
+  assert.equal("pageUrl" in sent(bg), false, "option coupée");
+
+  const hidden = Object.fromEntries(Object.entries(tabs).map(([id, tab]) => [id, { ...tab, incognito: true }]));
+  bg = background({ tabs: hidden, stored: { captureIncognito: true } });
+  await bg.created({ ...item, incognito: true });
+  assert.equal("pageUrl" in sent(bg), false, "fenêtre privée");
+
+  // Menu d'un lien : la page, même quand le lien est dans un de ses cadres.
+  bg = background();
+  bg.menu({ menuItemId: "auro-download", linkUrl: item.url, pageUrl: page, frameUrl: "https://cadre.example/f" }, { id: 2 });
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(sent(bg).pageUrl, page);
+  assert.equal(sent(bg).headers.Referer, "https://cadre.example/");
+
+  // Déjà téléchargé, puis « Télécharger quand même » : la même page.
+  bg = background({ tabs, reply: (m) => (m.checkDuplicate ? { ok: false, code: "ALREADY_DOWNLOADED" } : { ok: true }) });
+  await bg.created(item);
+  await bg.message({ type: "force", id: bg.local.already[0].id }, {});
+  assert.equal(sent(bg).pageUrl, page);
+});
+
 // Audit W8 : une annulation refusée (le navigateur a déjà fini) laisse son entrée, au lieu
 // d'un fichier en double que l'utilisateur ne voit plus dans le navigateur.
 test("une annulation refusée laisse l'entrée du navigateur", async () => {

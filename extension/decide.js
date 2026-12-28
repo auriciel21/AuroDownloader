@@ -318,6 +318,40 @@
     return headers;
   }
 
+  /// L'adresse d'une page web, sans ancre, nom ni mot de passe ; `null` pour toute autre.
+  function webPage(address) {
+    let url;
+    try {
+      url = new URL(address);
+    } catch {
+      return null;
+    }
+    if (!/^https?:$/.test(url.protocol)) return null;
+    url.hash = "";
+    url.username = "";
+    url.password = "";
+    return url;
+  }
+
+  /// Page d'origine d'un téléchargement capté (SPEC §7.13 bis), où retrouver un lien neuf ;
+  /// `null` : inconnue. Le navigateur ne la dit entière que pour son propre site ; vers un
+  /// autre, seulement l'accueil : l'onglet d'où part le téléchargement (`tabs`, l'actif puis
+  /// celui qui l'a ouvert) la donne s'il est bien de ce site. Sans page annoncée, l'onglet doit
+  /// être du site du fichier. Un onglet d'un autre site n'est jamais transmis.
+  function originPage(item, tabs) {
+    const referrer = webPage(item.referrer);
+    if (referrer && referrer.pathname + referrer.search !== "/") return referrer.href;
+    const from = referrer ?? webPage(item.url);
+    if (!from) return null;
+    const files = [item.url, item.finalUrl].map((address) => webPage(address)?.href);
+    for (const tab of tabs ?? []) {
+      if (!tab || Boolean(tab.incognito) !== Boolean(item.incognito)) continue;
+      const page = webPage(tab.url);
+      if (page?.origin === from.origin && !files.includes(page.href)) return page.href;
+    }
+    return null;
+  }
+
   /// Magasin de cookies d'un téléchargement : celui que Firefox indique (conteneur,
   /// navigation privée), sinon celui de la navigation privée de Chrome et Edge (« 1 »),
   /// sinon le magasin par défaut (`undefined`).
@@ -347,6 +381,8 @@
     requestId,
     host,
     refererFor,
+    webPage,
+    originPage,
     cookieHeader,
     pageHeaders,
     cookieStore,

@@ -109,7 +109,8 @@ Icon window, "Settings":
 - Excluded sites (one per line; their subdomains too);
 - In private browsing too (downloads and magnet links of private windows);
 - **Send the page's cookies and address**: for downloads that require signing in;
-  AuroDownloader keeps the cookies in the system vault;
+  AuroDownloader keeps the cookies in the system vault. The page is also used to
+  [refresh an expired link](03-downloads.md#moving-renaming-refreshing-downloading-again); it is not sent from a private window;
 - Hand magnet links to AuroDownloader;
 - **Spot the videos played in tabs** (on by default): the number of videos spotted on the
   icon, and their list in its window;

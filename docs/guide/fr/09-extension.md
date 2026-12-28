@@ -118,7 +118,9 @@ Fenêtre de l'icône, « Réglages » :
 - Sites exclus (un par ligne ; leurs sous-domaines aussi) ;
 - Aussi en navigation privée (téléchargements et liens magnet des fenêtres privées) ;
 - **Transmettre les cookies et la page d'origine** : pour les téléchargements qui demandent
-  d'être connecté ; AuroDownloader range les cookies dans le coffre du système ;
+  d'être connecté ; AuroDownloader range les cookies dans le coffre du système. La page sert
+  aussi à [actualiser un lien expiré](03-telechargements.md#déplacer-renommer-actualiser-retélécharger) ;
+  elle n'est pas transmise depuis une fenêtre privée ;
 - Confier les liens magnet à AuroDownloader ;
 - **Repérer les vidéos lues dans les onglets** (actif par défaut) : le nombre de vidéos
   repérées sur l'icône, et leur liste dans sa fenêtre ;

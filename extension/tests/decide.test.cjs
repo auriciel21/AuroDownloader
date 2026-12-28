@@ -141,6 +141,31 @@ test("en-têtes transmis, sauf si l'option est coupée", () => {
   assert.equal(settings({}).sendCookies, true);
 });
 
+test("page d'origine : entière du même site, sinon l'onglet de ce site, jamais un autre", () => {
+  const { originPage } = globalThis.AuroDecide;
+  const file = "https://cdn.exemple.net/a.iso";
+  const tab = (url, extra = {}) => ({ url, incognito: false, ...extra });
+  const page = "https://site.org/fichiers?id=4";
+  const cases = [
+    // Page annoncée entière : elle seule compte.
+    [{ url: "https://site.org/a.iso", referrer: `${page}#bas` }, [tab("https://site.org/autre")], page],
+    // Accueil seul (fichier d'un autre site) : l'onglet de ce site, l'actif puis son ouvreur.
+    [{ url: file, referrer: "https://site.org/" }, [tab(`${page}#bas`)], page],
+    [{ url: file, referrer: "https://site.org/" }, [tab("about:blank"), tab(page)], page],
+    [{ url: file, referrer: "https://site.org/" }, [tab("https://banque.example/compte")], null],
+    [{ url: file, referrer: "https://site.org/" }, [], null],
+    // Rien d'annoncé : l'onglet du site du fichier, pas l'adresse du fichier elle-même.
+    [{ url: "https://site.org/a.iso" }, [tab(page)], page],
+    [{ url: "https://site.org/a.iso" }, [tab("https://site.org/a.iso")], null],
+    [{ url: file }, [tab(page)], null],
+    // Une fenêtre privée et une fenêtre ordinaire ne se mêlent pas.
+    [{ url: file, referrer: "https://site.org/" }, [tab(page, { incognito: true })], null],
+    [{ url: file, referrer: "https://moi:secret@site.org/x" }, [], "https://site.org/x"],
+    [{ url: "blob:https://site.org/1", referrer: "about:client" }, [tab(page)], null],
+  ];
+  for (const [item, tabs, expected] of cases) assert.equal(originPage(item, tabs), expected, JSON.stringify([item, tabs]));
+});
+
 test("magasin de cookies d'un téléchargement", () => {
   assert.equal(cookieStore(item({ cookieStoreId: "firefox-container-2" })), "firefox-container-2");
   assert.equal(cookieStore(item({ incognito: true })), "1");

@@ -26,7 +26,7 @@
   "optExcludedHint": { "message": "exemple.org" },
   "optIncognito": { "message": "Aussi en navigation privée" },
   "optCookies": { "message": "Transmettre les cookies et la page d'origine" },
-  "optCookiesHint": { "message": "Pour les téléchargements qui demandent d'être connecté. AuroDownloader range les cookies dans le coffre du système et les efface quand le téléchargement est fini." },
+  "optCookiesHint": { "message": "Pour les téléchargements qui demandent d'être connecté. AuroDownloader range les cookies dans le coffre du système et les efface quand le téléchargement est fini. La page d'origine permet d'actualiser un lien expiré ; elle n'est pas transmise depuis une fenêtre privée." },
   "accessMissing": { "message": "L'accès aux sites n'est pas accordé : les cookies ne peuvent pas être lus." },
   "accessGrant": { "message": "Accorder" },
   "optMagnet": { "message": "Confier les liens magnet à AuroDownloader" },

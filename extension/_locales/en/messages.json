@@ -26,7 +26,7 @@
   "optExcludedHint": { "message": "example.org" },
   "optIncognito": { "message": "In private browsing too" },
   "optCookies": { "message": "Send the page's cookies and address" },
-  "optCookiesHint": { "message": "For downloads that require signing in. AuroDownloader keeps the cookies in the system's credential store and erases them once the download is finished." },
+  "optCookiesHint": { "message": "For downloads that require signing in. AuroDownloader keeps the cookies in the system's credential store and erases them once the download is finished. The original page lets you refresh an expired link; it is not sent from a private window." },
   "accessMissing": { "message": "Site access is not granted: cookies cannot be read." },
   "accessGrant": { "message": "Grant" },
   "optMagnet": { "message": "Hand magnet links to AuroDownloader" },
