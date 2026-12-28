@@ -2078,6 +2078,112 @@ async fn history_is_listed_searched_paged_and_cleared() {
     crate::testing::stop(&engine).await;
 }
 
+/// Metalink vers une destination document (carte SD d'Android, essai réel du 2026-12-28) :
+/// chaque fichier est copié dans l'arbre choisi, sans les dossiers du Metalink, une fois ses
+/// morceaux faux retéléchargés et vérifiés.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_metalink_goes_to_a_document_tree() {
+    use crate::testing::{FileSite, content, content_range, serve_file_paced};
+    use base64::Engine as _;
+    use sha1::Digest as _;
+    const LEN: u64 = 600_000;
+    const PIECE: u64 = 64 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let site = Arc::new(std::sync::Mutex::new(FileSite::new(LEN)));
+    site.lock().unwrap().corrupt = vec![200_000];
+    site.lock().unwrap().corrupt_responses = 1;
+    let server = serve_file_paced(Arc::clone(&site), None);
+    let tree_dir = dir.path().join("carte").join("Musique");
+    std::fs::create_dir_all(&tree_dir).unwrap();
+    let mut config = engine_config(dir.path());
+    config.transfer.documents = Some(crate::export::Documents {
+        host: Arc::new(crate::export::FolderHost::new(dir.path().join("carte"))),
+        staging: dir.path().join("attente"),
+        pace: None,
+    });
+    let engine = Engine::start(config).unwrap();
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let hashes: String = (0..LEN.div_ceil(PIECE))
+        .map(|i| {
+            let start = i * PIECE;
+            let bytes = content_range(start, PIECE.min(LEN - start) as usize);
+            let hex: String = sha1::Sha1::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            format!("<hash>{hex}</hash>")
+        })
+        .collect();
+    let file = |name: &str| {
+        format!(
+            "<file name=\"{name}\"><size>{LEN}</size>\
+             <pieces length=\"{PIECE}\" type=\"sha-1\">{hashes}</pieces><url>{}</url></file>",
+            server.url(&format!("/{}", name.replace('/', "-")))
+        )
+    };
+    let xml = format!(
+        "<?xml version=\"1.0\"?><metalink xmlns=\"urn:ietf:params:xml:ns:metalink\">{}{}</metalink>",
+        file("docs/un.bin"),
+        file("deux.bin")
+    );
+    let data = base64::engine::general_purpose::STANDARD.encode(xml);
+    let added = c
+        .result(
+            "metalink.add",
+            json!({"data": data, "destTree": crate::export::FolderHost::tree("Musique"),
+                   "destLabel": "Carte SD › Musique"}),
+        )
+        .await;
+    assert_eq!(added["errors"], json!([]));
+    assert_eq!(added["tasks"].as_array().unwrap().len(), 2);
+    let mut left: Vec<Value> = (0..2)
+        .map(|i| added["tasks"][i]["taskId"].clone())
+        .collect();
+    while !left.is_empty() {
+        let end = c
+            .notification("task.stateChanged", |p| {
+                left.contains(&p["taskId"]) && (p["to"] == "completed" || p["to"] == "failed")
+            })
+            .await;
+        assert_eq!(end["to"], "completed", "{end}");
+        left.retain(|id| *id != end["taskId"]);
+    }
+    let mut bad = 0;
+    for i in 0..2 {
+        let task = c
+            .result(
+                "task.get",
+                json!({"taskId": added["tasks"][i]["taskId"], "include": ["sources"]}),
+            )
+            .await;
+        assert_eq!(task["export"]["state"], "done", "{task}");
+        bad += task["sources"][0]["badPieces"].as_u64().unwrap();
+    }
+    assert_eq!(bad, 1, "le morceau faux a été vu puis retéléchargé");
+    for name in ["un.bin", "deux.bin"] {
+        assert!(
+            std::fs::read(tree_dir.join(name)).unwrap() == content(LEN as usize),
+            "{name} différent"
+        );
+    }
+    // Avec l'arbre, ni dossier ni sous-dossier.
+    let refused = c
+        .call(
+            "metalink.add",
+            json!({"data": data, "subDir": "x", "destTree": crate::export::FolderHost::tree("Musique"),
+                   "destLabel": "Carte SD › Musique"}),
+        )
+        .await;
+    assert_eq!(
+        refused["error"]["data"]["code"], "INVALID_PARAMS",
+        "{refused}"
+    );
+    crate::testing::stop(&engine).await;
+}
+
 /// Bibliothèque sous Android (phase 10, SPEC §7.23) : la présence d'un fichier copié vers
 /// un document est demandée à l'hôte ; inconnue (null) quand il ne sait pas répondre.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

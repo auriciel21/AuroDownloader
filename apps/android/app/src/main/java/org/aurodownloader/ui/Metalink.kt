@@ -33,7 +33,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.aurodownloader.AuroApp
-import org.aurodownloader.Destination
 import org.aurodownloader.R
 import org.aurodownloader.engine.MetalinkSheet
 import org.aurodownloader.engine.Task
@@ -57,10 +56,7 @@ fun MetalinkDialog(app: AuroApp, sheet: MetalinkSheet) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(sheet.name, style = MaterialTheme.typography.bodySmall)
-                val target = sheet.dest ?: app.tree.value
-                if (target is Destination.Tree) {
-                    Note(stringResource(R.string.metalink_folder_note, app.defaultFolder().path))
-                }
+                Text(stringResource(R.string.metalink_folder, (sheet.dest ?: app.tree.value)?.label ?: app.folderLabel()))
                 // Zones annoncées, présentes d'avance : la lecture puis son résultat, les refus.
                 Text(
                     when {

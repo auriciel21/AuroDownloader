@@ -9,10 +9,11 @@ est pas.
 - **Ajouter**, puis l'adresse : `https://…`, `ftp://…`, `sftp://…` ou un lien magnet.
 - **Partager** un lien depuis une autre application (navigateur, messagerie), ou **ouvrir**
   un lien magnet ou un fichier `.torrent` avec AuroDownloader : il est ajouté directement.
-- Un **Metalink** (`.meta4` ou `.metalink`), par son adresse, partagé, ouvert, ou choisi par
+- Un **Metalink** (`.meta4` ou `.metalink`), par son adresse (écrite ou partagée), ou choisi par
   **Choisir un fichier .torrent ou Metalink…** : l'application montre les fichiers qu'il décrit,
   à cocher, puis **Ajouter**. Ceux déjà téléchargés sont marqués et décochés ; ceux qui ne
-  peuvent pas l'être sont montrés avec la raison.
+  peuvent pas l'être sont montrés avec la raison. Certaines applications de
+  fichiers proposent aussi AuroDownloader pour ouvrir ou partager un Metalink, d'autres non.
 - **Analyser les liens…**, dans la boîte d'ajout, ou l'entrée **Analyser les liens** du menu
   « Partager » d'Android : au lieu d'ajouter l'adresse, l'application lit cette page et montre
   ses liens de fichiers, avec leur taille. Filtrez par type ou par nom, cochez, choisissez le
@@ -159,8 +160,7 @@ notifications au premier téléchargement.
   carte défectueuse donne un échec plutôt qu'un fichier abîmé. Si la copie échoue (carte
   retirée, accès retiré, plus de place, copie relue différente), le fichier reste chez
   AuroDownloader, et **Relancer** refait
-  seulement la copie. Les torrents et les
-  fichiers d'un Metalink ne vont pas vers un tel dossier : ils vont dans
+  seulement la copie. Les torrents ne vont pas vers un tel dossier : ils vont dans
   `Download/AuroDownloader`, et l'application le dit. Les téléchargements déjà ajoutés
   gardent leur dossier.
 - **Limite de débit globale**.

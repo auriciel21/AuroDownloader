@@ -9,10 +9,11 @@ there.
 - **Add**, then the address: `https://…`, `ftp://…`, `sftp://…` or a magnet link.
 - **Share** a link from another application (browser, messaging), or **open** a magnet link
   or a `.torrent` file with AuroDownloader: it is added directly.
-- A **Metalink** (`.meta4` or `.metalink`), by its address, shared, opened, or chosen with
+- A **Metalink** (`.meta4` or `.metalink`), by its address (typed or shared), or chosen with
   **Choose a .torrent or Metalink file…**: the application shows the files it describes, to
   tick, then **Add**. Those already downloaded are marked and unticked; those that cannot be
-  downloaded are shown with the reason.
+  downloaded are shown with the reason. Some file managers also offer
+  AuroDownloader to open or share a Metalink, others do not.
 - **Analyze links…**, in the add dialog, or the **Analyze links** entry of Android's Share
   menu: instead of adding the address, the application reads that page and shows its file
   links, with their size. Filter by type or name, tick, choose the folder, then **Add**. Only
@@ -146,8 +147,7 @@ A download goes on when the application is closed: a notification shows the prog
   copied. On the device's memory, an SD card or a USB drive, the copy is then read back and
   compared with the downloaded file: a faulty card gives a failure rather than a damaged
   file. If the copy fails (card removed, access withdrawn, no space left, copy read back
-  different), the file stays with AuroDownloader, and **Retry** only redoes the copy. Torrents and the files
-  of a Metalink do not go to such a
+  different), the file stays with AuroDownloader, and **Retry** only redoes the copy. Torrents do not go to such a
   folder: they go to `Download/AuroDownloader`, and the application says so. Downloads
   already added keep their folder.
 - **Global speed limit**.

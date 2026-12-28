@@ -31,6 +31,7 @@
     {"method": "history.known", "params": {"urls": ["${url:/android.bin}"]}},
     {"method": "metalink.add", "params": {"data": "${metalink}", "select": [0], "destDir": "${dir}", "checkDuplicate": true}},
     {"method": "metalink.add", "params": {"data": "${metalink}", "select": [0]}},
+    {"method": "metalink.add", "params": {"data": "${metalink}", "select": [0], "destTree": "${tree}", "destLabel": "Carte SD › Musique"}},
     {"method": "linkscan.run", "params": {"pageUrl": "${url:/page.html}"}},
     {"method": "linkscan.run", "params": {"text": "${url:/d.bin} ${url:/e.zip}"}},
     {"method": "linkscan.probe", "params": {"urls": ["${url:/d.bin}"]}},

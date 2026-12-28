@@ -5671,7 +5671,6 @@ impl Scheduler {
             || is_magnet(&task.url)
             || task.media.is_some()
             || task.site.is_some()
-            || task.pieces.is_some()
         {
             return Err(EngineError::BadRequest(
                 "destTree : un fichier HTTP(S), FTP ou SFTP seulement".into(),

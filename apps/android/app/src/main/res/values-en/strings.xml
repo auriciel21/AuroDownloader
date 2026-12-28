@@ -671,7 +671,7 @@
     <string name="metalink_size">%1$s (%2$s)</string>
     <string name="metalink_ignored">Set aside: %1$s (%2$s)</string>
     <string name="metalink_none">Check at least one file.</string>
-    <string name="metalink_folder_note">A Metalink does not go to the chosen folder: its files go to %1$s.</string>
+    <string name="metalink_folder">Save in: %1$s</string>
     <string name="check_all">Check all</string>
     <string name="check_none">Uncheck all</string>
     <string name="batch_added">%1$d download(s) added</string>

@@ -745,7 +745,13 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   dans `files/keys/` (`AuroApp.copyKey`, `forgetKey`) ; projets (lot 4) : `engine/Projects.kt`
   (`Project`, `projectParams` qui garde les champs non montrés, `TYPE_EXTENSIONS` et
   `DEFAULT_EXCLUDE` comparés par des tests Rust), `ui/Projects.kt` (onglet « Projets », éditeur),
-  projets suivis par `Downloads` ; contenu d'une archive (étape 9.5c) :
+  projets suivis par `Downloads` ; compléments (phase 11, étape 3, SPEC §4.4) :
+  tags, note et VirusTotal des détails (`taskId` de `history.list`, `VirusTotalButton`,
+  `VirusTotalScreen`), `engine/Metalink.kt` et `ui/Metalink.kt` (`MetalinkSheet`,
+  `MetalinkDialog`, `SourcesSection`, « Ajouter un miroir… » ; destination document :
+  `destTree` et `destLabel` de `metalink.add`), `engine/Links.kt` et `ui/Links.kt` (`LinkScan`,
+  `LinksScreen` ; alias `.ScanLinks` du menu Partager, `ShareActivity.SCAN_ALIAS`), états
+  `metalink` et `linkScan` gardés par `AuroApp` (rotation) ; contenu d'une archive (étape 9.5c) :
   `ui/Archive.kt` (`ArchiveScreen`,
   `ArchiveSource`, extensions comparées par `extension/tests/archive.test.cjs`), boutons
   « Voir le contenu » de l'ajout, des détails et des fichiers d'un torrent ; textes dans

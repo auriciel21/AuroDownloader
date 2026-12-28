@@ -2308,12 +2308,8 @@ fn metalink_json(doc: &Metalink) -> Value {
 /// miroirs et son empreinte (SPEC §7.7). Un refus n'arrête pas les autres fichiers : il est
 /// rendu dans `errors`, avec le code d'erreur qu'aurait eu `task.add`.
 async fn metalink_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
-    // Destination document (SPEC §7.5 bis) : un fichier par `task.add` seulement.
-    if p.get("destTree").is_some() {
-        return Err(RpcError::invalid_params(
-            "destTree : un fichier par task.add seulement",
-        ));
-    }
+    // Destination document (SPEC §7.5 bis) : la même pour tous les fichiers choisis.
+    let export = export_param(p)?;
     let (doc, _) = ctx.engine.read_metalink(metalink_source(p)?).await?;
     let select: Vec<usize> = match p.get("select") {
         None | Some(Value::Null) => (0..doc.files.len()).collect(),
@@ -2358,16 +2354,24 @@ async fn metalink_add(ctx: &Ctx, p: &Params) -> Result<Value, RpcError> {
         start_paused: p.bool("startPaused")?,
         // Déjà dans la bibliothèque (SPEC §7.29) : vérifié pour chaque fichier.
         check_duplicate: p.bool("checkDuplicate")?,
+        export,
         ..AddTask::default()
     };
     let (mut added, mut errors) = (Vec::new(), Vec::new());
     for index in select {
         let file = &doc.files[index];
+        // Dossiers du Metalink : pas dans une destination document, où l'hôte ne crée que le
+        // fichier ; deux fichiers de même nom y prennent chacun le leur.
+        let dirs: &[String] = if base.export.is_some() {
+            &[]
+        } else {
+            &file.dir
+        };
         let task = AddTask {
             url: file.urls[0].clone(),
             mirrors: file.urls[1..].to_vec(),
             file_name: Some(file.name.clone()),
-            sub_dir: prefix.iter().chain(&file.dir).cloned().collect(),
+            sub_dir: prefix.iter().chain(dirs).cloned().collect(),
             checksum: file.checksum.clone(),
             pieces: file.pieces.clone(),
             // Une clé par fichier : un ajout répété rend les mêmes tâches.

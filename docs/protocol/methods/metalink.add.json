@@ -33,6 +33,16 @@
         "subDir": {
           "type": "string"
         },
+        "destTree": {
+          "description": "Destination document de tous les fichiers choisis (SPEC 7.5 bis, depuis le 2026-12-28), comme destTree de task.add : avec destLabel, sans destDir ni subDir ; les dossiers donnés par le Metalink ne sont pas créés dans l'arbre.",
+          "type": "string",
+          "maxLength": 4096
+        },
+        "destLabel": {
+          "description": "Nom lisible de destTree, de 1 à 200 caractères.",
+          "type": "string",
+          "minLength": 1
+        },
         "queueId": {
           "type": "string"
         },

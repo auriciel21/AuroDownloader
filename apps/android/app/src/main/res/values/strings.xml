@@ -687,7 +687,7 @@
     <string name="metalink_size">%1$s (%2$s)</string>
     <string name="metalink_ignored">Écarté : %1$s (%2$s)</string>
     <string name="metalink_none">Cochez au moins un fichier.</string>
-    <string name="metalink_folder_note">Un Metalink ne va pas vers le dossier choisi : ses fichiers vont dans %1$s.</string>
+    <string name="metalink_folder">Enregistrer dans : %1$s</string>
     <string name="check_all">Tout cocher</string>
     <string name="check_none">Tout décocher</string>
     <string name="batch_added">%1$d téléchargement(s) ajouté(s)</string>

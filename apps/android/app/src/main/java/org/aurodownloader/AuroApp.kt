@@ -270,11 +270,16 @@ class AuroApp : Application() {
                     if (already.isEmpty()) null else getString(R.string.batch_known, already.size),
                 ).joinToString(" ")
             }
-            fun send(i: Int, dir: String?) {
+            val target = sheet.dest ?: tree.value
+            fun send(i: Int) {
                 if (i >= calls.size) return finish()
                 val (ranks, check) = calls[i]
                 val params = JSONObject().put("data", sheet.data).put("select", JSONArray(ranks))
-                if (dir != null) params.put("destDir", dir)
+                when (target) {
+                    is Destination.Folder -> params.put("destDir", target.path)
+                    is Destination.Tree -> params.put("destTree", target.uri).put("destLabel", target.label)
+                    null -> {}
+                }
                 if (check) params.put("checkDuplicate", true)
                 engine.call("metalink.add", params) { reply ->
                     reply.fold(
@@ -296,19 +301,10 @@ class AuroApp : Application() {
                             if (reason.isEmpty()) reason = it.message ?: ""
                         },
                     )
-                    send(i + 1, dir)
+                    send(i + 1)
                 }
             }
-            when (val target = sheet.dest ?: tree.value) {
-                is Destination.Folder -> send(0, target.path)
-                is Destination.Tree -> {
-                    // `metalink.add` n'a pas de destination document : comme un torrent.
-                    val dir = defaultFolder()
-                    if (!dir.isDirectory && !dir.mkdirs()) Log.e(TAG, "dossier par défaut impossible à créer : ${storageState()}")
-                    send(0, dir.path)
-                }
-                null -> ensureDefaultFolder { send(0, null) }
-            }
+            if (target == null) ensureDefaultFolder { send(0) } else send(0)
         }
     }
 
