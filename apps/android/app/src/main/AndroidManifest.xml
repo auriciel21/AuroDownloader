@@ -105,6 +105,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Seconde entrée du menu « Partager » (SPEC §4.4, phase 11) : la page partagée est
+             analysée au lieu d'être ajoutée. ShareActivity la reconnaît à son nom. -->
+        <activity-alias
+            android:name=".ScanLinks"
+            android:exported="true"
+            android:label="@string/links_analyze"
+            android:targetActivity=".ShareActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".TransferJob"
             android:exported="false"

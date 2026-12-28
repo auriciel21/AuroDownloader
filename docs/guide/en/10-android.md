@@ -13,6 +13,12 @@ there.
   **Choose a .torrent or Metalink file…**: the application shows the files it describes, to
   tick, then **Add**. Those already downloaded are marked and unticked; those that cannot be
   downloaded are shown with the reason.
+- **Analyze links…**, in the add dialog, or the **Analyze links** entry of Android's Share
+  menu: instead of adding the address, the application reads that page and shows its file
+  links, with their size. Filter by type or name, tick, choose the folder, then **Add**. Only
+  the links shown and ticked are added; those already downloaded are marked and unticked. The
+  page is read without running its JavaScript, and the pages it links to are not explored: for
+  a whole site, see the **Projects** tab.
 - An address already downloaded (in the library) is not added straight away: the application
   shows the file found and asks "Download anyway?" (**Download** or **Cancel**). A download
   that finds, before starting, a file with the same name and size in the library stops

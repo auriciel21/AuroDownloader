@@ -25,6 +25,19 @@ fn page_extensions_are_those_of_the_page() {
         )),
         "PAGE_EXTENSIONS diffère de ui/src/model.js"
     );
+    // La copie de l'application Android (phase 11, étape 3).
+    let links = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/android/app/src/main/java/org/aurodownloader/engine/Links.kt"),
+    )
+    .unwrap();
+    assert!(
+        links.contains(&format!(
+            "val PAGE_EXTENSIONS = \"{}\".split",
+            PAGE_EXTENSIONS.join(" ")
+        )),
+        "PAGE_EXTENSIONS diffère de engine/Links.kt d'Android"
+    );
 }
 
 #[test]

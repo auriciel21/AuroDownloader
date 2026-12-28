@@ -23,11 +23,14 @@ import org.aurodownloader.engine.EngineClient
 import org.aurodownloader.engine.EngineError
 import org.aurodownloader.engine.Extraction
 import org.aurodownloader.engine.HistoryEntry
+import org.aurodownloader.engine.BATCH_CHUNK
 import org.aurodownloader.engine.Library
 import org.aurodownloader.engine.LibraryStats
+import org.aurodownloader.engine.LinkScan
 import org.aurodownloader.engine.MetalinkFile
 import org.aurodownloader.engine.MetalinkSheet
 import org.aurodownloader.engine.NativeEngine
+import org.aurodownloader.engine.PageLink
 import org.aurodownloader.engine.Projects
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.TaskSource
@@ -38,6 +41,7 @@ import org.aurodownloader.engine.VirusTotalReport
 import org.aurodownloader.engine.isMetalinkUrl
 import org.aurodownloader.engine.long
 import org.aurodownloader.engine.looksLikeXml
+import org.aurodownloader.engine.scanRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -305,6 +309,164 @@ class AuroApp : Application() {
                 }
                 null -> ensureDefaultFolder { send(0, null) }
             }
+        }
+    }
+
+    // ---------- Analyse de liens (SPEC §7.18 et §4.4, phase 11) ----------
+
+    /** Analyse à montrer par la fenêtre, à la place de ses écrans ; `null` : aucune. */
+    val linkScan = mutableStateOf<LinkScan?>(null)
+
+    /**
+     * Analyse la page de cette adresse, ou les adresses de ce texte ; `false` s'il n'en contient
+     * aucune. Rien n'est téléchargé avant « Ajouter ».
+     */
+    fun scanLinks(text: String, dest: Destination? = null): Boolean {
+        val request = scanRequest(text) ?: return false
+        val page = request.optString("pageUrl")
+        val scan = LinkScan(page.ifEmpty { getString(R.string.links_shared_text) }, dest)
+        linkScan.value = scan
+        background.whenUsable {
+            engine.call("linkscan.run", request) { reply ->
+                reply.mapCatching { result ->
+                    val list = result.getJSONArray("links")
+                    (0 until list.length()).map { PageLink.from(list.getJSONObject(it)) }.distinctBy { it.url }
+                }.fold(
+                    { links ->
+                        knownAddresses(links.map { it.url }) { known ->
+                            scan.known.value = known
+                            scan.unchecked.value = known
+                            scan.status.value = when {
+                                links.isEmpty() -> getString(R.string.links_none, scan.label)
+                                known.isEmpty() -> getString(R.string.links_found, links.size, scan.label)
+                                else -> getString(R.string.links_found, links.size, scan.label) + " " +
+                                    getString(R.string.links_known, known.size)
+                            }
+                            scan.links.value = links
+                            probeLinks(scan)
+                        }
+                    },
+                    { scan.error.value = getString(R.string.refused, it.message ?: "") },
+                )
+            }
+        }
+        return true
+    }
+
+    /**
+     * Lit les tailles par lots (`linkscan.probe`), 500 au plus par analyse, tant qu'elle est à
+     * l'écran ; un lien classé « page » que le serveur décrit comme un fichier en devient un
+     * (décision du 2026-11-11). Rappelée quand un filtre change : d'autres liens se montrent.
+     */
+    fun probeLinks(scan: LinkScan) {
+        if (scan.probing || linkScan.value !== scan) return
+        val batch = scan.toSize().map { it.url }
+        if (batch.isEmpty()) return
+        scan.probing = true
+        scan.sized += batch.size
+        for (url in batch) scan.sizes[url] = -1
+        scan.reading.value = batch.toSet()
+        engine.call("linkscan.probe", JSONObject().put("urls", JSONArray(batch))) { reply ->
+            scan.probing = false
+            scan.reading.value = emptySet()
+            // Refus de tout le lot : l'ajout marche sans les tailles, qui restent inconnues.
+            val items = reply.getOrNull()?.optJSONArray("items") ?: return@call
+            val files = mutableSetOf<String>()
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                scan.sizes[item.optString("url")] = item.long("size") ?: -1
+                if (item.optString("kind") == "file") files += item.optString("url")
+            }
+            scan.links.value = scan.links.value?.map { if (it.kind == "page" && it.url in files) it.copy(kind = "file") else it }
+            probeLinks(scan)
+        }
+    }
+
+    /**
+     * Ajoute les liens cochés (`task.addBatch`, 1 000 par appel), vérifiés face à la
+     * bibliothèque sauf ceux déjà téléchargés que l'utilisateur a recochés (SPEC §7.29). Le
+     * dossier du lot suit les règles d'un ajout : un lien magnet n'a pas de destination document.
+     * Tout ajouté, l'analyse se ferme et [done] est appelé ; sinon elle garde les refusés,
+     * seuls cochés, et le dit.
+     */
+    fun addLinks(scan: LinkScan, done: () -> Unit) {
+        val chosen = scan.chosen()
+        if (chosen.isEmpty() || scan.busy.value) return
+        scan.busy.value = true
+        scan.error.value = ""
+        val refused = mutableSetOf<String>()
+        val already = mutableSetOf<String>()
+        var added = 0
+        var reason = ""
+        afterFolder {
+            val target = scan.dest.value ?: tree.value
+            val aside = target is Destination.Tree && chosen.any { it.kind == "magnet" }
+            val parts = chosen.chunked(BATCH_CHUNK)
+            fun item(link: PageLink): JSONObject {
+                val params = JSONObject().put("sources", JSONArray().put(JSONObject().put("url", link.url)))
+                if (link.url !in scan.known.value) params.put("checkDuplicate", true)
+                when {
+                    target is Destination.Tree && link.kind == "magnet" -> params.put("destDir", defaultFolder().path)
+                    target is Destination.Tree -> params.put("destTree", target.uri).put("destLabel", target.label)
+                    target is Destination.Folder -> params.put("destDir", target.path)
+                }
+                return params
+            }
+            fun finish() {
+                scan.busy.value = false
+                if (aside && added > 0) {
+                    Toast.makeText(this, getString(R.string.torrent_to_default, defaultFolder().path), Toast.LENGTH_LONG).show()
+                }
+                if (refused.isEmpty() && already.isEmpty()) {
+                    Toast.makeText(this, getString(R.string.batch_added, added), Toast.LENGTH_LONG).show()
+                    if (linkScan.value === scan) {
+                        linkScan.value = null
+                        done()
+                    }
+                    return
+                }
+                val gone = chosen.map { it.url }.toSet() - refused - already
+                val left = scan.links.value.orEmpty().filter { it.url !in gone }
+                scan.known.value += already
+                scan.links.value = left
+                scan.unchecked.value = left.map { it.url }.toSet() - refused
+                scan.error.value = listOfNotNull(
+                    if (refused.isEmpty()) getString(R.string.batch_added_short, added)
+                    else getString(R.string.batch_refused, added, refused.size, reason),
+                    if (already.isEmpty()) null else getString(R.string.batch_known, already.size),
+                ).joinToString(" ")
+            }
+            fun send(i: Int) {
+                val part = parts.getOrNull(i) ?: return finish()
+                engine.call("task.addBatch", JSONObject().put("items", JSONArray(part.map { item(it) }))) { reply ->
+                    reply.fold(
+                        { result ->
+                            added += result.optJSONArray("tasks")?.length() ?: 0
+                            val errors = result.optJSONArray("errors") ?: JSONArray()
+                            for (k in 0 until errors.length()) {
+                                val e = errors.getJSONObject(k)
+                                val url = part[e.getInt("index")].url
+                                if (e.optString("code") == "ALREADY_DOWNLOADED") {
+                                    already += url
+                                } else {
+                                    refused += url
+                                    if (reason.isEmpty()) reason = e.optString("message")
+                                }
+                            }
+                        },
+                        {
+                            refused += part.map { link -> link.url }
+                            if (reason.isEmpty()) reason = it.message ?: ""
+                        },
+                    )
+                    send(i + 1)
+                }
+            }
+            if (aside) {
+                val dir = defaultFolder()
+                if (!dir.isDirectory && !dir.mkdirs()) Log.e(TAG, "dossier par défaut impossible à créer : ${storageState()}")
+            }
+            if (target == null) ensureDefaultFolder { send(0) } else send(0)
         }
     }
 

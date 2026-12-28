@@ -25,7 +25,7 @@ internal class Bytes(private val bytes: ByteArray) : Body {
 }
 
 /** Serveur HTTP/1.1 minimal : `HEAD`, `GET`, plages `bytes=a-b` ; une connexion par requête. */
-internal class Server(private val body: Body) : AutoCloseable {
+internal class Server(private val body: Body, private val type: String = "application/octet-stream") : AutoCloseable {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val port get() = socket.localPort
 
@@ -69,7 +69,7 @@ internal class Server(private val body: Body) : AutoCloseable {
         val length = end - start + 1
         val head = buildString {
             append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
-            append("Content-Type: application/octet-stream\r\n")
+            append("Content-Type: $type\r\n")
             append("Accept-Ranges: bytes\r\n")
             append("ETag: \"essai\"\r\n")
             append("Content-Length: $length\r\n")

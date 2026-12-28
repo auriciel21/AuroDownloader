@@ -1,6 +1,7 @@
 package org.aurodownloader
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -554,6 +555,58 @@ class AccessibilityTest {
                     rule.waitUntil(10_000) { app.metalink.value == null }
                 } finally {
                     rule.runOnUiThread { app.metalink.value = null }
+                    removeTasks(app, name)
+                    removeTasks(app, other)
+                }
+            }
+        }
+    }
+
+    /**
+     * Analyse de liens (phase 11, étape 3, lot 3, SPEC §4.4) : depuis la boîte d'ajout, filtre,
+     * cases, ajout du seul lien montré et coché ; puis par l'entrée « Analyser les liens » du
+     * menu « Partager », où il est marqué « déjà téléchargé » et décoché.
+     */
+    @Test
+    fun analyseDeLiens() {
+        val app = rule.activity.application as AuroApp
+        val stamp = System.currentTimeMillis()
+        val name = "essai-lien-$stamp.zip"
+        val other = "essai-lien-$stamp.pdf"
+        Server(Bytes(ByteArray(4096) { (it * 11).toByte() })).use { files ->
+            val html = "<html><body>" + listOf(name, other, "essai-page-$stamp.html")
+                .joinToString("") { "<a href=\"http://127.0.0.1:${files.port}/$it\">$it</a>" } + "</body></html>"
+            Server(Bytes(html.toByteArray()), type = "text/html").use { site ->
+                val url = "http://127.0.0.1:${site.port}/page-$stamp"
+                fun row(file: String) = hasText(file, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+                fun add(count: Int) = hasText(rule.activity.getString(R.string.links_add, count)) and hasClickAction()
+                try {
+                    rule.onNode(hasText(text(R.string.add)) and hasClickAction()).performClick()
+                    rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput(url)
+                    rule.onNode(isDialog()).tryPerformAccessibilityChecks()
+                    rule.onNode(hasText(text(R.string.links_button)) and hasClickAction()).performClick()
+                    // Lien du nom d'une page (« .html »), que le serveur décrit comme un fichier :
+                    // il devient un fichier et se montre, une fois les tailles lues.
+                    rule.waitUntil(30_000) { rule.onAllNodes(add(3)).fetchSemanticsNodes().isNotEmpty() }
+                    checkWholeScreen("analyse de liens")
+                    rule.runOnUiThread { app.linkScan.value!!.query.value = "lien-$stamp" }
+                    rule.waitUntil(10_000) { rule.onAllNodes(add(2)).fetchSemanticsNodes().isNotEmpty() }
+                    rule.runOnUiThread { app.linkScan.value!!.types.value = setOf("compressed") }
+                    rule.waitUntil(10_000) { rule.onAllNodes(add(1)).fetchSemanticsNodes().isNotEmpty() }
+                    rule.onNode(add(1)).performClick()
+                    val done = hasText(name, substring = true) and hasText(text(R.string.state_completed), substring = true)
+                    rule.waitUntil(60_000) { rule.onAllNodes(done).fetchSemanticsNodes().isNotEmpty() }
+                    assertTrue("un lien masqué a été ajouté", app.downloads.list().none { it.name == other || it.fileName == other })
+
+                    val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Une page\n$url")
+                        .setClassName(rule.activity, ShareActivity.SCAN_ALIAS)
+                    rule.runOnUiThread { rule.activity.startActivity(share) }
+                    rule.waitUntil(30_000) { app.linkScan.value?.links?.value != null }
+                    val known = app.linkScan.value!!.known.value
+                    assertTrue("lien déjà téléchargé non marqué", known.size == 1 && known.first().endsWith(name))
+                    assertTrue("lien déjà téléchargé coché", app.linkScan.value!!.unchecked.value == known)
+                } finally {
+                    rule.runOnUiThread { app.linkScan.value = null }
                     removeTasks(app, name)
                     removeTasks(app, other)
                 }

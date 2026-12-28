@@ -35,6 +35,10 @@ class ShareActivity : Activity() {
                 is Received.TorrentFile -> app.addFile(received.uri, done = report)
                 // La fenêtre ouverte ci-dessous montre ses fichiers, à cocher.
                 is Received.Metalink -> app.openMetalink(received.url)
+                // Entrée « Analyser les liens » : la fenêtre montre les liens, rien n'est ajouté.
+                is Received.Scan -> if (!app.scanLinks(received.text)) {
+                    Toast.makeText(app, R.string.links_no_address, Toast.LENGTH_LONG).show()
+                }
                 null -> {}
             }
         }
@@ -51,11 +55,17 @@ class ShareActivity : Activity() {
 
         /** Une adresse annoncée comme un Metalink par son type. */
         data class Metalink(val url: String) : Received
+
+        /** Texte partagé avec l'entrée « Analyser les liens ». */
+        data class Scan(val text: String) : Received
     }
 
     companion object {
         private val LINK = Regex("""(?:(?:https?|ftps?|sftp)://|magnet:\?)\S+""", RegexOption.IGNORE_CASE)
         const val TORRENT_TYPE = "application/x-bittorrent"
+
+        /** Alias du manifeste : l'entrée « Analyser les liens » du menu « Partager ». */
+        const val SCAN_ALIAS = "org.aurodownloader.ScanLinks"
 
         /**
          * Lien reçu : texte partagé (première adresse http(s), ftp(s) ou sftp, ou lien magnet), fichier
@@ -64,7 +74,9 @@ class ShareActivity : Activity() {
          * comme un fichier.
          */
         fun receivedOf(intent: Intent): Received? = when (intent.action) {
-            Intent.ACTION_SEND -> streamOf(intent)?.let { Received.TorrentFile(it) }
+            Intent.ACTION_SEND -> if (intent.component?.className == SCAN_ALIAS) {
+                Received.Scan(intent.getStringExtra(Intent.EXTRA_TEXT) ?: "")
+            } else streamOf(intent)?.let { Received.TorrentFile(it) }
                 ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.let { LINK.find(it)?.value }?.let { Received.Link(it) }
             Intent.ACTION_VIEW -> intent.data?.let { uri ->
                 when (uri.scheme?.lowercase()) {

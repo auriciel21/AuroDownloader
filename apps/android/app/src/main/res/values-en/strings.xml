@@ -678,4 +678,19 @@
     <string name="batch_refused">%1$d added, %2$d refused: %3$s</string>
     <string name="batch_added_short">%1$d added.</string>
     <string name="batch_known">%1$d already downloaded, unchecked: check them to download them anyway.</string>
+    <!-- Analyse de liens (phase 11, étape 3, SPEC §4.4) -->
+    <string name="links_analyze">Analyze links</string>
+    <string name="links_button">Analyze links…</string>
+    <string name="links_reading">Reading the links…</string>
+    <string name="links_found">%1$d link(s) found in %2$s.</string>
+    <string name="links_shared_text">the shared text</string>
+    <string name="links_none">No link found in %1$s. The page is read without running its JavaScript: a page that fills itself in may show none.</string>
+    <string name="links_known">%1$d already downloaded, unchecked.</string>
+    <string name="links_filter">Filter by name or address</string>
+    <string name="links_nothing_shown">No link passes these filters.</string>
+    <string name="links_count">%1$d checked of %2$d shown, %3$d found</string>
+    <string name="links_add">Add (%1$d)</string>
+    <string name="links_size_reading">reading the size</string>
+    <string name="links_already">already downloaded</string>
+    <string name="links_no_address">No address in what was shared.</string>
 </resources>

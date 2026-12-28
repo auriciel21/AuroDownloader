@@ -88,6 +88,7 @@ import org.aurodownloader.engine.HistoryEntry
 import org.aurodownloader.engine.Task
 import org.aurodownloader.engine.ToEnter
 import org.aurodownloader.engine.TorrentFile
+import org.aurodownloader.engine.hasAddress
 import org.json.JSONObject
 import java.io.File
 
@@ -227,7 +228,10 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
         }
     }
 
+    val scan = app.linkScan.value
     when {
+        // Analyse de liens (SPEC §4.4) : par-dessus l'écran en cours, qui revient à sa fermeture.
+        scan != null -> LinksScreen(app, scan, added = { screen = "list" })
         // Chaque écran montre les refus dans sa propre zone de messages (`snackbar`) : sans
         // elle, un refus dans les détails ou les réglages restait invisible (essai du
         // 2026-11-10).
@@ -409,6 +413,10 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
             viewArchive = { address ->
                 adding = false
                 showArchive(ArchiveSource.ofUrl(address), "add")
+            },
+            analyze = { text ->
+                adding = false
+                app.scanLinks(text, addDest)
             },
             folder = folder,
             folderError = addFolderError,
@@ -1153,6 +1161,7 @@ private fun AddDialog(
     confirm: (String) -> Unit,
     chooseTorrent: () -> Unit,
     viewArchive: (String) -> Unit,
+    analyze: (String) -> Unit,
     folder: String,
     folderError: String,
     changeFolder: () -> Unit,
@@ -1188,6 +1197,10 @@ private fun AddDialog(
                     enabled = address != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.archive_view)) }
+                // Les liens de cette page (ou de ce texte), à cocher (SPEC §4.4, phase 11).
+                OutlinedButton(onClick = { analyze(url) }, enabled = hasAddress(url), modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.links_button))
+                }
                 Spacer(Modifier.height(8.dp))
                 Fact(R.string.save_in, folder)
                 OutlinedButton(onClick = changeFolder, modifier = Modifier.fillMaxWidth()) {

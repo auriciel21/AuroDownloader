@@ -13,6 +13,12 @@ est pas.
   **Choisir un fichier .torrent ou Metalink…** : l'application montre les fichiers qu'il décrit,
   à cocher, puis **Ajouter**. Ceux déjà téléchargés sont marqués et décochés ; ceux qui ne
   peuvent pas l'être sont montrés avec la raison.
+- **Analyser les liens…**, dans la boîte d'ajout, ou l'entrée **Analyser les liens** du menu
+  « Partager » d'Android : au lieu d'ajouter l'adresse, l'application lit cette page et montre
+  ses liens de fichiers, avec leur taille. Filtrez par type ou par nom, cochez, choisissez le
+  dossier, puis **Ajouter**. Seuls les liens montrés et cochés sont ajoutés ; ceux déjà
+  téléchargés sont marqués et décochés. La page est lue sans exécuter son JavaScript, et ses
+  pages liées ne sont pas parcourues : pour un site entier, voyez l'onglet **Projets**.
 - Une adresse déjà téléchargée (dans la bibliothèque) n'est pas ajoutée d'office : l'application
   montre le fichier trouvé et demande « Télécharger quand même ? » (**Télécharger** ou
   **Annuler**). Un téléchargement qui trouve, avant de commencer, un fichier de même nom et de

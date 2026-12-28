@@ -694,4 +694,19 @@
     <string name="batch_refused">%1$d ajouté(s), %2$d refusé(s) : %3$s</string>
     <string name="batch_added_short">%1$d ajouté(s).</string>
     <string name="batch_known">%1$d déjà téléchargé(s), décoché(s) : cochez-les pour les télécharger quand même.</string>
+    <!-- Analyse de liens (phase 11, étape 3, SPEC §4.4) -->
+    <string name="links_analyze">Analyser les liens</string>
+    <string name="links_button">Analyser les liens…</string>
+    <string name="links_reading">Lecture des liens…</string>
+    <string name="links_found">%1$d lien(s) trouvé(s) dans %2$s.</string>
+    <string name="links_shared_text">le texte partagé</string>
+    <string name="links_none">Aucun lien trouvé dans %1$s. La page est lue sans exécuter son JavaScript : une page qui se remplit toute seule peut n\'en montrer aucun.</string>
+    <string name="links_known">%1$d déjà téléchargé(s), décoché(s).</string>
+    <string name="links_filter">Filtrer par nom ou adresse</string>
+    <string name="links_nothing_shown">Aucun lien ne passe ces filtres.</string>
+    <string name="links_count">%1$d coché(s) sur %2$d montré(s), %3$d trouvé(s)</string>
+    <string name="links_add">Ajouter (%1$d)</string>
+    <string name="links_size_reading">taille en cours de lecture</string>
+    <string name="links_already">déjà téléchargé</string>
+    <string name="links_no_address">Aucune adresse dans ce qui est partagé.</string>
 </resources>
