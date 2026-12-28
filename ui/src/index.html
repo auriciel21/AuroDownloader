@@ -112,6 +112,11 @@
     <span id="end-action-count" aria-hidden="true"></span>
     <button type="button" id="end-action-cancel" data-i18n="Annuler">Annuler</button>
   </div>
+  <!-- Lien neuf attendu du navigateur (SPEC 7.13 bis) : montré ici, annoncé par « announce ». -->
+  <section id="refresh-wait" data-i18n-label="Lien neuf attendu" aria-label="Lien neuf attendu" hidden>
+    <span id="refresh-wait-text"></span>
+    <button type="button" id="refresh-wait-cancel" data-i18n="Ne plus attendre">Ne plus attendre</button>
+  </section>
   <div id="error" role="alert" hidden>
     <span id="error-text"></span>
     <button type="button" id="error-close" data-i18n="Fermer" data-i18n-label="Fermer le message">Fermer</button>
@@ -820,6 +825,16 @@
         <span data-i18n="Adresse actuelle">Adresse actuelle</span>
         <span id="refresh-old" class="path"></span>
       </div>
+      <!-- Lien neuf attendu du navigateur (SPEC 7.13 bis) : application de bureau seulement. -->
+      <div id="refresh-page-box" data-needs="app control pages" hidden>
+        <div class="field">
+          <span data-i18n="Page d'origine">Page d'origine</span>
+          <span id="refresh-page" class="path"></span>
+        </div>
+        <button type="button" id="refresh-open" aria-describedby="refresh-open-note" data-i18n="Ouvrir la page d'origine">Ouvrir la page d'origine</button>
+        <p class="note" id="refresh-open-note" data-i18n="Relancez-y le téléchargement : l'extension du navigateur transmet le lien neuf, puis le téléchargement reprend de lui-même. AuroDownloader l'attend 10 minutes au plus.">Relancez-y le téléchargement : l'extension du navigateur transmet le lien neuf, puis le téléchargement reprend de lui-même. AuroDownloader l'attend 10 minutes au plus.</p>
+      </div>
+      <p class="note" id="refresh-page-unknown" data-needs="app control pages" data-i18n="Page d'origine inconnue : collez l'adresse d'un lien neuf." hidden>Page d'origine inconnue : collez l'adresse d'un lien neuf.</p>
       <label class="field">
         <span data-i18n="Nouvelle adresse">Nouvelle adresse</span>
         <input id="refresh-url" type="url" spellcheck="false" autocomplete="off" required>
@@ -829,6 +844,20 @@
       <div class="buttons">
         <button value="cancel" formnovalidate data-i18n="Annuler">Annuler</button>
         <button value="save" id="refresh-save" class="primary" data-i18n="Actualiser">Actualiser</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Autre fichier que celui attendu (SPEC 7.13 bis) : déjà ajouté, en pause. -->
+  <dialog id="mismatch-dialog" aria-labelledby="mismatch-title" aria-describedby="mismatch-text mismatch-note">
+    <form method="dialog">
+      <h2 id="mismatch-title" data-i18n="Nouveau téléchargement ?">Nouveau téléchargement ?</h2>
+      <p id="mismatch-text"></p>
+      <p id="mismatch-note" class="note"></p>
+      <div class="buttons">
+        <button value="cancel" data-i18n="Laisser en pause">Laisser en pause</button>
+        <button value="forget" data-i18n="L'oublier">L'oublier</button>
+        <button value="download" class="primary" data-i18n="Le télécharger">Le télécharger</button>
       </div>
     </form>
   </dialog>

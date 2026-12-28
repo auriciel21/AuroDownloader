@@ -229,6 +229,13 @@ donne deux est écartée.
   actuelle », vous donnez la « Nouvelle adresse », puis « Actualiser ». Pour un
   téléchargement commencé, la nouvelle adresse doit donner le même fichier ; ce qui est reçu
   est gardé.
+- **Ouvrir la page d'origine** (dans « Actualiser l'adresse », application de bureau) : le
+  lien neuf vient tout seul du navigateur. La page s'ouvre, vous y relancez le téléchargement,
+  l'[extension](09-extension.md) transmet le lien, et le téléchargement reprend. Une bande en
+  haut de la fenêtre dit jusqu'à quand le lien est attendu, 10 minutes au plus ; « Ne plus
+  attendre » arrête l'attente. Si le lien donne un autre fichier, il est ajouté à part, en
+  pause, et AuroDownloader demande : « Le télécharger », « L'oublier » ou « Laisser en pause ».
+  Si la page d'origine n'est pas connue, collez l'adresse.
 - **Retélécharger…** : recommence depuis le début. « Remplacer le fichier déjà téléchargé »
   l'écrase ; sinon le nouveau prend un autre nom.
 

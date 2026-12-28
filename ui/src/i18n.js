@@ -245,6 +245,31 @@ export const EN = {
   "Adresse actuelle": "Current address",
   "Nouvelle adresse": "New address",
   "Actualiser": "Refresh",
+  "Ouvrir la page d'origine": "Open the source page",
+  "Relancez-y le téléchargement : l'extension du navigateur transmet le lien neuf, puis le téléchargement reprend de lui-même. AuroDownloader l'attend 10 minutes au plus.":
+    "Start the download again there: the browser extension passes the new link on, then the download resumes by itself. AuroDownloader waits for it for 10 minutes at most.",
+  "Page d'origine inconnue : collez l'adresse d'un lien neuf.":
+    "Source page unknown: paste the address of a new link.",
+  "Lien neuf attendu": "Waiting for a new link",
+  "Lien neuf attendu pour « {0} » jusqu'à {1} : relancez le téléchargement dans le navigateur.":
+    "Waiting for a new link for “{0}” until {1}: start the download again in the browser.",
+  "Le dernier lien n'a pas pu être lu : le navigateur l'a gardé.":
+    "The last link could not be read: the browser kept it.",
+  "Ne plus attendre": "Stop waiting",
+  "Lien neuf : attente arrêtée.": "New link: no longer waiting.",
+  "Lien neuf reçu : « {0} » reprend.": "New link received: “{0}” resumes.",
+  "Aucun lien neuf reçu pour « {0} » : l'attente est finie.":
+    "No new link received for “{0}”: no longer waiting.",
+  "Nouveau téléchargement ?": "New download?",
+  "Le lien reçu du navigateur donne « {0} » ({1}), un autre fichier que « {2} » ({3}).":
+    "The link received from the browser gives “{0}” ({1}), a different file from “{2}” ({3}).",
+  "taille inconnue": "unknown size",
+  "Il est dans la liste, en pause. Le lien neuf de « {0} » reste attendu.":
+    "It is in the list, paused. AuroDownloader is still waiting for the new link for “{0}”.",
+  "Il est dans la liste, en pause.": "It is in the list, paused.",
+  "Laisser en pause": "Leave paused",
+  "L'oublier": "Discard it",
+  "Le télécharger": "Download it",
   "Nouvelle adresse de « {0} », par exemple un lien régénéré sur le site d'origine.":
     "New address for “{0}”, for example a link generated again on the original site.",
   "AuroDownloader vérifie que la nouvelle adresse donne un fichier de même taille, puis reprend là où le téléchargement s'était arrêté.":

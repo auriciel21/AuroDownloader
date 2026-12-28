@@ -130,7 +130,7 @@ impl WindowSink {
 impl Sink for WindowSink {
     fn send(&self, out: Outgoing) {
         let new_task = out.announces_new_task();
-        let links = out.offers_links();
+        let asked = out.offers_links() || out.asks_about_link();
         let queued_start = self
             .1
             .lock()
@@ -141,8 +141,9 @@ impl Sink for WindowSink {
         // après avoir attendu dans sa file : la fenêtre passe au premier plan, pour qu'on
         // le voie commencer (SPEC §4.6). Ajouté depuis la fenêtre, il la trouve déjà devant.
         // Les liens d'une page envoyés par le navigateur (SPEC §7.30) : toujours, la boîte
-        // « Liens » s'ouvre pour eux.
-        let wanted = links
+        // « Liens » s'ouvre pour eux ; de même la question sur un autre fichier que celui dont
+        // on attendait le lien neuf (SPEC §7.13 bis).
+        let wanted = asked
             || self.0.try_state::<App>().is_some_and(|state| {
                 let prefs = state.prefs.lock().unwrap();
                 (new_task && prefs.show_on_add) || (queued_start && prefs.show_on_start)

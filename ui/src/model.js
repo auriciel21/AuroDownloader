@@ -396,6 +396,9 @@ export const canRestart = (state) => ["completed", "failed", "cancelled", "pause
 export const canRelocate = (task) =>
   (task.kind ?? "http") === "http" && !task.moving
   && ["queued", "paused", "retry_wait", "failed", "cancelled", "completed"].includes(task.state);
+/// Lien neuf attendu du navigateur (SPEC §7.13 bis) : un fichier HTTP arrêté, ni fini ni annulé.
+export const canAwaitLink = (task) =>
+  canRelocate(task) && ["queued", "retry_wait", "paused", "failed"].includes(task.state);
 /// Empreinte attendue (F-11) : modifiable tant que le fichier n'est ni terminé, ni annulé, ni en
 /// cours de vérification. Un torrent vérifie ses morceaux lui-même ; une vidéo est assemblée
 /// sur place, sans empreinte publiée.

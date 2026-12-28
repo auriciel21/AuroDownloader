@@ -450,6 +450,15 @@ async fn links_sent_by_the_browser_reach_the_page() {
         .await;
     let log = sink.log();
     assert!(log[at].offers_links());
+    // Seule la question sur un autre fichier (SPEC §7.13 bis) fait aussi passer devant.
+    for (state, asks) in [("mismatch", true), ("taken", false), ("waiting", false)] {
+        let message = json!({"method": "refresh.updated", "params": {"state": state}});
+        assert_eq!(
+            Outgoing::Message { message }.asks_about_link(),
+            asks,
+            "{state}"
+        );
+    }
     for o in &log {
         assert_eq!(o.offers_links(), is_message(o, "linkscan.offered"));
     }

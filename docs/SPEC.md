@@ -1981,10 +1981,11 @@ Décisions du 2026-11-07 : une planification s'attache à une file ; ses actions
   - adresse illisible par le moteur : refusée (`SOURCE_UNREACHABLE`), le navigateur garde son téléchargement ; l'attente continue ;
   - un autre lien capté pendant cette vérification s'ajoute comme d'habitude.
 - **Protocole** : `refresh.start`, `refresh.get`, `refresh.cancel` (portée `control`), `refresh.offer` (portée `add`, le relais), notification `refresh.updated` (sujet `tasks`), capacité `browserRefresh` ; canal local seulement, le navigateur étant celui de la machine.
+- **Application de bureau** (lot 2) : page connue, la boîte s'ouvre sur « Ouvrir la page d'origine » ; le moteur attend d'abord, la boîte se ferme, puis la page s'ouvre. Une bande en haut de la fenêtre dit pour quel téléchargement et jusqu'à quelle heure, avec « Ne plus attendre » ; relue par `refresh.get` à chaque connexion, elle montre aussi une attente commencée par la CLI. Une adresse donnée à la main pour la même tâche finit l'attente. Autre fichier (`mismatch`) : la fenêtre passe au premier plan et demande « Le télécharger », « L'oublier » ou « Laisser en pause » (Échap aussi) ; la question attend la fermeture d'une boîte déjà ouverte. La page distante n'a rien de tout cela.
 - **CLI** : `auro refresh <tâche>` sans adresse montre la page et attend le lien.
 - **Limite** : la validation reste celle de la section 7.13 (la taille seule) ; un autre fichier de même taille passerait, sauf empreinte fournie.
 - **Lots** : 1. moteur, protocole, relais et CLI ; 2. bureau, page et guide ; 3. extension (`pageUrl`) ; 4. essais réels dans les navigateurs.
-- **État** : lot 1 écrit le 2026-12-28.
+- **État** : lots 1 et 2 écrits le 2026-12-28.
 
 ### 7.14 Identifiants de sites (F-06, depuis le 2026-11-08)
 

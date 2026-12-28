@@ -230,7 +230,7 @@ button.ls-library {
   background: var(--border);
 }
 
-#banner, #error {
+#banner, #error, #refresh-wait {
   padding: 6px 12px;
   display: flex;
   gap: 10px;
@@ -238,7 +238,9 @@ button.ls-library {
 }
 #banner { background: var(--warn-bg); color: var(--warn-text); }
 #error { background: var(--error-bg); }
-#error-text { flex: 1; }
+#error-text, #refresh-wait-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#refresh-wait { background: var(--warn-bg); color: var(--warn-text); }
+#refresh-wait[hidden] { display: none; }
 
 /* ---------- Arborescence ---------- */
 

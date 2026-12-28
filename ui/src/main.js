@@ -4,7 +4,7 @@
 import { translator, stateText, errorText, bytes, duration, interval, languageName } from "./i18n.js";
 import {
   TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName, fold,
-  canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canSetChecksum, detailsOutdated,
+  canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canAwaitLink, canSetChecksum, detailsOutdated,
   parseChecksum, ALGO_LABELS, historyCsv, localStamp, canChooseFiles, isFinishedDownload, isMagnet,
   libraryParams, searchPhrase, splitPath, tagsOf, sourcePage, redoParams, otherCopies,
   shareRatio, qualityChoices, exactFormat, formatContent, parseMirrors, canAddMirror, sourceName,
@@ -1137,24 +1137,31 @@ async function openRefresh() {
   const [task] = selectedTasks();
   if (!task || !canRelocate(task) || !connected) return;
   refreshing = task.taskId;
+  // Adresse et page d'abord : la boîte s'ouvre complète, le focus sur ce qui est proposé.
+  let full = null;
+  try {
+    full = await host.call("task.get", { taskId: task.taskId, include: ["sources"] });
+  } catch {
+    // L'adresse actuelle n'est qu'un rappel ; sans la page, l'adresse se colle.
+  }
+  if (refreshing !== task.taskId || document.querySelector("dialog[open]")) return;
   $("refresh-text").textContent = t(
     "Nouvelle adresse de « {0} », par exemple un lien régénéré sur le site d'origine.",
     taskName(task),
   );
-  $("refresh-old").textContent = "";
+  $("refresh-old").textContent = full?.sources?.[0]?.url ?? "";
+  const awaits = refreshCapable && canAwaitLink(task);
+  const page = awaits ? full?.pageUrl ?? "" : "";
+  $("refresh-page").textContent = page;
+  $("refresh-page-box").hidden = !page;
+  $("refresh-page-unknown").hidden = !awaits || Boolean(page);
   $("refresh-url").value = "";
   $("refresh-note").hidden = !task.totalBytes || ["completed", "cancelled"].includes(task.state);
   $("refresh-error").hidden = true;
   const dialog = $("refresh-dialog");
   dialog.returnValue = "";
   dialog.showModal();
-  $("refresh-url").focus();
-  try {
-    const full = await host.call("task.get", { taskId: task.taskId, include: ["sources"] });
-    if (refreshing === task.taskId) $("refresh-old").textContent = full.sources?.[0]?.url ?? "";
-  } catch {
-    // L'adresse actuelle n'est qu'un rappel.
-  }
+  $(page && caps.app && caps.control && caps.pages ? "refresh-open" : "refresh-url").focus();
 }
 
 async function saveRefresh() {
@@ -1164,6 +1171,8 @@ async function saveRefresh() {
   try {
     const task = await host.call("task.update", { taskId, url: $("refresh-url").value.trim() });
     $("refresh-dialog").close();
+    // L'adresse donnée à la main : plus rien à attendre du navigateur.
+    if (linkWait?.taskId === taskId) cancelLinkWait();
     // Un téléchargement en échec (lien expiré) repart aussitôt.
     if (task.state === "failed") await act("task.resume", { taskIds: [taskId] });
   } catch (e) {
@@ -1172,6 +1181,160 @@ async function saveRefresh() {
     $("refresh-save").disabled = false;
   }
 }
+
+// ---------- Lien neuf attendu du navigateur (SPEC §7.13 bis, phase 11, étape 2) ----------
+
+/// Le moteur sait attendre un lien neuf (capacité `browserRefresh`).
+let refreshCapable = false;
+/// Attente en cours : tâche, nom, fin, dernier lien illisible ; `null` : aucune.
+let linkWait = null;
+/// Numéro du dernier changement de l'attente : une réponse lue avant lui est périmée.
+let linkWaitSeq = 0;
+/// Fichiers d'une autre taille, ajoutés à part en pause : questions à poser, une à la fois.
+const mismatches = [];
+/// Question affichée.
+let mismatchShown = null;
+
+function setLinkWait(wait) {
+  linkWaitSeq++;
+  // La même attente relue garde ce qu'on en savait.
+  const known = linkWait?.taskId === wait?.taskId && linkWait?.until === wait?.until ? linkWait : null;
+  linkWait = wait
+    ? { ...wait, name: taskNameOf(wait.taskId) || known?.name || "", unreadable: known?.unreadable ?? false }
+    : null;
+  renderLinkWait();
+}
+
+const taskNameOf = (taskId) => {
+  const task = store.tasks.get(taskId);
+  return task ? taskName(task) : "";
+};
+
+function linkWaitText() {
+  const until = new Date(linkWait.until).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+  const text = t("Lien neuf attendu pour « {0} » jusqu'à {1} : relancez le téléchargement dans le navigateur.",
+    linkWait.name, until);
+  return linkWait.unreadable
+    ? `${text} ${t("Le dernier lien n'a pas pu être lu : le navigateur l'a gardé.")}`
+    : text;
+}
+
+function renderLinkWait() {
+  const box = $("refresh-wait");
+  const focused = box.contains(document.activeElement);
+  box.hidden = !linkWait || !connected || !caps.app;
+  if (!box.hidden) $("refresh-wait-text").textContent = linkWaitText();
+  // Le bouton disparaît avec la bande : le focus revient à la liste.
+  else if (focused) ((cursor && rows.get(cursor)) || $("tb-add")).focus();
+}
+
+/// Relit l'attente du moteur : à la connexion, ou commencée ailleurs (ligne de commande).
+async function loadLinkWait() {
+  if (!refreshCapable || !caps.app || !caps.control) return;
+  const mine = ++linkWaitSeq;
+  try {
+    const { wait } = await host.call("refresh.get", {});
+    if (mine === linkWaitSeq) setLinkWait(wait ?? null);
+  } catch {
+    // Connexion perdue : la suivante relira.
+  }
+}
+
+/// « Ouvrir la page d'origine » : le moteur attend d'abord, la page s'ouvre ensuite. La boîte
+/// se ferme avant : sinon WebView2 rend le focus au bouton suivant au retour du navigateur.
+async function openOriginPage() {
+  const taskId = refreshing;
+  if (!taskId) return;
+  $("refresh-open").disabled = true;
+  try {
+    const { wait } = await host.call("refresh.start", { taskId });
+    setLinkWait(wait);
+    $("refresh-dialog").close();
+    announce(linkWaitText());
+    try {
+      await host.openPage(wait.pageUrl);
+    } catch (e) {
+      await cancelLinkWait();
+      showError(refused(e));
+    }
+  } catch (e) {
+    showError(refused(e));
+  } finally {
+    $("refresh-open").disabled = false;
+  }
+}
+
+async function cancelLinkWait() {
+  const taskId = linkWait?.taskId;
+  if (!taskId) return;
+  const result = await act("refresh.cancel", { taskId });
+  // Finie, elle est annoncée ; déjà finie, elle ne le sera pas.
+  if (result?.cancelled === false && linkWait?.taskId === taskId) setLinkWait(null);
+}
+
+/// `refresh.updated` : ce qui arrive à l'attente ; ne change pas la révision.
+function onRefreshUpdated({ taskId, state, addedTaskId, expectedBytes, foundBytes }) {
+  if (!caps.app || !taskId) return;
+  const current = linkWait?.taskId === taskId;
+  const name = taskNameOf(taskId) || (current ? linkWait.name : "");
+  switch (state) {
+    case "waiting":
+      if (!current) loadLinkWait();
+      break;
+    case "unreachable":
+      if (current) {
+        linkWait.unreadable = true;
+        renderLinkWait();
+      }
+      announce(t("Le dernier lien n'a pas pu être lu : le navigateur l'a gardé."));
+      break;
+    case "mismatch":
+      if (addedTaskId) mismatches.push({ name, addedTaskId, expectedBytes, foundBytes });
+      presentMismatch();
+      break;
+    default:
+      // Une autre tâche a pu prendre la place entre-temps : son attente reste.
+      if (current || !linkWait) setLinkWait(null);
+      if (state === "taken") announce(t("Lien neuf reçu : « {0} » reprend.", name));
+      else if (state === "expired") showError(t("Aucun lien neuf reçu pour « {0} » : l'attente est finie.", name));
+      else if (state === "cancelled" && current) announce(t("Lien neuf : attente arrêtée."));
+  }
+}
+
+/// Pose la question suivante dès qu'aucune boîte n'est ouverte.
+function presentMismatch() {
+  if (mismatchShown || !connected || document.querySelector("dialog[open]")) return;
+  // Retiré, repris ou fini entre-temps : plus rien à demander.
+  while (mismatches.length && store.rev !== null
+    && store.tasks.get(mismatches[0].addedTaskId)?.state !== "paused") mismatches.shift();
+  const item = mismatches.shift();
+  if (!item) return;
+  mismatchShown = item;
+  const size = (value) => (value != null ? bytes(value, lang, t) : t("taille inconnue"));
+  $("mismatch-text").textContent = t("Le lien reçu du navigateur donne « {0} » ({1}), un autre fichier que « {2} » ({3}).",
+    taskNameOf(item.addedTaskId), size(item.foundBytes), item.name, size(item.expectedBytes));
+  $("mismatch-note").textContent = linkWait
+    ? t("Il est dans la liste, en pause. Le lien neuf de « {0} » reste attendu.", item.name)
+    : t("Il est dans la liste, en pause.");
+  const dialog = $("mismatch-dialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+async function closeMismatch() {
+  const item = mismatchShown;
+  mismatchShown = null;
+  const answer = $("mismatch-dialog").returnValue;
+  (cursor ? rows.get(cursor) : null)?.focus();
+  if (!item) return;
+  if (answer === "download") await act("task.resume", { taskIds: [item.addedTaskId] });
+  else if (answer === "forget") await deleteTasks([item.addedTaskId], false);
+}
+
+// Une boîte fermée libère la place d'une question qui attendait.
+document.addEventListener("close", (event) => {
+  if (mismatches.length && event.target?.tagName === "DIALOG") setTimeout(presentMismatch, 0);
+}, true);
 
 // ---------- Propriétés d'un téléchargement ----------
 
@@ -2007,6 +2170,8 @@ async function resync() {
   renderTorrentSettings();
   removeCancelled();
   refreshExtract();
+  loadLinkWait();
+  presentMismatch();
   if (result.resync) resync();
 }
 
@@ -2039,6 +2204,8 @@ function onStatus(status) {
       waitingOffer ??= "";
       takeOffer();
     }
+    // Lien neuf attendu du navigateur (SPEC §7.13 bis) : depuis le 2026-12-28.
+    refreshCapable = status.engine?.capabilities?.includes("browserRefresh") === true;
     syncProjectMode();
     $("tab-media").hidden = !mediaCapable;
     resync();
@@ -2068,6 +2235,7 @@ function onStatus(status) {
   renderLimit();
   renderDest();
   renderPlanning();
+  renderLinkWait();
   if (detailsTask) renderDetails();
   renderAbout();
 }
@@ -2090,6 +2258,11 @@ function onEngine(event) {
       // Liens de la page ouverte envoyés par le navigateur (SPEC §7.30) : pas un état.
       if (method === "linkscan.offered") {
         onLinksOffered(params ?? {});
+        return;
+      }
+      // Lien neuf attendu du navigateur (SPEC §7.13 bis) : à la révision courante.
+      if (method === "refresh.updated") {
+        onRefreshUpdated(params ?? {});
         return;
       }
       // Extraction d'une archive (SPEC §7.28) : à la révision courante, sans l'augmenter.
@@ -8288,6 +8461,9 @@ function wire() {
     event.preventDefault();
     saveRefresh();
   });
+  $("refresh-open").addEventListener("click", openOriginPage);
+  $("refresh-wait-cancel").addEventListener("click", cancelLinkWait);
+  $("mismatch-dialog").addEventListener("close", closeMismatch);
   $("refresh-dialog").addEventListener("close", () => {
     refreshing = null;
     (cursor ? rows.get(cursor) : null)?.focus();

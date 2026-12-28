@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   TaskStore, inView, category, sortTasks, canCancel, canPause, canRemove, canResume, canRestart,
-  canRelocate, canSetChecksum, parseChecksum, detailsOutdated, canChooseFiles, isFinishedDownload,
+  canRelocate, canAwaitLink, canSetChecksum, parseChecksum, detailsOutdated, canChooseFiles, isFinishedDownload,
   isMagnet, shareRatio, qualityChoices, exactFormat, formatContent, parseMirrors, canAddMirror, sourceName,
   SOURCE_STATES, MAX_SOURCES, isMetalinkName, isMetalinkUrl, scanRequest, parseSizeText, linkFilter,
   reclassifyLink, DEFAULT_EXCLUDE, CRAWL_TEMPLATES, templateExtensions, matchingTemplate, crawlParams, siteSubDir,
@@ -327,6 +327,10 @@ test("déplacer et actualiser l'adresse : une tâche qui ne tourne pas, dont le 
     assert.ok(canRelocate({ state: s }), s);
   }
   assert.ok(!canRelocate({ state: "active" }));
+  // Lien neuf attendu du navigateur (SPEC 7.13 bis) : un fichier HTTP arrêté, pas fini.
+  for (const s of ["queued", "retry_wait", "paused", "failed"]) assert.ok(canAwaitLink({ state: s }), s);
+  for (const s of ["active", "completed", "cancelled"]) assert.ok(!canAwaitLink({ state: s }), s);
+  assert.ok(!canAwaitLink({ state: "failed", kind: "media" }));
   assert.ok(!canRelocate({ state: "completed", moving: true }));
 });
 

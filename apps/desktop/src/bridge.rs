@@ -95,6 +95,14 @@ impl Outgoing {
         matches!(self, Outgoing::Message { message } if message["method"] == "linkscan.offered")
     }
 
+    /// Le navigateur a donné un autre fichier que celui dont on attendait le lien neuf
+    /// (`refresh.updated`, SPEC §7.13 bis) : la fenêtre passe au premier plan pour la question.
+    pub fn asks_about_link(&self) -> bool {
+        matches!(self, Outgoing::Message { message }
+            if message["method"] == "refresh.updated"
+                && message["params"]["state"] == "mismatch")
+    }
+
     /// Le moteur annonce un nouveau téléchargement (`task.added`), d'où qu'il vienne :
     /// extension, ligne de commande ou la fenêtre elle-même.
     pub fn announces_new_task(&self) -> bool {

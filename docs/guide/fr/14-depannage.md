@@ -5,7 +5,7 @@
 | Ce que l'on voit | Que faire |
 | --- | --- |
 | « Nouvel essai bientôt » qui dure | Le réseau ou le serveur ne répond pas : AuroDownloader réessaie de lui-même. Vérifiez la connexion et le proxy (Options, Connexion). |
-| « refusé par le serveur » | Le lien a peut-être expiré : « Actualiser l'adresse… » avec un lien neuf, pris sur la page d'origine. |
+| « refusé par le serveur » | Le lien a peut-être expiré : « Actualiser l'adresse… », puis « Ouvrir la page d'origine », ou un lien neuf collé. |
 | Le serveur demande de se connecter | Identifiants du site (Options, Identifiants de sites), ou passez par l'extension, qui transmet les cookies. |
 | « certificat refusé » | Le certificat HTTPS du serveur n'est pas valable : AuroDownloader ne télécharge pas sans lui. |
 | « empreinte différente de celle attendue » | Le fichier reçu n'est pas celui annoncé : vérifiez l'empreinte, ou retéléchargez. |

@@ -5,7 +5,7 @@
 | What you see | What to do |
 | --- | --- |
 | "Retrying soon" that lasts | The network or the server does not answer: AuroDownloader retries by itself. Check the connection and the proxy (Options, Connection). |
-| "refused by the server" | The link may have expired: "Refresh address…" with a fresh link, taken from the source page. |
+| "refused by the server" | The link may have expired: "Refresh address…", then "Open the source page", or paste a fresh link. |
 | The server asks you to sign in | Site logins (Options, Site logins), or use the extension, which passes the cookies on. |
 | "certificate rejected" | The server's HTTPS certificate is not valid: AuroDownloader does not download without it. |
 | "the file does not match its expected checksum" | The file received is not the one announced: check the checksum, or download again. |

@@ -211,6 +211,13 @@ preferably from another source; a source that gives two faulty pieces is set asi
 - **Refresh address…**: replaces an expired link; the box shows the "Current address", you
   give the "New address", then "Refresh". For a started download, the new address must give
   the same file; what was received is kept.
+- **Open the source page** (in "Refresh address", desktop application): the new link comes from
+  the browser by itself. The page opens, you start the download again there, the
+  [extension](09-extension.md) passes the link on, and the download resumes. A strip at the top
+  of the window says until when the link is awaited, 10 minutes at most; "Stop waiting" ends
+  it. If the link gives a different file, it is added separately, paused, and AuroDownloader
+  asks: "Download it", "Discard it" or "Leave paused". If the source page is not known, paste
+  the address.
 - **Download again…**: starts over. "Replace the file already downloaded" overwrites it;
   otherwise the new one gets another name.
 

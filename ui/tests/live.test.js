@@ -3564,3 +3564,171 @@ test("liens envoyés par le navigateur : pris au démarrage et à l'annonce, en-
     await closeAll();
   }
 });
+
+test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 7.13 bis)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const up = (capabilities) => listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities, scope: "admin" } } });
+  const said = async (id) => { await settle(); return $(id).textContent; };
+  const taskGet = ENGINE["task.get"];
+  const snapshot = ENGINE["sync.snapshot"];
+  const until = Date.now() + 600_000;
+  const page = "https://exemple.org/fichiers";
+  const asked = [];
+  let wait = null;
+  let pageUrl = page;
+  const other = task("autre", "paused", { pauseReason: "user", doneBytes: 0, totalBytes: null });
+  let tasks = TASKS;
+  ENGINE["sync.snapshot"] = () => ({ ...snapshot(), rev, tasks });
+  ENGINE["task.get"] = (params) => ({ ...taskGet(params), pageUrl });
+  ENGINE["refresh.get"] = () => ({ wait });
+  ENGINE["refresh.start"] = ({ taskId }) => {
+    asked.push(["start", taskId]);
+    wait = { taskId, pageUrl, until };
+    return { wait };
+  };
+  ENGINE["refresh.cancel"] = ({ taskId }) => {
+    asked.push(["cancel", taskId]);
+    wait = null;
+    notify("refresh.updated", { taskId, state: "cancelled" });
+    return { cancelled: true };
+  };
+  ENGINE["task.resume"] = ({ taskIds }) => { asked.push(["resume", ...taskIds]); return { taskIds, errors: [] }; };
+  ENGINE["task.cancel"] = ({ taskIds }) => { asked.push(["forget", ...taskIds]); return { taskIds, errors: [] }; };
+  // « Actualiser l'adresse… » par le menu contextuel de la ligne.
+  const open = async (id) => {
+    row(id).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await settle();
+    document.querySelector('#menu [data-command="refresh"]').click();
+    await settle();
+    assert.ok($("refresh-dialog").open);
+  };
+  const mismatch = (extra = {}) => notify("refresh.updated", {
+    taskId: "echec", state: "mismatch", addedTaskId: "autre", expectedBytes: 100 * MIB, foundBytes: 3 * MIB, ...extra,
+  });
+  try {
+    // Un moteur plus ancien : la boîte d'avant, rien de plus.
+    up(["media"]);
+    await settle();
+    await open("echec");
+    assert.ok($("refresh-page-box").hidden && $("refresh-page-unknown").hidden);
+    assert.equal(document.activeElement, $("refresh-url"));
+    $("refresh-dialog").close();
+
+    up(["media", "browserRefresh"]);
+    await settle();
+    assert.ok($("refresh-wait").hidden);
+
+    // Page inconnue : l'adresse se colle. Fini : aucune attente possible.
+    pageUrl = null;
+    await open("echec");
+    assert.ok($("refresh-page-box").hidden);
+    assert.equal($("refresh-page-unknown").hidden, false);
+    assert.equal(document.activeElement, $("refresh-url"));
+    $("refresh-dialog").close();
+    pageUrl = page;
+    await open("fini");
+    assert.ok($("refresh-page-box").hidden && $("refresh-page-unknown").hidden);
+    $("refresh-dialog").close();
+
+    // Page connue : l'attente commence, la boîte se ferme, puis la page s'ouvre.
+    await open("echec");
+    assert.equal($("refresh-page").textContent, page);
+    assert.equal(document.activeElement, $("refresh-open"));
+    assert.deepEqual(await audit($("refresh-dialog")), []);
+    LIBRARY.pages.length = 0;
+    $("refresh-open").click();
+    await settle();
+    assert.deepEqual(asked, [["start", "echec"]]);
+    assert.deepEqual(LIBRARY.pages, [page]);
+    assert.equal($("refresh-dialog").open, false);
+    assert.equal($("refresh-wait").hidden, false);
+    assert.match($("refresh-wait-text").textContent, /^Lien neuf attendu pour « echec\.iso » jusqu'à .+ : relancez/);
+    assert.equal($("announce").textContent, $("refresh-wait-text").textContent);
+    assert.deepEqual(await audit(document.body), []);
+
+    // Lien illisible : dit, l'attente continue.
+    notify("refresh.updated", { taskId: "echec", state: "unreachable" });
+    assert.match(await said("refresh-wait-text"), /Le dernier lien n'a pas pu être lu/);
+
+    // Reconnexion : l'attente est relue.
+    up(["media", "browserRefresh"]);
+    await settle();
+    assert.equal($("refresh-wait").hidden, false);
+
+    // Autre fichier : la question attend la fermeture d'une boîte ouverte.
+    tasks = [...TASKS, other];
+    up(["media", "browserRefresh"]);
+    await settle();
+    $("tb-add").click();
+    await settle();
+    mismatch();
+    await settle();
+    assert.equal($("mismatch-dialog").open, false);
+    $("add-dialog").close();
+    await settle();
+    assert.ok($("mismatch-dialog").open);
+    assert.match($("mismatch-text").textContent, /« autre\.iso » \(3.*\), un autre fichier que « echec\.iso » \(100.*\)/);
+    assert.match($("mismatch-note").textContent, /reste attendu/);
+    assert.deepEqual(await audit($("mismatch-dialog")), []);
+    asked.length = 0;
+    $("mismatch-dialog").close("download");
+    await settle();
+    assert.deepEqual(asked, [["resume", "autre"]]);
+
+    // Taille inconnue ; « L'oublier » le retire ; sans réponse, il reste en pause.
+    mismatch({ foundBytes: null });
+    await settle();
+    assert.match($("mismatch-text").textContent, /\(taille inconnue\)/);
+    asked.length = 0;
+    $("mismatch-dialog").close();
+    await settle();
+    assert.deepEqual(asked, []);
+    mismatch();
+    await settle();
+    $("mismatch-dialog").close("forget");
+    await settle();
+    assert.deepEqual(asked, [["forget", "autre"]]);
+
+    // Déjà retiré quand la question vient : rien à demander.
+    mismatch({ addedTaskId: "disparu" });
+    await settle();
+    assert.equal($("mismatch-dialog").open, false);
+
+    // « Ne plus attendre » : la bande disparaît, le focus reste dans la page.
+    asked.length = 0;
+    $("refresh-wait-cancel").focus();
+    $("refresh-wait-cancel").click();
+    await settle();
+    assert.deepEqual(asked, [["cancel", "echec"]]);
+    assert.ok($("refresh-wait").hidden);
+    assert.notEqual(document.activeElement, document.body);
+    assert.equal($("announce").textContent, "Lien neuf : attente arrêtée.");
+
+    // Commencée par la ligne de commande : relue, montrée, puis finie par le lien pris.
+    wait = { taskId: "pause", pageUrl: page, until };
+    notify("refresh.updated", { taskId: "pause", state: "waiting" });
+    assert.match(await said("refresh-wait-text"), /pause\.iso/);
+    wait = null;
+    notify("refresh.updated", { taskId: "pause", state: "taken" });
+    assert.equal(await said("announce"), "Lien neuf reçu : « pause.iso » reprend.");
+    assert.ok($("refresh-wait").hidden);
+
+    // Délai passé : dit en clair.
+    await open("echec");
+    $("refresh-open").click();
+    await settle();
+    wait = null;
+    notify("refresh.updated", { taskId: "echec", state: "expired" });
+    assert.equal(await said("error-text"), "Aucun lien neuf reçu pour « echec.iso » : l'attente est finie.");
+    assert.ok($("refresh-wait").hidden);
+  } finally {
+    ENGINE["task.get"] = taskGet;
+    ENGINE["sync.snapshot"] = snapshot;
+    for (const m of ["refresh.get", "refresh.start", "refresh.cancel", "task.resume", "task.cancel"]) delete ENGINE[m];
+    await closeAll();
+    up(["media", "linkscan", "crawl"]);
+    await settle();
+  }
+});
