@@ -694,6 +694,11 @@ class AccessibilityTest {
                 rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
                 rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).assertExists()
 
+                // Le message du retrait couvre un moment le bas de la liste : une ligne à moitié
+                // cachée passait pour une cible de 46 dp (CI n° 214, Android 14).
+                val removed = rule.activity.getString(R.string.entry_removed, name)
+                rule.waitUntil(20_000) { rule.onAllNodes(hasText(removed)).fetchSemanticsNodes().isEmpty() }
+
                 rule.onNode(hasText(text(R.string.stats)) and hasClickAction()).performClick()
                 rule.waitUntil(20_000) {
                     rule.onAllNodes(hasText(text(R.string.stats_loading))).fetchSemanticsNodes().isEmpty()
