@@ -87,6 +87,8 @@ Double click on a row, Enter, or "Properties". The box keeps up to date while do
   [rule](07-organising.md#filing-rules)): its date, the path of the result, the number of
   files and what was skipped, the recycle bin, or why it failed or was refused; "Show the
   result in its folder".
+- **Tidying by age** (file a rule will tidy, or has tidied): the day and the destination, or why
+  it stayed in place; "Keep this file" (see [Tidying by age](07-organising.md#tidying-by-age)).
 - **Antivirus scan** (finished file): the verdict (Clean, Suspect and the threat's name, Not
   scanned and why), the antivirus and the time; "Analyse" has it scanned now, "Look up on
   VirusTotal" asks VirusTotal about its checksum (see [Antivirus](08-options.md#antivirus)),

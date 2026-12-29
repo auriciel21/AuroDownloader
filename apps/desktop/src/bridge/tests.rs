@@ -459,6 +459,12 @@ async fn links_sent_by_the_browser_reach_the_page() {
             "{state}"
         );
     }
+    // Bilan du rangement selon l'âge (SPEC §7.33) : reconnu, sans passer devant.
+    let message = json!({"method": "tidy.done", "params": {"moved": 2}});
+    let done = Outgoing::Message { message };
+    assert_eq!(done.tidied().unwrap()["moved"], 2);
+    assert!(!done.offers_links() && !done.asks_about_link() && !done.announces_new_task());
+    assert!(log.iter().all(|o| o.tidied().is_none()));
     for o in &log {
         assert_eq!(o.offers_links(), is_message(o, "linkscan.offered"));
     }

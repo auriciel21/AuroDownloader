@@ -3241,6 +3241,172 @@ test("règle qui extrait, dernière extraction dans les Propriétés et la bibli
   }
 });
 
+test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « Derniers rangements », bilan (SPEC 7.33)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const original = { list: ENGINE["rules.list"], get: ENGINE["task.get"], history: ENGINE["history.list"] };
+  const status = async (capabilities) => {
+    listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, scope: "admin", capabilities } } });
+    await settle();
+    // Reconnecté : l'instantané du faux moteur est relu, révision 1.
+    rev = 1;
+  };
+  let saved = [{
+    ruleId: "r1", name: "Vieux", enabled: true,
+    match: { categories: [], extensions: ["iso"], domains: [], urlRegex: null, nameRegex: null },
+    actions: { folder: null, rename: null, command: null, extract: null, age: { days: 30, action: "move", folder: "Archives" } },
+  }];
+  const file = (over = {}) => ({
+    tidyId: "t1", taskId: "vieux", historyId: "h1", ruleId: "r1", ruleName: "Vieux", action: "move", state: "waiting",
+    reason: null, name: "vieux.iso", totalBytes: MIB, finishedAt: NOW, dueAt: NOW, actedAt: null, path: "/dl/vieux.iso",
+    folder: "/dl/Archives", toPath: null, error: null, ...over,
+  });
+  let followed = file();
+  let kept = true;
+  let listed = { waiting: [file()], recent: [] };
+  const sent = [];
+  ENGINE["rules.list"] = () => ({ rules: saved });
+  ENGINE["rules.set"] = (params) => {
+    sent.push(params);
+    const age = params.rules[0].actions.age;
+    if (age && age.days === null) throw new Error("rules[0] : actions.age.days : de 1 à 3650 jours");
+    saved = params.rules.map((r, i) => ({ ...r, ruleId: r.ruleId ?? `r${i + 1}` }));
+    return { rules: saved };
+  };
+  ENGINE["tidy.list"] = () => listed;
+  ENGINE["tidy.keep"] = (params) => {
+    sent.push(params);
+    if (kept) followed = file({ state: "kept", reason: "user", dueAt: null, actedAt: NOW });
+    return { kept };
+  };
+  const old = task("vieux", "completed", { fileName: "vieux.iso", displayName: "vieux.iso", doneBytes: MIB, finishedAt: NOW });
+  ENGINE["task.get"] = ({ taskId }) => (taskId === "vieux" ? { ...old, ...DETAILS, present: true, tidy: followed } : original.get({ taskId }));
+  try {
+    await status(["media", "linkscan", "tidy"]);
+    $("tb-settings").click();
+    await settle();
+    $("tab-rules").click();
+    await settle();
+    assert.equal($("rule-summary").textContent, "Si type .iso, alors après 30 jours, dossier Archives.");
+    assert.equal($("tidy-box").hidden, false);
+    assert.match($("tidy-waiting").textContent, /^1 fichier\(s\) à ranger, le premier à partir du \d\d\/\d\d\/\d{4}\.$/);
+    assert.equal($("tidy-recent").hidden, true);
+
+    // La boîte : champs repris, puis une erreur du moteur liée au bon champ.
+    $("rule-edit").click();
+    await settle();
+    assert.equal($("rule-age").checked, true);
+    assert.equal($("rule-age-days").value, "30");
+    assert.equal($("rule-age-folder").value, "Archives");
+    assert.equal($("rule-age-folder-row").hidden, false);
+    assert.deepEqual(await audit($("rule-dialog")), []);
+    $("rule-age-days").value = "beaucoup";
+    $("rule-save").click();
+    await settle();
+    assert.ok($("rule-dialog").open);
+    assert.equal(document.activeElement?.id, "rule-age-days");
+    assert.equal($("rule-age-days").getAttribute("aria-invalid"), "true");
+    // La corbeille : plus de dossier, ni montré, ni envoyé.
+    $("rule-age-days").value = "90";
+    $("rule-age-action").value = "trash";
+    $("rule-age-action").dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal($("rule-age-folder-row").hidden, true);
+    $("rule-save").click();
+    await settle();
+    assert.equal($("rule-dialog").open, false);
+    assert.deepEqual(sent.at(-1).rules[0].actions.age, { days: 90, action: "trash" });
+    assert.equal($("rule-summary").textContent, "Si type .iso, alors après 90 jours, corbeille.");
+    // Désactiver la règle renvoie toute la liste : l'action y reste.
+    $("rule-toggle").click();
+    await settle();
+    assert.deepEqual(sent.at(-1).rules[0].actions.age, { days: 90, action: "trash" });
+    // Décochée : champs grisés, action retirée.
+    $("rule-edit").click();
+    await settle();
+    $("rule-age").checked = false;
+    $("rule-age").dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.ok($("rule-age-days").disabled && $("rule-age-action").disabled);
+    $("rule-save").click();
+    await settle();
+    assert.equal(sent.at(-1).rules[0].actions.age, null);
+
+    // Un passage finit pendant que les Options sont ouvertes : dit, et la liste est relue.
+    const many = Array.from({ length: 22 }, (_, i) => file({ tidyId: `d${i}`, name: `f${i}.iso`, state: "done", dueAt: null, actedAt: NOW, toPath: `/dl/Archives/f${i}.iso` }));
+    many[1] = file({ tidyId: "k", name: "k.iso", action: "trash", state: "kept", reason: "trash_refused", error: "refus du système", dueAt: null, actedAt: NOW });
+    listed = { waiting: [], recent: many };
+    const report = { rev, moved: 21, trashed: 0, kept: 1, refused: 1, postponed: 0, bytes: MIB, names: ["f0.iso"] };
+    listeners.engine({ payload: { kind: "message", message: { method: "tidy.done", params: report } } });
+    await settle();
+    const rows = [...$("tidy-recent").children].map((li) => li.textContent);
+    assert.equal(rows.length, 20);
+    assert.match(rows[0], /^f0\.iso — Déplacé le .+ : \/dl\/Archives\/f0\.iso Règle : Vieux\.$/);
+    assert.match(rows[1], /^k\.iso — Laissé en place le .+\. Raison : refusé par la corbeille \(refus du système\)\. Règle : Vieux\.$/);
+    assert.equal($("tidy-waiting").textContent, "Aucun fichier à ranger.");
+    assert.match($("tidy-more").textContent, /^2 autre\(s\)/);
+    assert.match($("settings").textContent, /Rangement selon l'âge : 21 déplacé\(s\), 1 refusé\(s\) par la corbeille\./);
+    assert.deepEqual(await audit($("settings")), []);
+    await closeAll();
+
+    // Propriétés : jour prévu, règle, puis « Garder ce fichier ».
+    notify("task.added", { task: old });
+    await settle();
+    row("vieux").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    assert.equal($("d-tidy").hidden, false);
+    assert.match($("d-tidy-text").textContent, /^À partir du \d\d\/\d\d\/\d{4} : déplacé vers \/dl\/Archives\. Règle : Vieux\.$/);
+    assert.deepEqual(await audit($("details")), []);
+    // Trop tard : dit, et le bouton reste tant que le moteur dit le fichier suivi.
+    kept = false;
+    $("d-tidy-keep").click();
+    await settle();
+    assert.match($("details").textContent, /Trop tard : ce fichier n'est plus suivi/);
+    kept = true;
+    $("d-tidy-keep").click();
+    await settle();
+    assert.deepEqual(sent.at(-1), { taskId: "vieux" });
+    assert.match($("d-tidy-text").textContent, /^Laissé en place le .+\. Raison : gardé à votre demande\. Règle : Vieux\.$/);
+    assert.equal($("d-tidy-keep").hidden, true);
+    assert.equal(document.activeElement?.id, "d-tidy-text", "le bouton a disparu : le focus passe à la phrase");
+    // Un passage pendant que les Propriétés d'une tâche finie sont ouvertes : relue.
+    followed = file({ action: "trash", state: "done", dueAt: null, actedAt: NOW, folder: null });
+    listeners.engine({ payload: { kind: "message", message: { method: "tidy.done", params: { ...report, moved: 0, trashed: 1, refused: 0 } } } });
+    await settle();
+    assert.match($("d-tidy-text").textContent, /^Mis à la corbeille le .+\. Règle : Vieux\.$/);
+    await closeAll();
+
+    // Bibliothèque : la règle qui a mis le fichier à la corbeille.
+    ENGINE["history.list"] = () => ({ items: [libraryEntry({ present: false, trashed: { at: NOW, ruleName: "Vieux" } }), libraryEntry({ historyId: "h2", trashed: null })], nextCursor: null });
+    $("tb-history").click();
+    await settle();
+    const picks = () => [...document.querySelectorAll("#h-table button.pick")];
+    picks()[0].click();
+    await settle();
+    assert.match($("hd-trashed").textContent, /^Mis à la corbeille le .+ par la règle « Vieux »\.$/);
+    picks()[1].click();
+    await settle();
+    assert.equal($("hd-trashed").hidden, true);
+
+    // Un moteur plus ancien : pas de section, pas de demande.
+    await closeAll();
+    await status(["media", "linkscan"]);
+    const mark = calls.length;
+    $("tb-settings").click();
+    await settle();
+    assert.equal($("tidy-box").hidden, true);
+    assert.ok(!calls.slice(mark).includes("tidy.list"));
+  } finally {
+    ENGINE["rules.list"] = original.list;
+    ENGINE["task.get"] = original.get;
+    ENGINE["history.list"] = original.history;
+    for (const m of ["rules.set", "tidy.list", "tidy.keep"]) delete ENGINE[m];
+    await status(["media", "linkscan", "crawl", "site", "projects"]);
+    await closeAll();
+    notify("task.removed", { taskIds: ["vieux"] });
+    await settle();
+  }
+});
+
 test("liste de lecture : rangs numérotés, déjà téléchargées décochées, ajout groupé, vidéo seule déjà téléchargée (SPEC 7.29)", async () => {
   await closeAll();
   const { document } = window;

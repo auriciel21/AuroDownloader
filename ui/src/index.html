@@ -548,6 +548,8 @@
           <dt>SHA-256</dt><dd id="hd-sha"></dd>
           <dt data-i18n="Analyse antivirus">Analyse antivirus</dt><dd id="hd-scan"></dd>
         </dl>
+        <!-- Mis à la corbeille par une règle (SPEC §7.33) : champ trashed de history.list. -->
+        <p id="hd-trashed" class="note flush" hidden></p>
         <!-- Dernière extraction de l'entrée (SPEC §7.28, lot 4b) : champ extract de history.list. -->
         <div id="hd-extract-box" hidden>
           <h4 id="hd-extract-title" data-i18n="Dernière extraction">Dernière extraction</h4>
@@ -1064,6 +1066,12 @@
         </div>
         <p id="d-scan-status" class="note flush" role="status"></p>
       </section>
+      <!-- Rangement selon l'âge (SPEC §7.33) : champ tidy de task.get. -->
+      <section id="d-tidy" class="hostkey-section" aria-labelledby="d-tidy-title" data-needs="read" hidden>
+        <h3 id="d-tidy-title" data-i18n="Rangement selon l'âge">Rangement selon l'âge</h3>
+        <p id="d-tidy-text" class="note flush" tabindex="-1"></p>
+        <div class="row"><button type="button" id="d-tidy-keep" data-needs="control" data-i18n="Garder ce fichier">Garder ce fichier</button></div>
+      </section>
       <section id="d-hostkey" class="hostkey-section" aria-labelledby="d-hostkey-title" data-needs="admin" hidden>
         <h3 id="d-hostkey-title" data-i18n="Clé du serveur SSH">Clé du serveur SSH</h3>
         <p id="d-hostkey-text" class="note flush"></p>
@@ -1377,6 +1385,30 @@
             <input id="rule-timeout" type="number" min="1" max="86400" step="1" placeholder="600">
           </label>
         </fieldset>
+        <!-- Rangement selon l'âge (SPEC §7.33) : bureau seulement, comme la commande. -->
+        <fieldset class="plain" data-needs="app">
+          <legend data-i18n="Plus tard">Plus tard</legend>
+          <label class="check"><input type="checkbox" id="rule-age" aria-describedby="rule-age-note">
+            <span data-i18n="Ranger le fichier selon son âge">Ranger le fichier selon son âge</span></label>
+          <label class="field">
+            <span data-i18n="Après combien de jours (1 à 3650)">Après combien de jours (1 à 3650)</span>
+            <input id="rule-age-days" type="text" inputmode="numeric" autocomplete="off" disabled>
+          </label>
+          <label class="field">
+            <span data-i18n="Que faire du fichier">Que faire du fichier</span>
+            <select id="rule-age-action" disabled>
+              <option value="move" data-i18n="Le déplacer vers un dossier">Le déplacer vers un dossier</option>
+              <option value="trash" data-i18n="Le mettre à la corbeille">Le mettre à la corbeille</option>
+            </select>
+          </label>
+          <div class="field" id="rule-age-folder-row">
+            <label for="rule-age-folder" data-i18n="Dossier où le déplacer">Dossier où le déplacer</label>
+            <span class="row"><input id="rule-age-folder" type="text" spellcheck="false" autocomplete="off" disabled aria-describedby="rule-age-folder-note">
+              <button type="button" id="rule-age-folder-pick" data-needs="folders" disabled data-i18n="Parcourir…" data-i18n-label="Parcourir : dossier où déplacer le fichier">Parcourir…</button></span>
+            <span class="note" id="rule-age-folder-note" data-i18n="Un chemin complet, ou un sous-dossier du dossier des téléchargements.">Un chemin complet, ou un sous-dossier du dossier des téléchargements.</span>
+          </div>
+          <p class="note flush" id="rule-age-note" data-i18n="Compté depuis la fin du téléchargement, au plus un passage par jour. Seulement les fichiers téléchargés après ce réglage, sans dossier choisi, et restés tels quels : un fichier modifié, déplacé ou suspect n'est pas touché, et rien n'est effacé pour de bon. Changer le nombre de jours ou le dossier vaut aussi pour les fichiers déjà suivis ; changer d'action, ou décocher, arrête leur suivi.">Compté depuis la fin du téléchargement, au plus un passage par jour. Seulement les fichiers téléchargés après ce réglage, sans dossier choisi, et restés tels quels : un fichier modifié, déplacé ou suspect n'est pas touché, et rien n'est effacé pour de bon. Changer le nombre de jours ou le dossier vaut aussi pour les fichiers déjà suivis ; changer d'action, ou décocher, arrête leur suivi.</p>
+        </fieldset>
       </fieldset>
       <p id="rule-error" class="form-error" role="alert" hidden></p>
       <div class="buttons">
@@ -1645,6 +1677,13 @@
         </div>
         <p class="note" data-needs="remote" data-i18n="Les règles ne se modifient que dans l'application, sur l'ordinateur.">Les règles ne se modifient que dans l'application, sur l'ordinateur.</p>
         <p id="rules-error" class="form-error" role="alert" hidden></p>
+        <!-- Rangement selon l'âge (SPEC §7.33) : tidy.list. -->
+        <section id="tidy-box" aria-labelledby="tidy-title" hidden>
+          <h3 id="tidy-title" data-i18n="Derniers rangements">Derniers rangements</h3>
+          <p id="tidy-waiting" class="note flush"></p>
+          <ul id="tidy-recent" class="already-list" aria-labelledby="tidy-title"></ul>
+          <p id="tidy-more" class="note flush"></p>
+        </section>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-connection" aria-labelledby="tab-connection" hidden>
         <label class="field">

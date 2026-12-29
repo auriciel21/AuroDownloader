@@ -3180,6 +3180,12 @@ Une règle (section 7.21) peut aussi s'occuper d'un fichier longtemps après sa 
   - *CLI* : `auro rules add --after-days N` avec `--archive-to <dossier>` ou `--then-trash`, l'un des deux ; `auro tidy` (`show --json`), `auro tidy keep <id>` (fin de l'identifiant montré, 8 caractères au moins, ou celui de la tâche) ; `auro history` dit la mise à la corbeille ; `auro notify … --events tidy`.
   - *Import* : texte d'`AGE_NOT_IMPORTED` dans la CLI, la page et Android.
   - *Destinations dans la page* : case « Un rangement selon l'âge » (`NOTIFY_EVENTS`), écrite dès ce lot, sinon enregistrer dans la page une destination réglée par la CLI aurait retiré cet événement. Android ne la propose pas (pas de rangement sur cet appareil) ; il nomme seulement l'événement d'une destination importée.
+- **Précisions de l'écriture (lot 3, page, bureau et guide, 2026-12-29)** :
+  - *Règle* : groupe « Plus tard » de la boîte (`rule-age…`, bureau seulement, comme la commande), 30 jours et « déplacer » proposés ; un refus du moteur mène au champ fautif. Résumé : « après 30 jours, dossier Archives ». Avant ce lot, modifier dans la page une règle réglée par la CLI lui retirait cette action.
+  - *Propriétés* : section « Rangement selon l'âge » (champ `tidy` de `task.get`), avec « Garder ce fichier » tant que le fichier est suivi ; relue après `tidy.done`, même pour une tâche finie.
+  - *« Derniers rangements »* : sous la liste des règles, 20 lignes au plus (le reste par `auro tidy`), avec le nombre de fichiers à venir et le premier jour ; section absente s'il n'y a rien. Pas de « Garder ce fichier » dans cette liste : il est dans les Propriétés et la CLI.
+  - *Bibliothèque* : « Mis à la corbeille le … par la règle « … » » dans la fiche ; une bibliothèque déjà ouverte n'est relue qu'à sa prochaine ouverture.
+  - *Notification du système* : envoyée par l'application de bureau (`notice.rs`), même fenêtre cachée, aux mêmes conditions que l'événement `tidied` ; trois noms au plus, un clic montre la fenêtre. Application fermée : pas de notification, le bilan reste lisible. Pas de préférence pour la couper (réglages du système).
 
 ## 8. Sécurité, vie privée et cadre légal
 

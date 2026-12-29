@@ -85,7 +85,7 @@ removes the list.
 ## Rules
 
 The [filing rules](07-organising.md#filing-rules): New…, Edit…, Move up, Move down, Disable,
-Delete.
+Delete; and below, the "Latest tidying" [by age](07-organising.md#tidying-by-age).
 
 ## Connection
 

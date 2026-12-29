@@ -17,7 +17,7 @@ import {
   feedPass, MAX_FEED_FIRST, MAX_VIDEO_FIRST, NOTIFY_EVENTS, NOTIFY_DEFAULT_EVENTS, notifyParams, notifyError,
   ARCHIVE_PAGE, ARCHIVE_FORMATS, isArchiveName, archiveAddress, archivePath, archiveRows, archiveFailure,
   isExtractableName, readsWhole, extractFields, extractParams, extractRefusal, extractFailure, extractReport,
-  extractionSummary, trashNote,
+  extractionSummary, trashNote, tidySummary, tidyWorthTelling, TIDY_SHOWN,
   scanFields, scanParams, isSuspect, VIRUSTOTAL_ERRORS,
   SETTINGS_GROUPS, settingsFileName, readSettingsDocument, settingsGroupsOf, toEnterGroup, importGroups,
   importDetails, detailValue, extractValue, IMPORT_FIELD_LABELS,
@@ -342,6 +342,9 @@ function viewLabel(key) {
 let dateFormat = new Intl.DateTimeFormat("fr", { dateStyle: "short", timeStyle: "short" });
 /// Info-bulle : la date en toutes lettres.
 let longDateFormat = new Intl.DateTimeFormat("fr", { dateStyle: "full", timeStyle: "short" });
+
+/// Un jour prévu, sans heure (rangement selon l'âge).
+let dayFormat = new Intl.DateTimeFormat("fr", { dateStyle: "short" });
 
 /// Date et heure, toujours les deux : « 07/11/2026 13:10 ».
 function dateText(ms, format = dateFormat) {
@@ -1515,6 +1518,7 @@ function renderDetails() {
   renderArchiveSection(task);
   renderExtractSection(task);
   renderScanSection(task);
+  renderTidySection(task);
   renderSite(task);
 }
 
@@ -2210,6 +2214,8 @@ function onStatus(status) {
     }
     // Lien neuf attendu du navigateur (SPEC §7.13 bis) : depuis le 2026-12-28.
     refreshCapable = status.engine?.capabilities?.includes("browserRefresh") === true;
+    // Rangement selon l'âge (SPEC §7.33) : depuis le 2026-12-29.
+    tidyCapable = status.engine?.capabilities?.includes("tidy") === true;
     syncProjectMode();
     $("tab-media").hidden = !mediaCapable;
     resync();
@@ -2272,6 +2278,11 @@ function onEngine(event) {
       // Extraction d'une archive (SPEC §7.28) : à la révision courante, sans l'augmenter.
       if (method === "extract.updated") {
         onExtractUpdated(params?.extraction);
+        return;
+      }
+      // Passage du rangement selon l'âge (SPEC §7.33) : à la révision courante aussi.
+      if (method === "tidy.done") {
+        onTidyDone(params ?? {});
         return;
       }
       const result = store.apply(method, params ?? {});
@@ -4937,6 +4948,11 @@ function renderHistoryDetails() {
   $("hd-note").value = entry.note ?? "";
   if (historyCopies.for !== entry.historyId) loadCopies(entry);
   renderCopies();
+  // Mis à la corbeille par une règle (SPEC §7.33).
+  $("hd-trashed").hidden = !entry.trashed;
+  $("hd-trashed").textContent = entry.trashed
+    ? t("Mis à la corbeille le {0} par la règle « {1} ».", dateText(entry.trashed.at), entry.trashed.ruleName || t("(sans nom)"))
+    : "";
   // Dernière extraction (SPEC §7.28, lot 4b).
   const extracted = extractionLines(entry.extract);
   $("hd-extract-box").hidden = !extracted.length;
@@ -6707,6 +6723,7 @@ let rules = [];
 let editingRule = null;
 
 async function loadRules(select) {
+  loadTidy();
   $("rules-error").hidden = true;
   try {
     rules = (await host.call("rules.list")).rules ?? [];
@@ -6716,6 +6733,100 @@ async function loadRules(select) {
     $("rules-error").hidden = false;
   }
   renderRules(select);
+}
+
+// ---------- Rangement selon l'âge (SPEC §7.33, phase 11, étape 4, lot 3) ----------
+
+let tidyCapable = false;
+let tidySeq = 0;
+
+/// Phrase d'un fichier rangé, à ranger ou laissé en place, avec sa raison.
+function tidyText(file) {
+  const s = tidySummary(file);
+  if (!s) return "";
+  const parts = [t(s.head, dateText(s.at, s.day ? dayFormat : dateFormat), s.place ?? "")];
+  if (s.reason) {
+    parts.push(s.error
+      ? t(s.keepable ? "Repoussé : {0} ({1})." : "Raison : {0} ({1}).", t(s.reason), s.error)
+      : t(s.keepable ? "Repoussé : {0}." : "Raison : {0}.", t(s.reason)));
+  }
+  return parts.join(" ");
+}
+
+/// Section « Rangement selon l'âge » des Propriétés : le fichier de la dernière fin, si une
+/// règle le suit ou s'en est occupée.
+function renderTidySection(task) {
+  const file = detailsFull?.taskId === task.taskId ? detailsFull.tidy : null;
+  $("d-tidy").hidden = !file;
+  if (!file) return;
+  const text = [tidyText(file), t("Règle : {0}.", file.ruleName || t("(sans nom)"))].join(" ");
+  // Refait chaque seconde : écrit seulement s'il change.
+  if ($("d-tidy-text").textContent !== text) $("d-tidy-text").textContent = text;
+  $("d-tidy-keep").hidden = !tidySummary(file).keepable;
+  $("d-tidy-keep").disabled = !connected;
+}
+
+/// Relit la tâche montrée, même finie (sa révision n'a pas changé).
+async function rereadDetails() {
+  if (detailsFull) detailsFull.stateRev = -1;
+  await refreshDetails();
+}
+
+/// « Garder ce fichier » : la règle ne s'en occupera plus.
+async function keepDetailsFile() {
+  const taskId = detailsTask;
+  if (!taskId) return;
+  $("d-tidy-keep").disabled = true;
+  const result = await act("tidy.keep", { taskId });
+  if (detailsTask !== taskId) return;
+  await rereadDetails();
+  if (detailsTask !== taskId) return;
+  if (result && !result.kept) showError(t("Trop tard : ce fichier n'est plus suivi, ou son rangement a commencé."));
+  // Le bouton a disparu : le focus passe à la phrase, qui dit le résultat.
+  if (result && $("d-tidy-keep").hidden) $("d-tidy-text").focus();
+}
+
+/// « Derniers rangements » sous la liste des règles (`tidy.list`) ; un moteur plus ancien, ou
+/// qui n'a rien à ranger, n'a pas la section.
+async function loadTidy() {
+  const seq = ++tidySeq;
+  if (!tidyCapable || !connected) {
+    $("tidy-box").hidden = true;
+    return;
+  }
+  let listed;
+  try {
+    listed = await host.call("tidy.list", {});
+  } catch {
+    return; // La liste des règles dit déjà le refus ou la panne.
+  }
+  if (seq !== tidySeq) return;
+  const recent = listed.recent ?? [];
+  const waiting = (listed.waiting ?? []).filter((f) => f.dueAt != null);
+  $("tidy-box").hidden = !recent.length && !waiting.length;
+  $("tidy-waiting").textContent = !waiting.length
+    ? t("Aucun fichier à ranger.")
+    : t("{0} fichier(s) à ranger, le premier à partir du {1}.", waiting.length, dateText(waiting[0].dueAt, dayFormat));
+  fillLines($("tidy-recent"), recent.slice(0, TIDY_SHOWN).map((f) =>
+    t("{0} — {1} Règle : {2}.", f.name ?? "", tidyText(f), f.ruleName || t("(sans nom)"))));
+  $("tidy-recent").hidden = !recent.length;
+  $("tidy-more").textContent = recent.length > TIDY_SHOWN
+    ? t("{0} autre(s) ces 30 derniers jours : « auro tidy » les montre tous.", recent.length - TIDY_SHOWN)
+    : "";
+}
+
+/// Un passage est fini (`tidy.done`) : dit, et ce qui est ouvert est relu. La notification du
+/// système vient de l'application (`notice.rs`).
+function onTidyDone(report) {
+  if (tidyWorthTelling(report)) {
+    const parts = [];
+    if (report.moved) parts.push(t("{0} déplacé(s)", report.moved));
+    if (report.trashed) parts.push(t("{0} à la corbeille", report.trashed));
+    if (report.refused) parts.push(t("{0} refusé(s) par la corbeille", report.refused));
+    announce(t("Rangement selon l'âge : {0}.", parts.join(", ")));
+  }
+  if ($("details").open) rereadDetails();
+  if ($("settings").open) loadTidy();
 }
 
 /// Une ligne du résumé « si… alors… » d'une règle.
@@ -6733,6 +6844,9 @@ function ruleText(rule) {
     extract: (trash) => (trash ? t("extraire l'archive, puis la mettre à la corbeille") : t("extraire l'archive")),
     command: (v) => t("commande {0}", v),
     hasCommand: () => t("une commande de fin"),
+    age: (a) => (a.action === "trash"
+      ? t(a.days === 1 ? "après {0} jour, corbeille" : "après {0} jours, corbeille", a.days)
+      : t(a.days === 1 ? "après {0} jour, dossier {1}" : "après {0} jours, dossier {1}", a.days, a.folder)),
   };
   const say = (list) => list.map(([k, v]) => parts[k](v)).join(" ; ");
   const ifPart = when.length ? say(when) : t("toute tâche");
@@ -6779,6 +6893,8 @@ function syncRuleButtons() {
 async function saveRules(list, select) {
   const saved = (await host.call("rules.set", { rules: list.map(ruleForSet) })).rules ?? [];
   rules = saved;
+  // Une règle changée peut déplacer le jour prévu, ou ne plus rien suivre.
+  loadTidy();
   const id = typeof select === "number" ? saved[select]?.ruleId : select;
   renderRules(id);
 }
@@ -6806,11 +6922,23 @@ function openRule(rule) {
   $("rule-extract").checked = Boolean(a.extract);
   $("rule-trash").checked = a.extract?.trash === true;
   $("rule-trash").disabled = !a.extract;
+  $("rule-age").checked = Boolean(a.age);
+  $("rule-age-days").value = a.age?.days ?? 30;
+  $("rule-age-action").value = a.age?.action ?? "move";
+  $("rule-age-folder").value = a.age?.folder ?? "";
+  syncRuleAge();
   $("rule-error").hidden = true;
   const dialog = $("rule-dialog");
   dialog.returnValue = "";
   dialog.showModal();
   $("rule-name").focus();
+}
+
+/// Les champs du rangement ne valent qu'avec sa case ; le dossier, que pour un déplacement.
+function syncRuleAge() {
+  const on = $("rule-age").checked;
+  for (const id of ["rule-age-days", "rule-age-action", "rule-age-folder", "rule-age-folder-pick"]) $(id).disabled = !on;
+  $("rule-age-folder-row").hidden = $("rule-age-action").value === "trash";
 }
 
 async function saveRule() {
@@ -6830,6 +6958,10 @@ async function saveRule() {
     timeout: $("rule-timeout").value,
     extract: $("rule-extract").checked,
     trash: $("rule-trash").checked,
+    age: $("rule-age").checked,
+    ageDays: $("rule-age-days").value,
+    ageAction: $("rule-age-action").value,
+    ageFolder: $("rule-age-folder").value,
   };
   const rule = ruleFromFields(fields);
   const at = rules.findIndex((r) => r.ruleId === editingRule);
@@ -7790,6 +7922,7 @@ function applyInfo(next) {
   lang = info.lang;
   t = translator(lang);
   dateFormat = new Intl.DateTimeFormat(lang, { dateStyle: "short", timeStyle: "short" });
+  dayFormat = new Intl.DateTimeFormat(lang, { dateStyle: "short" });
   longDateFormat = new Intl.DateTimeFormat(lang, { dateStyle: "full", timeStyle: "short" });
   executables = new Set(info.executableExtensions);
   caps.extensions = info.extensions === true && typeof host.openExtensions === "function";
@@ -8202,6 +8335,12 @@ function wire() {
     const folder = await host.pickFolder($("rule-folder").value || undefined).catch(() => null);
     if (folder) $("rule-folder").value = folder;
   });
+  $("rule-age").addEventListener("change", syncRuleAge);
+  $("rule-age-action").addEventListener("change", syncRuleAge);
+  $("rule-age-folder-pick").addEventListener("click", async () => {
+    const folder = await host.pickFolder($("rule-age-folder").value || undefined).catch(() => null);
+    if (folder) $("rule-age-folder").value = folder;
+  });
   $("rule-form").addEventListener("submit", (event) => {
     if (event.submitter?.value !== "save") return;
     // Enregistrée d'abord ; la boîte ne se ferme qu'en cas de succès.
@@ -8396,6 +8535,7 @@ function wire() {
     const task = store.tasks.get(detailsTask);
     if (task) openExtract({ taskId: task.taskId }, taskName(task), { returnTo: $("d-archive-extract") });
   });
+  $("d-tidy-keep").addEventListener("click", keepDetailsFile);
   $("d-extract-reveal").addEventListener("click", () => {
     const task = store.tasks.get(detailsTask);
     revealPath(task ? detailsExtraction(task)?.path : null);

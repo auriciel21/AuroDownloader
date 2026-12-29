@@ -763,6 +763,52 @@ test("plugins : pages candidates et noms des liens rendus", () => {
   assert.equal(pluginLinkName({ url: "https://cdn.exemple/", name: "" }), "https://cdn.exemple/");
 });
 
+test("rangement selon l'âge : action d'une règle, phrases, raisons traduites (SPEC §7.33)", async () => {
+  const { tidySummary, tidyWorthTelling } = await import("../src/model.js");
+  const { EN } = await import("../src/i18n.js");
+  const { readFileSync } = await import("node:fs");
+  // Champs de la boîte : le dossier seulement pour un déplacement ; un nombre illisible part null.
+  const age = (f) => ruleFromFields({ age: true, ...f }).actions.age;
+  assert.equal(ruleFromFields({ age: false, ageDays: "30", ageFolder: "A" }).actions.age, null);
+  assert.deepEqual(age({ ageDays: " 30 ", ageAction: "move", ageFolder: " Archives " }), { days: 30, action: "move", folder: "Archives" });
+  assert.deepEqual(age({ ageDays: "90", ageAction: "trash", ageFolder: "Archives" }), { days: 90, action: "trash" });
+  for (const ageDays of ["", "1.5", "-3", "abc"]) assert.equal(age({ ageDays, ageAction: "trash" }).days, null, ageDays);
+  assert.equal(age({ ageDays: "1", ageAction: "move", ageFolder: " " }).folder, null);
+  // Une règle lue du moteur garde l'action quand la liste entière repart (ordre, activation).
+  const listed = { ruleId: "r1", name: "V", enabled: true, match: {}, actions: { folder: null, rename: null, hasCommand: false, age: { days: 30, action: "trash", folder: null } } };
+  assert.deepEqual(ruleForSet(listed).actions.age, { days: 30, action: "trash", folder: null });
+  assert.deepEqual(ruleSummary(listed).then, [["age", { days: 30, action: "trash", folder: null }]]);
+  assert.deepEqual(ruleError("rules[0] : actions.age.days : de 1 à 3650 jours"), { field: "rule-age-days", text: "de 1 à 3650 jours" });
+  assert.equal(ruleError("rules[2] : actions.age.folder : un dossier est attendu").field, "rule-age-folder");
+
+  const base = { action: "move", state: "waiting", reason: null, dueAt: 5, actedAt: null, folder: "/a", toPath: null, error: null };
+  assert.equal(tidySummary(null), null);
+  assert.deepEqual(tidySummary(base), { head: "À partir du {0} : déplacé vers {1}.", at: 5, day: true, place: "/a", reason: null, error: null, keepable: true });
+  assert.equal(tidySummary({ ...base, folder: null }).head, "À partir du {0} : déplacé dans un autre dossier.");
+  assert.equal(tidySummary({ ...base, dueAt: null }).keepable, false);
+  assert.equal(tidySummary({ ...base, state: "moving" }).keepable, false);
+  const done = tidySummary({ ...base, state: "done", actedAt: 9, toPath: "/a/f" });
+  assert.deepEqual([done.head, done.at, done.place, done.keepable], ["Déplacé le {0} : {1}", 9, "/a/f", false]);
+  // Chaque raison du protocole a sa phrase ; chaque phrase, sa traduction.
+  const doc = JSON.parse(readFileSync(new URL("../../docs/protocol/common.json", import.meta.url))).$defs.tidyFile.description;
+  const reasons = ["missing", "moved", "changed", "not_a_file", "suspect", "already_there", "trash_refused", "user", "in_use", "volume", "disk"];
+  for (const reason of reasons) {
+    assert.ok(doc.includes(reason), reason);
+    const s = tidySummary({ ...base, state: "kept", actedAt: 1, reason });
+    assert.ok(s.reason in EN, reason);
+  }
+  for (const state of ["waiting", "moving", "moved", "trashing", "done", "kept"]) {
+    for (const action of ["move", "trash"]) {
+      for (const over of [{}, { dueAt: null }, { folder: null }, { toPath: "/x" }]) {
+        const s = tidySummary({ ...base, state, action, ...over });
+        assert.ok(s.head in EN, s.head);
+      }
+    }
+  }
+  assert.equal(tidyWorthTelling({ moved: 0, trashed: 0, refused: 0, kept: 4 }), false);
+  assert.equal(tidyWorthTelling({ moved: 0, trashed: 0, refused: 1 }), true);
+});
+
 test("règles : champs de la boîte, résumé, ordre (SPEC §7.21)", () => {
   assert.deepEqual(splitList(" .ISO, iso;pdf  zip ", { extensions: true }), ["iso", "pdf", "zip"]);
   assert.deepEqual(splitList("Debian.org,\nubuntu.com"), ["debian.org", "ubuntu.com"]);
@@ -777,7 +823,7 @@ test("règles : champs de la boîte, résumé, ordre (SPEC §7.21)", () => {
   assert.deepEqual(rule, {
     name: "Images", enabled: true,
     match: { categories: ["images"], extensions: ["iso"], domains: [], urlRegex: null, nameRegex: " ^photo" },
-    actions: { folder: "Rangées/Images", rename: null, command: null, extract: null },
+    actions: { folder: "Rangées/Images", rename: null, command: null, extract: null, age: null },
   });
   // Extraction (SPEC §7.28, lot 4b) : la corbeille seulement avec elle.
   assert.deepEqual(ruleFromFields({ extract: true }).actions.extract, { trash: false });

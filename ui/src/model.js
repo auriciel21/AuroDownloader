@@ -1683,7 +1683,22 @@ export function ruleFromFields(f) {
         : null,
       // Extraction de l'archive téléchargée (SPEC §7.28, lot 3) ; la corbeille seulement avec elle.
       extract: f.extract ? { trash: Boolean(f.trash) } : null,
+      // Rangement selon l'âge (SPEC §7.33) : un nombre de jours illisible part null, que le
+      // moteur refuse en nommant le champ.
+      age: f.age ? ageFromFields(f) : null,
     },
+  };
+}
+
+/// Action « Après N jours » d'une règle, depuis les champs de la boîte ; le dossier ne part
+/// qu'avec un déplacement.
+function ageFromFields(f) {
+  const days = String(f.ageDays ?? "").trim();
+  return {
+    days: /^\d+$/.test(days) ? Number(days) : null,
+    ...(f.ageAction === "trash"
+      ? { action: "trash" }
+      : { action: "move", folder: (f.ageFolder ?? "").trim() || null }),
   };
 }
 
@@ -1695,8 +1710,8 @@ export function ruleForSet(rule) {
 
 /// Résumé d'une règle pour la liste : `{when, then}`, des listes de morceaux
 /// `[clé, valeur]` que la page traduit (`type`, `domain`, `url`, `name` ; `folder`,
-/// `rename`, `extract` (valeur : la corbeille), `command`, `hasCommand`). `when` vide : toute
-/// tâche.
+/// `rename`, `extract` (valeur : la corbeille), `command`, `hasCommand`, `age` (valeur :
+/// l'action entière)). `when` vide : toute tâche.
 export function ruleSummary(rule) {
   const m = rule.match ?? {};
   const a = rule.actions ?? {};
@@ -1713,6 +1728,8 @@ export function ruleSummary(rule) {
   if (a.extract) then.push(["extract", a.extract.trash === true]);
   if (a.command) then.push(["command", a.command.program]);
   else if (a.hasCommand) then.push(["hasCommand", true]);
+  // Bien après la fin (SPEC §7.33) : en dernier.
+  if (a.age) then.push(["age", a.age]);
   return { when, then };
 }
 
@@ -1730,6 +1747,10 @@ const RULE_FIELDS = {
   "actions.command.timeoutS": "rule-timeout",
   "actions.extract": "rule-extract",
   "actions.extract.trash": "rule-trash",
+  "actions.age": "rule-age",
+  "actions.age.days": "rule-age-days",
+  "actions.age.action": "rule-age-action",
+  "actions.age.folder": "rule-age-folder",
 };
 
 /// Erreur du moteur sur une règle (`rules[0] : actions.folder : …`) : `text`, le message
@@ -1750,6 +1771,59 @@ export function moveRule(rules, index, delta) {
   list.splice(to, 0, rule);
   return list;
 }
+
+// ---------- Rangement selon l'âge (SPEC §7.33, phase 11, étape 4) ----------
+
+/// Rangements montrés au plus sous la liste des règles ; `auro tidy` les montre tous.
+export const TIDY_SHOWN = 20;
+
+/// Pourquoi un fichier reste en place, ou attend le passage suivant (mêmes raisons que
+/// `auro tidy`).
+const TIDY_REASONS = {
+  missing: "fichier introuvable",
+  moved: "déplacé ou renommé",
+  changed: "modifié depuis son téléchargement",
+  not_a_file: "devenu un dossier ou un lien",
+  suspect: "suspect pour l'antivirus",
+  already_there: "déjà dans ce dossier",
+  trash_refused: "refusé par la corbeille",
+  user: "gardé à votre demande",
+  in_use: "encore utilisé",
+  volume: "disque absent",
+  disk: "dossier ou copie impossible",
+};
+
+/// Un fichier noté par le rangement (`tidyFile` du protocole) : `head` (clé à traduire ;
+/// `{0}` : la date `at`, `{1}` : l'emplacement `place`), `day` (vrai : `at` est un jour prévu,
+/// sans heure), `reason` (clé à traduire) d'un fichier laissé ou repoussé, `error` (texte du
+/// système) et `keepable` : « Garder ce fichier » a encore un sens. null sans rangement. Un
+/// jeton ne reçoit pas les chemins : la phrase s'en passe.
+export function tidySummary(file) {
+  if (!file?.state) return null;
+  const trash = file.action === "trash";
+  const reason = file.reason ? TIDY_REASONS[file.reason] ?? null : null;
+  const summary = { head: "Rangement en cours.", at: null, day: false, place: null, reason, error: file.error ?? null, keepable: false };
+  if (file.state === "waiting") {
+    if (file.dueAt == null) return { ...summary, head: "La règle ne s'en occupe plus : ce fichier reste en place." };
+    const head = trash
+      ? "À partir du {0} : mis à la corbeille."
+      : file.folder ? "À partir du {0} : déplacé vers {1}." : "À partir du {0} : déplacé dans un autre dossier.";
+    return { ...summary, head, at: file.dueAt, day: true, place: file.folder ?? null, keepable: true };
+  }
+  if (file.state === "done") {
+    const head = trash
+      ? "Mis à la corbeille le {0}."
+      : file.toPath ? "Déplacé le {0} : {1}" : "Déplacé le {0}.";
+    return { ...summary, head, at: file.actedAt, place: file.toPath ?? null };
+  }
+  if (file.state === "kept") return { ...summary, head: "Laissé en place le {0}.", at: file.actedAt };
+  return summary;
+}
+
+/// Un passage fini (`tidy.done`) a-t-il quelque chose à dire ? Pas pour des fichiers que
+/// l'utilisateur a lui-même modifiés ou déplacés.
+export const tidyWorthTelling = (report) =>
+  (report?.moved ?? 0) + (report?.trashed ?? 0) + (report?.refused ?? 0) > 0;
 
 // ---------- Analyse antivirus (SPEC §7.26, phase 9, étape 6) ----------
 

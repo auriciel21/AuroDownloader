@@ -17,6 +17,7 @@ mod bridge;
 mod clipboard;
 mod files;
 mod links;
+mod notice;
 mod opened;
 mod prefs;
 mod qr;
@@ -136,6 +137,9 @@ impl Sink for WindowSink {
             .lock()
             .unwrap()
             .shows(&out, std::time::Instant::now());
+        if let Some(report) = out.tidied() {
+            tell_tidied(&self.0, report);
+        }
         let _ = self.0.emit_to("main", "engine", out);
         // Un téléchargement pris par l'extension ou la ligne de commande, ou qui démarre
         // après avoir attendu dans sa file : la fenêtre passe au premier plan, pour qu'on
@@ -158,6 +162,23 @@ impl Sink for WindowSink {
             .get_webview_window("main")
             .is_none_or(|w| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false))
     }
+}
+
+/// Bilan du rangement selon l'âge en notification du système (SPEC §7.33) ; un clic montre la
+/// fenêtre. Dans un fil à part : l'afficher ne retient pas la liaison avec le moteur.
+fn tell_tidied(app: &AppHandle, report: &Value) {
+    let Some(state) = app.try_state::<App>() else {
+        return;
+    };
+    let lang = info(app, &state).lang;
+    let Some((title, body)) = notice::tidied(report, lang) else {
+        return;
+    };
+    let button = if lang == "fr" { "Ouvrir" } else { "Open" };
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("rangement".into())
+        .spawn(move || clipboard::notify(&app, title, body, button, show));
 }
 
 /// Appel d'une méthode du moteur par la page.

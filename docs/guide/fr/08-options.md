@@ -89,7 +89,8 @@ de cette machine, à saisir de nouveau. **Effacer cette liste** la retire.
 ## Règles
 
 Les [règles de rangement](07-organisation.md#règles-de-rangement) : Nouvelle…, Modifier…,
-Monter, Descendre, Désactiver, Supprimer.
+Monter, Descendre, Désactiver, Supprimer ; et, en dessous, les « Derniers rangements » [selon
+l'âge](07-organisation.md#ranger-selon-lâge).
 
 ## Connexion
 

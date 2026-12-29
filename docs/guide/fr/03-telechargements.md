@@ -92,6 +92,9 @@ téléchargement.
   [règle](07-organisation.md#règles-de-rangement)) : sa date, le chemin du résultat, le nombre
   de fichiers et ce qui a été sauté, la corbeille, ou la raison d'un échec ou d'un refus ;
   « Afficher le résultat dans le dossier ».
+- **Rangement selon l'âge** (fichier qu'une règle rangera ou a rangé) : le jour et la
+  destination, ou pourquoi il est resté en place ; « Garder ce fichier » (voir [Ranger selon
+  l'âge](07-organisation.md#ranger-selon-lâge)).
 - **Analyse antivirus** (fichier terminé) : le verdict (Sain, Suspect et le nom de la menace,
   Non analysé et sa raison), l'antivirus et l'heure ; « Analyser » le fait analyser
   maintenant, « Chercher sur VirusTotal » demande l'avis de VirusTotal sur son empreinte (voir

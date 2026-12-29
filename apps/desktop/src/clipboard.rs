@@ -171,26 +171,31 @@ where
                     continue;
                 }
                 if let Some(link) = candidate(&text) {
-                    notify(&app, link, lang, chosen.clone());
+                    let (title, body, button) = texts(lang, &shown_name(&link));
+                    let chosen = chosen.clone();
+                    notify(&app, title, body, button, move |app| {
+                        chosen(app, link.clone());
+                    });
                 }
             }
         });
 }
 
+/// Notification du système, partagée avec le rangement selon l'âge (`notice`) ; `clicked` :
+/// l'utilisateur l'a cliquée. `button` ne sert que sous Linux.
 #[cfg(windows)]
-fn notify<C>(app: &AppHandle, link: String, lang: &str, chosen: C)
+pub fn notify<C>(app: &AppHandle, title: String, body: String, _button: &'static str, clicked: C)
 where
-    C: Fn(&AppHandle, String) + Send + Sync + Clone + 'static,
+    C: Fn(&AppHandle) + Send + Sync + 'static,
 {
     use tauri_winrt_notification::Toast;
-    let (title, body, _) = texts(lang, &shown_name(&link));
     let app_id = windows_app_id(app);
     let app = app.clone();
     let _ = Toast::new(&app_id)
         .title(&title)
         .text1(&body)
         .on_activated(move |_| {
-            chosen(&app, link.clone());
+            clicked(&app);
             Ok(())
         })
         .show();
@@ -284,16 +289,15 @@ impl Drop for Slot<'_> {
 }
 
 #[cfg(target_os = "linux")]
-fn notify<C>(app: &AppHandle, link: String, lang: &str, chosen: C)
+pub fn notify<C>(app: &AppHandle, title: String, body: String, button: &'static str, clicked: C)
 where
-    C: Fn(&AppHandle, String) + Send + Sync + Clone + 'static,
+    C: Fn(&AppHandle) + Send + Sync + 'static,
 {
     static WAITING: Waiting = Waiting::new();
-    // Toutes les places prises : pas de notification, le lien reste dans le presse-papiers.
+    // Toutes les places prises : pas de notification (un lien reste dans le presse-papiers).
     let Some(slot) = WAITING.take() else {
         return;
     };
-    let (title, body, button) = texts(lang, &shown_name(&link));
     let app = app.clone();
     // `wait_for_action` attend la fermeture de la notification : un fil à part.
     let _ = std::thread::Builder::new()
@@ -310,7 +314,7 @@ where
             if let Ok(handle) = shown {
                 handle.wait_for_action(|action| {
                     if action == "default" {
-                        chosen(&app, link.clone());
+                        clicked(&app);
                     }
                 });
             }
@@ -318,9 +322,14 @@ where
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn notify<C>(_app: &AppHandle, _link: String, _lang: &str, _chosen: C)
-where
-    C: Fn(&AppHandle, String) + Send + Sync + Clone + 'static,
+pub fn notify<C>(
+    _app: &AppHandle,
+    _title: String,
+    _body: String,
+    _button: &'static str,
+    _clicked: C,
+) where
+    C: Fn(&AppHandle) + Send + Sync + 'static,
 {
 }
 

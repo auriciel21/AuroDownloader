@@ -103,6 +103,17 @@ impl Outgoing {
                 && message["params"]["state"] == "mismatch")
     }
 
+    /// Bilan d'un passage du rangement selon l'âge (`tidy.done`, SPEC §7.33), pour la
+    /// notification du système.
+    pub fn tidied(&self) -> Option<&Value> {
+        match self {
+            Outgoing::Message { message } if message["method"] == "tidy.done" => {
+                Some(&message["params"])
+            }
+            _ => None,
+        }
+    }
+
     /// Le moteur annonce un nouveau téléchargement (`task.added`), d'où qu'il vienne :
     /// extension, ligne de commande ou la fenêtre elle-même.
     pub fn announces_new_task(&self) -> bool {

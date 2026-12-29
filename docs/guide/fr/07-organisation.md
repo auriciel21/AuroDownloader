@@ -70,11 +70,39 @@ La boîte « Règle de rangement » a un **Nom** et une case **Activée**, puis 
     (aussi dans la variable d'environnement `AURO_EXTRACTED`). Par exemple, un antivirus avec `{chemin}`. La
     commande ne passe jamais par un shell ; le téléchargement reste en « Finition » tant
     qu'elle tourne, puis échoue si elle échoue ou dépasse son délai (« Reprendre » la
-    refait).
+    refait) ;
+  - **Plus tard** : **Ranger le fichier selon son âge**, voir ci-dessous.
 
 La première règle activée qui correspond s'applique ; « Monter » et « Descendre » changent
 l'ordre. Un torrent ne prend que le dossier. Les règles ne se modifient que dans l'application
 de l'ordinateur (pas par l'interface distante).
+
+### Ranger selon l'âge
+
+Une règle peut aussi s'occuper d'un fichier longtemps après sa fin. Dans « Règle de
+rangement », cochez **Ranger le fichier selon son âge**, puis choisissez :
+
+- **Après combien de jours (1 à 3650)**, comptés depuis la fin du téléchargement ;
+- **Que faire du fichier** : **Le déplacer vers un dossier** (« Dossier où le déplacer »), ou
+  **Le mettre à la corbeille**. Rien n'est jamais effacé pour de bon.
+
+Le rangement se fait seul, au plus une fois par jour, quand le moteur tourne. Il ne touche
+qu'aux fichiers téléchargés **après** ce réglage, sans dossier choisi, et restés tels quels :
+
+- un fichier modifié, déplacé, renommé ou jugé suspect par l'antivirus reste où il est ;
+- un fichier encore utilisé, ou sur un disque absent, attend le passage suivant ;
+- ni les torrents à plusieurs fichiers, ni les copies de sites ne sont rangés ; les
+  sous-titres suivent leur vidéo.
+
+Changer le nombre de jours ou le dossier vaut aussi pour les fichiers déjà suivis ; changer
+d'action, décocher la case, désactiver ou supprimer la règle arrête leur suivi.
+
+- Les **Propriétés** d'un téléchargement terminé disent le jour prévu ; **Garder ce fichier**
+  l'écarte du rangement.
+- **Derniers rangements**, sous la liste des règles, montre les 30 derniers jours : ce qui a été
+  déplacé, mis à la corbeille ou laissé en place, et pourquoi.
+- Une notification du système résume chaque passage qui a rangé un fichier ; pour la recevoir
+  ailleurs, cochez « Un rangement selon l'âge » d'une [destination](08-options.md#notifications).
 
 ## Rechercher dans la liste
 

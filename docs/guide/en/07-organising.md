@@ -65,11 +65,38 @@ The "Filing rule" box has a **Name** and an **Enabled** box, then:
     `{id}`, and `{extracted}` for what the rule extracted (also in the `AURO_EXTRACTED`
     environment variable). For example, an antivirus with `{path}`. The command never goes through a shell;
     the download stays "Finishing" while it runs, then fails if it fails or runs past its time
-    limit ("Resume" runs it again).
+    limit ("Resume" runs it again);
+  - **Later**: **Tidy the file by its age**, see below.
 
 The first enabled rule that matches applies; "Move up" and "Move down" change the order. A
 torrent only takes the folder. Rules can only be changed in the application on the computer
 (not from the remote interface).
+
+### Tidying by age
+
+A rule can also take care of a file long after it finished. In the "Filing rule" box, tick
+**Tidy the file by its age**, then choose:
+
+- **After how many days (1 to 3650)**, counted from the end of the download;
+- **What to do with the file**: **Move it to a folder** ("Folder to move it to"), or **Move it
+  to the recycle bin**. Nothing is ever deleted for good.
+
+Tidying runs by itself, once a day at most, while the engine is running. It only touches files
+downloaded **after** this setting, without a chosen folder, and left as they were:
+
+- a file that was modified, moved, renamed or found suspect by the antivirus stays where it is;
+- a file still in use, or on a missing disk, waits for the next pass;
+- neither torrents with several files nor site copies are tidied; subtitles follow their video.
+
+Changing the number of days or the folder also applies to files already followed; changing the
+action, clearing the box, disabling or deleting the rule stops following them.
+
+- The **Properties** of a finished download show the planned day; **Keep this file** leaves it
+  out of tidying.
+- **Latest tidying**, below the list of rules, shows the last 30 days: what was moved, sent to
+  the recycle bin or left in place, and why.
+- A system notification sums up each pass that tidied a file; to receive it elsewhere, tick
+  "Files tidied by age" in a [destination](08-options.md#notifications).
 
 ## Searching the list
 
