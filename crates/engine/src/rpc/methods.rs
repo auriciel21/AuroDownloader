@@ -1139,6 +1139,32 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             let commands = !ctx.engine.is_restricted();
             Ok(rules_json(&ctx.engine.rules().await?, commands))
         }
+        // Rangement selon l'âge (SPEC §7.33, depuis le 2026-12-29).
+        "tidy.list" => {
+            let local = !ctx.engine.is_restricted();
+            let (recent, waiting): (Vec<_>, Vec<_>) = ctx
+                .engine
+                .tidy_views()
+                .await?
+                .into_iter()
+                .partition(|v| v.file.acted_at.is_some());
+            let json = |views: &[crate::scheduler::tidy::TidyView]| -> Vec<Value> {
+                views.iter().map(|v| super::tidy_json(v, local)).collect()
+            };
+            Ok(json!({"waiting": json(&waiting), "recent": json(&recent)}))
+        }
+        "tidy.keep" => {
+            let kept = match (p.str("tidyId")?, p.str("taskId")?) {
+                (Some(id), None) => ctx.engine.tidy_keep_file(&id).await?,
+                (None, Some(id)) => ctx.engine.tidy_keep(&id).await?,
+                _ => {
+                    return Err(RpcError::invalid_params(
+                        "tidy.keep : tidyId ou taskId, l'un des deux",
+                    ));
+                }
+            };
+            Ok(json!({"kept": kept}))
+        }
         "rules.set" => {
             let list = match p.get("rules") {
                 Some(Value::Array(list)) => list,
@@ -1360,6 +1386,10 @@ fn capabilities(documents: bool) -> Value {
         "browserLinks",
         "browserRefresh",
     ]);
+    // Rangement selon l'âge (§7.33) : pas de règle sous Android.
+    if !cfg!(target_os = "android") {
+        all.push("tidy");
+    }
     if documents {
         all.push("documents");
     }
@@ -2817,6 +2847,13 @@ async fn task_get(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
         .first()
         .and_then(Option::as_ref)
         .map_or(Value::Null, super::extraction_json);
+    // Rangement selon l'âge (SPEC §7.33, depuis le 2026-12-29) : prévu, ou fait.
+    let local = !ctx.engine.is_restricted();
+    let tidy = ctx
+        .engine
+        .tidy_of_task(task["taskId"].as_str().unwrap_or_default())
+        .await?;
+    task["tidy"] = tidy.map_or(Value::Null, |v| super::tidy_json(&v, local));
     Ok(task)
 }
 
@@ -3189,6 +3226,8 @@ fn history_json(h: &HistoryRow) -> Value {
         }),
         // Verdict de l'analyse antivirus (SPEC §7.26, depuis le 2026-12-16) ; `null` : aucune.
         "scan": h.scan.as_ref().map(crate::store::scan::ScanView::to_json),
+        // Mis à la corbeille par une règle (SPEC §7.33, depuis le 2026-12-29).
+        "trashed": h.trashed.as_ref().map(|(at, rule)| json!({"at": at, "ruleName": rule})),
     })
 }
 

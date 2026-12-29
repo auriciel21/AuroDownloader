@@ -374,6 +374,7 @@
     <string name="notify_event_queue_done">Nothing left to download</string>
     <string name="notify_event_disk_full">Disk space missing</string>
     <string name="notify_event_suspect">A file judged suspicious by the antivirus</string>
+    <string name="notify_event_tidied">Files tidied by age</string>
     <string name="notify_events_note">Close messages are grouped (30 seconds), and 30 messages per hour at most.</string>
     <string name="notify_language">Language of the messages</string>
     <string name="notify_discreet">Discreet</string>
@@ -612,6 +613,7 @@
     <string name="vault_start_empty_done">Done: the vault will be empty the next time the app starts.</string>
     <string name="vault_start_empty_failed">Android refused: nothing changed. Restart the device, then try again.</string>
     <string name="note_trash_disabled">moving to the recycle bin not imported, to tick by hand</string>
+    <string name="note_age_not_imported">tidying by age not imported, to set by hand</string>
     <string name="import_value_replaced">%1$s: %2$s → %3$s</string>
     <string name="import_value_added">%1$s: %2$s</string>
     <string name="field_url">address</string>

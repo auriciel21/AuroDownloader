@@ -50,16 +50,19 @@ pub enum NotifyEvent {
     DiskFull,
     /// Fichier jugé suspect par l'antivirus (SPEC §7.26).
     Suspect,
+    /// Passage du rangement selon l'âge qui a agi, ou que la corbeille a refusé (SPEC §7.33).
+    Tidied,
 }
 
 impl NotifyEvent {
-    pub const ALL: [NotifyEvent; 6] = [
+    pub const ALL: [NotifyEvent; 7] = [
         NotifyEvent::Completed,
         NotifyEvent::Failed,
         NotifyEvent::NewItems,
         NotifyEvent::QueueDone,
         NotifyEvent::DiskFull,
         NotifyEvent::Suspect,
+        NotifyEvent::Tidied,
     ];
 
     /// Ceux d'une nouvelle destination, sans choix (décision de l'utilisateur du
@@ -79,6 +82,7 @@ impl NotifyEvent {
             NotifyEvent::QueueDone => "queueDone",
             NotifyEvent::DiskFull => "diskFull",
             NotifyEvent::Suspect => "suspect",
+            NotifyEvent::Tidied => "tidied",
         }
     }
 

@@ -8,7 +8,7 @@ auro\-rules\-add \- Ajoute une règle (à la fin, ou au rang \-\-at). Critères 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH SYNOPSIS
-\fBauro rules add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-name\fR] [\fB\-\-type\fR] [\fB\-\-domain\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-url\-regex\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-name\-regex\fR] [\fB\-o\fR|\fB\-\-folder\fR] [\fB\-\-rename\fR] [\fB\-\-exec\fR] [\fB\-\-arg\fR] [\fB\-\-timeout\fR] [\fB\-\-extract\fR] [\fB\-\-trash\-archive\fR] [\fB\-\-at\fR] [\fB\-\-disabled\fR] 
+\fBauro rules add\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-\-name\fR] [\fB\-\-type\fR] [\fB\-\-domain\fR] [\fB\-\-endpoint\fR] [\fB\-\-no\-start\fR] [\fB\-\-url\-regex\fR] [\fB\-\-ca\-cert\fR] [\fB\-\-name\-regex\fR] [\fB\-o\fR|\fB\-\-folder\fR] [\fB\-\-rename\fR] [\fB\-\-exec\fR] [\fB\-\-arg\fR] [\fB\-\-timeout\fR] [\fB\-\-extract\fR] [\fB\-\-trash\-archive\fR] [\fB\-\-after\-days\fR] [\fB\-\-archive\-to\fR] [\fB\-\-then\-trash\fR] [\fB\-\-at\fR] [\fB\-\-disabled\fR] 
 .ie \n(.g .ds Aq \(aq
 .el .ds Aq '
 .SH DESCRIPTION
@@ -64,6 +64,15 @@ Extrait l\*(Aqarchive téléchargée à côté d\*(Aqelle, avant la commande (ZI
 .TP
 \fB\-\-trash\-archive\fR
 Met l\*(Aqarchive à la corbeille après son extraction (pas un torrent)
+.TP
+\fB\-\-after\-days\fR \fI<N>\fR
+Range le fichier N jours après sa fin (1 à 3650), avec \-\-archive\-to ou \-\-then\-trash ; seulement les téléchargements finis ensuite, et les fichiers restés inchangés
+.TP
+\fB\-\-archive\-to\fR \fI<DOSSIER>\fR
+Après ces jours, le déplace vers ce dossier : absolu, ou relatif au dossier des téléchargements
+.TP
+\fB\-\-then\-trash\fR
+Après ces jours, le met à la corbeille
 .TP
 \fB\-\-at\fR \fI<AT>\fR
 Rang de la nouvelle règle (1 : la première)

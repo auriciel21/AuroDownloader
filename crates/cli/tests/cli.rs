@@ -1822,3 +1822,75 @@ fn a_closed_output_stops_quietly() {
     assert_eq!(out.status.code(), Some(141), "{stderr}");
     assert!(stderr.is_empty(), "{stderr}");
 }
+
+/// Rangement selon l'âge (SPEC §7.33) : règle ajoutée, fichier à venir montré, gardé ;
+/// demandes incomplètes refusées avant le moteur.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_files_are_listed_and_kept() {
+    use std::sync::{Arc, Mutex};
+
+    use auro_engine::testing::{FileSite, serve_file};
+    let site = serve_file(Arc::new(Mutex::new(FileSite::new(5000))));
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, ep) = serve(dir.path(), "tidy", Options::default()).await;
+    let downloads = dir.path().join("dl");
+    std::fs::create_dir_all(&downloads).unwrap();
+    ok(&ep, &["dir", downloads.to_str().unwrap()]).await;
+    assert!(ok(&ep, &["tidy"]).await.contains("Aucun fichier à ranger"));
+    for bad in [
+        &["rules", "add", "--after-days", "3"][..],
+        &["rules", "add", "--then-trash"],
+        &["rules", "add", "--archive-to", "X"],
+        &[
+            "rules",
+            "add",
+            "--after-days",
+            "3",
+            "--then-trash",
+            "--archive-to",
+            "X",
+        ],
+        &["rules", "add", "--after-days", "0", "--then-trash"],
+    ] {
+        assert!(!auro(&ep, bad).await.status.success(), "{bad:?}");
+    }
+    let shown = ok(
+        &ep,
+        &[
+            "rules",
+            "add",
+            "--name",
+            "Vieux",
+            "--after-days",
+            "30",
+            "--archive-to",
+            "Archives",
+        ],
+    )
+    .await;
+    assert!(
+        shown.contains("après 30 jours : déplacer vers Archives"),
+        "{shown}"
+    );
+    ok(&ep, &["get", &site.url("/vieux.bin"), "--auto"]).await;
+    let shown = ok(&ep, &["tidy"]).await;
+    assert!(
+        shown.contains("À venir :") && shown.contains("vieux.bin") && shown.contains("Archives"),
+        "{shown}"
+    );
+    let listed: serde_json::Value =
+        serde_json::from_str(&ok(&ep, &["tidy", "show", "--json"]).await).unwrap();
+    let id = listed["waiting"][0]["tidyId"].as_str().unwrap();
+    assert!(
+        !auro(&ep, &["tidy", "keep", "inconnu1"])
+            .await
+            .status
+            .success()
+    );
+    let kept = ok(&ep, &["tidy", "keep", &id[id.len() - 8..]]).await;
+    assert!(kept.contains("vieux.bin : gardé"), "{kept}");
+    let shown = ok(&ep, &["tidy"]).await;
+    assert!(shown.contains("laissé : gardé à votre demande"), "{shown}");
+    assert!(!auro(&ep, &["tidy", "keep", id]).await.status.success());
+    auro_engine::testing::stop(&engine).await;
+}

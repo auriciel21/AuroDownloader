@@ -71,12 +71,24 @@ pub struct TidyReport {
     pub trashed: u32,
     /// Laissés en place pour de bon.
     pub kept: u32,
+    /// Dont ceux que la corbeille n'a pas pris.
+    pub refused: u32,
     /// Repoussés au passage suivant.
     pub postponed: u32,
     /// Octets déplacés ou mis à la corbeille.
     pub bytes: u64,
     /// Noms des premiers fichiers déplacés ou mis à la corbeille.
     pub names: Vec<String>,
+}
+
+/// Un fichier noté, avec ce que sa règle prévoit aujourd'hui.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TidyView {
+    pub file: TidyFile,
+    /// Jour où il a l'âge voulu (millisecondes Unix) ; `None` s'il n'attend plus.
+    pub due_at: Option<i64>,
+    /// Dossier où il ira ; `None` : à la corbeille, ou il n'attend plus.
+    pub folder: Option<PathBuf>,
 }
 
 /// Ce qu'est devenu un fichier.
@@ -402,9 +414,67 @@ impl Engine {
         let id = task_id.to_owned();
         self.ask(|reply| Command::TidyKeep(id, reply)).await
     }
+
+    /// « Garder ce fichier », par l'identifiant du fichier noté.
+    pub async fn tidy_keep_file(&self, id: &str) -> Result<bool, EngineError> {
+        let id = id.to_owned();
+        self.ask(|reply| Command::TidyKeepFile(id, reply)).await
+    }
+
+    /// Fichiers notés, sans les sous-titres qui suivent leur vidéo : à venir du premier au
+    /// dernier jour prévu, puis les derniers rangements, du plus récent au plus ancien.
+    pub async fn tidy_views(&self) -> Result<Vec<TidyView>, EngineError> {
+        self.ask(|reply| Command::TidyViews(None, reply)).await
+    }
+
+    /// Le fichier noté à la dernière fin de la tâche.
+    pub async fn tidy_of_task(&self, task_id: &str) -> Result<Option<TidyView>, EngineError> {
+        let id = Some(task_id.to_owned());
+        let found = self.ask(|reply| Command::TidyViews(id, reply)).await?;
+        Ok(found.into_iter().next())
+    }
 }
 
 impl Scheduler {
+    /// Fichiers notés tels que les clients les voient ; `task` : celui de cette tâche.
+    pub(super) fn tidy_views(&self, task: Option<&str>) -> Result<Vec<TidyView>, StoreError> {
+        let files = match task {
+            Some(id) => tidy::of_task(&self.conn, id)?.into_iter().collect(),
+            None => tidy::list(&self.conn)?,
+        };
+        let rules = store::rules::list(&self.conn)?;
+        let day = millis(self.config.planning.tidy.day);
+        let mut views: Vec<TidyView> = files
+            .into_iter()
+            .filter(TidyFile::is_main)
+            .map(|file| {
+                let age = (file.state == TidyState::Waiting)
+                    .then(|| tidy::ruling(&rules, &file))
+                    .flatten()
+                    .and_then(|rule| rule.actions.age.as_ref());
+                TidyView {
+                    due_at: age.map(|a| {
+                        file.finished_at
+                            .saturating_add(i64::from(a.days).saturating_mul(day))
+                    }),
+                    folder: age.and_then(|a| match &a.to {
+                        AgeTo::Folder(f) => {
+                            Some(crate::rules::folder_dir(Path::new(&file.base), f))
+                        }
+                        AgeTo::Trash => None,
+                    }),
+                    file,
+                }
+            })
+            .collect();
+        // Tri stable : le bilan garde son ordre, après ce qui est à venir.
+        views.sort_by_key(|v| match v.file.acted_at {
+            None => (0, v.due_at.unwrap_or(i64::MIN)),
+            Some(_) => (1, 0),
+        });
+        Ok(views)
+    }
+
     /// Avance le rangement : fichier suivant du passage, ou nouveau passage s'il est dû.
     pub(super) fn tidy_step(&mut self) {
         while self.tidy.running.is_none() {
@@ -474,8 +544,10 @@ impl Scheduler {
             "rangement selon l'âge : passage fini"
         );
         if report.moved + report.trashed + report.kept > 0 {
-            self.emit(|rev| Event::Tidied {
-                rev,
+            // Hors de l'instantané : révision courante, sans l'augmenter. Un fichier déplacé a
+            // déjà annoncé sa tâche.
+            let _ = self.events.send(Event::Tidied {
+                rev: self.rev.load(Ordering::SeqCst),
                 report: Box::new(report),
             });
         }
@@ -645,6 +717,9 @@ impl Scheduler {
             }
             Acted::Kept(reason, error) => {
                 count(|r| &mut r.kept, false);
+                if reason == "trash_refused" {
+                    count(|r| &mut r.refused, false);
+                }
                 tracing::info!(rangement = %id, raison = reason, "fichier laissé en place");
                 tidy::keep(&self.conn, id, reason, error.as_deref(), now)
             }

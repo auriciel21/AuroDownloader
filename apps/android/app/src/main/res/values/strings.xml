@@ -390,6 +390,7 @@
     <string name="notify_event_queue_done">Plus rien à télécharger</string>
     <string name="notify_event_disk_full">Place manquante sur le disque</string>
     <string name="notify_event_suspect">Un fichier jugé suspect par l\'antivirus</string>
+    <string name="notify_event_tidied">Un rangement selon l\'âge</string>
     <string name="notify_events_note">Les messages rapprochés sont regroupés (30 secondes), et 30 messages par heure au plus.</string>
     <string name="notify_language">Langue des messages</string>
     <string name="notify_discreet">Discrète</string>
@@ -628,6 +629,7 @@
     <string name="vault_start_empty_done">C\'est fait : le coffre sera vide au prochain démarrage de l\'application.</string>
     <string name="vault_start_empty_failed">Android l\'a refusé : rien n\'a changé. Redémarrez l\'appareil, puis réessayez.</string>
     <string name="note_trash_disabled">mise à la corbeille non importée, à cocher à la main</string>
+    <string name="note_age_not_imported">rangement selon l\'âge non importé, à régler à la main</string>
     <string name="import_value_replaced">%1$s : %2$s → %3$s</string>
     <string name="import_value_added">%1$s : %2$s</string>
     <string name="field_url">adresse</string>

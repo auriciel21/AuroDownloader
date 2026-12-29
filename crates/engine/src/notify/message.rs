@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::Happening;
+use crate::scheduler::tidy::TidyReport;
 use crate::store::notify::{Language, NotifyEvent};
 
 /// Noms cités au plus par ligne ; les suivants sont comptés.
@@ -184,6 +185,10 @@ struct Counts {
     queue_done: u64,
     disk_full: u64,
     suspect: u64,
+    /// Fichiers rangés par une règle : déplacés ou à la corbeille.
+    tidied: u64,
+    /// Fichiers que la corbeille n'a pas pris.
+    refused: u64,
 }
 
 impl Counts {
@@ -197,6 +202,12 @@ impl Counts {
                 NotifyEvent::QueueDone => counts.queue_done = 1,
                 NotifyEvent::DiskFull => counts.disk_full += 1,
                 NotifyEvent::Suspect => counts.suspect += 1,
+                NotifyEvent::Tidied => {
+                    if let Some(r) = &item.tidy {
+                        counts.tidied += u64::from(r.moved) + u64::from(r.trashed);
+                        counts.refused += u64::from(r.refused);
+                    }
+                }
             }
         }
         counts
@@ -260,6 +271,8 @@ fn label(event: NotifyEvent, language: Language) -> &'static str {
         (NotifyEvent::QueueDone, Language::En) => "Nothing left to download.",
         (NotifyEvent::Suspect, Language::Fr) => "Suspects (antivirus)",
         (NotifyEvent::Suspect, Language::En) => "Suspect (antivirus)",
+        (NotifyEvent::Tidied, Language::Fr) => "Rangement selon l'âge",
+        (NotifyEvent::Tidied, Language::En) => "Tidied by age",
     }
 }
 
@@ -279,6 +292,8 @@ fn single_title(item: &Happening, language: Language) -> String {
         (NotifyEvent::DiskFull, Language::En) => "Out of disk space".into(),
         (NotifyEvent::Suspect, Language::Fr) => "Fichier suspect".into(),
         (NotifyEvent::Suspect, Language::En) => "Suspect file".into(),
+        (NotifyEvent::Tidied, Language::Fr) => "Rangement selon l'âge".into(),
+        (NotifyEvent::Tidied, Language::En) => "Files tidied by age".into(),
     }
 }
 
@@ -321,11 +336,68 @@ fn summary_title(counts: Counts, language: Language) -> String {
             format!("{} suspect", counts.suspect)
         });
     }
+    if counts.tidied > 0 {
+        parts.push(if fr {
+            plural(counts.tidied, "rangé", "rangés")
+        } else {
+            format!("{} tidied", counts.tidied)
+        });
+    }
+    if counts.refused > 0 {
+        parts.push(refused_text(counts.refused, language));
+    }
     if counts.queue_done > 0 {
         parts.push(if fr { "tout est terminé" } else { "all done" }.to_owned());
     }
     let separator = if fr { " : " } else { ": " };
     format!("AuroDownloader{separator}{}", parts.join(", "))
+}
+
+fn refused_text(n: u64, language: Language) -> String {
+    match language {
+        Language::Fr => format!(
+            "{} par la corbeille",
+            plural(n, "fichier refusé", "fichiers refusés")
+        ),
+        Language::En => format!("{} refused by the trash", plural(n, "file", "files")),
+    }
+}
+
+/// Un passage du rangement : « 2 déplacés, 1 à la corbeille (1,2 Gio) : a.iso, b.iso ».
+fn tidy_text(report: &TidyReport, language: Language, discreet: bool) -> String {
+    let fr = language == Language::Fr;
+    let mut parts = Vec::new();
+    if report.moved > 0 {
+        parts.push(if fr {
+            plural(report.moved.into(), "déplacé", "déplacés")
+        } else {
+            format!("{} moved", report.moved)
+        });
+    }
+    if report.trashed > 0 {
+        parts.push(if fr {
+            format!("{} à la corbeille", report.trashed)
+        } else {
+            format!("{} to the trash", report.trashed)
+        });
+    }
+    let done = u64::from(report.moved) + u64::from(report.trashed);
+    let mut text = parts.join(", ");
+    if done > 0 {
+        text.push_str(&format!(" ({})", size_text(report.bytes, language)));
+    }
+    if report.refused > 0 {
+        if done > 0 {
+            text.push_str(", ");
+        }
+        text.push_str(&refused_text(report.refused.into(), language));
+    }
+    if !discreet && !report.names.is_empty() {
+        let extra = done.saturating_sub(report.names.len() as u64);
+        text.push_str(if fr { " : " } else { ": " });
+        text.push_str(&names(&report.names, extra, language));
+    }
+    text
 }
 
 /// Ce qu'un événement montre de lui dans sa ligne.
@@ -346,7 +418,7 @@ fn item_text(item: &Happening, language: Language) -> String {
             Some(threat) => format!("{name} ({threat})"),
             None => name,
         },
-        NotifyEvent::DiskFull | NotifyEvent::QueueDone => name,
+        NotifyEvent::DiskFull | NotifyEvent::QueueDone | NotifyEvent::Tidied => name,
     }
 }
 
@@ -401,6 +473,13 @@ pub fn render(items: &[Happening], dropped: u32, language: Language, discreet: b
             }
         }
     }
+    for report in items.iter().filter_map(|i| i.tidy.as_ref()) {
+        lines.push(format!(
+            "{}{separator}{}",
+            label(NotifyEvent::Tidied, language),
+            tidy_text(report, language, discreet)
+        ));
+    }
     if counts.queue_done > 0 {
         lines.push(label(NotifyEvent::QueueDone, language).to_owned());
     }
@@ -433,6 +512,7 @@ pub fn render(items: &[Happening], dropped: u32, language: Language, discreet: b
             "queueDone": counts.queue_done,
             "diskFull": counts.disk_full,
             "suspect": counts.suspect,
+            "tidied": counts.tidied,
         },
         "items": detailed,
         "omitted": omitted,
@@ -453,6 +533,15 @@ fn item_json(item: &Happening, language: Language) -> Value {
             json["count"] = json!(item.count);
         }
         NotifyEvent::QueueDone => {}
+        NotifyEvent::Tidied => {
+            if let Some(report) = &item.tidy {
+                json["moved"] = json!(report.moved);
+                json["trashed"] = json!(report.trashed);
+                json["refused"] = json!(report.refused);
+                json["size"] = json!(report.bytes);
+                json["names"] = json!(report.names);
+            }
+        }
         NotifyEvent::Suspect => {
             json["name"] = json!(item.name);
             if let Some(threat) = &item.detail {
@@ -501,7 +590,7 @@ pub fn test_message(language: Language) -> Rendered {
             "message": message,
             "counts": {
                 "completed": 0, "failed": 0, "newItems": 0, "queueDone": 0, "diskFull": 0,
-                "suspect": 0,
+                "suspect": 0, "tidied": 0,
             },
             "items": [],
             "omitted": 0,

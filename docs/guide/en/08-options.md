@@ -145,7 +145,8 @@ even with the application closed: the engine sends the messages.
   `http://` to the local network.
 - **Notify about**: "Each finished download", "Each failure", "New items of a feed or
   project", "Nothing left to download", "Not enough disk space", "A file the antivirus finds
-  suspect". A new destination notifies about failures, new items, missing disk space and
+  suspect", "Files tidied by age" (a file moved or sent to the recycle bin by a
+  [rule](#rules)). A new destination notifies about failures, new items, missing disk space and
   suspect files (with the threat's name, see [Antivirus](#antivirus)).
 - Close messages are grouped (30 seconds), and a destination gets 30 messages per hour at
   most.

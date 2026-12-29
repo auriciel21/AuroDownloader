@@ -315,7 +315,8 @@ pub enum Event {
         rev: u64,
         extraction: Box<crate::store::extractions::Extraction>,
     },
-    /// Passage du rangement selon l'âge fini, qui a agi ou laissé un fichier (SPEC §7.33).
+    /// Passage du rangement selon l'âge fini, qui a agi ou laissé un fichier (SPEC §7.33) ;
+    /// porte la révision courante sans l'augmenter.
     Tidied {
         rev: u64,
         report: Box<tidy::TidyReport>,
@@ -1315,6 +1316,8 @@ enum Command {
     /// Rangement selon l'âge (SPEC §7.33) : fichiers suivis et bilan ; « Garder ce fichier ».
     TidyFiles(Reply<Vec<store::tidy::TidyFile>>),
     TidyKeep(String, Reply<bool>),
+    TidyKeepFile(String, Reply<bool>),
+    TidyViews(Option<String>, Reply<Vec<tidy::TidyView>>),
     SetRules(Vec<crate::rules::Rule>, Reply<Vec<crate::rules::Rule>>),
     SetLogsLevel(crate::logs::Level, Reply<()>),
     SetRemoteListen(Option<std::net::SocketAddr>, Reply<std::net::SocketAddr>),
@@ -5034,6 +5037,13 @@ impl Scheduler {
             Command::TidyKeep(id, reply) => {
                 let kept = store::tidy::release_task(&self.conn, &id, now_ms());
                 let _ = reply.send(kept.map(|n| n > 0).map_err(Into::into));
+            }
+            Command::TidyKeepFile(id, reply) => {
+                let kept = store::tidy::release(&self.conn, &id, now_ms());
+                let _ = reply.send(kept.map_err(Into::into));
+            }
+            Command::TidyViews(task, reply) => {
+                let _ = reply.send(self.tidy_views(task.as_deref()).map_err(Into::into));
             }
             Command::SetRules(rules, reply) => {
                 let _ = reply

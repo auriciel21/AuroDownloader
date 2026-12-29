@@ -22,6 +22,7 @@ use serde_json::json;
 use tokio::sync::{broadcast, watch};
 
 use crate::net::{self, NetError};
+use crate::scheduler::tidy::TidyReport;
 use crate::scheduler::{Engine, Event, WeakEngine};
 use crate::store::notify::{NotifyEvent, TargetKind, TargetRow};
 use crate::store::tasks::TaskState;
@@ -98,6 +99,8 @@ pub struct Happening {
     /// Détail d'un échec, ou nom de la menace d'un fichier suspect, nettoyé par
     /// [`clean_detail`].
     pub detail: Option<String>,
+    /// Bilan d'un passage ([`NotifyEvent::Tidied`]).
+    pub tidy: Option<TidyReport>,
 }
 
 impl Happening {
@@ -109,6 +112,7 @@ impl Happening {
             count: 0,
             error: None,
             detail: None,
+            tidy: None,
         }
     }
 }
@@ -503,6 +507,16 @@ impl Notifier {
                 if let Some(threat) = &scan.detail {
                     happening.detail = clean_detail(threat, &self.masks().await);
                 }
+                self.batch.push(happening, Instant::now());
+            }
+            // Rangement selon l'âge (SPEC §7.33) : ce qui a bougé, ou que la corbeille n'a pas
+            // pris ; pas un fichier que l'utilisateur a lui-même changé ou déplacé.
+            Event::Tidied { report, .. }
+                if report.moved + report.trashed + report.refused > 0
+                    && self.wants(NotifyEvent::Tidied) =>
+            {
+                let mut happening = Happening::of(NotifyEvent::Tidied, None);
+                happening.tidy = Some(*report);
                 self.batch.push(happening, Instant::now());
             }
             Event::Removed { task_id, .. } => {

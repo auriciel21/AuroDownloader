@@ -683,6 +683,8 @@ private fun eventLabel(event: String): Int = when (event) {
     "newItems" -> R.string.notify_event_new_items
     "queueDone" -> R.string.notify_event_queue_done
     "diskFull" -> R.string.notify_event_disk_full
+    // Jamais proposé ici (pas de rangement sous Android) : destination importée du bureau.
+    "tidied" -> R.string.notify_event_tidied
     else -> R.string.notify_event_suspect
 }
 
@@ -987,6 +989,7 @@ private fun noteLabel(code: String): Int? = when (code) {
     "PLAIN_NOT_IMPORTED" -> R.string.note_plain_not_imported
     "COMMAND_DISABLED" -> R.string.note_command_disabled
     "TRASH_DISABLED" -> R.string.note_trash_disabled
+    "AGE_NOT_IMPORTED" -> R.string.note_age_not_imported
     "ANTIVIRUS_DISABLED" -> R.string.note_antivirus_disabled
     "END_ACTION_DISABLED" -> R.string.note_end_action_disabled
     "NOTIFY_DISABLED" -> R.string.note_notify_disabled

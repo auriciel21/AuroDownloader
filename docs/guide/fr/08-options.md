@@ -153,7 +153,8 @@ termine ou échoue, même application fermée : c'est le moteur qui envoie les m
   `http://` que vers le réseau local.
 - **Prévenir pour** : « Chaque téléchargement terminé », « Chaque échec », « Les nouveautés
   d'un flux ou d'un projet », « Plus rien à télécharger », « Place manquante sur le disque »,
-  « Un fichier jugé suspect par l'antivirus ».
+  « Un fichier jugé suspect par l'antivirus », « Un rangement selon l'âge » (un fichier
+  déplacé ou mis à la corbeille par une [règle](#règles)).
   Une destination nouvelle prévient des échecs, des nouveautés, de la place manquante et des
   fichiers suspects (avec le nom de la menace, voir [Antivirus](#antivirus)).
 - Les messages rapprochés sont regroupés (30 secondes), et une destination reçoit 30 messages

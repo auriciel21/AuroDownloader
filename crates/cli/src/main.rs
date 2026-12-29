@@ -580,6 +580,12 @@ enum Command {
         #[command(subcommand)]
         action: Option<RulesAction>,
     },
+    /// Rangement selon l'âge : fichiers que les règles déplaceront ou mettront à la corbeille
+    /// (rules add --after-days), et derniers rangements. Sans argument, les montre
+    Tidy {
+        #[command(subcommand)]
+        action: Option<TidyAction>,
+    },
     /// Diagnostic du moteur, sans adresses ni identifiants : état résumé et journaux
     /// nettoyés, montrés ; avec --save, enregistrés dans une archive .zip à joindre à un
     /// signalement
@@ -1127,13 +1133,14 @@ struct ProjectArgs {
 /// 7 jours (F-47).
 /// Événements de `--events` (SPEC §7.24) : noms courts ou du protocole, `all`, `none`.
 fn notify_events(names: &[String]) -> Result<Vec<&'static str>, String> {
-    const ALL: [&str; 6] = [
+    const ALL: [&str; 7] = [
         "completed",
         "failed",
         "newItems",
         "queueDone",
         "diskFull",
         "suspect",
+        "tidied",
     ];
     let mut found = Vec::new();
     for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
@@ -1149,10 +1156,11 @@ fn notify_events(names: &[String]) -> Result<Vec<&'static str>, String> {
             "queue" | "queueDone" => "queueDone",
             "disk" | "diskFull" => "diskFull",
             "suspect" => "suspect",
+            "tidy" | "tidied" => "tidied",
             other => {
                 return Err(format!(
-                    "événement inconnu : {other} (done, failed, new, queue, disk, suspect, all, \
-                     none)"
+                    "événement inconnu : {other} (done, failed, new, queue, disk, suspect, \
+                     tidy, all, none)"
                 ));
             }
         };
@@ -1369,6 +1377,21 @@ enum ScanAction {
 }
 
 #[derive(Subcommand)]
+enum TidyAction {
+    /// Fichiers à venir et rangements des 30 derniers jours (par défaut)
+    Show {
+        /// Sortie JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Garde un fichier où il est : la règle ne s'en occupera plus
+    Keep {
+        /// Identifiant donné par auro tidy, ou celui de la tâche
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum RulesAction {
     /// Les règles, dans leur ordre (par défaut)
     Show,
@@ -1434,6 +1457,22 @@ struct RuleArgs {
     /// Met l'archive à la corbeille après son extraction (pas un torrent)
     #[arg(long, requires = "extract")]
     trash_archive: bool,
+    /// Range le fichier N jours après sa fin (1 à 3650), avec --archive-to ou --then-trash ;
+    /// seulement les téléchargements finis ensuite, et les fichiers restés inchangés
+    #[arg(long, value_name = "N", requires = "tidy_to")]
+    after_days: Option<u32>,
+    /// Après ces jours, le déplace vers ce dossier : absolu, ou relatif au dossier des
+    /// téléchargements
+    #[arg(
+        long,
+        value_name = "DOSSIER",
+        requires = "after_days",
+        group = "tidy_to"
+    )]
+    archive_to: Option<String>,
+    /// Après ces jours, le met à la corbeille
+    #[arg(long, requires = "after_days", group = "tidy_to")]
+    then_trash: bool,
     /// Rang de la nouvelle règle (1 : la première)
     #[arg(long)]
     at: Option<usize>,
@@ -2322,6 +2361,9 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                             timeout,
                             extract,
                             trash_archive,
+                            after_days,
+                            archive_to,
+                            then_trash,
                             at,
                             disabled,
                         } = *rule;
@@ -2350,6 +2392,11 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                                 "rename": rename,
                                 "command": command,
                                 "extract": extract.then(|| json!({"trash": trash_archive})),
+                                "age": after_days.map(|days| if then_trash {
+                                    json!({"days": days, "action": "trash"})
+                                } else {
+                                    json!({"days": days, "action": "move", "folder": archive_to})
+                                }),
                             },
                         });
                         remote::rules_add(&mut rpc, rule, at).await
@@ -2367,6 +2414,12 @@ async fn engine_command(command: Command, target: &Target) -> Result<()> {
                         remote::rules_edit(&mut rpc, &rule, remote::RuleEdit::MoveTo(rank)).await
                     }
                 },
+                Command::Tidy { action } => {
+                    match action.unwrap_or(TidyAction::Show { json: false }) {
+                        TidyAction::Show { json } => remote::tidy_show(&mut rpc, json).await,
+                        TidyAction::Keep { id } => remote::tidy_keep(&mut rpc, &id).await,
+                    }
+                }
                 Command::Scan { action } => match action.unwrap_or(ScanAction::Show) {
                     ScanAction::Show => remote::scan_show(&mut rpc).await,
                     ScanAction::Use {
@@ -2902,7 +2955,7 @@ mod tests {
             notify_events(&["disk".into(), "done".into(), "failed".into(), "done".into()]),
             Ok(vec!["completed", "failed", "diskFull"])
         );
-        assert_eq!(notify_events(&["all".into()]).unwrap().len(), 6);
+        assert_eq!(notify_events(&["all".into()]).unwrap().len(), 7);
         assert_eq!(
             notify_events(&["suspect".into(), "done".into()]),
             Ok(vec!["completed", "suspect"])

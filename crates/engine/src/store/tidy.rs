@@ -547,6 +547,29 @@ pub fn release_task(conn: &Connection, task_id: &str, now: i64) -> Result<usize,
     Ok(mains.len())
 }
 
+/// « Garder ce fichier », par l'identifiant du fichier noté (sa tâche a pu quitter la
+/// liste) ; faux s'il n'attend plus.
+pub fn release(conn: &Connection, id: &str, now: i64) -> Result<bool, StoreError> {
+    let waiting = get(conn, id)?.is_some_and(|f| f.is_main() && f.state == TidyState::Waiting);
+    if waiting {
+        keep(conn, id, "user", None, now)?;
+    }
+    Ok(waiting)
+}
+
+/// Le fichier noté à la dernière fin de la tâche, s'il y en a un ; rien d'un téléchargement
+/// d'avant.
+pub fn of_task(conn: &Connection, task_id: &str) -> Result<Option<TidyFile>, StoreError> {
+    Ok(select(
+        conn,
+        "WHERE task_id = ?1 AND group_id = id
+           AND finished_at = (SELECT finished_at FROM tasks WHERE id = ?1)
+         ORDER BY rowid",
+        [task_id],
+    )?
+    .pop())
+}
+
 /// Actions qu'un arrêt a interrompues.
 pub fn interrupted(conn: &Connection) -> Result<Vec<TidyFile>, StoreError> {
     select(

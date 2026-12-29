@@ -97,6 +97,7 @@ fn done(name: &str, size: u64) -> Happening {
         count: 0,
         error: None,
         detail: None,
+        tidy: None,
     }
 }
 
@@ -108,6 +109,7 @@ fn failed(name: &str, code: &str) -> Happening {
         count: 0,
         error: Some(code.into()),
         detail: None,
+        tidy: None,
     }
 }
 
@@ -299,6 +301,7 @@ fn messages_name_files_without_addresses() {
         count: 3,
         error: None,
         detail: None,
+        tidy: None,
     });
     items.push(Happening {
         event: NotifyEvent::QueueDone,
@@ -307,6 +310,7 @@ fn messages_name_files_without_addresses() {
         count: 0,
         error: None,
         detail: None,
+        tidy: None,
     });
     let many = render(&items, 0, Language::Fr, false);
     assert_eq!(
@@ -1159,6 +1163,7 @@ fn a_suspect_file_names_its_threat() {
         count: 0,
         error: None,
         detail: Some("Win.Test.EICAR_HDB-1".into()),
+        tidy: None,
     };
     let one = render(std::slice::from_ref(&suspect), 0, Language::Fr, false);
     assert_eq!(one.title, "Fichier suspect");
@@ -1195,4 +1200,127 @@ fn a_suspect_file_names_its_threat() {
     let text = format!("{} {} {}", quiet.title, quiet.message, quiet.webhook);
     assert!(!text.contains("outil") && !text.contains("EICAR"), "{text}");
     assert_eq!(quiet.webhook["counts"]["suspect"], 1);
+}
+
+/// Un passage du rangement selon l'âge (SPEC §7.33) : nombres, volume et noms, jamais de
+/// chemin ; en discret, les nombres seulement.
+#[test]
+fn a_tidying_pass_is_told_in_words() {
+    let told = |moved, trashed, refused, names: &[&str]| Happening {
+        event: NotifyEvent::Tidied,
+        name: None,
+        size: None,
+        count: 0,
+        error: None,
+        detail: None,
+        tidy: Some(crate::scheduler::tidy::TidyReport {
+            moved,
+            trashed,
+            refused,
+            kept: refused,
+            bytes: 2048,
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Default::default()
+        }),
+    };
+    let one = render(
+        &[told(2, 1, 0, &["a.iso", "b.iso"])],
+        0,
+        Language::Fr,
+        false,
+    );
+    assert_eq!(one.title, "Rangement selon l'âge");
+    assert_eq!(
+        one.message,
+        "Rangement selon l'âge : 2 déplacés, 1 à la corbeille (2,0 Kio) : a.iso, b.iso et 1 autre"
+    );
+    assert!(!one.problem);
+    assert_webhook(&one.webhook);
+    assert_eq!(one.webhook["counts"]["tidied"], 3);
+    assert_eq!(one.webhook["items"][0]["trashed"], 1);
+
+    let refused = render(&[told(0, 0, 2, &[])], 0, Language::En, false);
+    assert_eq!(
+        refused.message,
+        "Tidied by age: 2 files refused by the trash"
+    );
+    assert_webhook(&refused.webhook);
+
+    let quiet = render(&[told(1, 0, 1, &["a.iso"])], 0, Language::Fr, true);
+    assert_eq!(
+        quiet.title,
+        "AuroDownloader : 1 rangé, 1 fichier refusé par la corbeille"
+    );
+    assert_eq!(
+        quiet.message,
+        "Rangement selon l'âge : 1 déplacé (2,0 Kio), 1 fichier refusé par la corbeille"
+    );
+    assert_webhook(&quiet.webhook);
+    assert!(!quiet.webhook.to_string().contains("a.iso"));
+}
+
+/// Le rangement selon l'âge (SPEC §7.33) se notifie après son passage : jamais un chemin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tidying_pass_is_told() {
+    let service = Service::start().await;
+    let server = serve_file(Arc::new(Mutex::new(FileSite::new(4096))));
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::start(Config {
+        db_path: dir.path().join("auro.db"),
+        client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
+        transfer: Options {
+            recycle: crate::recycle::Recycle::Folder(dir.path().join("corbeille")),
+            ..Options::default()
+        },
+        disk_recheck: DISK_RECHECK,
+        planning: Planning {
+            notify: fast(),
+            tidy: crate::scheduler::tidy::Timing {
+                first: Duration::ZERO,
+                every: Duration::ZERO,
+                check: Duration::from_millis(20),
+                day: Duration::from_millis(1),
+                ..Default::default()
+            },
+            ..Planning::default()
+        },
+    })
+    .unwrap();
+    engine
+        .set_download_dir(Some(dir.path().to_string_lossy().into_owned()))
+        .await
+        .unwrap();
+    let rule = crate::rules::Rule::from_json(&serde_json::json!({
+        "name": "Vieux", "enabled": true,
+        "actions": {"age": {"days": 1, "action": "trash"}},
+    }))
+    .unwrap();
+    engine.set_rules(vec![rule]).await.unwrap();
+    engine
+        .set_notify(target(
+            "Maison",
+            TargetKind::Webhook,
+            &service.url("/crochet"),
+            &[NotifyEvent::Tidied],
+        ))
+        .await
+        .unwrap();
+    engine
+        .add(AddTask {
+            url: server.url("/prive/vieux.bin"),
+            ..AddTask::default()
+        })
+        .await
+        .unwrap();
+    let got = service.wait(1).await;
+    let body = got[0].json();
+    assert_webhook(&body);
+    assert_eq!(body["counts"]["tidied"], 1);
+    assert_eq!(body["items"][0]["trashed"], 1);
+    assert_eq!(body["items"][0]["names"], serde_json::json!(["vieux.bin"]));
+    let text = String::from_utf8_lossy(&got[0].body);
+    for private in ["/prive/", "127.0.0.1", &*dir.path().to_string_lossy()] {
+        assert!(!text.contains(private), "{private} dans {text}");
+    }
+    crate::testing::stop(&engine).await;
 }

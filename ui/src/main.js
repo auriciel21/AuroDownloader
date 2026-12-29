@@ -6124,6 +6124,7 @@ const NOTIFY_EVENT_LABELS = {
   queueDone: "plus rien à télécharger",
   diskFull: "place manquante",
   suspect: "suspects",
+  tidied: "rangements selon l'âge",
 };
 
 const NOTIFY_KIND_NAMES = { ntfy: "ntfy", gotify: "Gotify", webhook: "webhook" };
@@ -7413,6 +7414,7 @@ const IMPORT_NOTE_LABELS = {
   PLAIN_NOT_IMPORTED: "envoi en clair non importé",
   COMMAND_DISABLED: "commande de fin désactivée, à revoir",
   TRASH_DISABLED: "mise à la corbeille non importée, à cocher à la main",
+  AGE_NOT_IMPORTED: "rangement selon l'âge non importé, à régler à la main",
   ANTIVIRUS_DISABLED: "analyse de chaque fichier désactivée, à revoir",
   END_ACTION_DISABLED: "désactivée (veille ou extinction), à revoir",
   NOTIFY_DISABLED: "désactivée, à revoir avant de l'activer",

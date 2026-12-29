@@ -1799,7 +1799,7 @@ export const VIRUSTOTAL_ERRORS = {
 // ---------- Notifications du moteur (SPEC §7.24, phase 9, étape 4) ----------
 
 /// Événements d'une destination, dans l'ordre de la boîte, et ceux d'une destination neuve.
-export const NOTIFY_EVENTS = ["completed", "failed", "newItems", "queueDone", "diskFull", "suspect"];
+export const NOTIFY_EVENTS = ["completed", "failed", "newItems", "queueDone", "diskFull", "suspect", "tidied"];
 export const NOTIFY_DEFAULT_EVENTS = ["failed", "newItems", "diskFull", "suspect"];
 
 /// Paramètres de `notify.set` depuis les champs de la boîte. `editing` : la destination

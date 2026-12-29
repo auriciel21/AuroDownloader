@@ -2577,6 +2577,13 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
                 if h["present"] == json!(false) {
                     println!("    introuvable : {}", text("finalPath"));
                 }
+                if let Some(at) = h["trashed"]["at"].as_i64() {
+                    println!(
+                        "    mis à la corbeille le {} par la règle « {} »",
+                        local(at),
+                        h["trashed"]["ruleName"].as_str().unwrap_or_default()
+                    );
+                }
                 // Analyse antivirus (SPEC §7.26), quand il y en a eu une.
                 if h["scan"].is_object() {
                     println!("    antivirus : {}", scan_text(&h["scan"]));
@@ -2788,6 +2795,19 @@ fn texts(value: &Value) -> Vec<&str> {
         .collect()
 }
 
+/// L'action « Après N jours » d'une règle (SPEC §7.33), en clair.
+fn age_text(age: &Value) -> String {
+    let days = age["days"].as_u64().unwrap_or_default();
+    let what = match age["folder"].as_str() {
+        Some(folder) if age["action"] == "move" => format!("déplacer vers {folder}"),
+        _ => "mettre à la corbeille".to_owned(),
+    };
+    format!(
+        "après {days} jour{} : {what}",
+        if days > 1 { "s" } else { "" }
+    )
+}
+
 fn print_rules(rules: &Value) {
     let list = rules["rules"]
         .as_array()
@@ -2848,6 +2868,9 @@ fn print_rules(rules: &Value) {
                 "extraire l'archive".to_owned()
             });
         }
+        if a["age"].is_object() {
+            then.push(age_text(&a["age"]));
+        }
         if let Some(c) = a["command"].as_object() {
             let args = texts(c.get("args").unwrap_or(&Value::Null));
             let timeout = c
@@ -2874,6 +2897,137 @@ fn print_rules(rules: &Value) {
 /// `auro rules` : les règles de rangement, dans leur ordre.
 pub async fn rules_show(rpc: &mut Rpc) -> Result<()> {
     print_rules(&rpc.call("rules.list", json!({})).await?);
+    Ok(())
+}
+
+/// Pourquoi un fichier est laissé en place, ou repoussé au passage suivant (SPEC §7.33).
+fn tidy_reason(reason: &str) -> &str {
+    match reason {
+        "missing" => "introuvable",
+        "moved" => "déplacé ou renommé",
+        "changed" => "modifié depuis son téléchargement",
+        "not_a_file" => "devenu un dossier ou un lien",
+        "suspect" => "suspect (antivirus)",
+        "already_there" => "déjà dans ce dossier",
+        "trash_refused" => "refusé par la corbeille",
+        "user" => "gardé à votre demande",
+        "in_use" => "encore utilisé",
+        "volume" => "disque absent",
+        "disk" => "dossier ou copie impossible",
+        other => other,
+    }
+}
+
+/// Une ligne de `auro tidy` ; `local` : date et heure d'un instant.
+fn tidy_line(file: &Value, local: &dyn Fn(i64) -> String) -> String {
+    let when = |key: &str| file[key].as_i64().map(local).unwrap_or_default();
+    let day = |key: &str| when(key).chars().take(10).collect::<String>();
+    let trash = file["action"] == "trash";
+    let what = match file["state"].as_str().unwrap_or_default() {
+        "waiting" => {
+            let to = match file["folder"].as_str() {
+                Some(folder) => format!("vers {folder}"),
+                None if trash => "à la corbeille".to_owned(),
+                None => "déplacé".to_owned(),
+            };
+            let late = file["reason"]
+                .as_str()
+                .map(|r| format!(" ; repoussé : {}", tidy_reason(r)))
+                .unwrap_or_default();
+            format!("à partir du {} : {to}{late}", day("dueAt"))
+        }
+        "done" if trash => format!("{}  à la corbeille", when("actedAt")),
+        "done" => format!(
+            "{}  déplacé : {}",
+            when("actedAt"),
+            file["toPath"].as_str().unwrap_or_default()
+        ),
+        "kept" => {
+            let reason = tidy_reason(file["reason"].as_str().unwrap_or_default());
+            let error = file["error"]
+                .as_str()
+                .map(|e| format!(" ({e})"))
+                .unwrap_or_default();
+            format!("{}  laissé : {reason}{error}", when("actedAt"))
+        }
+        _ => "en cours".to_owned(),
+    };
+    format!(
+        "{}  {}  {what}  (règle « {} »)",
+        short_id(file["tidyId"].as_str().unwrap_or_default()),
+        file["name"].as_str().unwrap_or_default(),
+        file["ruleName"].as_str().unwrap_or_default()
+    )
+}
+
+/// `auro tidy` : ce que les règles rangeront selon l'âge, et ce qu'elles ont rangé.
+pub async fn tidy_show(rpc: &mut Rpc, json: bool) -> Result<()> {
+    let listed = rpc.call("tidy.list", json!({})).await?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&listed)?);
+        return Ok(());
+    }
+    // L'heure locale, d'après SQLite, comme `auro history`.
+    let clock = rusqlite::Connection::open_in_memory()?;
+    let local = |ms: i64| -> String {
+        clock
+            .query_row(
+                "SELECT strftime('%Y-%m-%d %H:%M', ?1 / 1000, 'unixepoch', 'localtime')",
+                [ms],
+                |r| r.get(0),
+            )
+            .unwrap_or_default()
+    };
+    for (key, title, none) in [
+        ("waiting", "À venir :", "Aucun fichier à ranger."),
+        ("recent", "Ces 30 derniers jours :", ""),
+    ] {
+        let files = listed[key]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if files.is_empty() {
+            if !none.is_empty() {
+                println!("{none}");
+            }
+            continue;
+        }
+        println!("{title}");
+        for file in files {
+            println!("  {}", tidy_line(file, &local));
+        }
+    }
+    Ok(())
+}
+
+/// `auro tidy keep <id>` : le fichier n'est plus suivi. L'identifiant peut être la fin de
+/// celui qu'`auro tidy` montre, ou celui de la tâche.
+pub async fn tidy_keep(rpc: &mut Rpc, id: &str) -> Result<()> {
+    let listed = rpc.call("tidy.list", json!({})).await?;
+    let found: Vec<&Value> = listed["waiting"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| {
+            [&f["tidyId"], &f["taskId"]].iter().any(|v| {
+                v.as_str()
+                    .is_some_and(|v| v == id || (id.len() >= 8 && v.ends_with(id)))
+            })
+        })
+        .collect();
+    let file = match found[..] {
+        [file] => file,
+        [] => anyhow::bail!("aucun fichier à ranger ne correspond à {id} (voir auro tidy)"),
+        _ => anyhow::bail!("plusieurs fichiers correspondent à {id} : donner l'identifiant entier"),
+    };
+    let name = file["name"].as_str().unwrap_or_default();
+    let reply = rpc
+        .call("tidy.keep", json!({"tidyId": file["tidyId"]}))
+        .await?;
+    if reply["kept"] != true {
+        anyhow::bail!("{name} : son rangement a déjà commencé");
+    }
+    println!("{name} : gardé où il est.");
     Ok(())
 }
 
@@ -3166,6 +3320,7 @@ fn notify_events_text(events: &Value) -> String {
                     "queueDone" => "plus rien à télécharger",
                     "diskFull" => "place manquante",
                     "suspect" => "suspects",
+                    "tidied" => "rangement selon l'âge",
                     other => other,
                 })
                 .collect()
@@ -3840,6 +3995,7 @@ fn import_note(code: &str) -> String {
         "PLAIN_NOT_IMPORTED" => "envoi en clair non importé".into(),
         "COMMAND_DISABLED" => "commande de fin désactivée, à revoir".into(),
         "TRASH_DISABLED" => "mise à la corbeille non importée, à cocher à la main".into(),
+        "AGE_NOT_IMPORTED" => "rangement selon l'âge non importé, à régler à la main".into(),
         "ANTIVIRUS_DISABLED" => "analyse de chaque fichier désactivée, à revoir".into(),
         "END_ACTION_DISABLED" => "désactivée (veille ou extinction), à revoir".into(),
         "NOTIFY_DISABLED" => "désactivée, à revoir avant de l'activer".into(),
@@ -5189,6 +5345,42 @@ Inchangées : 5"
         );
     }
 
+    /// Lignes d'`auro tidy` et action d'une règle (SPEC §7.33).
+    #[test]
+    fn tidying_is_told_in_words() {
+        let local = |ms: i64| format!("2026-12-29 {ms}");
+        let file = |more: Value| {
+            let mut base = json!({"tidyId": "0123456789abcdef", "name": "a.iso", "ruleName": "R",
+                "action": "move", "state": "waiting", "dueAt": 1, "actedAt": null,
+                "folder": "/archives", "toPath": null, "reason": null, "error": null});
+            for (k, v) in more.as_object().unwrap() {
+                base[k] = v.clone();
+            }
+            tidy_line(&base, &local)
+        };
+        assert_eq!(
+            file(json!({})),
+            "89abcdef  a.iso  à partir du 2026-12-29 : vers /archives  (règle « R »)"
+        );
+        assert!(file(json!({"reason": "volume"})).contains("repoussé : disque absent"));
+        assert!(
+            file(json!({"state": "done", "actedAt": 2, "toPath": "/archives/a.iso"}))
+                .contains("2026-12-29 2  déplacé : /archives/a.iso")
+        );
+        assert!(
+            file(json!({"state": "kept", "reason": "trash_refused", "error": "plein"}))
+                .contains("laissé : refusé par la corbeille (plein)")
+        );
+        assert_eq!(
+            age_text(&json!({"days": 1, "action": "trash"})),
+            "après 1 jour : mettre à la corbeille"
+        );
+        assert_eq!(
+            age_text(&json!({"days": 30, "action": "move", "folder": "Archives"})),
+            "après 30 jours : déplacer vers Archives"
+        );
+    }
+
     /// Aperçu de l'import (audit de la phase 9, P2) : les valeurs, pas seulement les noms
     /// des champs.
     #[test]
@@ -5235,6 +5427,12 @@ Inchangées : 5"
             import_line(&trashes)
                 .unwrap()
                 .contains("extraire l'archive : oui, puis la mettre à la corbeille → non")
+        );
+        let aged = json!({"kind": "rule", "name": "Vieux", "action": "add",
+            "warnings": ["AGE_NOT_IMPORTED"], "value": {"match": {}, "actions": {}}});
+        assert_eq!(
+            import_line(&aged).unwrap(),
+            "  + règle « Vieux » ; rangement selon l'âge non importé, à régler à la main"
         );
         let setting = json!({"kind": "setting", "name": "logs.level", "action": "replace",
             "changes": [{"field": "logs.level", "from": "info", "to": "warn"}], "warnings": []});

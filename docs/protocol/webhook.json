@@ -54,6 +54,11 @@
           "description": "Fichiers jugés suspects par l'antivirus (SPEC 7.26) ; ajouté après la version 1, toujours envoyé par le moteur.",
           "type": "integer",
           "minimum": 0
+        },
+        "tidied": {
+          "description": "Fichiers déplacés ou mis à la corbeille par une règle, selon leur âge (SPEC 7.33) ; ajouté après la version 1, toujours envoyé par le moteur.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -78,7 +83,8 @@
               "newItems",
               "queueDone",
               "diskFull",
-              "suspect"
+              "suspect",
+              "tidied"
             ]
           },
           "name": {
@@ -121,6 +127,29 @@
             "description": "Nom de la menace donné par l'antivirus (suspect), nettoyé comme detail, 200 caractères au plus.",
             "type": "string",
             "maxLength": 200
+          },
+          "moved": {
+            "description": "Fichiers déplacés (tidied).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "trashed": {
+            "description": "Fichiers mis à la corbeille (tidied).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "refused": {
+            "description": "Fichiers que la corbeille n'a pas pris, laissés en place (tidied).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "names": {
+            "description": "Noms des premiers fichiers rangés, 20 au plus (tidied) ; size : leur volume total.",
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

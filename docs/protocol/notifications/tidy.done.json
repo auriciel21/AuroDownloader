@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/notifications/tidy.done.json",
+  "title": "tidy.done",
+  "description": "Passage du rangement selon l'âge fini, qui a agi ou laissé un fichier en place (sujet tasks, SPEC 7.33, depuis le 2026-12-29). rev : la révision courante, sans l'augmenter ; un fichier déplacé a déjà annoncé sa tâche.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "rev": {
+          "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/rev"
+        },
+        "moved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trashed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kept": {
+          "description": "Laissés en place pour de bon.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "refused": {
+          "description": "Dont ceux que la corbeille n'a pas pris.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "postponed": {
+          "description": "Repoussés au passage suivant.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "description": "Volume déplacé ou mis à la corbeille.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "names": {
+          "description": "Noms des premiers fichiers déplacés ou mis à la corbeille.",
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "rev",
+        "moved",
+        "trashed",
+        "kept",
+        "refused",
+        "postponed",
+        "bytes",
+        "names"
+      ]
+    }
+  }
+}

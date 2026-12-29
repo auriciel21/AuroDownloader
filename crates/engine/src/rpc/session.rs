@@ -551,6 +551,20 @@ async fn describe(
             "extract.updated",
             json!({"rev": rev, "extraction": super::extraction_json(&extraction)}),
         )),
+        // Passage du rangement selon l'âge (SPEC §7.33) : révision courante.
+        Event::Tidied { rev, report } if topics.tasks => Some(notification(
+            "tidy.done",
+            json!({
+                "rev": rev,
+                "moved": report.moved,
+                "trashed": report.trashed,
+                "kept": report.kept,
+                "refused": report.refused,
+                "postponed": report.postponed,
+                "bytes": report.bytes,
+                "names": report.names,
+            }),
+        )),
         // Liens envoyés par l'extension (SPEC §7.30) : révision courante, sans l'augmenter.
         Event::LinksOffered { rev, offer } if topics.links => Some(notification(
             "linkscan.offered",

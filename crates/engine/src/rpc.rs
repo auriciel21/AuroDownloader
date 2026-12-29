@@ -335,6 +335,32 @@ pub fn extraction_json(e: &crate::store::extractions::Extraction) -> Value {
     value
 }
 
+/// Un fichier noté par le rangement selon l'âge (SPEC §7.33). `local` : canal local ; les
+/// chemins et le texte d'une erreur ne vont pas à une connexion à jeton.
+pub fn tidy_json(view: &crate::scheduler::tidy::TidyView, local: bool) -> Value {
+    let file = &view.file;
+    let path = std::path::Path::new(&file.path);
+    json!({
+        "tidyId": file.id,
+        "taskId": file.task_id,
+        "historyId": file.history_id,
+        "ruleId": file.rule_id,
+        "ruleName": file.rule_name,
+        "action": file.action.as_str(),
+        "state": file.state.as_str(),
+        "reason": file.reason,
+        "name": path.file_name().map(|n| n.to_string_lossy()),
+        "totalBytes": file.mark.size,
+        "finishedAt": file.finished_at,
+        "dueAt": view.due_at,
+        "actedAt": file.acted_at,
+        "path": local.then_some(&file.path),
+        "folder": view.folder.as_ref().filter(|_| local).map(|f| f.to_string_lossy()),
+        "toPath": file.to_path.as_ref().filter(|_| local),
+        "error": file.error.as_ref().filter(|_| local),
+    })
+}
+
 /// Une tâche telle que le protocole la décrit (noms en casse mixte, SPEC §6.1).
 pub fn task_json(t: &TaskRow) -> Value {
     json!({

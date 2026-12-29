@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/tidy.keep.json",
+  "title": "tidy.keep",
+  "description": "« Garder ce fichier » : le rangement selon l'âge ne le suit plus (SPEC 7.33, depuis le 2026-12-29). tidyId ou taskId, l'un des deux. Portée control.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "tidyId": {
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "tidyId"
+          ]
+        },
+        {
+          "required": [
+            "taskId"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "kept": {
+          "description": "false : le fichier n'était pas suivi, ou son rangement a déjà commencé.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kept"
+      ]
+    }
+  }
+}

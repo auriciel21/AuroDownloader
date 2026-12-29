@@ -250,6 +250,13 @@
           "description": "task.get seulement : dernière extraction de ses archives (SPEC 7.28, depuis le 2026-12-22).",
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extractionOrNull"
         },
+        "tidy": {
+          "description": "task.get seulement : rangement selon l'âge du fichier de sa dernière fin, prévu ou fait (SPEC 7.33, depuis le 2026-12-29), ou null.",
+          "oneOf": [
+            {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/tidyFile"},
+            {"type": "null"}
+          ]
+        },
         "export": {
           "description": "Destination document (SPEC 7.5 bis, Android, depuis le 2026-12-13) : la tâche se télécharge dans le dossier d'attente (destDir), puis le moteur la copie dans un document du dossier choisi. null pour une tâche ordinaire. state : waiting (téléchargement, ou copie à refaire), copying, done. documentUri et documentName : le document, une fois copié (documentName : son nom réel, « (1) » ajouté si le nom était pris).",
           "type": [
@@ -761,6 +768,20 @@
         "extract": {
           "description": "history.list seulement : dernière extraction de l'entrée (SPEC 7.28, depuis le 2026-12-22).",
           "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/extractionOrNull"
+        },
+        "trashed": {
+          "description": "Fichier mis à la corbeille par une règle, selon son âge (SPEC 7.33, depuis le 2026-12-29), ou null ; oublié si le fichier est retrouvé (history.locate).",
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "properties": {
+                "at": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ms"},
+                "ruleName": {"type": "string"}
+              },
+              "required": ["at", "ruleName"]
+            }
+          ]
         }
       },
       "required": [
@@ -793,6 +814,30 @@
       },
       "required": ["state", "detail", "at", "antivirus"],
       "additionalProperties": false
+    },
+    "tidyFile": {
+      "description": "Un fichier que le rangement selon l'âge a noté à la fin de son téléchargement (SPEC 7.33, depuis le 2026-12-29). state : waiting (dueAt : jour prévu, sauf si la règle ne s'en occupe plus), moving, moved, trashing (en cours), done (déplacé ou à la corbeille, selon action), kept (laissé en place pour de bon). reason : laissé, missing, moved, changed, not_a_file, suspect, already_there, trash_refused, user ; repoussé au passage suivant, in_use, volume, disk. path, folder (dossier prévu), toPath (nouvel emplacement) et error : null pour une connexion à jeton.",
+      "type": "object",
+      "properties": {
+        "tidyId": {"type": "string"},
+        "taskId": {"type": ["string", "null"]},
+        "historyId": {"type": ["string", "null"]},
+        "ruleId": {"type": "string"},
+        "ruleName": {"type": "string"},
+        "action": {"enum": ["move", "trash"]},
+        "state": {"enum": ["waiting", "moving", "moved", "trashing", "done", "kept"]},
+        "reason": {"type": ["string", "null"]},
+        "name": {"type": ["string", "null"]},
+        "totalBytes": {"type": "integer", "minimum": 0},
+        "finishedAt": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ms"},
+        "dueAt": {"type": ["integer", "null"]},
+        "actedAt": {"type": ["integer", "null"]},
+        "path": {"type": ["string", "null"]},
+        "folder": {"type": ["string", "null"]},
+        "toPath": {"type": ["string", "null"]},
+        "error": {"type": ["string", "null"]}
+      },
+      "required": ["tidyId", "taskId", "historyId", "ruleId", "ruleName", "action", "state", "reason", "name", "totalBytes", "finishedAt", "dueAt", "actedAt", "path", "folder", "toPath", "error"]
     },
     "extraction": {
       "description": "Une extraction d'archive (SPEC 7.28, depuis le 2026-12-22). state : queued (en attente, 2 extractions à la fois), running, committing (renommage), done, failed, canceled, interrupted (arrêt du moteur), refused (règle). archive : chemin de l'archive ; destDir : son dossier, où l'extraction prend place. path : le dossier, ou le fichier pour un fichier compressé seul (isFile), une fois l'extraction finie (done), sinon null. totalBytes : total annoncé par la liste (null s'il n'est pas connu) ; doneBytes : octets écrits. report : nombres de fichiers et de dossiers écrits, octets, entrées sautées (skippedUnsafe : chemins dangereux et liens ; skippedEncrypted ; skippedMethod : méthode inconnue), noms changés (renamed), programmes (executables) ; trashed et trashError (lot 3, 2026-12-22) : l'archive mise à la corbeille après l'extraction (trash d'extract.start, ou d'une règle), ou le message de l'échec ; absents sans corbeille demandée. trashKept (2026-12-27) : archive gardée exprès, trashed faux et trashError la raison en clair : skipped (des entrées n'ont pas été extraites, elles n'existent que dans l'archive), changed (le fichier n'est plus celui qui a été lu) ; null sinon. byRule : extraction par une règle, qui la note refused (error : EXTRACT_CONFIRM et cause, la sorte de bombe ; EXTRACT_PASSWORD_NEEDED ; ARCHIVE_UNSUPPORTED) quand elle ne peut pas l'extraire seule. error : code (EXTRACT_FAILED, ARCHIVE_DAMAGED, ARCHIVE_UNSUPPORTED, FILE_MISSING, INTERNAL_ERROR…), cause d'EXTRACT_FAILED (damaged, size, disk_full, entries, io) et message. Archive copiée vers un document (Android, lot 5, 2026-12-23) : archive est l'adresse du document, archiveName son nom affiché ; destDir l'adresse de l'arborescence où va le résultat, path l'adresse du résultat ; state committing couvre la copie dans l'arborescence, dont l'avancement est copiedBytes (octets copiés, absent hors de la copie).",
@@ -1190,7 +1235,7 @@
         "events": {
           "type": "array",
           "items": {
-            "enum": ["completed", "failed", "newItems", "queueDone", "diskFull", "suspect"]
+            "enum": ["completed", "failed", "newItems", "queueDone", "diskFull", "suspect", "tidied"]
           }
         },
         "discreet": {

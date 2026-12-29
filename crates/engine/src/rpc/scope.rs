@@ -154,6 +154,9 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         // jeton) ; écrites par le canal local seulement : un dossier ou une commande de
         // règle vaut une exécution de programme sur la machine.
         "rules.list" => Scope::Read,
+        // Rangement selon l'âge (SPEC §7.33) ; les chemins, sur le canal local seulement.
+        "tidy.list" => Scope::Read,
+        "tidy.keep" => Scope::Control,
         "rules.set" => Scope::Admin,
         // Export et import des réglages (SPEC §7.27) : tout l'état réglé, commandes de fin
         // comprises ; canal local seulement, comme `rules.set`.

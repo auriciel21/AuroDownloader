@@ -7422,3 +7422,143 @@ async fn a_captured_link_goes_to_the_task_that_waits_for_it() {
     drop((app, relay, remote));
     crate::testing::stop(&engine).await;
 }
+
+/// Rangement selon l'âge (SPEC §7.33) : `tidy.list`, `tidy` de `task.get`, `tidy.keep`,
+/// `tidy.done` et `trashed` de la bibliothèque ; une connexion à jeton ne voit aucun chemin,
+/// une lecture seule ne garde rien.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tidying_by_age_goes_through_the_protocol() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    engine
+        .set_download_dir(Some(dir_text(dir.path())))
+        .await
+        .unwrap();
+    let mut c = TestClient::connect(&engine);
+    let greeted = c.result("engine.hello", hello()).await;
+    assert!(
+        greeted["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("tidy"))
+    );
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    c.result(
+        "rules.set",
+        json!({"rules": [
+            {"name": "Vieux", "enabled": true, "match": {"extensions": ["bin"]},
+             "actions": {"age": {"days": 2, "action": "trash"}}},
+            {"name": "Rangés", "enabled": true, "match": {"extensions": ["iso"]},
+             "actions": {"age": {"days": 1, "action": "move", "folder": "Archives"}}},
+        ]}),
+    )
+    .await;
+    let server = site(5000);
+    let mut ids = Vec::new();
+    for name in ["a.bin", "b.bin", "c.iso"] {
+        let added = c
+            .result(
+                "task.add",
+                json!({"sources": [{"url": server.url(&format!("/{name}"))}]}),
+            )
+            .await;
+        let id = added["taskId"].as_str().unwrap().to_owned();
+        c.notification("task.stateChanged", |p| {
+            p["taskId"] == id.as_str() && p["to"] == "completed"
+        })
+        .await;
+        ids.push(id);
+    }
+
+    let listed = c.result("tidy.list", json!({})).await;
+    let names: Vec<&str> = listed["waiting"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    // Du premier au dernier jour prévu.
+    assert_eq!(names, ["c.iso", "a.bin", "b.bin"]);
+    assert_eq!(listed["recent"], json!([]));
+    let task = c.result("task.get", json!({"taskId": ids[2]})).await;
+    let tidy = &task["tidy"];
+    assert_eq!(tidy["action"], "move");
+    assert_eq!(tidy["state"], "waiting");
+    assert_eq!(
+        tidy["dueAt"].as_i64().unwrap(),
+        task["finishedAt"].as_i64().unwrap() + 86_400_000
+    );
+    assert_eq!(tidy["folder"], dir_text(&dir.path().join("Archives")));
+
+    // Lecture seule : la liste, sans pouvoir garder un fichier.
+    let mut reader = TestClient::connect(&engine);
+    let mut params = hello();
+    params["scope"] = json!("read");
+    reader.result("engine.hello", params).await;
+    reader.result("tidy.list", json!({})).await;
+    assert_eq!(
+        reader
+            .error_code("tidy.keep", json!({"taskId": ids[1]}))
+            .await,
+        "UNAUTHORIZED"
+    );
+    // Un jeton : ni chemin ni dossier.
+    let token = c
+        .result("token.create", json!({"name": "tél", "scope": "control"}))
+        .await;
+    let peer = super::Peer::token(token["id"].as_str().unwrap(), super::Scope::Control);
+    let mut remote = TestClient::connect_as(&engine, peer);
+    remote.result("engine.hello", hello()).await;
+    let seen = remote.result("tidy.list", json!({})).await;
+    for file in seen["waiting"].as_array().unwrap() {
+        assert_eq!(
+            (&file["path"], &file["folder"]),
+            (&Value::Null, &Value::Null)
+        );
+    }
+    assert!(!seen.to_string().contains("Archives"), "{seen}");
+
+    // « Garder ce fichier », une fois ; un seul des deux identifiants.
+    let kept = c.result("tidy.keep", json!({"taskId": ids[1]})).await;
+    assert_eq!(kept["kept"], true);
+    let kept = c.result("tidy.keep", json!({"taskId": ids[1]})).await;
+    assert_eq!(kept["kept"], false);
+    for bad in [json!({}), json!({"taskId": ids[0], "tidyId": "x"})] {
+        assert_eq!(c.error_code("tidy.keep", bad).await, "INVALID_PARAMS");
+    }
+    let task = c.result("task.get", json!({"taskId": ids[1]})).await;
+    assert_eq!(task["tidy"]["state"], "kept");
+    assert_eq!(task["tidy"]["reason"], "user");
+    assert_eq!(task["tidy"]["dueAt"], Value::Null);
+    crate::testing::stop(&engine).await;
+
+    // Les jours passent (un jour vaut 1 ms) : un passage, annoncé.
+    let mut config = engine_config(dir.path());
+    config.planning.tidy = crate::scheduler::tidy::Timing {
+        first: Duration::from_millis(500),
+        check: Duration::from_millis(20),
+        day: Duration::from_millis(1),
+        ..Default::default()
+    };
+    let engine = Engine::start(config).unwrap();
+    let mut c = TestClient::connect(&engine);
+    c.result("engine.hello", hello()).await;
+    c.result("events.subscribe", json!({"topics": ["tasks"]}))
+        .await;
+    let done = c.notification("tidy.done", |_| true).await;
+    assert_eq!((&done["moved"], &done["trashed"]), (&json!(1), &json!(1)));
+    assert_eq!((&done["kept"], &done["refused"]), (&json!(0), &json!(0)));
+    assert_eq!(done["bytes"], 10_000);
+    let listed = c.result("tidy.list", json!({})).await;
+    assert_eq!(listed["waiting"], json!([]));
+    assert_eq!(listed["recent"].as_array().unwrap().len(), 3);
+    let moved = c.result("task.get", json!({"taskId": ids[2]})).await;
+    let to = dir.path().join("Archives").join("c.iso");
+    assert_eq!(moved["tidy"]["toPath"], dir_text(&to));
+    assert!(to.is_file());
+    let history = c.result("history.list", json!({"taskId": ids[0]})).await;
+    assert_eq!(history["items"][0]["trashed"]["ruleName"], "Vieux");
+    assert_eq!(history["items"][0]["present"], false);
+    crate::testing::stop(&engine).await;
+}

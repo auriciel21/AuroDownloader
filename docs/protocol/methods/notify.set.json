@@ -41,10 +41,11 @@
               "newItems",
               "queueDone",
               "diskFull",
-              "suspect"
+              "suspect",
+              "tidied"
             ]
           },
-          "description": "Événements choisis ; absent à la création : failed, newItems, diskFull, suspect (fichier jugé suspect par l'antivirus, depuis le 2026-12-16)."
+          "description": "Événements choisis ; absent à la création : failed, newItems, diskFull, suspect (fichier jugé suspect par l'antivirus, depuis le 2026-12-16). tidied : passage du rangement selon l'âge (depuis le 2026-12-29)."
         },
         "discreet": {
           "description": "Nombres seulement, jamais de nom.",

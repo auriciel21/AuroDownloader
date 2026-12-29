@@ -552,6 +552,11 @@ téléchargement.
   hors de la boucle, `recover` avant `claims::recover`, `Event::Tidied`, `Engine::tidy_files`,
   `tidy_keep`) ; import : `AGE_NOT_IMPORTED` ; essais : `aurod --tidy-day-ms`, `--tidy-pace-ms`,
   `--tidy-copy`, toujours avec `AURO_FAKE_TRASH`.
+  Lot 2 (2026-12-29) : `scheduler::tidy::TidyView` (`Engine::tidy_views`, `tidy_of_task`,
+  `tidy_keep_file`), `tidy.list`, `tidy.keep`, `tidy.done` (révision courante sans l'augmenter),
+  `tidy` de `task.get`, `trashed` de `history.list`, capacité `tidy`, `rpc::tidy_json` (chemins
+  sur le canal local seulement) ; événement `tidied` des notifications (`Happening::tidy`,
+  `refused`) ; CLI `auro tidy`, `rules add --after-days`.
 - `packaging/linux` (étape 8.6b) : archive pour serveur et NAS, `archive.sh <cible musl>`
   (`aurod` et `auro` statiques, vérifiés par `readelf` ; allocateur `mimalloc` sous musl seulement, `docs/MESURES.md` du 2026-12-05), `aurod.service` (service `systemd` de
   l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`
@@ -887,6 +892,7 @@ cargo run -p auro-cli -- config logs.level debug ; diagnostic ; diagnostic --sav
 cargo run -p auro-cli -- proxy ; proxy manual socks5://hôte:1080 --except localhost -u moi ; proxy none ; proxy system
 cargo run -p auro-cli -- rules ; rules add --type video --folder Vidéos --rename "{date} {nom}.{ext}" ; rules remove 1
 cargo run -p auro-cli -- rules add --exec /usr/bin/clamscan --arg {chemin} --timeout 600 ; get <url> --auto
+cargo run -p auro-cli -- rules add --type video --after-days 30 --archive-to Archives ; rules add --after-days 90 --then-trash ; tidy ; tidy keep <id>
 cargo run -p auro-cli -- video tools --install ; video info <page> ; video get <page> --subs fr,en
 # Pages de manuel (docs/man, étape 9a) : refaites après tout changement des commandes ;
 # sans la variable, le test vérifie qu'elles sont à jour (et la liste du .deb) :

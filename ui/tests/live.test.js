@@ -378,6 +378,9 @@ test("Options › Notifications : destination, erreur liée au champ, jeton gard
     assert.equal(document.activeElement?.id, "notify-name");
     const checked = () => [...document.querySelectorAll("#notify-events input:checked")].map((b) => b.value);
     assert.deepEqual(checked(), ["failed", "newItems", "diskFull", "suspect"]);
+    // Une case par événement du protocole : sinon enregistrer la boîte le retirerait.
+    const { NOTIFY_EVENTS } = await import("../src/model.js");
+    assert.deepEqual([...document.querySelectorAll("#notify-events input")].map((b) => b.value), NOTIFY_EVENTS);
     assert.equal(document.getElementById("notify-drop-row").hidden, true);
     assert.deepEqual(await audit(dialog), []);
     // Gotify : le jeton devient obligatoire, et son aide le dit.
