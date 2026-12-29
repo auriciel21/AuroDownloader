@@ -693,7 +693,7 @@
     <form method="dialog">
       <h2 id="xt-title" data-i18n="Extraire l'archive">Extraire l'archive</h2>
       <p id="xt-name" class="path flush"></p>
-      <p id="xt-summary" role="status"></p>
+      <p id="xt-summary"></p>
       <ul id="xt-alerts" class="archive-alerts" aria-label="Alertes" data-i18n-label="Alertes" hidden></ul>
       <div id="xt-form" hidden>
         <p class="note flush" data-i18n="Dans un dossier neuf à côté de l'archive, à son nom (numéroté s'il est pris) : rien n'est remplacé. Une archive d'un seul fichier compressé donne ce fichier.">Dans un dossier neuf à côté de l'archive, à son nom (numéroté s'il est pris) : rien n'est remplacé. Une archive d'un seul fichier compressé donne ce fichier.</p>
@@ -1665,9 +1665,9 @@
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden>
         <p class="note flush" id="rules-note" data-i18n="Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.">Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.</p>
-        <select id="rules" size="6" class="logins" aria-labelledby="tab-rules" aria-describedby="rules-note"></select>
+        <select id="rules" size="6" class="logins" aria-labelledby="tab-rules" aria-describedby="rule-summary rules-note"></select>
         <p id="rules-empty" class="note" data-i18n="Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.">Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.</p>
-        <p id="rule-summary" class="note" aria-live="polite"></p>
+        <p id="rule-summary" class="note"></p>
         <div class="row" data-needs="admin">
           <button type="button" id="rule-new" data-i18n="Nouvelle…">Nouvelle…</button>
           <button type="button" id="rule-edit" data-i18n="Modifier…">Modifier…</button>

@@ -281,6 +281,18 @@ function sayStatus(id, text, spoken = text) {
   else clearTimeout(laterTimer);
 }
 
+/// Texte à dire au retour dans la fenêtre : le lecteur d'écran tait une annonce faite pendant
+/// que le navigateur est devant (A28).
+let heldText = "";
+function announceOnReturn(text) {
+  if (document.hasFocus()) announceLater(text);
+  else heldText = text;
+}
+window.addEventListener("focus", () => {
+  if (heldText) announceLater(heldText);
+  heldText = "";
+});
+
 /// Un ajout réussi, dit une fois la boîte fermée. Un jeton « Ajouter seulement » ne voit pas
 /// la liste : sans une ligne visible, avec l'heure, rien ne montrerait que l'ajout est fait
 /// (essai du 2026-12-26, SPEC §7.32).
@@ -1247,6 +1259,7 @@ function setLinkWait(wait) {
   linkWait = wait
     ? { ...wait, name: taskNameOf(wait.taskId) || known?.name || "", unreadable: known?.unreadable ?? false }
     : null;
+  if (!wait) heldText = "";
   renderLinkWait();
 }
 
@@ -1295,7 +1308,8 @@ async function openOriginPage() {
     const { wait } = await host.call("refresh.start", { taskId });
     setLinkWait(wait);
     $("refresh-dialog").close();
-    announce(linkWaitText());
+    // Le navigateur passe devant : redit au retour, si le lien est encore attendu.
+    heldText = linkWaitText();
     try {
       await host.openPage(wait.pageUrl);
     } catch (e) {
@@ -1331,7 +1345,7 @@ function onRefreshUpdated({ taskId, state, addedTaskId, expectedBytes, foundByte
         linkWait.unreadable = true;
         renderLinkWait();
       }
-      announce(t("Le dernier lien n'a pas pu être lu : le navigateur l'a gardé."));
+      announceOnReturn(t("Le dernier lien n'a pas pu être lu : le navigateur l'a gardé."));
       break;
     case "mismatch":
       if (addedTaskId) mismatches.push({ name, addedTaskId, expectedBytes, foundBytes });
@@ -1340,9 +1354,12 @@ function onRefreshUpdated({ taskId, state, addedTaskId, expectedBytes, foundByte
     default:
       // Une autre tâche a pu prendre la place entre-temps : son attente reste.
       if (current || !linkWait) setLinkWait(null);
-      if (state === "taken") announce(t("Lien neuf reçu : « {0} » reprend.", name));
-      else if (state === "expired") showError(t("Aucun lien neuf reçu pour « {0} » : l'attente est finie.", name));
-      else if (state === "cancelled" && current) announce(t("Lien neuf : attente arrêtée."));
+      if (state === "taken") announceOnReturn(t("Lien neuf reçu : « {0} » reprend.", name));
+      else if (state === "expired") {
+        const text = t("Aucun lien neuf reçu pour « {0} » : l'attente est finie.", name);
+        showError(text);
+        if (!document.hasFocus()) heldText = text;
+      } else if (state === "cancelled" && current) announceLater(t("Lien neuf : attente arrêtée."));
   }
 }
 
@@ -5636,7 +5653,7 @@ async function openExtract(source, label, { torrent = false, returnTo = document
   dialog.returnValue = "";
   dialog.showModal();
   $("xt-close").focus();
-  speak($("xt-summary"), readingText(label));
+  sayStatus("xt-summary", readingText(label));
   let listing;
   try {
     listing = await host.call("archive.list", { ...source, limit: 1 });
@@ -5646,7 +5663,7 @@ async function openExtract(source, label, { torrent = false, returnTo = document
     extractView.phase = "ended";
     $("xt-go").hidden = true;
     $("xt-summary").classList.toggle("warn", !failure?.info);
-    speak($("xt-summary"), failure ? t(failure.text) : refused(e));
+    sayStatus("xt-summary", failure ? t(failure.text) : refused(e));
     return;
   }
   if (seq !== extractSeq || !dialog.open) return;
@@ -5674,7 +5691,7 @@ async function openExtract(source, label, { torrent = false, returnTo = document
     : t("{0} décompressés", bytes(listing.totalSize, lang, t));
   let summary = t("Archive {0}, {1}.", ARCHIVE_FORMATS[listing.format] ?? listing.format, size);
   if (alerts.length) summary = t("{0} {1} alerte(s) ci-dessous.", summary, alerts.length);
-  speak($("xt-summary"), summary);
+  sayStatus("xt-summary", summary);
   (fields.password ? $("xt-password") : $("xt-go")).focus();
 }
 
@@ -5703,6 +5720,8 @@ async function startExtract() {
     confirm: !$("xt-confirm-field").hidden && $("xt-confirm").checked,
   });
   extractView.phase = "starting";
+  clearTimeout(laterTimer);
+  const fromButton = document.activeElement === $("xt-go");
   $("xt-go").disabled = true;
   let started;
   try {
@@ -5723,6 +5742,8 @@ async function startExtract() {
       $("xt-confirm").focus();
     } else {
       showError(refusal ? t(refusal.text) : refused(e));
+      // Grisé pendant la demande, le bouton a perdu le focus.
+      if (fromButton) $("xt-go").focus();
     }
     return;
   }
@@ -5775,13 +5796,13 @@ function renderExtraction(e) {
     : bytes(done, lang, t);
   switch (e.state) {
     case "queued":
-      if (changed) speak($("xt-summary"), t("Extraction en attente : deux à la fois au plus."));
+      if (changed) sayStatus("xt-summary", t("Extraction en attente : deux à la fois au plus."));
       return;
     case "running":
-      if (changed) speak($("xt-summary"), t("Extraction en cours…"));
+      if (changed) sayStatus("xt-summary", t("Extraction en cours…"));
       return;
     case "committing":
-      if (changed) speak($("xt-summary"), t("Extraction : dernière étape…"));
+      if (changed) sayStatus("xt-summary", t("Extraction : dernière étape…"));
       return;
     default:
       break;
@@ -5803,7 +5824,7 @@ function renderExtraction(e) {
     const key = extractFailure(e.error);
     text = key ? t(key) : t("Extraction en échec : {0}", e.error?.message ?? e.state);
   }
-  speak($("xt-summary"), text);
+  sayStatus("xt-summary", text);
   $("xt-close").focus();
 }
 
@@ -5830,11 +5851,16 @@ function renderExtractResult(e, ending) {
   if (ending) {
     const counts = t("{0} fichier(s), {1} dossier(s), {2}.", report.files ?? 0, report.dirs ?? 0,
       bytes(report.bytes ?? 0, lang, t));
-    speak($("xt-summary"), t("Extraction finie : {0}", counts));
+    const finished = t("Extraction finie : {0}", counts);
+    // La corbeille arrive parfois avant que la fin soit dite : les deux le sont alors ensemble.
+    extractView.finished = finished;
+    extractView.finishedAt = Date.now();
+    sayStatus("xt-summary", finished, addSentence(finished, trashText));
     const reveal = $("xt-reveal");
     (reveal.hidden || reveal.classList.contains("lacks") ? $("xt-close") : reveal).focus();
   } else if (trashText) {
-    speak($("xt-summary"), trashText);
+    const pending = Date.now() - extractView.finishedAt < LATER_MS + 200;
+    sayStatus("xt-summary", trashText, pending ? addSentence(extractView.finished, trashText) : trashText);
   }
 }
 
@@ -6909,7 +6935,7 @@ function onTidyDone(report) {
     if (report.moved) parts.push(t("{0} déplacé(s)", report.moved));
     if (report.trashed) parts.push(t("{0} à la corbeille", report.trashed));
     if (report.refused) parts.push(t("{0} refusé(s) par la corbeille", report.refused));
-    announce(t("Rangement selon l'âge : {0}.", parts.join(", ")));
+    announceLater(t("Rangement selon l'âge : {0}.", parts.join(", ")));
   }
   if ($("details").open) rereadDetails();
   if ($("settings").open) loadTidy();
@@ -7092,7 +7118,7 @@ async function saveRule() {
   try {
     await saveRules(list, at >= 0 ? editingRule : list.length - 1);
     $("rule-dialog").close();
-    announce(t("Règle enregistrée"));
+    announceLater(t("Règle enregistrée"));
     $("rules").focus();
   } catch (e) {
     // Le moteur dit quel champ il refuse (`rules[0] : actions.folder : …`) : le message
@@ -7105,6 +7131,8 @@ async function saveRule() {
       clearFieldErrors($("rule-dialog"));
       $("rule-error").hidden = false;
       speak($("rule-error"), text);
+      $("rule-save").disabled = false;
+      $("rule-save").focus();
     }
   } finally {
     $("rule-save").disabled = false;
@@ -7116,7 +7144,7 @@ async function changeRules(list, select, message) {
   $("rules-error").hidden = true;
   try {
     await saveRules(list, select);
-    if (message) announce(message);
+    if (message) announceLater(message);
   } catch (e) {
     $("rules-error").textContent = refused(e);
     $("rules-error").hidden = false;
@@ -8438,7 +8466,11 @@ function wire() {
   // Le fichier lu ne reste pas dans la page ; la boîte rend elle-même le focus au bouton.
   $("plugin-dialog").addEventListener("close", () => { pendingPlugin = null; });
   // Règles de rangement (SPEC §7.21).
-  $("rules").addEventListener("change", syncRuleButtons);
+  $("rules").addEventListener("change", () => {
+    syncRuleButtons();
+    // Le résumé de la règle choisie, une fois les flèches lâchées.
+    announceLater($("rule-summary").textContent);
+  });
   $("rules").addEventListener("dblclick", () => {
     const rule = rules[chosenRuleIndex()];
     if (rule && caps.admin) openRule(rule);

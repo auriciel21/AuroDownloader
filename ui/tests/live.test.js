@@ -2206,6 +2206,112 @@ test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, 
   }
 });
 
+test("extraction et règles au lecteur d'écran : étapes, fin et corbeille ensemble, règle choisie (A27)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const said = (box) => $(box).querySelector('[data-live="status"]').textContent;
+  const wait = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms));
+  const rulesList = ENGINE["rules.list"];
+  const extraction = (over = {}) => ({
+    extractId: "a1", taskId: "archive", historyId: null, fileIndex: null, state: "running", byRule: false,
+    totalBytes: 3 * MIB, doneBytes: 0, path: null, isFile: false, report: null, error: null, createdAt: NOW, finishedAt: null, ...over,
+  });
+  const note = (over) => listeners.engine({
+    payload: { kind: "message", message: { method: "extract.updated", params: { rev, extraction: extraction(over) } } },
+  });
+  ENGINE["archive.list"] = () => ({
+    format: "zip", archiveSize: 4096, entryCount: 3, totalSize: 3 * MIB, truncated: true, entries: [],
+    listEncrypted: false, multiVolume: false, alerts: { executables: 0, unsafePaths: 0, encrypted: 0, bomb: null },
+  });
+  let busy = true;
+  ENGINE["extract.start"] = () => {
+    // Un navigateur retire le focus d'un bouton grisé.
+    if ($("xt-go").disabled) document.activeElement.blur();
+    if (busy) throw { code: "EXTRACT_BUSY", message: "déjà" };
+    return extraction();
+  };
+  const rule = (id, name, ext) => ({ ruleId: id, name, enabled: true, match: { extensions: [ext] }, actions: { folder: "Rangés" } });
+  let saved = [rule("r1", "Un", "iso"), rule("r2", "Deux", "zip")];
+  ENGINE["rules.list"] = () => ({ rules: saved });
+  ENGINE["rules.set"] = (params) => {
+    if (params.rules[0].name === "refus") throw new Error("disque plein");
+    saved = params.rules;
+    return { rules: saved };
+  };
+  notify("task.added", { task: task("archive", "completed", { fileName: "archive.zip", displayName: "archive.zip", doneBytes: 100 * MIB, finishedAt: NOW }) });
+  await settle();
+  try {
+    for (const id of ["xt-summary", "rule-summary"]) {
+      assert.equal($(id).getAttribute("role") ?? $(id).getAttribute("aria-live"), null, `${id} : dit une seule fois`);
+    }
+    row("archive").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("archive").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    document.querySelector('#menu [data-command="extract"]').click();
+    await settle();
+    assert.equal(said("extract-dialog"), "", "pas pendant le changement de focus");
+    await wait();
+    assert.match(said("extract-dialog"), /^Archive ZIP, 3[,.]0 Mio décompressés\.$/);
+    // Refus sans champ : le bouton reprend le focus.
+    $("xt-trash").checked = true;
+    $("xt-go").focus();
+    $("xt-go").click();
+    await settle();
+    assert.equal(document.activeElement, $("xt-go"));
+    busy = false;
+    $("xt-go").click();
+    await settle();
+    // Extraction plus courte que l'annonce : la fin et la corbeille, ensemble.
+    const done = { state: "done", doneBytes: 3 * MIB, path: "/dl/archive", report: { files: 3, dirs: 1, bytes: 3 * MIB } };
+    note(done);
+    await settle();
+    note({ ...done, report: { ...done.report, trashed: true } });
+    await settle();
+    await wait();
+    assert.match(said("extract-dialog"), /^Extraction finie : 3 fichier\(s\), 1 dossier\(s\), 3[,.]0 Mio\. Archive mise à la corbeille\.$/);
+    await closeAll();
+
+    // Règles : le résumé de celle choisie, puis chaque action, jamais les deux.
+    $("tb-settings").click();
+    await settle();
+    $("tab-rules").click();
+    await settle();
+    assert.match($("rules").getAttribute("aria-describedby"), /^rule-summary /);
+    $("rules").value = "r2";
+    $("rules").dispatchEvent(new window.Event("change", { bubbles: true }));
+    await wait();
+    assert.equal(said("settings"), "Si type .zip, alors dossier Rangés.");
+    $("rule-toggle").click();
+    await settle();
+    await wait();
+    assert.equal(said("settings"), "Règle désactivée");
+    // Refus sans champ : dit, et le bouton reprend le focus.
+    $("rules").value = "r1";
+    $("rule-edit").click();
+    await settle();
+    $("rule-name").value = "refus";
+    $("rule-save").focus();
+    $("rule-save").click();
+    $("rule-save").blur();
+    await settle();
+    assert.equal(document.activeElement, $("rule-save"));
+    $("rule-name").value = "Un bis";
+    $("rule-save").click();
+    await settle();
+    assert.equal($("rule-dialog").open, false);
+    await wait();
+    assert.equal(said("settings"), "Règle enregistrée");
+  } finally {
+    for (const m of ["archive.list", "extract.start", "rules.set"]) delete ENGINE[m];
+    ENGINE["rules.list"] = rulesList;
+    await closeAll();
+    notify("task.removed", { taskIds: ["archive"] });
+    await settle();
+  }
+});
+
 test("recherche à syntaxe : exemple dans les champs, « ? » vers la rubrique du guide (phase 9)", async () => {
   await closeAll();
   const { document } = window;
@@ -3557,6 +3663,7 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     const report = { rev, moved: 21, trashed: 0, kept: 1, refused: 1, postponed: 0, bytes: MIB, names: ["f0.iso"] };
     listeners.engine({ payload: { kind: "message", message: { method: "tidy.done", params: report } } });
     await settle();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     const rows = [...$("tidy-recent").children].map((li) => li.textContent);
     assert.equal(rows.length, 20);
     assert.match(rows[0], /^f0\.iso \(règle « Vieux »\) — Déplacé le .+ : \/dl\/Archives\/f0\.iso$/);
@@ -3972,6 +4079,16 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
   const $ = (id) => document.getElementById(id);
   const up = (capabilities) => listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities, scope: "admin" } } });
   const said = async (id) => { await settle(); return $(id).textContent; };
+  // Annonces dites au retour dans la fenêtre (A28) : le navigateur est devant, puis elle.
+  const later = () => new Promise((resolve) => setTimeout(resolve, 1000));
+  let front = true;
+  document.hasFocus = () => front;
+  const back = async () => {
+    front = true;
+    window.dispatchEvent(new window.Event("focus"));
+    await later();
+    return $("announce").textContent;
+  };
   const taskGet = ENGINE["task.get"];
   const snapshot = ENGINE["sync.snapshot"];
   const until = Date.now() + 600_000;
@@ -4047,7 +4164,7 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
     assert.equal($("refresh-dialog").open, false);
     assert.equal($("refresh-wait").hidden, false);
     assert.match($("refresh-wait-text").textContent, /^Lien neuf attendu pour « echec\.iso » jusqu'à .+ : relancez/);
-    assert.equal($("announce").textContent, $("refresh-wait-text").textContent);
+    assert.equal(await back(), $("refresh-wait-text").textContent);
     assert.deepEqual(await audit(document.body), []);
 
     // Lien illisible : dit, l'attente continue.
@@ -4106,6 +4223,7 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
     assert.deepEqual(asked, [["cancel", "echec"]]);
     assert.ok($("refresh-wait").hidden);
     assert.notEqual(document.activeElement, document.body);
+    await later();
     assert.equal($("announce").textContent, "Lien neuf : attente arrêtée.");
 
     // Commencée par la ligne de commande : relue, montrée, puis finie par le lien pris.
@@ -4113,8 +4231,11 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
     notify("refresh.updated", { taskId: "pause", state: "waiting" });
     assert.match(await said("refresh-wait-text"), /pause\.iso/);
     wait = null;
+    front = false;
     notify("refresh.updated", { taskId: "pause", state: "taken" });
-    assert.equal(await said("announce"), "Lien neuf reçu : « pause.iso » reprend.");
+    await later();
+    assert.notEqual($("announce").textContent, "Lien neuf reçu : « pause.iso » reprend.", "tue derrière le navigateur");
+    assert.equal(await back(), "Lien neuf reçu : « pause.iso » reprend.");
     assert.ok($("refresh-wait").hidden);
 
     // Délai passé : dit en clair.
@@ -4128,6 +4249,7 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
   } finally {
     ENGINE["task.get"] = taskGet;
     ENGINE["sync.snapshot"] = snapshot;
+    delete document.hasFocus;
     for (const m of ["refresh.get", "refresh.start", "refresh.cancel", "task.resume", "task.cancel"]) delete ENGINE[m];
     await closeAll();
     up(["media", "linkscan", "crawl"]);

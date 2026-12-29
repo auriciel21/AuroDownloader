@@ -425,4 +425,10 @@ doit être rechargée : ses anciens liens sont refusés par le serveur, et Edge 
 ### Résultat sous Firefox (2026-12-28)
 
 Extension en module temporaire : essais 64 à 69 conformes. Essai 70 (lecteur d'écran, facultatif)
-pas fait : reporté à l'étape 5 de la phase 11.
+pas fait ce jour-là : reporté à l'étape 5 de la phase 11.
+
+### Essai 70 avec NVDA sous Edge (2026-12-29)
+
+Conforme, après une correction de la page faite avant l'essai (A28 de `docs/ACCESSIBILITE.md`) :
+l'attente et le lien reçu, annoncés pendant que le navigateur est devant, sont dits au retour dans
+la fenêtre d'AuroDownloader.
