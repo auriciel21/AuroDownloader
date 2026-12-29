@@ -567,6 +567,7 @@ export const EN = {
   "Facultatif : envoyé dans l'en-tête Authorization: Bearer.": "Optional: sent in the Authorization: Bearer header.",
   "Laisser vide pour garder le jeton enregistré.": "Leave empty to keep the saved token.",
   "Destination {0} enregistrée": "Destination {0} saved",
+  "Envoi de l'essai…": "Sending the test…",
   "Essai envoyé à {0}": "Test sent to {0}",
   "Essai refusé : {0}": "Test refused: {0}",
   "Destination {0} supprimée": "Destination {0} deleted",

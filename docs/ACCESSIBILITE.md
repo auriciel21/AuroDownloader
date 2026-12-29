@@ -159,6 +159,8 @@ Colonnes :
 | A26 | Bouton grisé pendant son propre travail (« Analyser » des liens, installation de yt-dlp et ffmpeg) : le focus se perd ; fin de l'installation jamais dite dans les boîtes « Vidéo » et « Flux » | 2.4.3, 4.1.3 | page | Focus rendu à la fin de l'analyse ; bouton d'installation en `aria-disabled` ; début et fin dits dans la boîte ouverte | phase 11, étape 5 |
 | A27 | Extraction et règles : étapes, fin, règle choisie et actions écrites en même temps que la boîte ou la liste se refait (perdues comme A21) ; mise à la corbeille arrivée aussitôt après la fin, qui la remplaçait ; focus perdu quand « Extraire » ou « Enregistrer » d'une règle est refusé sans champ en cause | 2.4.3, 4.1.3 | page | Annonces dites à part (`sayStatus`, `announceLater`), fin et corbeille ensemble ; résumé de la règle lu en entrant dans la liste (`aria-describedby`) ; focus rendu au bouton | phase 11, étape 5 |
 | A28 | Lien expiré : attente commencée, lien reçu, lien illisible ou délai passé, annoncés pendant que le navigateur est devant : le lecteur d'écran les tait | 4.1.3 | page, bureau | Annonce gardée et dite au retour dans la fenêtre (`announceOnReturn`) | phase 11, étape 5 |
+| A29 | Notifications, export et import des réglages, identifiants, clés SSH, plugins, appareils, proxy, diagnostic : résultats écrits en même temps que la liste refaite, la boîte fermée ou le focus déplacé (perdus comme A21) ; focus perdu quand le bouton, grisé pendant son travail, échoue ou que l'on renonce dans la boîte du système ; avancement d'une mise à jour redit à chaque morceau | 2.4.3, 4.1.3 | page | Annonces dites à part (`announceLater`, `sayStatus`) ; résumé de la destination lu en entrant dans la liste ; début de l'essai d'envoi dit ; focus rendu au bouton (`enableAgain`) ; texte d'avancement hors des zones annoncées | phase 11, étape 5 |
+| A30 | Avertissements des petites boîtes montrés mais jamais lus à l'ouverture : clé d'un serveur SSH changée et son empreinte, fichiers partiels supprimés (« Supprimer », « Retélécharger »), éléments importés désactivés, fermeture de l'application par une mise à jour | 1.3.1, 3.3.2 | page | Boîte liée à ceux de ses textes qui sont montrés (`describeBy`) | phase 11, étape 5 |
 | T1 | Les tests axe des boîtes passaient sans rien vérifier | — | tests | `elementFromPoint` fourni, règle sautée = échec, défaut glissé | 960260a |
 | T3 | La règle 2.5.3 (`label-content-name-mismatch`), marquée expérimentale jusqu'à axe-core 4.10, ne tournait pas : A20 bis passait | — | tests | axe-core 4.14, où elle tourne par défaut, avec un contexte 2D minimal pour jsdom (`text-canvas.cjs`) | lot 3 de l'étape 7 de la phase 10 |
 | T2 | A12 et A13 passaient les contrôles de l'ATF et l'arbre sémantique de Compose, qui les voyaient nommés | — | tests | Contrôle de l'arbre réel d'Android (`assertButtonsNamed`) | 07a08d5 |
@@ -463,6 +465,12 @@ Colonnes :
   son explication, attente et lien reçu dits au retour dans la fenêtre, question « Nouveau
   téléchargement ? » lue avec ses deux noms, attente arrêtée : conformes avec NVDA après
   correction d'A28.
+- **Séance 4 de la phase 11, étape 5 (2026-12-29).** Notifications (résumé de la destination, essai
+  réussi et refusé, erreur liée au champ, suppression), export et import des réglages, secrets à
+  saisir, « Supprimer », « Retélécharger », retrait d'une entrée et effacement de la bibliothèque :
+  conformes avec NVDA après correction d'A29 et A30. Vérifiés par le code et les tests seulement,
+  pas avec NVDA : avertissement d'une clé SSH changée ; ni essai ni test propre : textes liés de la
+  boîte « Nouvelle version ».
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.
@@ -479,6 +487,7 @@ ses données. Résultats à reporter ici.
 | Bureau, phase 11, étape 5, séance 2 | Windows 11 | NVDA | conforme le 2026-12-29 après correction d'A24 à A26 : boîtes « Vidéo », « Liens », « Projets » et « Flux » (12 points) ; installation des outils vidéo non essayée |
 | Bureau, phase 11, étape 5, séance 3, partie A | Windows 11 | NVDA | conforme le 2026-12-29 après correction d'A27 : extraction, règles, rangement selon l'âge (10 points) |
 | Bureau, phase 11, étape 5, séance 3, partie B | Windows 11, Edge avec l'extension | NVDA | conforme le 2026-12-29 après correction d'A28 : lien expiré, essai 70 (6 points) |
+| Bureau, phase 11, étape 5, séance 4 | Windows 11 | NVDA | conforme le 2026-12-29 après correction d'A29 et A30 : notifications, export et import des réglages, petites boîtes de confirmation (14 points) |
 | Bureau, variante d'essai sous WSLg | Ubuntu 24.04 | Orca 46.1 | conforme le 2026-11-18 après correction d'A18, avec les limites d'Orca 46 (section 5) : noms et rôles, tableau (lignes lues), menu par la touche Menu, Propriétés, boîte « Ajouter » (champ non valide), Options, zoom. Annonces `aria-live` non lues par Orca 46 |
 | Préparation de l'essai Orca sous WSLg | — | — | Écueils de l'environnement, pas de l'application : NVDA (Windows) garde Insert, à quitter pendant l'essai ; Verr. Maj n'arrive que comme état, inutilisable comme touche Orca ; Maj+F10 retenu par la fenêtre WSLg (la touche Menu ouvre le menu) ; speech-dispatcher lancé par systemd sans `PULSE_SERVER` (bloquait Orca) ; `xkbcomp` manquant (`x11-xkb-utils`) ; crochet d'apport qui figeait Orca ; Orca en français par `language-pack-fr` et `language-pack-gnome-fr` |
 | Application Android | Android 15 (tablette) | TalkBack | conforme le 2026-11-18, après correction d'A12 et A13 : liste, ajout, détails, clé SSH acceptée, réglages, boîte d'ajout. Bibliothèque, fiche, statistiques, « Tags et note » et « Déjà téléchargé » conformes le 2026-12-18 (section 5) |

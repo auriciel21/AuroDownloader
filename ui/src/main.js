@@ -293,6 +293,21 @@ window.addEventListener("focus", () => {
   heldText = "";
 });
 
+/// Réactive un bouton grisé pendant son propre travail et lui rend le focus, que le navigateur
+/// retire d'un bouton grisé (A26, A29) ; rien si sa boîte est fermée ou si le focus est ailleurs.
+function enableAgain(id) {
+  const button = $(id);
+  button.disabled = false;
+  const at = document.activeElement;
+  if ((!at || at === document.body) && button.closest("dialog")?.open !== false) button.focus();
+}
+
+/// Lie à une boîte les textes que le lecteur d'écran dit à son ouverture : ceux qui sont
+/// montrés seulement (un texte caché, mais lié, serait lu).
+function describeBy(dialog, ...ids) {
+  dialog.setAttribute("aria-describedby", ids.filter((id) => !$(id).hidden).join(" "));
+}
+
 /// Un ajout réussi, dit une fois la boîte fermée. Un jeton « Ajouter seulement » ne voit pas
 /// la liste : sans une ligne visible, avec l'heure, rien ne montrerait que l'ajout est fait
 /// (essai du 2026-12-26, SPEC §7.32).
@@ -1019,6 +1034,7 @@ function openRemove() {
   $("remove-files-label").hidden = !completed;
   $("remove-note").hidden = chosen.every(isFinishedDownload);
   const dialog = $("remove-dialog");
+  describeBy(dialog, "remove-text", "remove-note");
   dialog.returnValue = "";
   dialog.showModal();
 }
@@ -1104,6 +1120,7 @@ function openRestart() {
   $("restart-keep-note").hidden = !completed;
   $("restart-part-note").hidden = chosen.every((task) => task.state === "completed");
   const dialog = $("restart-dialog");
+  describeBy(dialog, "restart-text", "restart-keep-note", "restart-part-note");
   dialog.returnValue = "";
   dialog.showModal();
 }
@@ -2480,19 +2497,19 @@ async function saveProxy() {
     proxyView = await host.call("proxy.set", params);
     clearFieldErrors($("proxy-url").closest("dialog"));
     $("proxy-error").hidden = true;
-    announce(t("Proxy appliqué"));
+    announceLater(t("Proxy appliqué"));
     renderProxy();
   } catch (e) {
     // Proxy manuel : l'erreur porte sur son adresse, seul champ obligatoire.
     if (params.mode === "manual") linkedError("proxy-url", "proxy-error", e?.message ?? String(e));
     else {
-      $("proxy-error").textContent = e?.message ?? String(e);
       $("proxy-error").hidden = false;
+      speak($("proxy-error"), e?.message ?? String(e));
     }
   } finally {
     // Le mot de passe ne reste pas dans la page.
     $("proxy-password").value = "";
-    $("proxy-apply").disabled = !connected;
+    if (connected) enableAgain("proxy-apply");
   }
 }
 
@@ -2531,13 +2548,13 @@ async function saveDiagnostic() {
     const path = await host.saveDiagnostic(pendingDiagnostic);
     if (path) {
       $("diagnostic-dialog").close();
-      announce(t("Diagnostic enregistré : {0}", path));
+      announceLater(t("Diagnostic enregistré : {0}", path));
     }
   } catch (e) {
-    $("diagnostic-error").textContent = e?.message ?? String(e);
     $("diagnostic-error").hidden = false;
+    speak($("diagnostic-error"), e?.message ?? String(e));
   } finally {
-    $("diagnostic-save").disabled = false;
+    enableAgain("diagnostic-save");
   }
 }
 
@@ -5151,7 +5168,7 @@ async function closeRemoveHistory() {
     historyItems = historyItems.filter((h) => h.historyId !== entry.historyId);
     historyChosen = null;
     renderHistory();
-    announce(t("« {0} » est retirée de la bibliothèque", entry.displayName));
+    announceLater(t("« {0} » est retirée de la bibliothèque", entry.displayName));
   } catch (e) {
     showError(refused(e));
   }
@@ -5927,7 +5944,7 @@ async function exportHistory() {
     });
     const day = localStamp(Date.now()).slice(0, 10);
     const saved = await host.saveText(t("bibliotheque-{0}.csv", day), csv);
-    if (saved) announce(t("Bibliothèque exportée : {0}", saved));
+    if (saved) announceLater(t("Bibliothèque exportée : {0}", saved));
   } catch (e) {
     showError(refused(e));
   }
@@ -5945,14 +5962,17 @@ async function closeClearHistory() {
     $("h-clear").focus();
     return;
   }
+  let done = "";
   try {
     const { removed } = await host.call("history.clear", {});
-    announce(t("{0} entrée(s) effacée(s)", removed));
+    done = t("{0} entrée(s) effacée(s)", removed);
   } catch (e) {
     showError(refused(e));
   }
   await loadHistory(true);
   $("h-query").focus();
+  // Après la relecture, dont le nombre d'entrées prendrait sa place.
+  if (done) announceLater(done);
 }
 
 // ---------- Limites de débit ----------
@@ -6209,10 +6229,10 @@ async function saveLogin() {
     renderLogins(saved.loginId);
     $("logins").focus();
   } catch (e) {
-    $("login-error").textContent = e?.message ?? String(e);
     $("login-error").hidden = false;
+    speak($("login-error"), e?.message ?? String(e));
   } finally {
-    $("login-save").disabled = false;
+    enableAgain("login-save");
   }
 }
 
@@ -6233,7 +6253,7 @@ async function deleteLogin() {
     $("logins-error").hidden = false;
     speak($("logins-error"), refused(error));
   } else {
-    announce(t("Identifiants de {0} supprimés", login.site));
+    announceLater(t("Identifiants de {0} supprimés", login.site));
   }
 }
 
@@ -6376,7 +6396,7 @@ async function saveNotify() {
     $("notify-dialog").close();
     await loadNotify(saved.targetId);
     $("notify-targets").focus();
-    announce(t("Destination {0} enregistrée", saved.name));
+    announceLater(t("Destination {0} enregistrée", saved.name));
   } catch (e) {
     // Le moteur dit ce qu'il refuse (`adresse : …`) : l'erreur liée à son champ, qui prend
     // le focus (leçon A15).
@@ -6389,7 +6409,7 @@ async function saveNotify() {
       speak($("notify-form-error"), text);
     }
   } finally {
-    $("notify-save").disabled = false;
+    enableAgain("notify-save");
   }
 }
 
@@ -6400,6 +6420,7 @@ async function testNotify() {
   if (!target) return;
   $("notify-error").hidden = true;
   $("notify-test").disabled = true;
+  announceLater(t("Envoi de l'essai…"));
   let result = null;
   let error = null;
   try {
@@ -6408,12 +6429,13 @@ async function testNotify() {
     error = e;
   }
   await loadNotify(target.targetId);
-  $("notify-test").disabled = !connected || !chosenNotify();
+  clearTimeout(laterTimer);
+  if (connected && chosenNotify()) enableAgain("notify-test");
   if (error) {
     $("notify-error").hidden = false;
     speak($("notify-error"), refused(error));
   } else if (result?.ok) {
-    announce(t("Essai envoyé à {0}", target.name));
+    announceLater(t("Essai envoyé à {0}", target.name));
   } else {
     const why = result?.code === "HTTP_STATUS" ? result.error : errorText(result?.code, t);
     $("notify-error").hidden = false;
@@ -6437,7 +6459,7 @@ async function deleteNotify() {
     $("notify-error").hidden = false;
     speak($("notify-error"), refused(error));
   } else {
-    announce(t("Destination {0} supprimée", target.name));
+    announceLater(t("Destination {0} supprimée", target.name));
   }
 }
 
@@ -6740,6 +6762,7 @@ function offerHostKey() {
   $("hostkey-warning").hidden = !key.changed;
   $("hostkey-error").hidden = true;
   const dialog = $("hostkey-dialog");
+  describeBy(dialog, "hostkey-text", "hostkey-fingerprint", "hostkey-warning");
   dialog.returnValue = "";
   dialog.showModal();
   // Le choix sûr d'abord : Annuler.
@@ -6760,15 +6783,15 @@ async function acceptHostKey(event) {
     $("hostkey-dialog").close();
     detailsKeysFor = null;
     const n = done.resumed?.length ?? 0;
-    announce(n === 1
+    announceLater(n === 1
       ? t("Clé acceptée ; 1 téléchargement relancé")
       : t("Clé acceptée ; {0} téléchargements relancés", n));
     loadHostKeys();
   } catch (e) {
-    $("hostkey-error").textContent = refused(e);
     $("hostkey-error").hidden = false;
+    speak($("hostkey-error"), refused(e));
   } finally {
-    $("hostkey-confirm").disabled = false;
+    enableAgain("hostkey-confirm");
   }
 }
 
@@ -6821,7 +6844,7 @@ async function forgetHostKey() {
     $("hostkeys-error").hidden = false;
     speak($("hostkeys-error"), refused(error));
   } else {
-    announce(t("Clé de {0} oubliée", key.host));
+    announceLater(t("Clé de {0} oubliée", key.host));
   }
 }
 
@@ -7329,14 +7352,14 @@ async function installPlugin() {
       digest: pendingPlugin.inspected.digest,
     });
     $("plugin-dialog").close();
-    announce(t("Plugin {0} installé", row.name));
+    announceLater(t("Plugin {0} installé", row.name));
     await loadPlugins(row.pluginId);
     $("plugins").focus();
   } catch (e) {
-    $("plugin-error").textContent = e?.message ?? String(e);
     $("plugin-error").hidden = false;
+    speak($("plugin-error"), e?.message ?? String(e));
   } finally {
-    $("plugin-accept").disabled = false;
+    enableAgain("plugin-accept");
   }
 }
 
@@ -7345,7 +7368,7 @@ async function togglePlugin() {
   if (!chosen) return;
   try {
     await host.call("plugin.enable", { pluginId: chosen.pluginId, enabled: !chosen.enabled });
-    announce(chosen.enabled ? t("Plugin {0} désactivé", chosen.name) : t("Plugin {0} activé", chosen.name));
+    announceLater(chosen.enabled ? t("Plugin {0} désactivé", chosen.name) : t("Plugin {0} activé", chosen.name));
   } catch (e) {
     $("plugins-error").textContent = refused(e);
     $("plugins-error").hidden = false;
@@ -7359,7 +7382,7 @@ async function removePlugin() {
   if (!chosen) return;
   try {
     await host.call("plugin.remove", { pluginId: chosen.pluginId });
-    announce(t("Plugin {0} retiré", chosen.name));
+    announceLater(t("Plugin {0} retiré", chosen.name));
   } catch (e) {
     $("plugins-error").textContent = refused(e);
     $("plugins-error").hidden = false;
@@ -7472,7 +7495,7 @@ async function changeRemote(values, done) {
   $("r-error").hidden = true;
   try {
     await setSettings(values);
-    if (done) announce(done);
+    if (done) announceLater(done);
   } catch (e) {
     remoteFailed(e);
   }
@@ -7524,10 +7547,10 @@ async function saveCert() {
     await settleRemote();
     $("r-cert-provide").focus();
   } catch (e) {
-    $("cert-error").textContent = e?.message ?? String(e);
     $("cert-error").hidden = false;
+    speak($("cert-error"), e?.message ?? String(e));
   } finally {
-    $("cert-save").disabled = false;
+    enableAgain("cert-save");
   }
 }
 
@@ -7536,7 +7559,7 @@ async function revokeDevice() {
   if (!token) return;
   try {
     await host.call("token.revoke", { tokenId: token.id });
-    announce(t("Appareil « {0} » retiré : ses sessions sont fermées", token.name));
+    announceLater(t("Appareil « {0} » retiré : ses sessions sont fermées", token.name));
   } catch (e) {
     remoteFailed(e);
   }
@@ -7592,13 +7615,13 @@ async function createDevice() {
     $("device-done").hidden = false;
     await drawDeviceQr();
     $("device-done").focus();
-    announce(t("Appareil « {0} » ajouté", made.name));
+    announceLater(t("Appareil « {0} » ajouté", made.name));
     loadRemote();
   } catch (e) {
-    $("device-error").textContent = e?.message ?? String(e);
     $("device-error").hidden = false;
+    speak($("device-error"), e?.message ?? String(e));
   } finally {
-    $("device-create").disabled = false;
+    enableAgain("device-create");
   }
 }
 
@@ -7750,18 +7773,19 @@ async function saveExport() {
     const path = await host.saveSettings(settingsFileName(), `${JSON.stringify(exported.document, null, 2)}\n`);
     if (!path) return;
     $("export-dialog").close();
-    announce(t("Réglages exportés dans {0}", path));
+    announceLater(t("Réglages exportés dans {0}", path));
   } catch (e) {
     $("ex-error").hidden = false;
     speak($("ex-error"), refused(e));
   } finally {
-    $("ex-save").disabled = false;
+    enableAgain("ex-save");
   }
 }
 
 function settingsFileError(text) {
   $("settings-file-error").hidden = false;
-  speak($("settings-file-error"), text);
+  // Dit à part : la fenêtre revient à peine de la boîte de choix du système.
+  sayStatus("settings-file-error", text);
 }
 
 function importRefusal(e) {
@@ -7952,9 +7976,9 @@ async function applyImport() {
   try {
     done = await host.call("settings.import", { document: pendingImport.document, groups, apply: true });
   } catch (e) {
-    $("im-apply").disabled = false;
     $("im-error").hidden = false;
     speak($("im-error"), importRefusal(e));
+    enableAgain("im-apply");
     return;
   }
   pendingImport.done = done;
@@ -7966,7 +7990,7 @@ async function applyImport() {
   $("im-apply").hidden = true;
   const count = (action) => done.items.filter((item) => item.action === action).length;
   const failed = count("failed");
-  speak($("im-status"), failed
+  sayStatus("im-status", failed
     ? t("Import terminé : {0} ajout(s), {1} remplacement(s), {2} refusé(s).", count("add"), count("replace"), failed)
     : t("Import terminé : {0} ajout(s), {1} remplacement(s).", count("add"), count("replace")));
   if (done.toEnter?.length) importSecrets = { toEnter: done.toEnter, items: done.items };
@@ -8520,7 +8544,11 @@ function wire() {
   $("login-key").addEventListener("input", () => {
     $("login-password").required = !editingLogin && !$("login-key").value.trim();
   });
-  $("notify-targets").addEventListener("change", syncNotifyButtons);
+  $("notify-targets").addEventListener("change", () => {
+    syncNotifyButtons();
+    // Le résumé de la destination choisie, une fois les flèches lâchées.
+    announceLater($("notify-summary").textContent);
+  });
   $("notify-targets").addEventListener("dblclick", () => {
     const target = chosenNotify();
     if (target) openNotify(target);
@@ -9112,6 +9140,7 @@ function proposeUpdate(found) {
   $("update-page-note").hidden = install;
   $("update-progress-row").hidden = true;
   const dialog = $("update-dialog");
+  describeBy(dialog, "update-text", "update-install-note", "update-page-note");
   dialog.returnValue = "";
   dialog.showModal();
   (install ? $("update-install") : $("update-page")).focus();
@@ -9127,13 +9156,13 @@ async function installUpdate() {
   $("update-progress").removeAttribute("value");
   $("update-progress-label").textContent = "";
   $("update-progress-row").hidden = false;
-  announce(t("Téléchargement de la version {0}…", proposedUpdate.version));
+  announceLater(t("Téléchargement de la version {0}…", proposedUpdate.version));
   try {
     // L'application se ferme ou redémarre d'elle-même une fois la version installée.
     await host.updateInstall();
   } catch (e) {
     $("update-progress-row").hidden = true;
-    $("update-install").disabled = false;
+    enableAgain("update-install");
     showError(t("Mise à jour impossible : {0}", e?.message ?? String(e)));
   }
 }

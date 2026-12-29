@@ -1461,7 +1461,7 @@
     </form>
   </dialog>
 
-  <dialog id="import-dialog" class="wide" aria-labelledby="im-title" aria-describedby="im-source">
+  <dialog id="import-dialog" class="wide" aria-labelledby="im-title" aria-describedby="im-source im-note">
     <form method="dialog" id="import-form">
       <h2 id="im-title" data-i18n="Importer des réglages">Importer des réglages</h2>
       <p class="note flush" id="im-source"></p>
@@ -1484,7 +1484,7 @@
         <ul id="im-enter" class="to-enter" aria-labelledby="im-enter-title"></ul>
         <p class="note flush" data-i18n="Ils restent listés dans Options › Général, rubrique « Réglages », avec un bouton pour chacun.">Ils restent listés dans Options › Général, rubrique « Réglages », avec un bouton pour chacun.</p>
       </div>
-      <p id="im-status" class="note flush" role="status"></p>
+      <p id="im-status" class="note flush"></p>
       <p id="im-error" class="form-error" role="alert" hidden></p>
       <div class="buttons">
         <button value="cancel" id="im-close" formnovalidate data-i18n="Annuler">Annuler</button>
@@ -1636,7 +1636,7 @@
           <p id="settings-file-note" class="note" data-i18n="Un fichier garde vos réglages, règles, projets, notifications, identifiants de sites (sans mot de passe ni jeton) et les tags de la bibliothèque, pour les recopier sur une autre machine. L'import montre d'abord ce qui changera ; il ajoute et remplace, sans rien supprimer.">Un fichier garde vos réglages, règles, projets, notifications, identifiants de sites (sans mot de passe ni jeton) et les tags de la bibliothèque, pour les recopier sur une autre machine. L'import montre d'abord ce qui changera ; il ajoute et remplace, sans rien supprimer.</p>
           <p class="row"><button type="button" id="settings-export" aria-describedby="settings-file-note" data-i18n="Exporter les réglages…">Exporter les réglages…</button>
             <button type="button" id="settings-import" aria-describedby="settings-file-note" data-i18n="Importer des réglages…">Importer des réglages…</button></p>
-          <p id="settings-file-error" class="form-error" role="alert" hidden></p>
+          <p id="settings-file-error" class="form-error" hidden></p>
           <div id="settings-enter-box" hidden>
             <p id="settings-enter-title" class="note" data-i18n="À saisir après l'import : ces secrets ne sont jamais dans le fichier.">À saisir après l'import : ces secrets ne sont jamais dans le fichier.</p>
             <ul id="settings-enter" class="to-enter" aria-labelledby="settings-enter-title"></ul>
@@ -1831,9 +1831,9 @@
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-notify" aria-labelledby="tab-notify" hidden>
         <p class="note flush" id="notify-note" data-i18n="AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.">AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.</p>
-        <select id="notify-targets" size="5" class="logins" aria-labelledby="tab-notify" aria-describedby="notify-note notify-summary"></select>
+        <select id="notify-targets" size="5" class="logins" aria-labelledby="tab-notify" aria-describedby="notify-summary notify-note"></select>
         <p id="notify-empty" class="note" data-i18n="Aucune destination : AuroDownloader ne prévient personne.">Aucune destination : AuroDownloader ne prévient personne.</p>
-        <p id="notify-summary" class="note" aria-live="polite"></p>
+        <p id="notify-summary" class="note"></p>
         <div class="row">
           <button type="button" id="notify-new" data-i18n="Nouvelle…">Nouvelle…</button>
           <button type="button" id="notify-edit" data-i18n="Modifier…">Modifier…</button>
@@ -1963,7 +1963,7 @@
       <p class="note" id="update-page-note" data-i18n="Cette installation (paquet .deb) se met à jour par le paquet de la nouvelle version, à télécharger sur sa page.">Cette installation (paquet .deb) se met à jour par le paquet de la nouvelle version, à télécharger sur sa page.</p>
       <p class="row" id="update-progress-row" hidden>
         <progress id="update-progress" aria-labelledby="update-progress-label"></progress>
-        <span id="update-progress-label" role="status"></span></p>
+        <span id="update-progress-label"></span></p>
       <div class="buttons">
         <button value="later" data-i18n="Plus tard">Plus tard</button>
         <span class="row">

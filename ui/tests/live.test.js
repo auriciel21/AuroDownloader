@@ -2312,6 +2312,150 @@ test("extraction et règles au lecteur d'écran : étapes, fin et corbeille ense
   }
 });
 
+test("notifications, export et import au lecteur d'écran, avertissements liés aux boîtes (A29, A30)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const said = (box) => $(box).querySelector('[data-live="status"]')?.textContent ?? "";
+  const wait = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms));
+  const described = (box) => ($(box).getAttribute("aria-describedby") ?? "").split(/\s+/);
+  // Un navigateur retire le focus d'un bouton grisé.
+  const grey = (id) => { if ($(id).disabled) document.activeElement.blur(); };
+  const hostKeys = ENGINE["hostkey.list"];
+  const taskGet = ENGINE["task.get"];
+  const keep = { ...SETTINGS_FILE };
+  let refuse = true;
+  ENGINE["notify.set"] = (params) => {
+    grey("notify-save");
+    if (refuse) throw new Error("disque plein");
+    return { targetId: "n1", name: params.name };
+  };
+  ENGINE["notify.test"] = () => { grey("notify-test"); return { ok: true }; };
+  ENGINE["settings.export"] = () => { grey("ex-save"); return { document: {} }; };
+  ENGINE["settings.import"] = (params) => {
+    if (params.apply) {
+      grey("im-apply");
+      if (refuse) throw new Error("base occupée");
+    }
+    return { items: [{ group: "engine", kind: "setting", name: "downloads.dir", action: "add", changes: [], warnings: [] }], toEnter: [], ignored: 0, applied: !!params.apply };
+  };
+  try {
+    for (const id of ["notify-summary", "im-status", "settings-file-error", "update-progress-label"]) {
+      assert.equal($(id).getAttribute("role") ?? $(id).getAttribute("aria-live"), null, `${id} : dit une seule fois`);
+    }
+    $("tb-settings").click();
+    await settle();
+    $("tab-notify").click();
+    await settle();
+    assert.match($("notify-targets").getAttribute("aria-describedby"), /^notify-summary /);
+    $("notify-targets").dispatchEvent(new window.Event("change", { bubbles: true }));
+    await wait();
+    assert.match(said("settings"), /^ntfy, https:/, "résumé de la destination choisie");
+    // Refus sans champ : dit, et le bouton reprend le focus.
+    $("notify-edit").click();
+    await settle();
+    $("notify-save").focus();
+    $("notify-save").click();
+    await settle();
+    assert.equal($("notify-form-error").textContent, "disque plein");
+    assert.equal(document.activeElement, $("notify-save"));
+    refuse = false;
+    $("notify-save").click();
+    await settle();
+    assert.equal(document.activeElement, $("notify-targets"));
+    assert.doesNotMatch(said("settings"), /enregistrée/, "pas pendant le changement de focus");
+    await wait();
+    assert.equal(said("settings"), "Destination Téléphone enregistrée");
+    $("notify-test").focus();
+    $("notify-test").click();
+    await settle();
+    assert.equal(document.activeElement, $("notify-test"));
+    await wait();
+    assert.equal(said("settings"), "Essai envoyé à Téléphone");
+
+    // Export : renoncer dans la boîte du système rend le focus au bouton.
+    $("tab-general").click();
+    $("settings-export").click();
+    await settle();
+    SETTINGS_FILE.savePath = null;
+    $("ex-save").focus();
+    $("ex-save").click();
+    await settle();
+    assert.ok($("export-dialog").open);
+    assert.equal(document.activeElement, $("ex-save"));
+    SETTINGS_FILE.savePath = "/home/essai/r.json";
+    $("ex-save").click();
+    await settle();
+    await wait();
+    assert.equal(said("settings"), "Réglages exportés dans /home/essai/r.json");
+
+    // Import : fichier illisible, refus, puis résultat.
+    SETTINGS_FILE.pick = "/home/essai/r.json";
+    SETTINGS_FILE.text = "pas du json";
+    $("settings-import").click();
+    await settle();
+    await wait();
+    assert.match(said("settings"), /pas du JSON lisible/);
+    SETTINGS_FILE.text = JSON.stringify({ format: "aurodownloader-settings", version: 1, settings: { "downloads.dir": "/x" } });
+    $("settings-import").click();
+    await settle();
+    assert.deepEqual(described("import-dialog"), ["im-source", "im-note"], "ce qui arrive désactivé est lu");
+    refuse = true;
+    $("im-apply").click();
+    await settle();
+    assert.equal($("im-error").textContent, "Action refusée : base occupée");
+    assert.equal(document.activeElement, $("im-apply"));
+    refuse = false;
+    $("im-apply").click();
+    await settle();
+    assert.equal(document.activeElement, $("im-close"));
+    assert.doesNotMatch(said("import-dialog"), /terminé/);
+    await wait();
+    assert.match(said("import-dialog"), /^Import terminé : 1 ajout/);
+    await closeAll();
+
+    // Confirmations : leurs avertissements montrés, et eux seuls, sont lus à l'ouverture.
+    const pick = async (id) => {
+      row(id).firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      await settle();
+    };
+    await pick("echec");
+    $("tb-remove").click();
+    await settle();
+    assert.deepEqual(described("remove-dialog"), ["remove-text", "remove-note"]);
+    await closeAll();
+    notify("task.added", { task: task("fini4", "completed", { fileName: "fini4.pdf", displayName: "fini4.pdf", finishedAt: NOW }) });
+    await settle();
+    await pick("fini4");
+    $("tb-remove").click();
+    await settle();
+    assert.deepEqual(described("remove-dialog"), ["remove-text"]);
+    await closeAll();
+    ENGINE["hostkey.list"] = () => {
+      const list = hostKeys();
+      return { ...list, pending: list.pending.map((k) => ({ ...k, changed: true })) };
+    };
+    ENGINE["task.get"] = (params) => ({ ...taskGet(params), sources: [{ url: "sftp://exemple.org/f.bin" }] });
+    notify("task.added", { task: task("cle", "failed", { errorCode: "HOST_KEY_CHANGED" }) });
+    await settle();
+    row("cle").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    await settle();
+    $("d-hostkey-accept").click();
+    await settle();
+    assert.ok($("hostkey-dialog").open);
+    assert.equal($("hostkey-warning").hidden, false);
+    assert.deepEqual(described("hostkey-dialog"), ["hostkey-text", "hostkey-fingerprint", "hostkey-warning"]);
+  } finally {
+    for (const m of ["notify.set", "notify.test", "settings.export", "settings.import"]) delete ENGINE[m];
+    ENGINE["hostkey.list"] = hostKeys;
+    ENGINE["task.get"] = taskGet;
+    Object.assign(SETTINGS_FILE, keep);
+    await closeAll();
+    notify("task.removed", { taskIds: ["fini4", "cle"] });
+    await settle();
+  }
+});
+
 test("recherche à syntaxe : exemple dans les champs, « ? » vers la rubrique du guide (phase 9)", async () => {
   await closeAll();
   const { document } = window;
@@ -3010,7 +3154,8 @@ test("réglages : export par groupes, import avec aperçu, garde-fous, secrets �
     $("settings-import").click();
     await settle();
     assert.equal(sent.length, 0);
-    assertAlertIn($("settings"), /pas du JSON lisible/);
+    assert.equal($("settings-file-error").hidden, false);
+    assert.match($("settings-file-error").textContent, /pas du JSON lisible/);
     SETTINGS_FILE.text = JSON.stringify({
       format: "aurodownloader-settings", version: 1, exportedAt: NOW, appVersion: "0.2.6", platform: "windows",
       settings: { "downloads.dir": "/home/essai/Autre" }, rules: [{ name: "Analyse" }], notify: [{ name: "Téléphone" }],
