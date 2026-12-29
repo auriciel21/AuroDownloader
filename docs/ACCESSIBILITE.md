@@ -150,6 +150,9 @@ Colonnes :
 | A18 | Ligne du tableau muette sous Orca : sans nom propre, WebKitGTK ne le tire pas de ses cellules (Chromium, oui) | 4.1.2 | page (bureau Linux) | Chaque ligne nommée par ses cellules (`aria-labelledby`) | 2103498 |
 | A19 | Focus rendu au bouton suivant (« Afficher dans le dossier ») au retour de l'Explorateur ouvert par « Ouvrir le dossier » de la boîte « Fichier suspect » : la boîte se fermait après l'ouverture de l'Explorateur, fenêtre inactive, et WebView2 ne rendait pas le focus à ce qui l'avait ouverte (essai NVDA du 2026-12-17) | 2.4.3 | page (bureau Windows) | Boîte fermée d'abord, puis l'Explorateur ; test de la page vivante | lot 3 de l'étape 9.6 |
 | A20 | Résultat d'un envoi de liens par l'extension jamais lu : la boîte « Analyser des liens » de l'application prend le focus aussitôt, avant que NVDA lise la ligne de résultat de la fenêtre de l'icône, et la ligne d'état de la boîte, remplie avant l'ouverture, n'était pas annoncée (essai 58 du 2026-12-24) | 4.1.3 | page (bureau), extension | Ligne d'état liée au champ d'adresse (`aria-describedby`) avant son focus, lue avec lui ; déliée à la première analyse ou exploration et à la fermeture ; test de la page vivante | lot 4 de l'étape 5 de la phase 10 |
+| A21 | Nombre de résultats de la recherche de la liste jamais lu : écrit 0,3 s après la dernière lettre, juste après la refonte du tableau et de l'arborescence, il se perdait (mesuré avec NVDA : perdu à 0,3 s, lu à 1 s ; la même zone parle sans changement autour) | 4.1.3 | page | Annonces dites à part, 0,9 s après l'affichage (`announceLater`) : recherche de la liste, nombre d'entrées de la bibliothèque, confirmations de son volet, total des statistiques ; redites après la ligne quand Entrée suit la frappe | phase 11, étape 5 |
+| A22 | Bibliothèque : « (introuvable) » écrit à côté du bouton du nom, donc jamais lu en avançant avec Tab | 1.3.1, 4.1.2 | page | Nom du bouton : « rapport.pdf (introuvable) » | phase 11, étape 5 |
+| A23 | Bibliothèque : choisir une entrée ouvre ses détails sous la liste sans que rien ne le dise | 4.1.3 | page | Annonce « Détails affichés sous la liste. » | phase 11, étape 5 |
 | A21 | Six boutons « Parcourir… » nommés sans leur texte visible (« Changer le dossier de destination », « Choisir le certificat »…), et « Download anyway » de l'extension nommé « Download <nom> anyway » en anglais : un utilisateur de la commande vocale qui dit ce qu'il voit ne les atteint pas (trouvé par axe-core 4.14, 2026-12-26) | 2.5.3 | page, extension | Nom qui commence par le texte visible : « Parcourir : dossier de destination », « Parcourir : certificat »…, « Download anyway: <nom> » | lot 3 de l'étape 7 de la phase 10 |
 | T1 | Les tests axe des boîtes passaient sans rien vérifier | — | tests | `elementFromPoint` fourni, règle sautée = échec, défaut glissé | 960260a |
 | T3 | La règle 2.5.3 (`label-content-name-mismatch`), marquée expérimentale jusqu'à axe-core 4.10, ne tournait pas : A21 passait | — | tests | axe-core 4.14, où elle tourne par défaut, avec un contexte 2D minimal pour jsdom (`text-canvas.cjs`) | lot 3 de l'étape 7 de la phase 10 |
@@ -435,6 +438,11 @@ Colonnes :
   tablette (Android 15, pièce 5c, 2026-12-23) : conforme (écran lu dans l'ordre, mot de passe
   faux annoncé et focus sur le champ, fin annoncée sans déplacer le focus, « Dernière
   extraction » des détails).
+- **Séance 1 de la phase 11, étape 5 (2026-12-29).** Recherche de la liste, bibliothèque, tags
+  et note, doublons, question de la corbeille, statistiques : conformes avec NVDA après
+  correction d'A21 à A23. Leçon : une annonce écrite en même temps qu'un tableau se refait, ou
+  juste après, peut se perdre ; la dire à part, environ une seconde plus tard. Effacer la
+  recherche de la liste ne dit rien (voulu). Test : « bibliothèque au lecteur d'écran ».
 - **Messages hors d'une boîte.** La bannière de l'action de fin reste dans la fenêtre :
   derrière une boîte, son texte est dit dans la boîte, mais « Annuler » ne se joint
   qu'après Échap.
@@ -447,6 +455,7 @@ ses données. Résultats à reporter ici.
 | Essai | Système | Lecteur | État |
 |---|---|---|---|
 | Bureau, variante d'essai | Windows 11 | NVDA | conforme le 2026-11-18, après correction d'A14 à A17 : fenêtre, tableau, menu, Propriétés, boîte « Ajouter » (erreur et succès), Options, zoom, annonces des Propriétés (empreinte, limite). Un premier essai sur l'application installée avait été fait le 2026-11-08 : fonctionnel |
+| Bureau, phase 11, étape 5, séance 1 | Windows 11 | NVDA | conforme le 2026-12-29 après correction d'A21 à A23 : recherche de la liste et lien vers la bibliothèque, bibliothèque (recherche, noms, détails, tags et note, doublons, question de la corbeille), statistiques |
 | Bureau, variante d'essai sous WSLg | Ubuntu 24.04 | Orca 46.1 | conforme le 2026-11-18 après correction d'A18, avec les limites d'Orca 46 (section 5) : noms et rôles, tableau (lignes lues), menu par la touche Menu, Propriétés, boîte « Ajouter » (champ non valide), Options, zoom. Annonces `aria-live` non lues par Orca 46 |
 | Préparation de l'essai Orca sous WSLg | — | — | Écueils de l'environnement, pas de l'application : NVDA (Windows) garde Insert, à quitter pendant l'essai ; Verr. Maj n'arrive que comme état, inutilisable comme touche Orca ; Maj+F10 retenu par la fenêtre WSLg (la touche Menu ouvre le menu) ; speech-dispatcher lancé par systemd sans `PULSE_SERVER` (bloquait Orca) ; `xkbcomp` manquant (`x11-xkb-utils`) ; crochet d'apport qui figeait Orca ; Orca en français par `language-pack-fr` et `language-pack-gnome-fr` |
 | Application Android | Android 15 (tablette) | TalkBack | conforme le 2026-11-18, après correction d'A12 et A13 : liste, ajout, détails, clé SSH acceptée, réglages, boîte d'ajout. Bibliothèque, fiche, statistiques, « Tags et note » et « Déjà téléchargé » conformes le 2026-12-18 (section 5) |

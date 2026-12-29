@@ -30,7 +30,8 @@ téléchargement.
   fermer une boîte avant d'ouvrir une autre application (Explorateur), sinon WebView2 rend
   le focus au bouton suivant ; une boîte ouverte par un événement venu d'ailleurs (envoi de
   l'extension) lie sa ligne d'état au champ qui prend le focus (`aria-describedby`), sinon
-  rien n'est lu.
+  rien n'est lu ; une annonce qui suit de trop près un tableau refait se perd avec NVDA : la dire à
+  part, une seconde plus tard (`announceLater`, A21).
 - `docs/AUDIT-BIBLIOTHEQUE.md` : audit de la phase 8 avant la publication de la 0.2.0
   (2026-12-05) : risques de perte, constats B1 à B5, correctifs et suivi.
 - `docs/AUDIT-PHASE9.md` : audit de la phase 9 avant la 0.3.0 (porte, 2026-12-17) : sécurité

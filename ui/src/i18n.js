@@ -142,6 +142,7 @@ export const EN = {
   "Note": "Note",
   "Enregistrer les tags et la note": "Save the tags and note",
   " (introuvable)": " (missing)",
+  "Détails affichés sous la liste.": "Details shown below the list.",
   "—": "—",
   "{0} — introuvable": "{0} — missing",
   "Adresse copiée": "Address copied",

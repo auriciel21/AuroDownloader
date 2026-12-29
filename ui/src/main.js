@@ -261,6 +261,17 @@ function announce(text) {
   speak(dialog ? dialogLive(dialog, "status") : $("announce"), text);
 }
 
+/// Dit un texte un instant après : une annonce qui suit de trop près un tableau refait reste
+/// muette avec NVDA (essai du 2026-12-29, A21 : perdue à 0,3 s, lue à 1 s). Un texte plus récent
+/// l'emporte ; la boîte (ou la fenêtre) d'où il venait n'est plus devant : rien.
+const LATER_MS = 900;
+let laterTimer = null;
+function announceLater(text) {
+  const from = topDialog();
+  clearTimeout(laterTimer);
+  laterTimer = setTimeout(() => { if (topDialog() === from) announce(text); }, LATER_MS);
+}
+
 /// Un ajout réussi, dit une fois la boîte fermée. Un jeton « Ajouter seulement » ne voit pas
 /// la liste : sans une ligne visible, avec l'heure, rien ne montrerait que l'ajout est fait
 /// (essai du 2026-12-26, SPEC §7.32).
@@ -654,10 +665,20 @@ function listCountText() {
   return n ? t("{0} dans la liste", n) : t("Rien dans la liste");
 }
 
+/// Dernière recherche et son résultat, dits, et quand : pas redit sans changement (bibliothèque refermée).
+let listSaid = "";
+let listSaidAt = 0;
+
 function searchList(text) {
   listQuery = text;
   renderList();
+  searchStatusSoon();
+}
+
+function searchStatusSoon() {
   clearTimeout(listSearchTimer);
+  // Le nombre d'avant n'est plus vrai.
+  clearTimeout(laterTimer);
   listSearchTimer = setTimeout(() => {
     listSearchTimer = null;
     renderSearchStatus();
@@ -665,7 +686,8 @@ function searchList(text) {
 }
 
 /// Nombre de lignes montrées, et lien vers les entrées de la bibliothèque qui répondent au
-/// même texte (portée `read`), écrits ensemble dans la zone `aria-live`.
+/// même texte (portée `read`), écrits à côté du champ et dits par « announce » : une zone
+/// `aria-live` à cet endroit restait muette avec NVDA (docs/ACCESSIBILITE.md, A21).
 async function renderSearchStatus() {
   const seq = ++listSearchSeq;
   const query = listQuery.trim();
@@ -685,6 +707,13 @@ async function renderSearchStatus() {
     : library === 1 ? t("1 résultat dans la bibliothèque")
       : library ? t("{0} résultats dans la bibliothèque", library) : "");
   setText($("ls-count"), listCountText());
+  const found = query ? [listCountText(), link.hidden ? "" : link.textContent].filter(Boolean).join(". ") + "." : "";
+  const saying = `${query}\n${found}`;
+  if (found && saying !== listSaid) {
+    announceLater(found);
+    listSaidAt = Date.now();
+  }
+  listSaid = saying;
 }
 
 function focusListSearch() {
@@ -4836,6 +4865,7 @@ async function loadHistory(fresh) {
     historyNext = page.nextCursor ?? null;
     if (!historyItems.some((h) => h.historyId === historyChosen)) historyChosen = null;
     renderHistory();
+    announceLater($("h-status").textContent);
   } catch (e) {
     showError(refused(e));
   }
@@ -4871,6 +4901,8 @@ function renderHistory() {
       missing.className = "missing";
       missing.textContent = t(" (introuvable)");
       name.append(missing);
+      // Le bouton est tout ce que Tab fait lire de la ligne (A22).
+      pick.setAttribute("aria-label", h.displayName + missing.textContent);
     }
     cell("size", h.totalBytes != null ? bytes(h.totalBytes, lang, t) : "");
     cell("state", stateText({ state: h.finalState, scan: h.scan }, t));
@@ -4889,6 +4921,7 @@ function renderHistory() {
 
 function chooseHistory(historyId) {
   if (historyId !== historyChosen) {
+    announceLater(t("Détails affichés sous la liste."));
     clearTimeout(historyDoneTimer);
     $("hd-done").textContent = "";
     historyReport = null;
@@ -5061,12 +5094,13 @@ async function closeRemoveHistory() {
 }
 
 /// Ce que la dernière action du volet a fait : écrit sous ses boutons, visible (remarque de
-/// l'utilisateur du 2026-12-03) et lu par le lecteur d'écran (zone `role="status"` de la
-/// boîte, là dès son chargement), puis effacé après quelques secondes.
+/// l'utilisateur du 2026-12-03) et dit par la zone des annonces de la boîte, puis effacé après
+/// quelques secondes.
 let historyDoneTimer = null;
 function historyDone(text) {
   clearTimeout(historyDoneTimer);
   $("hd-done").textContent = text;
+  announceLater(text);
   historyDoneTimer = setTimeout(() => { $("hd-done").textContent = ""; }, 6000);
 }
 
@@ -5171,7 +5205,7 @@ async function openStats() {
   }
   dialog.returnValue = "";
   dialog.showModal();
-  // Le contenu défile au clavier ; le total est annoncé par sa zone d'état à l'arrivée.
+  // Le contenu défile au clavier ; le total est dit à l'arrivée (`announceLater`).
   const content = $("st-content");
   content.scrollTop = 0;
   content.focus();
@@ -5179,9 +5213,11 @@ async function openStats() {
     const stats = await host.call("history.stats", params);
     if (seq !== statsSeq || !dialog.open) return;
     renderStats(stats);
+    announceLater($("st-total").textContent);
   } catch (e) {
     if (seq !== statsSeq || !dialog.open) return;
     $("st-total").textContent = refused(e);
+    announceLater($("st-total").textContent);
   }
 }
 
@@ -8776,6 +8812,11 @@ function wire() {
       if (!first) return;
       event.preventDefault();
       moveTo(first);
+      // La ligne lue couvre le nombre à peine dit, ou pas encore : il se dit après elle.
+      if (listSearchTimer || Date.now() - listSaidAt < 3000) {
+        listSaid = "";
+        searchStatusSoon();
+      }
     }
   });
   $("ls-library").addEventListener("click", () => openHistory(listQuery.trim()));

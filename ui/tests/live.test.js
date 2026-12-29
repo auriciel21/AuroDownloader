@@ -1930,12 +1930,20 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
     assert.equal(document.activeElement, field);
 
     // Casse ignorée ; nombre de lignes et lien vers la bibliothèque, avec la même recherche.
+    document.getElementById("announce").textContent = "";
     await type("PAUSE");
     assert.deepEqual(shown(), ["pause"]);
     assert.equal(document.getElementById("ls-count").textContent, "1 dans la liste");
     assert.equal(link.hidden, false);
     assert.equal(link.textContent, "3 résultats dans la bibliothèque");
     assert.deepEqual(listed.at(-1), { search: "PAUSE", limit: 101 });
+    // Dits par la zone des annonces : celle d'à côté du champ restait muette (essai NVDA du
+    // 2026-12-29, A21).
+    const said = document.getElementById("announce");
+    assert.equal(said.textContent, "", "pas aussitôt : NVDA le perdrait");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(said.textContent, "1 dans la liste. 3 résultats dans la bibliothèque.");
+    assert.equal(document.getElementById("ls-status").hasAttribute("aria-live"), false);
 
     // Accents ignorés, dans le dossier (« Téléchargements »).
     await type("telechargements");
@@ -1971,9 +1979,13 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
     assert.equal(document.activeElement, link);
 
     // Entrée : la première ligne trouvée ; Échap vide le champ.
-    field.focus();
+    await type("Pause");
+    said.textContent = "";
     key(field, "Enter");
     assert.equal(document.activeElement.dataset.taskId, "pause");
+    // Entrée aussitôt après la frappe couvre l'annonce : redite après la ligne.
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    assert.equal(said.textContent, "1 dans la liste. 3 résultats dans la bibliothèque.");
     field.focus();
     key(field, "Escape");
     assert.equal(field.value, "");
@@ -1983,7 +1995,75 @@ test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers 
     assert.equal(document.getElementById("ls-count").textContent, "");
     assert.equal(link.hidden, true);
   } finally {
+    // Même en échec : la liste filtrée ferait échouer les tests suivants.
+    await type("");
     ENGINE["history.list"] = original;
+  }
+});
+
+test("bibliothèque au lecteur d'écran : nombre, détails, fichier introuvable, confirmation (A21 à A23)", async () => {
+  const original = ENGINE["history.list"];
+  const originalUpdate = ENGINE["history.update"];
+  const entry = (id, name, present) => ({
+    historyId: id, taskId: null, displayName: name, finalPath: `C:\\Essai\\${name}`, totalBytes: 1000,
+    sourceHost: "a.example", finalState: "completed", sha256: null, finishedAt: NOW, url: null, pageUrl: null,
+    tags: [], note: null, present, kind: "http",
+  });
+  const all = [entry("s1", "film.mp4", true), entry("s2", "rapport.pdf", false)];
+  ENGINE["history.list"] = (params) => ({
+    items: params.search ? all.filter((h) => h.displayName.includes(params.search)) : all, nextCursor: null,
+  });
+  ENGINE["history.update"] = (params) => ({ ...all[0], tags: params.tags, note: params.note });
+  const dialog = document.getElementById("history-dialog");
+  const said = () => dialog.querySelector('[data-live="status"]').textContent;
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const picks = () => [...document.querySelectorAll("#h-table button.pick")];
+  try {
+    await closeAll();
+    document.getElementById("tb-history").click();
+    await settle();
+    // Le nombre se dit à part, une fois le tableau posé : en même temps, NVDA le taisait.
+    assert.equal(document.getElementById("h-status").textContent, "2 entrée(s)");
+    assert.equal(said(), "", "pas pendant le changement du tableau");
+    await wait(1000);
+    assert.equal(said(), "2 entrée(s)");
+    const query = document.getElementById("h-query");
+    query.value = "film";
+    query.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await wait(1300);
+    assert.equal(said(), "1 entrée(s)");
+    query.value = "";
+    query.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await wait(1300);
+    assert.equal(said(), "2 entrée(s)");
+
+    // Tab ne lit que le bouton du nom : il dit que le fichier est introuvable.
+    assert.equal(picks()[0].getAttribute("aria-label"), null);
+    assert.equal(picks()[1].getAttribute("aria-label"), "rapport.pdf (introuvable)");
+
+    // Choisir une entrée ouvre ses détails plus bas : dit.
+    picks()[0].click();
+    await wait(1000);
+    assert.equal(said(), "Détails affichés sous la liste.");
+
+    // Confirmation d'une action : visible, et dite à part elle aussi.
+    document.getElementById("hd-save").click();
+    await settle();
+    await wait(1000);
+    assert.equal(document.getElementById("hd-done").textContent, "Tags et note enregistrés");
+    assert.equal(said(), "Tags et note enregistrés");
+    for (const id of ["h-status", "hd-done", "st-total"]) {
+      assert.equal(document.getElementById(id).getAttribute("role"), null, `${id} : dit une seule fois`);
+    }
+    // Refermée avant l'annonce : rien n'est dit après coup.
+    picks()[1].click();
+    dialog.close();
+    await wait(1000);
+    assert.equal(said(), "");
+  } finally {
+    ENGINE["history.list"] = original;
+    ENGINE["history.update"] = originalUpdate;
+    await closeAll();
   }
 });
 
