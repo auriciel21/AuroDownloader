@@ -23,6 +23,33 @@ fn auto(base: &Path) -> Scope<'_> {
 
 /// Les types de fichier sont ceux de la page : mêmes catégories, mêmes extensions.
 #[test]
+fn an_age_action_is_checked() {
+    let parse = |age: Value| Actions::from_json(&json!({ "age": age }));
+    for good in [
+        json!({"days": 1, "action": "trash", "folder": null}),
+        json!({"days": 3650, "action": "move", "folder": "Archives/2026"}),
+    ] {
+        let actions = parse(good.clone()).unwrap();
+        assert_eq!(actions.to_json(true)["age"], good);
+    }
+    for bad in [
+        json!({"days": 0, "action": "trash"}),
+        json!({"days": 3651, "action": "trash"}),
+        json!({"days": 1.5, "action": "trash"}),
+        json!({"action": "trash"}),
+        json!({"days": 1, "action": "delete"}),
+        json!({"days": 1, "action": "move"}),
+        json!({"days": 1, "action": "move", "folder": "../x"}),
+        json!({"days": 1, "action": "trash", "folder": "Archives"}),
+        json!({"days": 1, "action": "trash", "autre": 1}),
+        json!(true),
+    ] {
+        assert!(parse(bad.clone()).is_err(), "{bad}");
+    }
+    assert_eq!(parse(Value::Null).unwrap().age, None);
+}
+
+#[test]
 fn categories_are_those_of_the_page() {
     let model = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/model.js"),
@@ -334,7 +361,8 @@ fn a_rule_round_trips_and_hides_its_command_from_tokens() {
             "folder": "ISO/Ubuntu",
             "rename": "{nom}-{date}.{ext}",
             "command": {"program": ABS, "args": ["--scan", "{chemin}", "{extrait}"], "timeoutS": 60},
-            "extract": {"trash": true}
+            "extract": {"trash": true},
+            "age": {"days": 90, "action": "move", "folder": "Archives"}
         }
     });
     let r = rule(value.clone());

@@ -1107,7 +1107,8 @@ async fn import_scan(
 
 /// Règles de rangement, par nom (sans nom : par leur contenu). Ajoutées à la fin de la
 /// liste ; une commande de fin arrive désactivée, une archive extraite n'est pas mise à la
-/// corbeille. Une seule écriture, la liste entière.
+/// corbeille, et le rangement selon l'âge reste celui de la règle d'ici. Une seule écriture,
+/// la liste entière.
 /// Avec `without`, aucune n'est lue ni écrite : toutes rendues `skip`.
 async fn import_rules(
     ctx: &mut Ctx,
@@ -1170,11 +1171,17 @@ async fn import_rules(
         if trashes(&value) {
             without_trash["actions"]["extract"]["trash"] = json!(false);
         }
+        // Rangement selon l'âge (SPEC §7.33) : jamais activé ni changé par un fichier ; la
+        // règle d'ici garde le sien.
+        let wanted_age = value["actions"]["age"].take();
+        without_trash["actions"]["age"] = Value::Null;
         let position = merged.iter().position(|r| {
+            let mut r = r.clone();
+            r["actions"]["age"] = Value::Null;
             if name.is_empty() {
                 r["name"] == json!("")
-                    && (diff(r, &value, &fields).is_empty()
-                        || diff(r, &without_trash, &fields).is_empty())
+                    && (diff(&r, &value, &fields).is_empty()
+                        || diff(&r, &without_trash, &fields).is_empty())
             } else {
                 r["name"] == json!(name)
             }
@@ -1182,6 +1189,11 @@ async fn import_rules(
         if trashes(&value) && !position.is_some_and(|i| trashes(&merged[i])) {
             value = without_trash;
             item.warn(Some("TRASH_DISABLED"));
+        }
+        value["actions"]["age"] =
+            position.map_or(Value::Null, |i| merged[i]["actions"]["age"].clone());
+        if !wanted_age.is_null() && wanted_age != value["actions"]["age"] {
+            item.warn(Some("AGE_NOT_IMPORTED"));
         }
         if let Some(command) = &rule.actions.command {
             item.warn(path_warning(&command.program));

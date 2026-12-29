@@ -110,7 +110,7 @@
           }
         },
         "warnings": {
-          "description": "PATH_MISSING, PATH_OTHER_SYSTEM, COMMAND_DISABLED, TRASH_DISABLED (règle importée sans la mise à la corbeille de l'archive extraite, à cocher à la main), ANTIVIRUS_DISABLED, END_ACTION_DISABLED, NOTIFY_DISABLED, PAUSED, TOKEN_NEEDED, QUEUE_MISSING, SCHEDULE_MISSING, NOTE_KEPT, PLAIN_NOT_IMPORTED (envoi en clair d'un identifiant jamais activé par un import).",
+          "description": "PATH_MISSING, PATH_OTHER_SYSTEM, COMMAND_DISABLED, AGE_NOT_IMPORTED (rangement selon l'âge du fichier ignoré, celui de la règle d'ici gardé, depuis le 2026-12-28), TRASH_DISABLED (règle importée sans la mise à la corbeille de l'archive extraite, à cocher à la main), ANTIVIRUS_DISABLED, END_ACTION_DISABLED, NOTIFY_DISABLED, PAUSED, TOKEN_NEEDED, QUEUE_MISSING, SCHEDULE_MISSING, NOTE_KEPT, PLAIN_NOT_IMPORTED (envoi en clair d'un identifiant jamais activé par un import).",
           "type": "array",
           "items": {
             "type": "string"

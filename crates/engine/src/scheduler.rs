@@ -60,6 +60,7 @@ mod projects;
 pub mod refresh;
 #[cfg(test)]
 mod tests;
+pub mod tidy;
 
 pub use extracts::{EXTRACTIONS, ExtractAsk, ExtractSource};
 
@@ -166,6 +167,8 @@ pub struct Planning {
     pub notify: crate::notify::Timing,
     /// Interface des fichiers de VirusTotal (SPEC §7.26) ; un faux serveur dans les tests.
     pub virustotal: String,
+    /// Rythme du rangement selon l'âge (SPEC §7.33) ; plus court dans les essais.
+    pub tidy: tidy::Timing,
 }
 
 impl Default for Planning {
@@ -178,6 +181,7 @@ impl Default for Planning {
             network_usable: true,
             notify: crate::notify::Timing::default(),
             virustotal: crate::scan::virustotal::API.to_owned(),
+            tidy: tidy::Timing::default(),
         }
     }
 }
@@ -310,6 +314,11 @@ pub enum Event {
     Extract {
         rev: u64,
         extraction: Box<crate::store::extractions::Extraction>,
+    },
+    /// Passage du rangement selon l'âge fini, qui a agi ou laissé un fichier (SPEC §7.33).
+    Tidied {
+        rev: u64,
+        report: Box<tidy::TidyReport>,
     },
     /// Liens de la page ouverte envoyés par l'extension (SPEC §7.30), gardés en mémoire ;
     /// porte la révision courante sans l'augmenter. Annoncé seulement au sujet `links`.
@@ -1303,6 +1312,9 @@ enum Command {
         Reply<Option<store::scan::ScanView>>,
     ),
     Rules(Reply<Vec<crate::rules::Rule>>),
+    /// Rangement selon l'âge (SPEC §7.33) : fichiers suivis et bilan ; « Garder ce fichier ».
+    TidyFiles(Reply<Vec<store::tidy::TidyFile>>),
+    TidyKeep(String, Reply<bool>),
     SetRules(Vec<crate::rules::Rule>, Reply<Vec<crate::rules::Rule>>),
     SetLogsLevel(crate::logs::Level, Reply<()>),
     SetRemoteListen(Option<std::net::SocketAddr>, Reply<std::net::SocketAddr>),
@@ -1461,6 +1473,8 @@ impl Engine {
         // Déplacements interrompus par un arrêt : finis ou annulés avant toute exécution
         // (SPEC §7.12).
         crate::moves::recover(&mut conn)?;
+        // Rangements selon l'âge interrompus (SPEC §7.33), avant la reprise des noms réservés.
+        tidy::recover(&mut conn)?;
         // Extractions laissées en route (SPEC §7.28) : finies ou leur dossier temporaire
         // effacé, avant la reprise des noms réservés qui leur appartiennent.
         extracts::recover(&mut conn, config.transfer.documents.as_ref())?;
@@ -3916,6 +3930,8 @@ struct Scheduler {
     moved_rx: Option<mpsc::UnboundedReceiver<(String, std::io::Result<()>)>>,
     /// Extractions des archives en attente et en cours (SPEC §7.28).
     extracts: extracts::Extracts,
+    /// Rangement selon l'âge (SPEC §7.33).
+    tidy: tidy::Tidy,
     /// Le réseau convient aux téléchargements (SPEC §7.15) : faux, aucune tâche ne démarre
     /// et celles en cours retournent en file. Dit par l'application (Android : réseau
     /// perdu, ou facturé avec « Wi-Fi seulement ») ; vrai au démarrage.
@@ -3995,6 +4011,7 @@ impl Scheduler {
                 config.client.clone(),
             ))
         });
+        let tidy = tidy::Tidy::new(&config.planning.tidy);
         let iface_name = settings::torrent_interface(&conn).ok().flatten();
         let iface_binding = iface_name.as_deref().and_then(|n| torrents.resolve(n));
         Scheduler {
@@ -4025,6 +4042,7 @@ impl Scheduler {
             moved,
             moved_rx: Some(moved_rx),
             extracts: extracts::Extracts::new(),
+            tidy,
             network_usable,
             network_shared: Arc::new(AtomicBool::new(network_usable)),
             network_metered: false,
@@ -4049,6 +4067,7 @@ impl Scheduler {
             .take()
             .expect("la boucle ne tourne qu'une fois");
         let mut extracted = self.extracts.take_done();
+        let mut tidied = self.tidy.take_done();
         loop {
             if self.shutdown.is_none() {
                 self.recheck_disk();
@@ -4061,7 +4080,8 @@ impl Scheduler {
                 self.start_runnable();
                 self.start_extracts();
                 self.extract_progress();
-            } else if self.running.is_empty() && self.extracts.idle() {
+                self.tidy_step();
+            } else if self.running.is_empty() && self.extracts.idle() && self.tidy.idle() {
                 break;
             }
             let wake = self.next_wake();
@@ -4092,6 +4112,7 @@ impl Scheduler {
                 Some((number, note)) = prepared.recv() => self.noted(number, note),
                 Some((task_id, result)) = moved.recv() => self.moved(&task_id, result),
                 Some((id, result)) = extracted.recv() => self.extracted(&id, result),
+                Some((id, acted)) = tidied.recv() => self.tidied(&id, acted),
                 _ = tokio::time::sleep(wake), if self.shutdown.is_none() => {}
             }
         }
@@ -4106,6 +4127,7 @@ impl Scheduler {
         let now = Instant::now();
         let cap = Duration::from_secs(60)
             .min(self.planning_wake(now))
+            .min(self.tidy.wake(now))
             .min(self.projects_wake(now));
         // La place libre : seulement si une tâche l'attend (audit P27).
         let cap = match self.disk_waiting.get() {
@@ -5005,6 +5027,13 @@ impl Scheduler {
             }
             Command::Rules(reply) => {
                 let _ = reply.send(store::rules::list(&self.conn).map_err(Into::into));
+            }
+            Command::TidyFiles(reply) => {
+                let _ = reply.send(store::tidy::list(&self.conn).map_err(Into::into));
+            }
+            Command::TidyKeep(id, reply) => {
+                let kept = store::tidy::release_task(&self.conn, &id, now_ms());
+                let _ = reply.send(kept.map(|n| n > 0).map_err(Into::into));
             }
             Command::SetRules(rules, reply) => {
                 let _ = reply
@@ -7587,6 +7616,7 @@ impl Scheduler {
             let _ = run.stop.send(true);
         }
         self.stop_extracts();
+        self.tidy.stop();
         // Une seconde demande d'arrêt attend la même fin que la première.
         self.shutdown = Some(match (self.shutdown.take(), done) {
             (_, Some(done)) => done,

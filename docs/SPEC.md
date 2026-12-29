@@ -1132,6 +1132,53 @@ ALTER TABLE torrents ADD COLUMN seeded_ms INTEGER NOT NULL DEFAULT 0;
 -- par l'extension (adresse entière, sans ancre ni mot de passe) ; null : inconnue.
 ALTER TABLE tasks ADD COLUMN page_url TEXT;
 
+-- Migration 0040 (2026-12-28, section 7.33) : rangement selon l'âge.
+--
+-- Un fichier par ligne, noté dans la transaction qui termine son téléchargement quand sa
+-- règle a l'action « après N jours » ; la ligne sert aussi de journal à l'action, écrit
+-- avant de toucher au disque, puis de bilan (30 jours). Sans clé étrangère : la tâche, la
+-- règle ou l'entrée de la bibliothèque peuvent disparaître avant.
+--
+-- group_id : la ligne du fichier principal (lui-même, ou la vidéo d'un sous-titre, qui la
+--            suit) ;
+-- base : dossier des téléchargements de l'ajout, base d'un dossier relatif ;
+-- size, modified_ns : le fichier à sa fin ; changé depuis, il n'est plus touché ;
+-- state : waiting (attend son jour), moving (nom final `to_path` réservé dans `name_claims`
+--         au nom de la ligne, `temp_path` pour une copie vers un autre volume), moved
+--         (copie enregistrée, original à effacer), trashing, done, kept (laissé en place
+--         pour de bon, `reason` dit pourquoi) ;
+-- tried_at : dernier passage qui l'a examiné ; acted_at : fin de l'action.
+CREATE TABLE tidy_files (
+  id          TEXT PRIMARY KEY,
+  group_id    TEXT NOT NULL,
+  task_id     TEXT,
+  history_id  TEXT,
+  rule_id     TEXT NOT NULL,
+  rule_name   TEXT NOT NULL DEFAULT '',
+  action      TEXT NOT NULL CHECK (action IN ('move', 'trash')),
+  path        TEXT NOT NULL,
+  base        TEXT NOT NULL,
+  size        INTEGER NOT NULL,
+  modified_ns INTEGER,
+  finished_at INTEGER NOT NULL,
+  state       TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN
+                ('waiting', 'moving', 'moved', 'trashing', 'done', 'kept')),
+  reason      TEXT,
+  error       TEXT,
+  to_path     TEXT,
+  temp_path   TEXT,
+  tried_at    INTEGER,
+  acted_at    INTEGER
+);
+CREATE INDEX tidy_files_by_state ON tidy_files (state, rule_id, finished_at);
+CREATE INDEX tidy_files_by_task ON tidy_files (task_id);
+CREATE INDEX tidy_files_by_group ON tidy_files (group_id);
+
+-- Fichier mis à la corbeille par une règle : quand, et le nom de la règle. Survit au bilan ;
+-- effacé si l'utilisateur retrouve le fichier (« Le retrouver… »).
+ALTER TABLE history ADD COLUMN trashed_at INTEGER;
+ALTER TABLE history ADD COLUMN trashed_rule TEXT;
+
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
 CREATE INDEX idx_sources_task      ON sources (task_id, rank);
@@ -3114,6 +3161,15 @@ Une règle (section 7.21) peut aussi s'occuper d'un fichier longtemps après sa 
 - **Interfaces** : page et bureau (boîte d'une règle, résumé « si… alors… », section des Propriétés avec « Garder ce fichier », « Derniers rangements » sous la liste des règles) ; CLI (`auro rules add --after-days N --archive-to <dossier>` ou `--then-trash`, `auro tidy`, `auro tidy keep <id>`) ; pas d'écran sous Android, qui n'a pas de règles.
 - **Tests** : horloge et délai entre passages réglables pour les essais (jamais d'attente réelle), corbeille d'essai toujours (`AURO_FAKE_TRASH`) ; chaque protection ci-dessus a son test ; banc `crash_tidy` (`aurod` tué pendant les passages, sur le même volume et vers un autre) : à tout instant, chaque fichier existe entier, à un endroit que la base désigne, ou dans la corbeille.
 - **Lots** : 1. moteur et banc ; 2. protocole, CLI, import des réglages et notifications ; 3. page, bureau et guide ; 4. essais réels sous Windows et Linux, NVDA avec l'étape 5.
+- **Précisions de l'écriture (lot 1, moteur, 2026-12-28)** : `store::tidy` (fichiers notés dans la transaction qui termine la tâche, journal, bilan) et `scheduler::tidy` (passages, une action à la fois, hors de la boucle ; reprise au démarrage). `actions.age` est servi et accepté par `rules.*` dès ce lot, refusé sous Android ; le reste du protocole vient au lot 2.
+  - *Même fichier* : taille égale et date de modification à 2 secondes près (un volume FAT l'arrondit), revue juste avant d'agir et après une copie ; à la reprise, la destination doit porter la même taille et la même date pour être tenue pour le fichier déplacé.
+  - *Tâche prise* : pendant l'action, ni retrait, ni retéléchargement, ni déplacement de la tâche ; un retéléchargement oublie le fichier noté et repart de sa nouvelle fin.
+  - *Raisons* : laissé pour de bon, `missing`, `moved`, `changed`, `not_a_file`, `suspect`, `already_there` (déjà dans le dossier voulu), `trash_refused`, `user` ; repoussé, `in_use`, `volume` (le dossier du fichier manque aussi : volume sans doute débranché), `disk` (dossier ou copie impossible).
+  - *Passages* : recherche toutes les 10 minutes, un passage ouvert seulement s'il a un fichier à examiner ; le dernier est gardé dans le réglage interne `rules.lastTidy`. Fichiers examinés il y a le plus longtemps d'abord : un volume absent n'en retient pas d'autres.
+  - *Sous-titres* : rangés juste après leur vidéo, sous le nom qu'elle a pris ; seulement après elle.
+  - *Arrêt du moteur* : une copie en cours est abandonnée, l'original reste ; un renommage ou une mise à la corbeille s'attend.
+  - *Import des réglages* (avancé au lot 1, `rules.set` acceptant déjà l'action) : une règle importée n'a jamais l'action du fichier, celle d'ici garde la sienne, avertissement `AGE_NOT_IMPORTED` ; plus strict que la conception, qui laissait un fichier changer l'action d'une règle qui en avait déjà une.
+  - *Essais* : `aurod --tidy-day-ms`, `--tidy-pace-ms`, `--tidy-copy` ; banc `crates/daemon/tests/crash_tidy.rs`.
 
 ## 8. Sécurité, vie privée et cadre légal
 

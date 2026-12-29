@@ -544,6 +544,14 @@ téléchargement.
   SFTP : SOCKS5, réseau public), `store::host_keys` ; méthodes `hostkey.list`,
   `hostkey.accept` (relance les tâches bloquées), `hostkey.remove` ; CLI `auro hostkey`,
   `auro login set --key` ; serveur de test `testing::sftp` (russh, tests seulement).
+  Rangement selon l'âge (phase 11, étape 4, SPEC §7.33, lot 1 le 2026-12-28) : action `age` des
+  règles (`rules::AgeAction`, `AgeTo` : dossier ou corbeille, jamais d'effacement ; refusée sous
+  Android), migration 40 (`tidy_files`, `history.trashed_at`, `trashed_rule`), `store::tidy`
+  (`note_completed` dans `complete_task_in`, `forget_unruled` dans `rules::replace_all`, journal,
+  bilan de 30 jours, `Mark` : taille et date), `scheduler::tidy` (`Timing`, passage par jour, `act`
+  hors de la boucle, `recover` avant `claims::recover`, `Event::Tidied`, `Engine::tidy_files`,
+  `tidy_keep`) ; import : `AGE_NOT_IMPORTED` ; essais : `aurod --tidy-day-ms`, `--tidy-pace-ms`,
+  `--tidy-copy`, toujours avec `AURO_FAKE_TRASH`.
 - `packaging/linux` (étape 8.6b) : archive pour serveur et NAS, `archive.sh <cible musl>`
   (`aurod` et `auro` statiques, vérifiés par `readelf` ; allocateur `mimalloc` sous musl seulement, `docs/MESURES.md` du 2026-12-05), `aurod.service` (service `systemd` de
   l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`
@@ -922,6 +930,9 @@ AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_export --
 # résultats comparés aux archives, jamais de résultat partiel ; aurod --extract-pace-ms ;
 # second banc : extractions par une règle et corbeille d'essai, AURO_FAKE_TRASH) :
 AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_extract -- --nocapture
+# Banc de reprise du rangement selon l'âge (aurod tué pendant les déplacements, par renommage
+# puis par copie, et les mises à la corbeille d'essai) :
+AURO_CRASH_CYCLES=150 cargo test --release -p auro-daemon --test crash_tidy -- --nocapture
 # Disque vraiment plein (Linux, WSL) : tmpfs de 8 Mio monté sans root, puis le test ignoré :
 D=$(mktemp -d); unshare -rm sh -c "mount -t tmpfs -o size=8m tmpfs $D && \
   AURO_FULL_DISK_DIR=$D cargo test -p auro-engine --lib -- --ignored really_full"
@@ -1052,7 +1063,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   modification du module `export` ou de `store::exports` passe aussi celui de la copie vers
   une destination document (`crates/daemon/tests/crash_export.rs`). Toute modification du
   module `extract`, de `scheduler::extracts` ou de `store::extractions` passe aussi celui des
-  extractions (`crates/daemon/tests/crash_extract.rs`).
+  extractions (`crates/daemon/tests/crash_extract.rs`). Toute modification de
+  `scheduler::tidy`, de `store::tidy` ou de `moves` passe aussi celui du rangement
+  (`crates/daemon/tests/crash_tidy.rs`).
 - Guide de l'utilisateur (`docs/guide/fr` et `docs/guide/en`, mêmes fichiers numérotés et
   mêmes titres dans les deux langues) : tout changement de l'interface qui le concerne s'y
   reporte, dans les deux langues, avec les libellés exacts de la page (`index.html`,

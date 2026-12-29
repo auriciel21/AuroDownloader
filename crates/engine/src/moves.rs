@@ -72,12 +72,22 @@ pub fn copy_across(from: &Path, temp: &Path, to: &Path) -> io::Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
+    copy_to_temp(from, temp)?;
+    place_temp(temp, to)
+}
+
+/// Première moitié de [`copy_across`] : la copie complète, vidée sur disque, sous son nom
+/// temporaire.
+pub fn copy_to_temp(from: &Path, temp: &Path) -> io::Result<()> {
     let modified = std::fs::metadata(from)?.modified()?;
     std::fs::copy(from, temp)?;
     let copy = OpenOptions::new().write(true).open(temp)?;
     copy.set_modified(modified)?;
-    copy.sync_all()?;
-    drop(copy);
+    copy.sync_all()
+}
+
+/// Seconde moitié : la copie prend son nom, si rien ne l'a pris entre-temps.
+pub fn place_temp(temp: &Path, to: &Path) -> io::Result<()> {
     // Le moteur n'écrase jamais un fichier (SPEC §7.5).
     if to.try_exists()? {
         return Err(io::Error::new(

@@ -160,7 +160,28 @@ pub struct Actions {
     pub command: Option<Command>,
     /// Extraction de l'archive téléchargée (SPEC §7.28, lot 3), avant la commande.
     pub extract: Option<ExtractAction>,
+    /// Longtemps après la fin (SPEC §7.33) : déplacer le fichier, ou le mettre à la
+    /// corbeille.
+    pub age: Option<AgeAction>,
 }
+
+/// Action « Après N jours » d'une règle (SPEC §7.33).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgeAction {
+    /// De 1 à [`MAX_AGE_DAYS`].
+    pub days: u32,
+    pub to: AgeTo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgeTo {
+    /// Vers un dossier, absolu ou relatif au dossier des téléchargements.
+    Folder(String),
+    Trash,
+}
+
+/// Âge le plus grand accepté : dix ans.
+pub const MAX_AGE_DAYS: u32 = 3_650;
 
 /// Action « Extraire l'archive » d'une règle (SPEC §7.28, lot 3) : l'archive reconnue
 /// par ses premiers octets s'extrait à côté d'elle-même, après l'analyse antivirus et
@@ -288,7 +309,7 @@ pub(crate) fn compile(pattern: &str) -> Result<Regex, regex::Error> {
 }
 
 /// Dossier d'une règle : absolu tel quel, relatif sous `base`.
-fn folder_dir(base: &Path, folder: &str) -> PathBuf {
+pub(crate) fn folder_dir(base: &Path, folder: &str) -> PathBuf {
     let path = Path::new(folder);
     if path.is_absolute() {
         return path.to_path_buf();
@@ -477,7 +498,11 @@ impl Actions {
             Value::Object(o) => o,
             _ => return Err("actions : un objet".into()),
         };
-        known_keys(obj, &["folder", "rename", "command", "extract"], "actions")?;
+        known_keys(
+            obj,
+            &["folder", "rename", "command", "extract", "age"],
+            "actions",
+        )?;
         let folder = optional_text(obj.get("folder"), "actions.folder")?;
         if let Some(folder) = &folder {
             check_folder(folder)?;
@@ -494,11 +519,16 @@ impl Actions {
             None | Some(Value::Null) => None,
             Some(value) => Some(ExtractAction::from_json(value)?),
         };
+        let age = match obj.get("age") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(AgeAction::from_json(value)?),
+        };
         Ok(Actions {
             folder,
             rename,
             command,
             extract,
+            age,
         })
     }
 
@@ -515,7 +545,49 @@ impl Actions {
         out["extract"] = self
             .extract
             .map_or(Value::Null, |e| json!({ "trash": e.trash }));
+        out["age"] = self.age.as_ref().map_or(Value::Null, AgeAction::to_json);
         out
+    }
+}
+
+impl AgeAction {
+    pub fn from_json(value: &Value) -> Result<AgeAction, String> {
+        if cfg!(target_os = "android") {
+            return Err("actions.age : pas de rangement selon l'âge sous Android".into());
+        }
+        let obj = value.as_object().ok_or("actions.age : un objet")?;
+        known_keys(obj, &["days", "action", "folder"], "actions.age")?;
+        let days = obj
+            .get("days")
+            .and_then(Value::as_u64)
+            .and_then(|d| u32::try_from(d).ok())
+            .filter(|d| (1..=MAX_AGE_DAYS).contains(d))
+            .ok_or_else(|| format!("actions.age.days : de 1 à {MAX_AGE_DAYS} jours"))?;
+        let folder = optional_text(obj.get("folder"), "actions.age.folder")?;
+        let to = match (obj.get("action").and_then(Value::as_str), folder) {
+            (Some("move"), Some(folder)) => {
+                check_folder(&folder)
+                    .map_err(|e| e.replacen("actions.folder", "actions.age.folder", 1))?;
+                AgeTo::Folder(folder)
+            }
+            (Some("move"), None) => {
+                return Err("actions.age.folder : un dossier est attendu".into());
+            }
+            (Some("trash"), None) => AgeTo::Trash,
+            (Some("trash"), Some(_)) => {
+                return Err("actions.age.folder : seulement pour déplacer".into());
+            }
+            _ => return Err("actions.age.action : move ou trash".into()),
+        };
+        Ok(AgeAction { days, to })
+    }
+
+    pub fn to_json(&self) -> Value {
+        let (action, folder) = match &self.to {
+            AgeTo::Folder(folder) => ("move", Some(folder)),
+            AgeTo::Trash => ("trash", None),
+        };
+        json!({ "days": self.days, "action": action, "folder": folder })
     }
 }
 

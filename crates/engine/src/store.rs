@@ -36,6 +36,7 @@ pub mod settings;
 pub mod site;
 pub mod sources;
 pub mod tasks;
+pub mod tidy;
 pub mod torrents;
 pub mod url_passwords;
 
@@ -295,6 +296,12 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 39,
         name: "task_page",
         sql: include_str!("../migrations/0039_task_page.sql"),
+        rebuild: None,
+    },
+    Migration {
+        version: 40,
+        name: "tidy_files",
+        sql: include_str!("../migrations/0040_tidy_files.sql"),
         rebuild: None,
     },
 ];
@@ -652,7 +659,7 @@ pub fn now_ms() -> i64 {
 pub(crate) mod tests {
     use super::*;
 
-    const EXPECTED_TABLES: [&str; 31] = [
+    const EXPECTED_TABLES: [&str; 32] = [
         "event_log",
         "extractions",
         "feed_items",
@@ -683,6 +690,7 @@ pub(crate) mod tests {
         "task_headers",
         "task_pieces",
         "tasks",
+        "tidy_files",
         "torrents",
     ];
 
@@ -728,7 +736,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn migrations_create_the_31_tables_of_the_spec() {
+    fn migrations_create_the_32_tables_of_the_spec() {
         let conn = open_in_memory().unwrap();
         assert_eq!(table_names(&conn), EXPECTED_TABLES);
         assert_eq!(current_version(&conn).unwrap(), latest());
@@ -848,13 +856,14 @@ pub(crate) mod tests {
         assert_eq!(current_version(&conn).unwrap(), latest());
         assert!(dir.path().join("auro.db.bak-v24").exists());
         // Tables venues après la 25 (vides) : `feed_items` (migration 27), `task_exports`
-        // (migration 30), `notify_targets` (migration 33), `extractions` (migration 36).
+        // (migration 30), `notify_targets` (migration 33), `extractions` (migration 36),
+        // `tidy_files` (migration 40).
         let after_rows: Vec<_> = rows_of_every_table(&conn)
             .into_iter()
             .filter(|(t, _)| {
                 !matches!(
                     t.as_str(),
-                    "feed_items" | "task_exports" | "notify_targets" | "extractions"
+                    "feed_items" | "task_exports" | "notify_targets" | "extractions" | "tidy_files"
                 )
             })
             .collect();
@@ -1120,6 +1129,7 @@ pub(crate) mod tests {
                         | "task_exports"
                         | "notify_targets"
                         | "extractions"
+                        | "tidy_files"
                 )
             })
             .collect();

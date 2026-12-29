@@ -1549,13 +1549,15 @@ mod names {
             let handles: Vec<_> = ids
                 .iter()
                 .map(|id| {
-                    let (db, start) = (&db, &start);
+                    // Avant le fil : un échec ici ferait attendre les autres sans fin à la
+                    // barrière.
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    let mut conn = open(&db).unwrap();
+                    let start = &start;
                     s.spawn(move || {
-                        let runtime = tokio::runtime::Builder::new_current_thread()
-                            .enable_all()
-                            .build()
-                            .unwrap();
-                        let mut conn = open(db).unwrap();
                         start.wait();
                         runtime.block_on(run_task(&mut conn, id))
                     })

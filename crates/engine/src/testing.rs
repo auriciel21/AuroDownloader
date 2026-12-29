@@ -18,8 +18,8 @@ pub mod swarm;
 pub mod tools;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -114,6 +114,23 @@ pub struct Server {
     peak: Arc<AtomicUsize>,
     /// Connexions servies en ce moment.
     active: Arc<AtomicUsize>,
+    _listening: Listening,
+}
+
+/// Écoute d'un [`Server`], fermée quand le test le lâche : sinon les centaines de serveurs
+/// d'une suite restent ouverts et finissent par dépasser la limite de fichiers ouverts
+/// (1 024 par défaut sous Linux), ce qui fait échouer des tests sans rapport.
+struct Listening {
+    address: SocketAddr,
+    closed: Arc<AtomicBool>,
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
+        // Réveille le fil qui attend une connexion : il voit `closed` et ferme l'écoute.
+        let _ = TcpStream::connect(self.address);
+    }
 }
 
 impl Server {
@@ -306,7 +323,10 @@ fn serve_with(
 ) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let scheme = if tls.is_some() { "https" } else { "http" };
-    let base = format!("{scheme}://{}", listener.local_addr().unwrap());
+    let address = listener.local_addr().unwrap();
+    let base = format!("{scheme}://{address}");
+    let closed = Arc::new(AtomicBool::new(false));
+    let closing = Arc::clone(&closed);
     let tls = tls.map(|t| Arc::clone(&t.config));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&requests);
@@ -316,6 +336,9 @@ fn serve_with(
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { break };
+            if closing.load(Ordering::SeqCst) {
+                break;
+            }
             let (log, handler) = (Arc::clone(&log), Arc::clone(&handler));
             let (active, peak) = (Arc::clone(&active_count), Arc::clone(&peak_count));
             let tls = tls.clone();
@@ -339,6 +362,7 @@ fn serve_with(
         requests,
         peak,
         active,
+        _listening: Listening { address, closed },
     }
 }
 

@@ -498,7 +498,9 @@ pub fn create_task_with_pieces(
 const TASK_COLUMNS: &str = "id, state, display_name, dest_dir, file_name, total_bytes, \
      done_bytes, retry_count, pause_reason, error_code, error_detail, max_connections, \
      queue_id, priority, speed_limit_bps, created_at, finished_at, requested_name, \
-     EXISTS (SELECT 1 FROM file_moves m WHERE m.task_id = tasks.id), checksum_algo, \
+     (EXISTS (SELECT 1 FROM file_moves m WHERE m.task_id = tasks.id) \
+      OR EXISTS (SELECT 1 FROM tidy_files y WHERE y.task_id = tasks.id \
+                   AND y.state IN ('moving', 'moved', 'trashing'))), checksum_algo, \
      checksum_value, checksum_source, kind, public_only, insecure_redirect, duplicate_of, \
      (SELECT json_array(x.tree_uri, x.label, x.state, x.document_uri, x.display_name, \
              x.done_bytes) FROM task_exports x WHERE x.task_id = tasks.id), \
@@ -1247,6 +1249,8 @@ pub(crate) fn complete_task_in(
     )?;
     // Les sources restent (depuis le 2026-11-07) : « Retélécharger » en a besoin.
     super::segments::clear(tx, task_id)?;
+    // Rangement selon l'âge (SPEC §7.33) : le fichier est noté avec la fin.
+    super::tidy::note_completed(tx, task_id, final_path, now)?;
     Ok(())
 }
 
@@ -1291,6 +1295,8 @@ pub fn restart_task(conn: &mut Connection, task_id: &str) -> Result<TaskState, S
     // Fichiers d'un torrent : réappris à la préparation (SPEC §7.16) ; ses métadonnées
     // restent.
     tx.execute("DELETE FROM task_files WHERE task_id = ?1", [task_id])?;
+    // Rangement selon l'âge (SPEC §7.33) : l'ancien fichier n'est plus suivi.
+    super::tidy::forget_task(&tx, task_id)?;
     // Partage (F-20, SPEC §7.32) : temps et octets envoyés comptés de nouveau pour le nouveau
     // téléchargement ; un ratio déjà atteint l'arrêterait dès sa fin.
     tx.execute(

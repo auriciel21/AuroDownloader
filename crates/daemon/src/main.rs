@@ -16,7 +16,7 @@ use auro_engine::net::Client;
 use auro_engine::paths;
 use auro_engine::power;
 use auro_engine::rpc::local;
-use auro_engine::scheduler::{Config, DISK_RECHECK, Engine, Planning};
+use auro_engine::scheduler::{Config, DISK_RECHECK, Engine, Planning, tidy};
 use auro_engine::secrets::Vault;
 use auro_engine::torrent;
 use auro_engine::transfer::Options;
@@ -99,6 +99,19 @@ struct Args {
     #[arg(long, value_name = "MS")]
     extract_pace_ms: Option<u64>,
 
+    /// Essais : durée d'un « jour » du rangement selon l'âge, en millisecondes ; ses passages
+    /// se suivent alors sans attendre (banc de reprise du rangement)
+    #[arg(long, value_name = "MS")]
+    tidy_day_ms: Option<u64>,
+
+    /// Essais : pause à chaque étape du rangement d'un fichier, en millisecondes
+    #[arg(long, value_name = "MS", requires = "tidy_day_ms")]
+    tidy_pace_ms: Option<u64>,
+
+    /// Essais : range toujours par une copie, comme vers un autre volume
+    #[arg(long, requires = "tidy_day_ms")]
+    tidy_copy: bool,
+
     /// Essais : destinations documents servies par ce dossier, comme l'hôte Android
     /// (arbres `content://auro.dossier/<chemin>` sous `<DOSSIER>/documents`, attente dans
     /// `<DOSSIER>/attente` ; banc de reprise de la copie)
@@ -156,7 +169,20 @@ fn main() -> Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    // Essais seulement : des jours raccourcis pour le rangement selon l'âge.
+    let tidy = match args.tidy_day_ms {
+        Some(day) => tidy::Timing {
+            first: Duration::ZERO,
+            every: Duration::ZERO,
+            check: Duration::from_millis(50),
+            day: Duration::from_millis(day),
+            pace: Duration::from_millis(args.tidy_pace_ms.unwrap_or(0)),
+            copy: args.tidy_copy,
+        },
+        None => tidy::Timing::default(),
+    };
     let planning = Planning {
+        tidy,
         power: if args.simulate_power {
             power::simulate
         } else {

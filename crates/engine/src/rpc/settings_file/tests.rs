@@ -742,6 +742,50 @@ async fn an_import_never_shortens_the_library_nor_allows_plain_passwords() {
     crate::testing::stop(&b).await;
 }
 
+/// Un fichier de réglages n'active ni ne change jamais le rangement selon l'âge d'une règle
+/// (SPEC §7.33) ; celle d'ici garde le sien, et importer deux fois ne change plus rien.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_import_never_turns_on_tidying_by_age() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path());
+    let mut c = client(&e).await;
+    let rule = |name: &str, age: Value| {
+        json!({"name": name, "enabled": true, "match": {"categories": ["music"]},
+               "actions": {"folder": "Musique", "age": age}})
+    };
+    let here = json!({"days": 90, "action": "move", "folder": "Archives"});
+    c.result("rules.set", json!({"rules": [rule("Ici", here.clone())]}))
+        .await;
+    let trash = json!({"days": 1, "action": "trash"});
+    let document = json!({"format": "aurodownloader-settings", "version": 1, "rules": [
+        rule("Ailleurs", trash.clone()),
+        rule("", trash.clone()),
+        rule("Ici", trash),
+    ]});
+    let done = c
+        .result(
+            "settings.import",
+            json!({"document": document.clone(), "apply": true}),
+        )
+        .await;
+    for (name, action) in [("Ailleurs", "add"), ("", "add"), ("Ici", "same")] {
+        let found = item(&done, "rule", name);
+        assert_eq!(found["action"], action, "{found}");
+        assert_eq!(found["warnings"], json!(["AGE_NOT_IMPORTED"]));
+    }
+    let rules = c.result("rules.list", json!({})).await["rules"].clone();
+    assert_eq!(rules[0]["actions"]["age"], here);
+    assert_eq!(rules[1]["actions"]["age"], Value::Null);
+    assert_eq!(rules[2]["actions"]["age"], Value::Null);
+    let again = c
+        .result("settings.import", json!({"document": document}))
+        .await;
+    for name in ["Ailleurs", "", "Ici"] {
+        assert_eq!(item(&again, "rule", name)["action"], "same");
+    }
+    crate::testing::stop(&e).await;
+}
+
 /// Un fichier de réglages n'active jamais la mise à la corbeille des archives d'une règle
 /// (audit de la phase 10, Q3) : l'extraction reste, à cocher à la main ; une règle d'ici qui
 /// l'a déjà la garde ; importer deux fois ne change plus rien, même une règle sans nom.

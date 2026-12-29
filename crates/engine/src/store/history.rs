@@ -43,6 +43,8 @@ pub struct HistoryRow {
     pub kind: Option<String>,
     /// Verdict de l'analyse antivirus du fichier (SPEC §7.26, migration 34).
     pub scan: Option<super::scan::ScanView>,
+    /// Mis à la corbeille par une règle (SPEC §7.33, migration 40) : quand, et son nom.
+    pub trashed: Option<(i64, String)>,
 }
 
 /// Position dans la liste, après laquelle reprend la page suivante : la date de fin et
@@ -305,7 +307,8 @@ const SELECT: &str = "SELECT id, task_id, display_name, final_path, total_bytes,
                              final_state, sha256, finished_at, url, page_url, note, kind,
                              CASE WHEN scan_state IS NULL THEN NULL
                                   ELSE json_array(scan_state, scan_detail, scan_at,
-                                                  scan_antivirus) END
+                                                  scan_antivirus) END,
+                             trashed_at, trashed_rule
                       FROM history";
 
 type RawRow = (HistoryRow, Option<i64>, Option<String>);
@@ -328,6 +331,10 @@ fn raw_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
             note: r.get(11)?,
             kind: r.get(12)?,
             scan: None,
+            trashed: match r.get::<_, Option<i64>>(14)? {
+                Some(at) => Some((at, r.get::<_, Option<String>>(15)?.unwrap_or_default())),
+                None => None,
+            },
         },
         r.get(4)?,
         r.get(13)?,
@@ -869,7 +876,9 @@ pub fn relocate(
     sha256: Option<&str>,
 ) -> Result<Option<HistoryRow>, StoreError> {
     conn.execute(
-        "UPDATE history SET final_path = ?2, sha256 = COALESCE(sha256, ?3) WHERE id = ?1",
+        "UPDATE history SET final_path = ?2, sha256 = COALESCE(sha256, ?3),
+                            trashed_at = NULL, trashed_rule = NULL
+          WHERE id = ?1",
         params![id, path, sha256],
     )?;
     get(conn, id)

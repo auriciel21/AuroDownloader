@@ -902,6 +902,22 @@
       "required": ["program"],
       "additionalProperties": false
     },
+    "ruleAge": {
+      "description": "Action « Après N jours » d'une règle (SPEC 7.33, depuis le 2026-12-28), ou null : le fichier d'un téléchargement ajouté sans dossier, terminé depuis days jours et inchangé, va dans folder (move, avec folder : absolu, ou relatif au dossier des téléchargements) ou à la corbeille (trash, sans folder). Vaut pour les téléchargements terminés après l'enregistrement de l'action. Refusée sous Android.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "properties": {
+            "days": {"type": "integer", "minimum": 1, "maximum": 3650},
+            "action": {"enum": ["move", "trash"]},
+            "folder": {"type": ["string", "null"]}
+          },
+          "required": ["days", "action"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "ruleExtract": {
       "description": "Action « Extraire l'archive » d'une règle (SPEC 7.28, lot 3, depuis le 2026-12-22), ou null : l'archive reconnue par ses premiers octets (ZIP, 7z, TAR, gzip, xz, bzip2, zstd ; jamais un document, une image, une musique, un programme ni une vidéo d'après l'extension) s'extrait à côté d'elle-même, après l'analyse antivirus et avant la commande de fin ; chaque archive choisie d'un torrent. Bombe, archive protégée par mot de passe, RAR, volume : extraction notée refused, commande non lancée. trash : l'archive à la corbeille ensuite (pas celle d'un torrent). Refusée sous Android.",
       "oneOf": [
@@ -934,7 +950,8 @@
                 {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleCommand"}
               ]
             },
-            "extract": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleExtract"}
+            "extract": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleExtract"},
+            "age": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleAge"}
           },
           "additionalProperties": false
         }
@@ -971,7 +988,8 @@
               ]
             },
             "hasCommand": {"type": "boolean"},
-            "extract": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleExtract"}
+            "extract": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleExtract"},
+            "age": {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/ruleAge"}
           },
           "required": ["folder", "rename"]
         }

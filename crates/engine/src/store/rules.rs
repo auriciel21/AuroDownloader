@@ -78,6 +78,8 @@ pub fn replace_all(conn: &mut Connection, rules: &[Rule]) -> Result<Vec<Rule>, S
         )?;
         saved.push(rule);
     }
+    // Rangement selon l'âge (SPEC §7.33) : fichiers que plus aucune règle ne prend.
+    super::tidy::forget_unruled(&tx, &saved)?;
     tx.commit()?;
     Ok(saved)
 }
