@@ -272,6 +272,15 @@ function announceLater(text) {
   laterTimer = setTimeout(() => { if (topDialog() === from) announce(text); }, LATER_MS);
 }
 
+/// Ligne d'état d'une boîte, écrite tout de suite et dite à part, un instant plus tard : elle
+/// change souvent avec un tableau refait ou un champ qui prend le focus (A21, A24). Vide : ce
+/// qui attendait d'être dit ne l'est plus. `spoken` : ce qui est dit, s'il diffère du texte.
+function sayStatus(id, text, spoken = text) {
+  $(id).textContent = text;
+  if (spoken) announceLater(spoken);
+  else clearTimeout(laterTimer);
+}
+
 /// Un ajout réussi, dit une fois la boîte fermée. Un jeton « Ajouter seulement » ne voit pas
 /// la liste : sans une ligne visible, avec l'heure, rien ne montrerait que l'ajout est fait
 /// (essai du 2026-12-26, SPEC §7.32).
@@ -2259,7 +2268,7 @@ function onStatus(status) {
       crawlId = null;
       scanSeq++;
       endCrawling();
-      $("l-status").textContent = "";
+      sayStatus("l-status", "");
       showLinksError(t("Connexion au moteur perdue : l'exploration s'est arrêtée."));
     }
     banner.hidden = false;
@@ -3178,6 +3187,9 @@ function toolText(tool) {
     : t("{0}, téléchargé", tool.version);
 }
 
+/// Installation demandée depuis cette page : sa fin est dite.
+let toolsAsked = false;
+
 /// État des outils, dans les Options et dans la boîte « Vidéo ».
 function renderTools() {
   const tools = store.tools;
@@ -3191,9 +3203,15 @@ function renderTools() {
       ? t("Dernière installation en échec : {0}", tools.error)
       : ready ? t("Outils prêts.") : t("Outils absents : les vidéos ne peuvent pas être téléchargées.");
   $("m-state").classList.toggle("warn", Boolean(tools?.error));
+  const installFocused = document.activeElement === $("m-install");
   $("m-install").hidden = ready;
   $("m-reinstall").hidden = !ready;
-  for (const id of ["m-install", "m-reinstall", "v-tools-install", "fd-tools-install"]) $(id).disabled = !connected || installing;
+  if (installFocused && ready) $("m-reinstall").focus();
+  for (const id of ["m-install", "m-reinstall", "v-tools-install", "fd-tools-install"]) {
+    $(id).disabled = !connected;
+    // Pas `disabled` pendant l'installation : le bouton perdrait le focus (A26).
+    $(id).setAttribute("aria-disabled", String(installing));
+  }
   $("pref-ytdlp-update").checked = store.settings["media.autoUpdate"] !== false;
   $("pref-ytdlp-update").disabled = !connected;
   // Dans la boîte « Vidéo » : l'offre d'installation, tant que les outils manquent.
@@ -3202,6 +3220,11 @@ function renderTools() {
   // Dans la boîte « Flux », en mode vidéos (abonnements vidéo, SPEC §7.23).
   $("fd-tools").hidden = !$("fd-take-videos").checked || ready || tools === null;
   $("fd-tools-install").textContent = $("v-tools-install").textContent;
+  // Fin d'une installation demandée ici : dite dans la boîte ouverte.
+  if (toolsAsked && tools && !installing) {
+    toolsAsked = false;
+    announceLater($("m-state").textContent);
+  }
 }
 
 async function loadTools() {
@@ -3217,9 +3240,13 @@ async function loadTools() {
 /// Installe les outils (`media.installTools`) : la commande de l'utilisateur vaut accord
 /// (SPEC §7.17). La fin s'annonce par `media.tools`.
 async function installTools(force) {
+  if (store.tools?.installing) return;
+  announceLater(t("Installation en cours…"));
   try {
     store.tools = await host.call("media.installTools", { force });
+    toolsAsked = true;
   } catch (e) {
+    clearTimeout(laterTimer);
     showError(refused(e));
   }
   renderTools();
@@ -3240,17 +3267,18 @@ function openVideo() {
 /// Analyse la page (`media.probe`) ; sans outils, propose de les installer.
 async function probeVideo() {
   const page = $("v-page").value.trim();
+  clearFieldErrors($("video-dialog"));
+  $("v-error").hidden = true;
   if (!/^https?:\/\/\S+$/i.test(page)) {
-    $("v-status").textContent = t("Donnez l'adresse d'une page web (http ou https).");
-    $("v-page").focus();
+    sayStatus("v-status", "");
+    linkedError("v-page", "v-error", t("Donnez l'adresse d'une page web (http ou https)."));
     return;
   }
   const mine = ++probeSeq;
   videoProbe = null;
   probedPage = "";
   videoKnown = null;
-  $("v-error").hidden = true;
-  $("v-status").textContent = t("Analyse de la page par yt-dlp…");
+  sayStatus("v-status", t("Analyse de la page par yt-dlp…"));
   renderVideo();
   try {
     const probe = await host.call("media.probe", { pageUrl: page, playlist: true });
@@ -3270,19 +3298,25 @@ async function probeVideo() {
       if (known.has(entry.pageUrl)) listKnown.set(entry.pageUrl, known.get(entry.pageUrl));
       else listChosen.add(entry.index);
     }
-    $("v-status").textContent = "";
+    sayStatus("v-status", "");
   } catch (e) {
     if (mine !== probeSeq) return;
     if (e?.code === "TOOLS_MISSING") {
       probeAfterInstall = true;
-      $("v-status").textContent = t("yt-dlp et ffmpeg sont nécessaires pour lire cette page.");
+      sayStatus("v-status", t("yt-dlp et ffmpeg sont nécessaires pour lire cette page."));
       await loadTools();
     } else {
-      $("v-status").textContent = t("Page non reconnue : {0}", e?.message ?? String(e));
+      sayStatus("v-status", t("Page non reconnue : {0}", e?.message ?? String(e)));
     }
   }
   renderVideo();
-  if (videoProbe) $(videoProbe.playlist ? "v-list-quality" : "v-quality").focus();
+  if (!videoProbe) return;
+  const list = videoProbe.playlist;
+  $(list ? "v-list-quality" : "v-quality").focus();
+  // Ce que l'analyse a trouvé : titre et note (déjà téléchargée, DRM), ou titre et compte.
+  announceLater(list
+    ? addSentence(t("Liste de lecture trouvée : {0}", list.title), $("v-list-count").textContent)
+    : addSentence(t("Vidéo trouvée : {0}", videoProbe.title), $("v-status").textContent));
 }
 
 /// Note d'une vidéo seule déjà téléchargée : quand, et où (portée `read`).
@@ -3417,6 +3451,7 @@ function checkListVideos(on) {
     else if (!on) listChosen.delete(entry.index);
   }
   renderVideoList();
+  announceLater($("v-list-count").textContent);
 }
 
 /// Un format précis choisi dans le détail : la liste des qualités le dit.
@@ -3568,7 +3603,7 @@ function resetVideo() {
   $("v-list-subs").value = "";
   $("v-list-quality").value = "best";
   $("v-page").value = "";
-  $("v-status").textContent = "";
+  sayStatus("v-status", "");
   $("v-container").value = "";
   $("v-details").open = false;
 }
@@ -3698,9 +3733,11 @@ function presentOffer() {
   // focus de la boîte qui s'ouvre, laisse l'annonce de la zone d'état (essai 58, 2026-12-24).
   $("l-source").setAttribute("aria-describedby", "l-status l-source-note");
   if (opening) openLinks();
+  // Boîte déjà ouverte : aucun focus ne la fera lire.
+  else announceLater(text);
   renderLinkList();
   probeSizes();
-  markKnownLinks(seq);
+  markKnownLinks(seq, opening);
 }
 
 /// Le champ d'adresse ne décrit plus que sa note (boîte fermée, nouvelle analyse).
@@ -3736,7 +3773,9 @@ async function scanLinksOf(request, label) {
   const seq = ++scanSeq;
   unlinkOfferStatus();
   showLinksError("");
-  $("l-status").textContent = t("Analyse en cours…");
+  sayStatus("l-status", t("Analyse en cours…"));
+  // Un bouton grisé perd le focus : rendu à la fin (A26).
+  const hadFocus = document.activeElement === $("l-scan");
   $("l-scan").disabled = true;
   try {
     const result = await host.call("linkscan.run", request);
@@ -3747,24 +3786,28 @@ async function scanLinksOf(request, label) {
     linkKnown.clear();
     sizedCount = 0;
     setCrawled(false);
-    $("l-status").textContent = t("{0} lien(s) trouvé(s) dans {1}", scanLinks.length, result.pageUrl ?? label);
+    sayStatus("l-status", t("{0} lien(s) trouvé(s) dans {1}", scanLinks.length, result.pageUrl ?? label));
     renderLinkList();
     probeSizes();
     markKnownLinks(seq);
   } catch (e) {
     if (seq !== scanSeq) return;
-    $("l-status").textContent = "";
+    sayStatus("l-status", "");
     showLinksError(refused(e));
   } finally {
-    if (seq === scanSeq) $("l-scan").disabled = !connected;
+    if (seq === scanSeq) {
+      $("l-scan").disabled = !connected;
+      const now = document.activeElement;
+      if (hadFocus && $("links-dialog").open && (!now || now === document.body || now === $("links-dialog"))) $("l-scan").focus();
+    }
   }
 }
 
 function scanSource() {
   const request = scanRequest($("l-source").value);
+  clearFieldErrors($("links-dialog"));
   if (!request) {
-    showLinksError(t("Collez l'adresse d'une page web, ou un texte qui contient des adresses."));
-    $("l-source").focus();
+    linkedError("l-source", "l-error", t("Collez l'adresse d'une page web, ou un texte qui contient des adresses."));
     return;
   }
   if (crawlCapable && $("l-crawl").checked) {
@@ -3801,7 +3844,7 @@ async function startCrawl(pageUrl) {
   showLinksError("");
   earlyCrawlNotes.clear();
   crawlId = null;
-  $("l-status").textContent = t("Exploration du site en cours…");
+  sayStatus("l-status", t("Exploration du site en cours…"));
   $("l-progress").textContent = "";
   $("l-crawling").hidden = false;
   $("l-scan").disabled = true;
@@ -3818,7 +3861,7 @@ async function startCrawl(pageUrl) {
   } catch (e) {
     if (seq !== scanSeq) return;
     endCrawling();
-    $("l-status").textContent = "";
+    sayStatus("l-status", "");
     showLinksError(refused(e));
   }
 }
@@ -3859,14 +3902,14 @@ async function finishCrawl(id) {
   } catch (e) {
     if (seq !== scanSeq) return;
     endCrawling();
-    $("l-status").textContent = "";
+    sayStatus("l-status", "");
     showLinksError(refused(e));
     return;
   }
   if (seq !== scanSeq) return;
   endCrawling();
   if (result.state === "failed") {
-    $("l-status").textContent = "";
+    sayStatus("l-status", "");
     showLinksError(t("Exploration impossible : {0}", result.error?.message ?? ""));
     return;
   }
@@ -3880,7 +3923,7 @@ async function finishCrawl(id) {
     ? t("Exploration arrêtée : {0} lien(s) trouvé(s) ({1} page(s) lue(s))", scanLinks.length, result.pagesRead)
     : t("{0} lien(s) trouvé(s) en explorant {1} ({2} page(s) lue(s))", scanLinks.length, result.pageUrl ?? "", result.pagesRead);
   const why = CRAWL_STOPS[result.stop];
-  $("l-status").textContent = why ? addSentence(status, t(why)) : status;
+  sayStatus("l-status", why ? addSentence(status, t(why)) : status);
   renderLinkList();
   probeSizes();
   markKnownLinks(seq);
@@ -3889,19 +3932,23 @@ async function finishCrawl(id) {
 /// Une phrase ajoutée à une ligne d'état : la ligne finie par un point si elle n'en a pas (elle
 /// peut finir par une adresse ou un titre ; essai réel du 2026-12-24).
 function addSentence(line, sentence) {
-  if (!line) return sentence;
+  if (!line || !sentence) return line || sentence;
   return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${sentence}`;
 }
 
 /// Liens déjà téléchargés (SPEC §7.29) : marqués et décochés, puis dit dans l'état.
-async function markKnownLinks(seq) {
+/// `read` : la ligne vient d'être lue avec le champ d'adresse (envoi du navigateur qui ouvre la
+/// boîte), l'ajout seul est dit.
+async function markKnownLinks(seq, read = false) {
   const known = await knownUrls(scanLinks.map((l) => l.url));
   if (seq !== scanSeq || !known.size) return;
   for (const [url, entry] of known) {
     linkKnown.set(url, entry);
     linkUnchecked.add(url);
   }
-  $("l-status").textContent = addSentence($("l-status").textContent, t("{0} déjà téléchargé(s), décoché(s).", known.size));
+  const already = t("{0} déjà téléchargé(s), décoché(s).", known.size);
+  const line = addSentence($("l-status").textContent, already);
+  sayStatus("l-status", line, read ? already : line);
   renderLinkList();
 }
 
@@ -4128,6 +4175,7 @@ function checkShownLinks(on) {
     else if (!on) linkUnchecked.add(l.url);
   }
   renderLinkList();
+  announceLater($("l-count").textContent);
 }
 
 /// Ajoute les liens cochés (`task.addBatch`, 1 000 par appel), contrôlés face à la
@@ -4266,7 +4314,7 @@ function closeLinks() {
     linkUnchecked.clear();
     linkKnown.clear();
     $("l-source").value = "";
-    $("l-status").textContent = "";
+    sayStatus("l-status", "");
     $("l-site").checked = false;
     $("l-tree").disabled = false;
   }
@@ -4280,7 +4328,7 @@ function closeLinks() {
   } else {
     $("tb-links").focus();
   }
-  if (notice) announce(notice);
+  if (notice) announceLater(notice);
 }
 
 // ---------- Historique (F-35) ----------
@@ -4644,6 +4692,7 @@ function openProjects() {
   const dialog = $("projects-dialog");
   dialog.returnValue = "";
   dialog.showModal();
+  announceLater($("pj-status").textContent);
 }
 
 /// Ouvre la boîte « Liens » en mode projet depuis « Projets » (« Modifier », « Nouveau
@@ -4670,16 +4719,16 @@ async function projectAction(event) {
     if (button.dataset.action === "pause") {
       const paused = !project.paused;
       await host.call("project.pause", { projectId: project.projectId, paused });
-      announce(paused
+      announceLater(paused
         ? t("Projet « {0} » en pause : il ne sera plus lancé à son heure", project.name)
         : t("Projet « {0} » repris", project.name));
     } else if (button.dataset.action === "run") {
       await host.call("project.run", { projectId: project.projectId });
       if (view.startsWith("completed")) chooseView("all");
-      announce(project.kind === "feed" ? t("Lecture du flux « {0} » lancée", project.name) : t("Projet « {0} » lancé", project.name));
+      announceLater(project.kind === "feed" ? t("Lecture du flux « {0} » lancée", project.name) : t("Projet « {0} » lancé", project.name));
     } else {
       await host.call("project.delete", { projectId: project.projectId });
-      announce(t("Projet « {0} » supprimé ; sa tâche et ses fichiers restent", project.name));
+      announceLater(t("Projet « {0} » supprimé ; sa tâche et ses fichiers restent", project.name));
     }
   } catch (e) {
     $("pj-error").textContent = refused(e);
@@ -4803,7 +4852,7 @@ function closeFeed() {
   const notice = feedNotice;
   feedNotice = "";
   openProjects();
-  if (notice) announce(notice);
+  if (notice) announceLater(notice);
 }
 
 let historyItems = [];
@@ -8099,6 +8148,9 @@ function wire() {
     $(id).addEventListener(id === "l-all" ? "change" : "input", () => {
       if (id === "l-ext") syncTemplate();
       renderLinkList();
+      // Effet du filtre, une fois la frappe finie (sans liens, ou filtre illisible : rien).
+      if (scanLinks.length && $("l-count").textContent) announceLater($("l-count").textContent);
+      else clearTimeout(laterTimer);
       probeSizes();
     });
   }

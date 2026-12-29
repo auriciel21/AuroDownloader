@@ -249,7 +249,7 @@
           <button type="button" id="v-probe" data-i18n="Analyser">Analyser</button></span>
         <span class="note" id="v-page-note" data-i18n="Sites sans DRM : PeerTube, Wikimedia Commons, Internet Archive… La page est lue par yt-dlp.">Sites sans DRM : PeerTube, Wikimedia Commons, Internet Archive… La page est lue par yt-dlp.</span>
       </div>
-      <p id="v-status" class="note flush" role="status"></p>
+      <p id="v-status" class="note flush"></p>
       <div id="v-tools" class="tools-box" hidden>
         <p data-i18n="Les vidéos demandent yt-dlp et ffmpeg, absents. AuroDownloader peut les télécharger depuis leurs publications officielles (yt-dlp sur GitHub, ffmpeg des builds BtbN), en vérifiant leur signature et leurs empreintes : près de 400 Mo une fois installés.">Les vidéos demandent yt-dlp et ffmpeg, absents. AuroDownloader peut les télécharger depuis leurs publications officielles (yt-dlp sur GitHub, ffmpeg des builds BtbN), en vérifiant leur signature et leurs empreintes : près de 400 Mo une fois installés.</p>
         <button type="button" id="v-tools-install" data-needs="admin" data-i18n="Installer yt-dlp et ffmpeg">Installer yt-dlp et ffmpeg</button>
@@ -380,11 +380,11 @@
         <label class="check"><input id="l-same-folder" type="checkbox"><span data-i18n="Rester sous le dossier de départ">Rester sous le dossier de départ</span></label>
         <label class="check"><input id="l-ignore-robots" type="checkbox"><span data-i18n="Ignorer robots.txt">Ignorer robots.txt</span></label>
       </fieldset>
-      <p id="l-status" class="note flush" role="status"></p>
+      <p id="l-status" class="note flush"></p>
       <!-- Liens envoyés par le navigateur qui attendent la fermeture de la boîte (SPEC 7.30). -->
       <p id="l-offer" class="note flush" role="status"></p>
       <!-- Avancement de l'exploration : affiché, pas annoncé à chaque page (le début et la
-           fin le sont, par la zone ci-dessus). -->
+           fin le sont, par `sayStatus`). -->
       <p class="row flush" id="l-crawling" hidden>
         <span id="l-progress" class="note"></span>
         <button type="button" id="l-stop" data-i18n="Arrêter l'exploration">Arrêter l'exploration</button>
@@ -915,7 +915,7 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="note flush" id="pj-status" role="status"></p>
+      <p class="note flush" id="pj-status"></p>
       <p id="pj-error" class="form-error" role="alert" hidden></p>
       <div class="buttons">
         <span class="row">
@@ -1751,7 +1751,7 @@
           <div><dt>yt-dlp</dt><dd id="m-ytdlp"></dd></div>
           <div><dt>ffmpeg</dt><dd id="m-ffmpeg"></dd></div>
         </dl>
-        <p id="m-state" class="note flush" role="status"></p>
+        <p id="m-state" class="note flush"></p>
         <span class="row">
           <button type="button" id="m-install" data-i18n="Installer yt-dlp et ffmpeg">Installer yt-dlp et ffmpeg</button>
           <button type="button" id="m-reinstall" data-i18n="Réinstaller">Réinstaller</button>

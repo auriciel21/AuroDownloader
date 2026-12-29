@@ -1148,6 +1148,8 @@ export const EN = {
   "Installer yt-dlp et ffmpeg": "Install yt-dlp and ffmpeg",
   "Donnez l'adresse d'une page web (http ou https).": "Give the address of a web page (http or https).",
   "Analyse de la page par yt-dlp…": "yt-dlp is reading the page…",
+  "Vidéo trouvée : {0}": "Video found: {0}",
+  "Liste de lecture trouvée : {0}": "Playlist found: {0}",
   "yt-dlp et ffmpeg sont nécessaires pour lire cette page.": "yt-dlp and ffmpeg are needed to read this page.",
   "Page non reconnue : {0}": "Page not recognised: {0}",
   "Cette vidéo est protégée (DRM) : AuroDownloader ne la télécharge pas.":

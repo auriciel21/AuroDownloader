@@ -139,7 +139,7 @@ button:active:not(:disabled) {
   border-color: var(--accent);
 }
 button.primary:active:not(:disabled), button.danger:active:not(:disabled) { filter: brightness(0.85); }
-button:disabled { opacity: 0.45; }
+button:disabled, button[aria-disabled="true"] { opacity: 0.45; }
 
 button.primary {
   background: var(--accent);

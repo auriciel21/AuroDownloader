@@ -1532,6 +1532,7 @@ test("projets : boîte « Projets », « Enregistrer comme projet… », « Modi
     assert.deepEqual(sent.shift(), ["project.run", { projectId: "neuf" }]);
     assert.equal($("links-dialog").open, false);
     assert.equal(document.activeElement, $("tb-links"));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.equal($("announce").textContent, "Projet « exemple.org » enregistré et lancé");
   } finally {
     for (const m of ["project.set", "project.run", "project.delete"]) delete ENGINE[m];
@@ -2063,6 +2064,144 @@ test("bibliothèque au lecteur d'écran : nombre, détails, fichier introuvable,
   } finally {
     ENGINE["history.list"] = original;
     ENGINE["history.update"] = originalUpdate;
+    await closeAll();
+  }
+});
+
+test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, focus gardé (A24 à A26)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const said = (box) => $(box).querySelector('[data-live="status"]').textContent;
+  const wait = (ms = 1000) => new Promise((resolve) => setTimeout(resolve, ms));
+  const originalTools = ENGINE["media.tools"];
+  listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities: ["media", "linkscan", "crawl", "site", "projects"], scope: "admin" } } });
+  await settle();
+  rev = 1;
+  const project = {
+    projectId: "p9", name: "Docs", pageUrl: "https://exemple.org/docs/", depth: 2, maxPages: 200, maxBytes: 1024 * MIB,
+    exclude: null, sameFolder: false, ignoreRobots: false,
+    filters: { extensions: ["pdf"], regex: null, minSize: null, maxSize: null },
+    copySite: false, keepTree: true, destDir: "/home/essai/Docs", queueId: null,
+    schedule: { time: "03:30", days: [1] }, nextRunAt: NOW + 3600_000,
+    taskId: null, lastRunAt: null, lastSkippedAt: null, publicOnly: false,
+  };
+  ENGINE["media.probe"] = ({ pageUrl }) => pageUrl.endsWith("/liste")
+    ? {
+      title: "Cours", durationS: null, extractor: "PeerTube", thumbnail: null, formats: [], subtitles: [],
+      playlist: { title: "Cours", folder: "Cours", truncated: false,
+        entries: [1, 2].map((i) => ({ index: i, pageUrl: `https://exemple.org/v/${i}`, title: `Épisode ${i}`, durationS: 60 })) },
+    }
+    : { title: "Notice", durationS: 90, extractor: "PeerTube", thumbnail: null, subtitles: [],
+      formats: [{ formatId: "400p", height: 400, filesize: 50, vcodec: "h264", acodec: "aac", drm: false, protocol: "https" }] };
+  ENGINE["linkscan.run"] = () => {
+    // Un navigateur retire le focus d'un bouton grisé.
+    if ($("l-scan").disabled && document.activeElement === $("l-scan")) $("l-scan").blur();
+    return { pageUrl: "https://exemple.org/", links: ["a.zip", "b.iso"].map((name) => ({
+      url: `https://exemple.org/${name}`, name, kind: "file", ext: name.slice(-3), text: null })) };
+  };
+  ENGINE["linkscan.probe"] = ({ urls }) => ({ items: urls.map((url) => ({ url, size: 1000 })) });
+  ENGINE["project.pause"] = () => ({});
+  ENGINE["project.set"] = () => ({ projectId: "neuf" });
+  ENGINE["media.installTools"] = () => ({ ready: false, installing: true, error: null, ytdlp: null, ffmpeg: null });
+  try {
+    for (const id of ["v-status", "l-status", "pj-status", "m-state"]) {
+      assert.equal($(id).getAttribute("role"), null, `${id} : dit une seule fois`);
+    }
+    // Vidéo : adresse refusée liée au champ, puis ce que l'analyse a trouvé.
+    $("tb-video").click();
+    await settle();
+    $("v-page").value = "essai";
+    $("v-probe").click();
+    await settle();
+    assert.equal($("v-page").getAttribute("aria-invalid"), "true");
+    assert.equal(document.activeElement, $("v-page"));
+    $("v-page").value = "https://exemple.org/video";
+    $("v-probe").click();
+    await settle();
+    assert.equal($("v-page").getAttribute("aria-invalid"), null);
+    assert.equal(document.activeElement, $("v-quality"));
+    assert.equal(said("video-dialog"), "", "pas pendant le changement de focus");
+    await wait();
+    assert.equal(said("video-dialog"), "Vidéo trouvée : Notice");
+    $("v-page").value = "https://exemple.org/liste";
+    $("v-probe").click();
+    await settle();
+    await wait();
+    assert.equal(said("video-dialog"), "Liste de lecture trouvée : Cours. 2 cochée(s) sur 2");
+    $("v-list-none").click();
+    await wait();
+    assert.equal(said("video-dialog"), "0 cochée(s) sur 2");
+
+    // Outils : le bouton garde le focus, le début et la fin de l'installation sont dits.
+    const button = $("v-tools-install");
+    $("v-tools").hidden = false;
+    button.focus();
+    button.click();
+    await settle();
+    assert.equal(button.disabled, false);
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    assert.equal(document.activeElement, button);
+    await wait();
+    assert.equal(said("video-dialog"), "Installation en cours…");
+    notify("media.tools", { ready: false, installing: false, error: "réseau", ytdlp: null, ffmpeg: null });
+    await settle();
+    await wait();
+    assert.equal(said("video-dialog"), "Dernière installation en échec : réseau");
+    await closeAll();
+
+    // Liens : nombre trouvé, focus rendu, filtre et cases dits.
+    $("tb-links").click();
+    await settle();
+    $("l-source").value = "https://exemple.org/";
+    $("l-scan").focus();
+    $("l-scan").click();
+    await settle();
+    assert.equal(document.activeElement, $("l-scan"));
+    await wait();
+    assert.equal(said("links-dialog"), "2 lien(s) trouvé(s) dans https://exemple.org/");
+    $("l-ext").value = "zip";
+    $("l-ext").dispatchEvent(new window.Event("input", { bubbles: true }));
+    await wait();
+    assert.equal(said("links-dialog"), "1 coché(s) sur 1 montré(s), 2 trouvé(s)");
+    $("l-check-none").click();
+    await wait();
+    assert.equal(said("links-dialog"), "0 coché(s) sur 1 montré(s), 2 trouvé(s)");
+    await closeAll();
+
+    // Projets : nombre à l'ouverture, action dite après la notification qui refait le tableau.
+    notify("project.updated", { projectId: "p9", project });
+    await settle();
+    $("tb-projects").click();
+    await settle();
+    await wait();
+    assert.equal(said("projects-dialog"), $("pj-status").textContent);
+    assert.match(said("projects-dialog"), /projet\(s\)$/);
+    $("pj-table").querySelector('button[data-project="p9"][data-action="pause"]').click();
+    await settle();
+    notify("project.updated", { projectId: "p9", project: { ...project, paused: true } });
+    await settle();
+    assert.match(said("projects-dialog"), /projet\(s\)$/, "pas encore");
+    await wait();
+    assert.match(said("projects-dialog"), /^Projet « Docs » en pause/);
+
+    // Flux enregistré : dit une fois « Projets » rouverte, à la place du nombre.
+    $("pj-feed").click();
+    await settle();
+    $("fd-url").value = "https://exemple.org/flux.xml";
+    $("fd-name").value = "Podcast";
+    $("fd-run").checked = false;
+    $("fd-save").click();
+    await settle();
+    assert.ok($("projects-dialog").open);
+    await wait();
+    assert.equal(said("projects-dialog"), "Flux « Podcast » enregistré");
+  } finally {
+    for (const m of ["media.probe", "linkscan.run", "linkscan.probe", "project.pause", "project.set", "media.installTools"]) delete ENGINE[m];
+    if (originalTools) ENGINE["media.tools"] = originalTools;
+    notify("media.tools", { ready: true, installing: false, error: null, ytdlp: { version: "1", origin: "managed" }, ffmpeg: { version: "1", origin: "managed" } });
+    notify("project.updated", { projectId: "p9", project: null });
+    $("l-ext").value = "";
     await closeAll();
   }
 });
