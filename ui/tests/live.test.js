@@ -3288,7 +3288,7 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     await settle();
     $("tab-rules").click();
     await settle();
-    assert.equal($("rule-summary").textContent, "Si type .iso, alors après 30 jours, dossier Archives.");
+    assert.equal($("rule-summary").textContent, "Si type .iso, alors après 30 jours, déplacer vers Archives.");
     assert.equal($("tidy-box").hidden, false);
     assert.match($("tidy-waiting").textContent, /^1 fichier\(s\) à ranger, le premier à partir du \d\d\/\d\d\/\d{4}\.$/);
     assert.equal($("tidy-recent").hidden, true);
@@ -3316,7 +3316,7 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     await settle();
     assert.equal($("rule-dialog").open, false);
     assert.deepEqual(sent.at(-1).rules[0].actions.age, { days: 90, action: "trash" });
-    assert.equal($("rule-summary").textContent, "Si type .iso, alors après 90 jours, corbeille.");
+    assert.equal($("rule-summary").textContent, "Si type .iso, alors après 90 jours, mettre à la corbeille.");
     // Désactiver la règle renvoie toute la liste : l'action y reste.
     $("rule-toggle").click();
     await settle();
@@ -3340,8 +3340,8 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     await settle();
     const rows = [...$("tidy-recent").children].map((li) => li.textContent);
     assert.equal(rows.length, 20);
-    assert.match(rows[0], /^f0\.iso — Déplacé le .+ : \/dl\/Archives\/f0\.iso Règle : Vieux\.$/);
-    assert.match(rows[1], /^k\.iso — Laissé en place le .+\. Raison : refusé par la corbeille \(refus du système\)\. Règle : Vieux\.$/);
+    assert.match(rows[0], /^f0\.iso \(règle « Vieux »\) — Déplacé le .+ : \/dl\/Archives\/f0\.iso$/);
+    assert.match(rows[1], /^k\.iso \(règle « Vieux »\) — Laissé en place le .+\. Raison : refusé par la corbeille \(refus du système\)\.$/);
     assert.equal($("tidy-waiting").textContent, "Aucun fichier à ranger.");
     assert.match($("tidy-more").textContent, /^2 autre\(s\)/);
     assert.match($("settings").textContent, /Rangement selon l'âge : 21 déplacé\(s\), 1 refusé\(s\) par la corbeille\./);
@@ -3354,7 +3354,8 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     row("vieux").firstElementChild.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
     await settle();
     assert.equal($("d-tidy").hidden, false);
-    assert.match($("d-tidy-text").textContent, /^À partir du \d\d\/\d\d\/\d{4} : déplacé vers \/dl\/Archives\. Règle : Vieux\.$/);
+    assert.match($("d-tidy-text").textContent, /^À partir du \d\d\/\d\d\/\d{4} : déplacé vers \/dl\/Archives\.$/);
+    assert.equal($("d-tidy-rule").textContent, "Règle : Vieux.");
     assert.deepEqual(await audit($("details")), []);
     // Trop tard : dit, et le bouton reste tant que le moteur dit le fichier suivi.
     kept = false;
@@ -3365,14 +3366,14 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     $("d-tidy-keep").click();
     await settle();
     assert.deepEqual(sent.at(-1), { taskId: "vieux" });
-    assert.match($("d-tidy-text").textContent, /^Laissé en place le .+\. Raison : gardé à votre demande\. Règle : Vieux\.$/);
+    assert.match($("d-tidy-text").textContent, /^Laissé en place le .+\. Raison : gardé à votre demande\.$/);
     assert.equal($("d-tidy-keep").hidden, true);
     assert.equal(document.activeElement?.id, "d-tidy-text", "le bouton a disparu : le focus passe à la phrase");
     // Un passage pendant que les Propriétés d'une tâche finie sont ouvertes : relue.
     followed = file({ action: "trash", state: "done", dueAt: null, actedAt: NOW, folder: null });
     listeners.engine({ payload: { kind: "message", message: { method: "tidy.done", params: { ...report, moved: 0, trashed: 1, refused: 0 } } } });
     await settle();
-    assert.match($("d-tidy-text").textContent, /^Mis à la corbeille le .+\. Règle : Vieux\.$/);
+    assert.match($("d-tidy-text").textContent, /^Mis à la corbeille le .+\.$/);
     await closeAll();
 
     // Bibliothèque : la règle qui a mis le fichier à la corbeille.
@@ -3386,6 +3387,18 @@ test("rangement selon l'âge : boîte d'une règle, « Garder ce fichier », « 
     picks()[1].click();
     await settle();
     assert.equal($("hd-trashed").hidden, true);
+    // Un passage pendant qu'elle est ouverte : la fiche suit, la note en cours de frappe reste
+    // et le focus ne se perd pas (essai du 2026-12-29).
+    assert.equal($("hd-open").disabled, false);
+    $("hd-note").value = "à relire";
+    $("hd-open").focus();
+    ENGINE["history.list"] = () => ({ items: [libraryEntry({ present: false, trashed: { at: NOW, ruleName: "Vieux" } }), libraryEntry({ historyId: "h2", present: false, trashed: { at: NOW, ruleName: "Vieux" } })], nextCursor: null });
+    listeners.engine({ payload: { kind: "message", message: { method: "tidy.done", params: { ...report, moved: 0, trashed: 1, refused: 0 } } } });
+    await settle();
+    assert.equal($("hd-trashed").hidden, false);
+    assert.equal($("hd-open").disabled, true);
+    assert.equal($("hd-note").value, "à relire");
+    assert.equal(document.activeElement, picks()[1]);
 
     // Un moteur plus ancien : pas de section, pas de demande.
     await closeAll();

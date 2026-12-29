@@ -965,6 +965,23 @@ Risques résiduels acceptés :
 - l'adresse de la page est gardée entière, paramètres compris, dans la base locale, comme celle
   du fichier.
 
+## Complément du 2026-12-29 : adresse propre à l'application (phase 11, étape 4, SPEC 7.33)
+
+Sous Windows, l'installateur déclare l'adresse `aurodownloader:`, que le clic d'une notification
+ouvre. N'importe quelle page web peut aussi l'ouvrir, en général après une question du navigateur.
+
+- **Elle ne fait que montrer la fenêtre.** L'effet d'un clic (un lien copié mis dans « Ajouter »,
+  à confirmer) est désigné par un jeton tiré au hasard, gardé en mémoire et servi une seule fois ;
+  un jeton inventé n'a pas d'effet. Test : `a_click_acts_once_and_only_for_a_known_token`.
+- **Aucune option glissée.** Tout argument placé après l'adresse est ignoré, au premier lancement
+  comme à la relance : une adresse mal formée, aux guillemets non échappés, ne change ni le moteur,
+  ni la base, ni l'association aux liens. Test : `the_address_of_a_click_brings_nothing_else`.
+- **Une autre installation garde la sienne.** La désinstallation ne retire l'adresse que si elle
+  lance ce programme ; l'application ne s'en sert qu'à la même condition.
+
+Risque résiduel accepté : une page peut faire passer la fenêtre au premier plan, ou ouvrir
+l'application.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

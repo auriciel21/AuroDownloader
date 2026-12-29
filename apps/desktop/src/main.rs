@@ -21,6 +21,8 @@ mod notice;
 mod opened;
 mod prefs;
 mod qr;
+#[cfg(windows)]
+mod toast;
 mod update;
 
 use std::path::PathBuf;
@@ -67,9 +69,9 @@ fn missing_trial_options(identifier: &str, o: &Options) -> Vec<&'static str> {
     .collect()
 }
 
-fn options() -> Options {
+fn options(args: Vec<String>) -> Options {
     let mut o = Options::default();
-    let mut args = std::env::args().skip(1);
+    let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--endpoint" => o.endpoint = args.next(),
@@ -832,17 +834,16 @@ fn prepare_webview() {
 fn prepare_webview() {}
 
 fn main() {
+    // Notification cliquée, application quittée : elle s'ouvre, l'effet du clic est oublié.
+    let (args, _) = opened::split_click(std::env::args().skip(1));
     // Désinstallation : retirer l'association, sans rien ouvrir.
-    if std::env::args().skip(1).any(|a| a == "--unregister-links") {
+    if args.iter().any(|a| a == "--unregister-links") {
         let _ = links::set(false);
         return;
     }
     prepare_webview();
-    let options = options();
-    let first_opened = opened::from_args(
-        std::env::args().skip(1),
-        std::env::current_dir().ok().as_deref(),
-    );
+    let first_opened = opened::from_args(args.clone(), std::env::current_dir().ok().as_deref());
+    let options = options(args);
     let endpoint = options
         .endpoint
         .clone()
@@ -856,9 +857,17 @@ fn main() {
         // un .torrent passé à la nouvelle instance va à la boîte « Ajouter » de celle-ci.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             show(app);
-            let found =
-                opened::from_args(args.into_iter().skip(1), Some(std::path::Path::new(&cwd)));
-            receive(app, found);
+            let (args, click) = opened::split_click(args.into_iter().skip(1));
+            receive(
+                app,
+                opened::from_args(args, Some(std::path::Path::new(&cwd))),
+            );
+            #[cfg(windows)]
+            if let Some(token) = click {
+                toast::clicked(&token);
+            }
+            #[cfg(not(windows))]
+            drop(click);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

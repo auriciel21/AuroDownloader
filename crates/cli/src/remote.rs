@@ -2579,9 +2579,9 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
                 }
                 if let Some(at) = h["trashed"]["at"].as_i64() {
                     println!(
-                        "    mis à la corbeille le {} par la règle « {} »",
+                        "    mis à la corbeille le {} par la {}",
                         local(at),
-                        h["trashed"]["ruleName"].as_str().unwrap_or_default()
+                        rule_label(&h["trashed"]["ruleName"])
                     );
                 }
                 // Analyse antivirus (SPEC §7.26), quand il y en a eu une.
@@ -2918,6 +2918,14 @@ fn tidy_reason(reason: &str) -> &str {
     }
 }
 
+/// « règle « Vieux » », ou « règle sans nom ».
+fn rule_label(name: &Value) -> String {
+    match name.as_str().unwrap_or_default() {
+        "" => "règle sans nom".to_owned(),
+        name => format!("règle « {name} »"),
+    }
+}
+
 /// Une ligne de `auro tidy` ; `local` : date et heure d'un instant.
 fn tidy_line(file: &Value, local: &dyn Fn(i64) -> String) -> String {
     let when = |key: &str| file[key].as_i64().map(local).unwrap_or_default();
@@ -2953,10 +2961,10 @@ fn tidy_line(file: &Value, local: &dyn Fn(i64) -> String) -> String {
         _ => "en cours".to_owned(),
     };
     format!(
-        "{}  {}  {what}  (règle « {} »)",
+        "{}  {}  {what}  ({})",
         short_id(file["tidyId"].as_str().unwrap_or_default()),
         file["name"].as_str().unwrap_or_default(),
-        file["ruleName"].as_str().unwrap_or_default()
+        rule_label(&file["ruleName"])
     )
 }
 
@@ -5362,6 +5370,8 @@ Inchangées : 5"
             file(json!({})),
             "89abcdef  a.iso  à partir du 2026-12-29 : vers /archives  (règle « R »)"
         );
+        assert_eq!(rule_label(&json!("")), "règle sans nom");
+        assert_eq!(rule_label(&json!("R")), "règle « R »");
         assert!(file(json!({"reason": "volume"})).contains("repoussé : disque absent"));
         assert!(
             file(json!({"state": "done", "actedAt": 2, "toPath": "/archives/a.iso"}))

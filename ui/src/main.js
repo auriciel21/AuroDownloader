@@ -6759,7 +6759,8 @@ function renderTidySection(task) {
   const file = detailsFull?.taskId === task.taskId ? detailsFull.tidy : null;
   $("d-tidy").hidden = !file;
   if (!file) return;
-  const text = [tidyText(file), t("Règle : {0}.", file.ruleName || t("(sans nom)"))].join(" ");
+  const text = tidyText(file);
+  $("d-tidy-rule").textContent = t("Règle : {0}.", file.ruleName || t("(sans nom)"));
   // Refait chaque seconde : écrit seulement s'il change.
   if ($("d-tidy-text").textContent !== text) $("d-tidy-text").textContent = text;
   $("d-tidy-keep").hidden = !tidySummary(file).keepable;
@@ -6808,7 +6809,7 @@ async function loadTidy() {
     ? t("Aucun fichier à ranger.")
     : t("{0} fichier(s) à ranger, le premier à partir du {1}.", waiting.length, dateText(waiting[0].dueAt, dayFormat));
   fillLines($("tidy-recent"), recent.slice(0, TIDY_SHOWN).map((f) =>
-    t("{0} — {1} Règle : {2}.", f.name ?? "", tidyText(f), f.ruleName || t("(sans nom)"))));
+    t("{0} (règle « {1} ») — {2}", f.name ?? "", f.ruleName || t("(sans nom)"), tidyText(f))));
   $("tidy-recent").hidden = !recent.length;
   $("tidy-more").textContent = recent.length > TIDY_SHOWN
     ? t("{0} autre(s) ces 30 derniers jours : « auro tidy » les montre tous.", recent.length - TIDY_SHOWN)
@@ -6827,6 +6828,42 @@ function onTidyDone(report) {
   }
   if ($("details").open) rereadDetails();
   if ($("settings").open) loadTidy();
+  refreshHistoryFiles();
+}
+
+/// Bibliothèque ouverte pendant un passage : l'emplacement et la présence des fichiers montrés
+/// sont relus, sans toucher à la place dans la liste, au focus, ni aux tags et à la note en
+/// cours de frappe (essai du 2026-12-29).
+async function refreshHistoryFiles() {
+  if (!$("history-dialog").open || !connected || !historyItems.length) return;
+  const seq = historySeq;
+  let page;
+  try {
+    page = await host.call("history.list", { ...historyParams(), limit: Math.min(1000, Math.max(HISTORY_PAGE, historyItems.length)) });
+  } catch {
+    return; // Connexion perdue : la prochaine ouverture relira.
+  }
+  if (seq !== historySeq || !$("history-dialog").open) return;
+  const fresh = new Map((page.items ?? []).map((h) => [h.historyId, h]));
+  let changed = false;
+  for (const entry of historyItems) {
+    const now = fresh.get(entry.historyId);
+    if (!now || (now.finalPath === entry.finalPath && now.present === entry.present && now.trashed?.at === entry.trashed?.at)) continue;
+    entry.finalPath = now.finalPath;
+    entry.present = now.present;
+    entry.trashed = now.trashed;
+    changed = true;
+  }
+  if (!changed) return;
+  const picks = () => [...$("h-table").querySelectorAll("button.pick")];
+  const focused = document.activeElement;
+  const at = picks().indexOf(focused);
+  const typed = [$("hd-tags").value, $("hd-note").value];
+  renderHistory();
+  [$("hd-tags").value, $("hd-note").value] = typed;
+  // La ligne refaite, ou un bouton devenu gris (« Ouvrir ») : le focus ne se perd pas.
+  if (at >= 0) picks()[at]?.focus();
+  else if (focused?.disabled) picks().find((b) => b.getAttribute("aria-pressed") === "true")?.focus();
 }
 
 /// Une ligne du résumé « si… alors… » d'une règle.
@@ -6845,8 +6882,8 @@ function ruleText(rule) {
     command: (v) => t("commande {0}", v),
     hasCommand: () => t("une commande de fin"),
     age: (a) => (a.action === "trash"
-      ? t(a.days === 1 ? "après {0} jour, corbeille" : "après {0} jours, corbeille", a.days)
-      : t(a.days === 1 ? "après {0} jour, dossier {1}" : "après {0} jours, dossier {1}", a.days, a.folder)),
+      ? t(a.days === 1 ? "après {0} jour, mettre à la corbeille" : "après {0} jours, mettre à la corbeille", a.days)
+      : t(a.days === 1 ? "après {0} jour, déplacer vers {1}" : "après {0} jours, déplacer vers {1}", a.days, a.folder)),
   };
   const say = (list) => list.map(([k, v]) => parts[k](v)).join(" ; ");
   const ifPart = when.length ? say(when) : t("toute tâche");

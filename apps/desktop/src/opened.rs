@@ -96,6 +96,39 @@ fn opened_file(path: &Path) -> Option<Opened> {
     }
 }
 
+/// Adresses propres à l'application, déclarées par l'installateur de Windows
+/// (`windows/hooks.nsh`) : ouvertes par le clic d'une notification (module `toast`).
+const CLICK_SCHEME: &str = "aurodownloader";
+const TRIAL_CLICK_SCHEME: &str = "aurodownloader-essai";
+
+/// Celle de l'application, ou de sa variante d'essai.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub fn click_scheme(identifier: &str) -> &'static str {
+    if identifier == crate::TRIAL_ID {
+        TRIAL_CLICK_SCHEME
+    } else {
+        CLICK_SCHEME
+    }
+}
+
+/// Sépare des arguments l'adresse d'une notification cliquée : ceux d'avant, et son jeton.
+/// N'importe quelle page web peut ouvrir une telle adresse : tout ce qui la suit est ignoré,
+/// pour qu'une adresse mal formée ne glisse aucune option ni aucun fichier au programme.
+pub fn split_click<I: IntoIterator<Item = String>>(args: I) -> (Vec<String>, Option<String>) {
+    let mut before = Vec::new();
+    for arg in args {
+        if let Some((scheme, rest)) = arg.split_once(':')
+            && [CLICK_SCHEME, TRIAL_CLICK_SCHEME]
+                .iter()
+                .any(|s| scheme.eq_ignore_ascii_case(s))
+        {
+            return (before, Some(rest.trim_matches('/').to_owned()));
+        }
+        before.push(arg);
+    }
+    (before, None)
+}
+
 /// Liens magnet, fichiers `.torrent` et Metalink existants parmi des arguments ; un chemin relatif se
 /// lit depuis `cwd`. Les options (`--endpoint`…) et le reste sont ignorés.
 pub fn from_args<I: IntoIterator<Item = String>>(args: I, cwd: Option<&Path>) -> Vec<Opened> {
@@ -345,6 +378,42 @@ mod tests {
         let big = dir.path().join("gros.wasm");
         std::fs::write(&big, vec![0u8; MAX_PLUGIN_FILE as usize + 1]).unwrap();
         assert!(read_plugin(big.to_str().unwrap()).is_err());
+    }
+
+    /// Une page web peut ouvrir l'adresse de l'application : elle ne passe rien d'autre.
+    #[test]
+    fn the_address_of_a_click_brings_nothing_else() {
+        let split = |args: &[&str]| split_click(args.iter().map(|a| a.to_string()));
+        let (before, token) = split(&["--db", "essai.db", "aurodownloader-essai:0a1b"]);
+        assert_eq!(before, ["--db", "essai.db"]);
+        assert_eq!(token.as_deref(), Some("0a1b"));
+        let (before, token) = split(&[
+            "AuroDownloader://x/",
+            "--unregister-links",
+            "--endpoint",
+            "ailleurs",
+            "magnet:?xt=urn:btih:abc",
+        ]);
+        assert!(before.is_empty());
+        assert_eq!(token.as_deref(), Some("x"));
+        let (before, token) = split(&["--hidden", "magnet:?xt=urn:btih:abc", r"C:\a.torrent"]);
+        assert_eq!((before.len(), token), (3, None));
+        assert_eq!(click_scheme(crate::TRIAL_ID), "aurodownloader-essai");
+        assert_eq!(click_scheme("org.aurodownloader.desktop"), "aurodownloader");
+    }
+
+    /// L'installateur déclare les mêmes adresses.
+    #[test]
+    fn the_installer_declares_the_same_addresses() {
+        let hooks = include_str!("../windows/hooks.nsh");
+        for scheme in [CLICK_SCHEME, TRIAL_CLICK_SCHEME] {
+            assert!(
+                hooks.contains(&format!(
+                    "!define AURO_CLICK \"Software\\Classes\\{scheme}\""
+                )),
+                "{scheme}"
+            );
+        }
     }
 
     #[test]

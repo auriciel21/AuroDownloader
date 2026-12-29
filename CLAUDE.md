@@ -560,6 +560,10 @@ téléchargement.
   Lot 3 (2026-12-29) : page (`rule-age…` et `syncRuleAge`, `d-tidy`, `tidy-box`, `hd-trashed` ;
   `loadTidy`, `renderTidySection`, `onTidyDone` ; `tidySummary`, `tidyWorthTelling` de
   `model.js`), bureau : `notice.rs` et `clipboard::notify` (commun avec le presse-papiers).
+  Lot 4 (essais, 2026-12-29) : `toast.rs` du bureau (clic d'une notification de Windows, panneau
+  compris : adresse `aurodownloader:<jeton>` déclarée par `windows/hooks.nsh`, `opened::split_click`
+  qui ignore tout ce qui la suit ; remplace `tauri-winrt-notification`), `refreshHistoryFiles` de
+  la page.
 - `packaging/linux` (étape 8.6b) : archive pour serveur et NAS, `archive.sh <cible musl>`
   (`aurod` et `auro` statiques, vérifiés par `readelf` ; allocateur `mimalloc` sous musl seulement, `docs/MESURES.md` du 2026-12-05), `aurod.service` (service `systemd` de
   l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`

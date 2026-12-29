@@ -34,6 +34,15 @@
 !define AURO_EDGE "Software\Microsoft\Edge\NativeMessagingHosts\${AURO_RELAY}"
 !define AURO_FIREFOX "Software\Mozilla\NativeMessagingHosts\${AURO_RELAY}"
 
+; Adresse propre à l'application, ouverte par le clic d'une notification, même rangée dans le
+; panneau de Windows (SPEC 7.33, module `toast`) : elle ne fait que montrer la fenêtre.
+!ifdef AURO_REAL
+  !define AURO_CLICK "Software\Classes\aurodownloader"
+!else
+  !define AURO_CLICK "Software\Classes\aurodownloader-essai"
+!endif
+!define AURO_CLICK_COMMAND '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+
 ; Retire une déclaration, seulement si elle désigne le manifeste de ce dossier : une autre
 ; installation garde la sienne.
 !macro AURO_UNREGISTER KEY MANIFEST
@@ -55,6 +64,10 @@
   WriteRegStr HKCU "${AURO_CHROME}" "" "$INSTDIR\relay-chromium.json"
   WriteRegStr HKCU "${AURO_EDGE}" "" "$INSTDIR\relay-chromium.json"
   WriteRegStr HKCU "${AURO_FIREFOX}" "" "$INSTDIR\relay-firefox.json"
+  WriteRegStr HKCU "${AURO_CLICK}" "" "URL:${PRODUCTNAME}"
+  WriteRegStr HKCU "${AURO_CLICK}" "URL Protocol" ""
+  WriteRegStr HKCU "${AURO_CLICK}\DefaultIcon" "" '"$INSTDIR\${MAINBINARYNAME}.exe",0'
+  WriteRegStr HKCU "${AURO_CLICK}\shell\open\command" "" '${AURO_CLICK_COMMAND}'
 !macroend
 
 ; Association aux liens magnet et aux .torrent (option de l'application, étape 5b) : retirée
@@ -92,6 +105,10 @@
     !insertmacro AURO_UNREGISTER "${AURO_CHROME}" "relay-chromium.json"
     !insertmacro AURO_UNREGISTER "${AURO_EDGE}" "relay-chromium.json"
     !insertmacro AURO_UNREGISTER "${AURO_FIREFOX}" "relay-firefox.json"
+    ReadRegStr $0 HKCU "${AURO_CLICK}\shell\open\command" ""
+    ${If} $0 == '${AURO_CLICK_COMMAND}'
+      DeleteRegKey HKCU "${AURO_CLICK}"
+    ${EndIf}
   ${EndIf}
   !ifdef AURO_REAL
   ${If} $DeleteAppDataCheckboxState = 1

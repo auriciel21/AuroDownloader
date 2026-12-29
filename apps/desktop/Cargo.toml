@@ -44,8 +44,10 @@ trash = "5.4"
 # Association aux liens magnet et aux .torrent (clés de l'utilisateur), étape 5b.
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-# Notification d'un lien copié, avec le clic (F-30) : le greffon de Tauri ne le transmet pas.
-tauri-winrt-notification = "0.8"
+# Notifications avec le clic (F-30, SPEC §7.33) : le greffon de Tauri ne le transmet pas, et
+# `tauri-winrt-notification` ne sait pas y mettre d'adresse (module `toast`).
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications"] }
+uuid = { version = "1", features = ["v4"] }
 
 # Présence d'une zone de notification (`org.kde.StatusNotifierWatcher` sur le bus de session).
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -427,8 +427,8 @@ export const EN = {
   "adresse du réseau interne refusée": "address on the internal network refused",
   // Règles de rangement (SPEC 7.21)
   "Règles": "Rules",
-  "Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé. La première règle activée qui correspond l'emporte.":
-    "A rule files downloads added without a chosen folder (extension, “Add”): folder and name are set from the start. It can also run a command when the download is finished. The first enabled rule that matches wins.",
+  "Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.":
+    "A rule files downloads added without a chosen folder (extension, “Add”): folder and name are set from the start. It can also run a command when the download is finished, or tidy the file later, by its age. The first enabled rule that matches wins.",
   "Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.":
     "No rules: every file goes to the downloads folder, under its own name.",
   "Nouvelle…": "New…",
@@ -1434,10 +1434,10 @@ export const EN = {
   "Derniers rangements": "Latest tidying",
   "Rangement selon l'âge": "Tidying by age",
   "Garder ce fichier": "Keep this file",
-  "après {0} jour, corbeille": "after {0} day, recycle bin",
-  "après {0} jours, corbeille": "after {0} days, recycle bin",
-  "après {0} jour, dossier {1}": "after {0} day, folder {1}",
-  "après {0} jours, dossier {1}": "after {0} days, folder {1}",
+  "après {0} jour, mettre à la corbeille": "after {0} day, move to the recycle bin",
+  "après {0} jours, mettre à la corbeille": "after {0} days, move to the recycle bin",
+  "après {0} jour, déplacer vers {1}": "after {0} day, move to {1}",
+  "après {0} jours, déplacer vers {1}": "after {0} days, move to {1}",
   "Mis à la corbeille le {0} par la règle « {1} ».": "Moved to the recycle bin on {0} by the rule “{1}”.",
   "Rangement en cours.": "Tidying in progress.",
   "La règle ne s'en occupe plus : ce fichier reste en place.": "The rule no longer handles it: this file stays in place.",
@@ -1464,7 +1464,7 @@ export const EN = {
   "disque absent": "disk missing",
   "dossier ou copie impossible": "folder or copy not possible",
   "Règle : {0}.": "Rule: {0}.",
-  "{0} — {1} Règle : {2}.": "{0} — {1} Rule: {2}.",
+  "{0} (règle « {1} ») — {2}": "{0} (rule “{1}”) — {2}",
   "Trop tard : ce fichier n'est plus suivi, ou son rangement a commencé.": "Too late: this file is no longer followed, or its tidying has started.",
   "Aucun fichier à ranger.": "No file to tidy.",
   "{0} fichier(s) à ranger, le premier à partir du {1}.": "{0} file(s) to tidy, the first from {1}.",

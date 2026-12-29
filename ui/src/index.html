@@ -1070,6 +1070,7 @@
       <section id="d-tidy" class="hostkey-section" aria-labelledby="d-tidy-title" data-needs="read" hidden>
         <h3 id="d-tidy-title" data-i18n="Rangement selon l'âge">Rangement selon l'âge</h3>
         <p id="d-tidy-text" class="note flush" tabindex="-1"></p>
+        <p id="d-tidy-rule" class="note flush"></p>
         <div class="row"><button type="button" id="d-tidy-keep" data-needs="control" data-i18n="Garder ce fichier">Garder ce fichier</button></div>
       </section>
       <section id="d-hostkey" class="hostkey-section" aria-labelledby="d-hostkey-title" data-needs="admin" hidden>
@@ -1663,7 +1664,7 @@
         <p class="note" id="pref-neighbor-note" data-i18n="Quand vous n'en donnez pas, AuroDownloader cherche l'empreinte publiée à côté du fichier, puis la vérifie à la fin. Quelques petites requêtes de plus au même serveur.">Quand vous n'en donnez pas, AuroDownloader cherche l'empreinte publiée à côté du fichier, puis la vérifie à la fin. Quelques petites requêtes de plus au même serveur.</p>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden>
-        <p class="note flush" id="rules-note" data-i18n="Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé. La première règle activée qui correspond l'emporte.">Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé. La première règle activée qui correspond l'emporte.</p>
+        <p class="note flush" id="rules-note" data-i18n="Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.">Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.</p>
         <select id="rules" size="6" class="logins" aria-labelledby="tab-rules" aria-describedby="rules-note"></select>
         <p id="rules-empty" class="note" data-i18n="Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.">Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.</p>
         <p id="rule-summary" class="note" aria-live="polite"></p>

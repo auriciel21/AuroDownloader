@@ -10,7 +10,7 @@
 //! mémoire, pour reconnaître une nouvelle copie (SPEC §8.2). Une copie faite dans
 //! AuroDownloader (fenêtre au premier plan) ne déclenche rien.
 //!
-//! Notifications : `tauri-winrt-notification` sous Windows et `notify-rust` sous Linux,
+//! Notifications : `toast` sous Windows et `notify-rust` sous Linux,
 //! directement, parce que le greffon de notification de Tauri ne transmet pas le clic sur
 //! ordinateur.
 
@@ -188,17 +188,10 @@ pub fn notify<C>(app: &AppHandle, title: String, body: String, _button: &'static
 where
     C: Fn(&AppHandle) + Send + Sync + 'static,
 {
-    use tauri_winrt_notification::Toast;
     let app_id = windows_app_id(app);
     let app = app.clone();
-    let _ = Toast::new(&app_id)
-        .title(&title)
-        .text1(&body)
-        .on_activated(move |_| {
-            clicked(&app);
-            Ok(())
-        })
-        .show();
+    let scheme = crate::opened::click_scheme(&app.config().identifier);
+    let _ = crate::toast::show(&app_id, scheme, &title, &body, move || clicked(&app));
 }
 
 /// Identifiant de l'application pour Windows : le sien une fois installée ; celui de
@@ -211,7 +204,7 @@ fn windows_app_id(app: &AppHandle) -> String {
         .and_then(|exe| exe.parent().map(|d| d.to_path_buf()))
         .is_some_and(|dir| dir.ends_with("target\\debug") || dir.ends_with("target\\release"));
     if from_build {
-        tauri_winrt_notification::Toast::POWERSHELL_APP_ID.to_owned()
+        crate::toast::POWERSHELL_APP_ID.to_owned()
     } else {
         app.config().identifier.clone()
     }

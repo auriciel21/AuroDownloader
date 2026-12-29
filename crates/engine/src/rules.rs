@@ -562,7 +562,9 @@ impl AgeAction {
             .and_then(Value::as_u64)
             .and_then(|d| u32::try_from(d).ok())
             .filter(|d| (1..=MAX_AGE_DAYS).contains(d))
-            .ok_or_else(|| format!("actions.age.days : de 1 à {MAX_AGE_DAYS} jours"))?;
+            .ok_or_else(|| {
+                format!("actions.age.days : un nombre entier de jours, de 1 à {MAX_AGE_DAYS}")
+            })?;
         let folder = optional_text(obj.get("folder"), "actions.age.folder")?;
         let to = match (obj.get("action").and_then(Value::as_str), folder) {
             (Some("move"), Some(folder)) => {
