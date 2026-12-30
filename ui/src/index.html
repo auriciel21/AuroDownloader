@@ -191,7 +191,7 @@
       <!-- Contenu d'une archive avant son téléchargement (SPEC 7.25) : une seule adresse. -->
       <span class="row"><button type="button" id="add-archive" data-needs="add" disabled data-i18n="Voir le contenu de l'archive">Voir le contenu de l'archive</button></span>
       <div id="add-plugin-row" hidden>
-        <p id="add-plugin-note" class="note flush" role="status"></p>
+        <p id="add-plugin-note" class="note flush" aria-live="polite"></p>
         <label class="check"><input type="checkbox" id="add-no-plugin" aria-describedby="add-plugin-note">
           <span data-i18n="Ajouter ces pages telles quelles, sans plugin">Ajouter ces pages telles quelles, sans plugin</span></label>
       </div>
@@ -1666,15 +1666,16 @@
       <div class="tab-panel" role="tabpanel" id="panel-rules" aria-labelledby="tab-rules" hidden>
         <p class="note flush" id="rules-note" data-i18n="Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.">Une règle range les fichiers ajoutés sans dossier choisi (extension, « Ajouter ») : dossier et nom donnés dès le départ. Elle peut aussi lancer une commande quand le téléchargement est terminé, ou ranger le fichier plus tard, selon son âge. La première règle activée qui correspond l'emporte.</p>
         <select id="rules" size="6" class="logins" aria-labelledby="tab-rules" aria-describedby="rule-summary rules-note"></select>
+        <span id="rules-chosen" hidden></span>
         <p id="rules-empty" class="note" data-i18n="Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.">Aucune règle : chaque fichier va dans le dossier des téléchargements, sous son propre nom.</p>
         <p id="rule-summary" class="note"></p>
         <div class="row" data-needs="admin">
           <button type="button" id="rule-new" data-i18n="Nouvelle…">Nouvelle…</button>
-          <button type="button" id="rule-edit" data-i18n="Modifier…">Modifier…</button>
-          <button type="button" id="rule-up" data-i18n="Monter">Monter</button>
-          <button type="button" id="rule-down" data-i18n="Descendre">Descendre</button>
-          <button type="button" id="rule-toggle" data-i18n="Désactiver">Désactiver</button>
-          <button type="button" id="rule-delete" data-i18n="Supprimer">Supprimer</button>
+          <button type="button" id="rule-edit" aria-describedby="rules-chosen" data-i18n="Modifier…">Modifier…</button>
+          <button type="button" id="rule-up" aria-describedby="rules-chosen" data-i18n="Monter">Monter</button>
+          <button type="button" id="rule-down" aria-describedby="rules-chosen" data-i18n="Descendre">Descendre</button>
+          <button type="button" id="rule-toggle" aria-describedby="rules-chosen" data-i18n="Désactiver">Désactiver</button>
+          <button type="button" id="rule-delete" aria-describedby="rules-chosen" data-i18n="Supprimer">Supprimer</button>
         </div>
         <p class="note" data-needs="remote" data-i18n="Les règles ne se modifient que dans l'application, sur l'ordinateur.">Les règles ne se modifient que dans l'application, sur l'ordinateur.</p>
         <p id="rules-error" class="form-error" role="alert" hidden></p>
@@ -1735,7 +1736,7 @@
           <label for="pref-interface" data-i18n="Interface réseau des torrents (VPN)">Interface réseau des torrents (VPN)</label>
           <span class="row"><select id="pref-interface" aria-describedby="pref-interface-state"></select>
             <button type="button" id="pref-interface-refresh" data-i18n="Actualiser la liste">Actualiser la liste</button></span>
-          <span class="note" id="pref-interface-state" role="status"></span>
+          <span class="note" id="pref-interface-state" aria-live="polite"></span>
         </div>
         <label class="check"><input type="checkbox" id="pref-upnp" aria-describedby="pref-upnp-note">
           <span data-i18n="Ouvrir le port d'écoute sur le routeur (UPnP)">Ouvrir le port d'écoute sur le routeur (UPnP)</span></label>
@@ -1764,19 +1765,21 @@
       <div class="tab-panel" role="tabpanel" id="panel-logins" aria-labelledby="tab-logins" hidden>
         <p class="note flush" id="logins-note" data-i18n="Envoyés seulement quand un serveur du site les demande (HTTP Basic ou Digest, FTP, SFTP). Les mots de passe sont rangés dans le coffre du système et ne sont jamais affichés.">Envoyés seulement quand un serveur du site les demande (HTTP Basic ou Digest, FTP, SFTP). Les mots de passe sont rangés dans le coffre du système et ne sont jamais affichés.</p>
         <select id="logins" size="6" class="logins" aria-labelledby="tab-logins" aria-describedby="logins-note"></select>
+        <span id="logins-chosen" hidden></span>
         <p id="logins-empty" class="note" data-i18n="Aucun identifiant enregistré.">Aucun identifiant enregistré.</p>
         <div class="row">
           <button type="button" id="login-new" data-i18n="Nouveau…">Nouveau…</button>
-          <button type="button" id="login-edit" data-i18n="Modifier…">Modifier…</button>
-          <button type="button" id="login-delete" data-i18n="Supprimer">Supprimer</button>
+          <button type="button" id="login-edit" aria-describedby="logins-chosen" data-i18n="Modifier…">Modifier…</button>
+          <button type="button" id="login-delete" aria-describedby="logins-chosen" data-i18n="Supprimer">Supprimer</button>
         </div>
         <p id="logins-error" class="form-error" role="alert" hidden></p>
         <h3 id="hostkeys-title" data-i18n="Clés des serveurs SSH">Clés des serveurs SSH</h3>
         <p class="note flush" id="hostkeys-note" data-i18n="Acceptées pour les téléchargements SFTP. Un serveur qui présente une autre clé est bloqué jusqu'à votre décision.">Acceptées pour les téléchargements SFTP. Un serveur qui présente une autre clé est bloqué jusqu'à votre décision.</p>
         <select id="hostkeys" size="4" class="logins" aria-labelledby="hostkeys-title" aria-describedby="hostkeys-note"></select>
+        <span id="hostkeys-chosen" hidden></span>
         <p id="hostkeys-empty" class="note" data-i18n="Aucune clé acceptée.">Aucune clé acceptée.</p>
         <div class="row">
-          <button type="button" id="hostkey-forget" data-i18n="Oublier la clé">Oublier la clé</button>
+          <button type="button" id="hostkey-forget" aria-describedby="hostkeys-chosen" data-i18n="Oublier la clé">Oublier la clé</button>
         </div>
         <p id="hostkeys-error" class="form-error" role="alert" hidden></p>
       </div>
@@ -1832,19 +1835,21 @@
       <div class="tab-panel" role="tabpanel" id="panel-notify" aria-labelledby="tab-notify" hidden>
         <p class="note flush" id="notify-note" data-i18n="AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.">AuroDownloader prévient un service de notification (ntfy, Gotify) ou une adresse web (webhook) : nom et taille des fichiers, jamais leur adresse ni leur dossier. Les jetons sont rangés dans le coffre et ne sont jamais affichés.</p>
         <select id="notify-targets" size="5" class="logins" aria-labelledby="tab-notify" aria-describedby="notify-summary notify-note"></select>
+        <span id="notify-targets-chosen" hidden></span>
         <p id="notify-empty" class="note" data-i18n="Aucune destination : AuroDownloader ne prévient personne.">Aucune destination : AuroDownloader ne prévient personne.</p>
         <p id="notify-summary" class="note"></p>
         <div class="row">
           <button type="button" id="notify-new" data-i18n="Nouvelle…">Nouvelle…</button>
-          <button type="button" id="notify-edit" data-i18n="Modifier…">Modifier…</button>
-          <button type="button" id="notify-test" data-i18n="Envoyer un essai">Envoyer un essai</button>
-          <button type="button" id="notify-delete" data-i18n="Supprimer">Supprimer</button>
+          <button type="button" id="notify-edit" aria-describedby="notify-targets-chosen" data-i18n="Modifier…">Modifier…</button>
+          <button type="button" id="notify-test" aria-describedby="notify-targets-chosen" data-i18n="Envoyer un essai">Envoyer un essai</button>
+          <button type="button" id="notify-delete" aria-describedby="notify-targets-chosen" data-i18n="Supprimer">Supprimer</button>
         </div>
         <p id="notify-error" class="form-error" role="alert" hidden></p>
       </div>
       <div class="tab-panel" role="tabpanel" id="panel-plugins" aria-labelledby="tab-plugins" hidden>
         <p class="note flush" id="plugins-note" data-i18n="Un plugin lit la page d'un hébergeur de fichiers et en donne les liens directs, qu'AuroDownloader télécharge. Il tourne isolé : ni fichiers ni système, réseau seulement vers les domaines qu'il déclare, et jamais vos cookies ni vos mots de passe.">Un plugin lit la page d'un hébergeur de fichiers et en donne les liens directs, qu'AuroDownloader télécharge. Il tourne isolé : ni fichiers ni système, réseau seulement vers les domaines qu'il déclare, et jamais vos cookies ni vos mots de passe.</p>
         <select id="plugins" size="5" class="logins" aria-labelledby="tab-plugins" aria-describedby="plugins-note"></select>
+        <span id="plugins-chosen" hidden></span>
         <p id="plugins-empty" class="note" data-i18n="Aucun plugin installé.">Aucun plugin installé.</p>
         <dl class="facts" id="plugin-facts" hidden>
           <div><dt data-i18n="Pages prises en charge">Pages prises en charge</dt><dd id="pf-sites" class="path"></dd></div>
@@ -1856,8 +1861,8 @@
         </dl>
         <div class="row">
           <button type="button" id="plugin-install" data-i18n="Installer un plugin…">Installer un plugin…</button>
-          <button type="button" id="plugin-toggle" data-i18n="Désactiver">Désactiver</button>
-          <button type="button" id="plugin-remove" data-i18n="Retirer">Retirer</button>
+          <button type="button" id="plugin-toggle" aria-describedby="plugins-chosen" data-i18n="Désactiver">Désactiver</button>
+          <button type="button" id="plugin-remove" aria-describedby="plugins-chosen" data-i18n="Retirer">Retirer</button>
         </div>
         <p id="plugins-error" class="form-error" role="alert" hidden></p>
       </div>
@@ -1887,10 +1892,11 @@
         </span>
         <h3 id="r-tokens-title" data-i18n="Appareils">Appareils</h3>
         <select id="r-tokens" size="5" class="logins" aria-labelledby="r-tokens-title"></select>
+        <span id="r-tokens-chosen" hidden></span>
         <p id="r-tokens-empty" class="note" data-i18n="Aucun appareil.">Aucun appareil.</p>
         <div class="row">
           <button type="button" id="r-token-new" data-i18n="Ajouter un appareil…">Ajouter un appareil…</button>
-          <button type="button" id="r-token-revoke" data-i18n="Retirer">Retirer</button>
+          <button type="button" id="r-token-revoke" aria-describedby="r-tokens-chosen" data-i18n="Retirer">Retirer</button>
         </div>
         <p id="r-error" class="form-error" role="alert" hidden></p>
       </div>
@@ -1936,7 +1942,7 @@
         <button type="button" id="guide-next" class="icon-button" aria-keyshortcuts="Enter F3"
           data-i18n-label="Résultat suivant" aria-label="Résultat suivant"
           data-i18n-title="Résultat suivant (Entrée)" title="Résultat suivant (Entrée)">&#9660;</button>
-        <span id="guide-count" class="note" role="status" aria-live="polite"></span>
+        <span id="guide-count" class="note" aria-live="polite"></span>
         <button type="button" id="guide-print" data-i18n="Imprimer…">Imprimer…</button>
       </div>
       <div id="guide-content" class="guide" role="region" tabindex="0"

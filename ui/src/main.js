@@ -187,6 +187,23 @@ document.addEventListener("close", (event) => {
   }
 }, true);
 
+/// Écrit dans une zone de messages. Celle d'une erreur de champ garde son texte dans un `span`
+/// à part, seul lié au champ (`errorTextId`) : WebKitGTK rend une description vide quand
+/// `aria-describedby` vise une alerte ou un état (`role="alert"`, `role="status"` ; essai du
+/// 2026-12-30, A31).
+function writeLive(box, text) {
+  if (!text || box.dataset.fieldError === undefined) {
+    box.textContent = text;
+    return;
+  }
+  const said = document.createElement("span");
+  said.id = errorTextId(box);
+  said.textContent = text;
+  box.replaceChildren(said);
+}
+
+const errorTextId = (box) => `${box.id}-text`;
+
 /// Erreur d'un champ d'une boîte : écrite dans la boîte et liée au champ (`aria-invalid`,
 /// `aria-describedby`), lue avec lui quand il prend le focus. L'appelant le lui donne ensuite.
 /// Une alerte seule est coupée par l'annonce du focus qui la suit (essai NVDA du 2026-11-18 :
@@ -199,12 +216,12 @@ function fieldError(field, text, box = null) {
   box.id ||= `${dialog.id}-live-error`;
   box.dataset.fieldError = "";
   liveSerial.set(box, (liveSerial.get(box) ?? 0) + 1);
-  box.textContent = text;
+  writeLive(box, text);
   box.hidden = false;
   field.setAttribute("aria-invalid", "true");
   field.dataset.errorLinked = "";
   const ids = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
-  field.setAttribute("aria-describedby", [box.id, ...ids].join(" "));
+  field.setAttribute("aria-describedby", [errorTextId(box), ...ids].join(" "));
   // Déjà au focus : rien ne le relira, l'alerte le dit.
   if (document.activeElement === field) speak(box, text);
 }
@@ -218,7 +235,7 @@ function linkedError(fieldId, boxId, text) {
 }
 
 function clearFieldErrors(dialog) {
-  const boxes = new Set([...dialog.querySelectorAll("[data-field-error]")].map((box) => box.id));
+  const boxes = new Set([...dialog.querySelectorAll("[data-field-error]")].map(errorTextId));
   for (const field of dialog.querySelectorAll("[data-error-linked]")) {
     delete field.dataset.errorLinked;
     field.removeAttribute("aria-invalid");
@@ -235,7 +252,7 @@ function speak(box, text) {
   const serial = (liveSerial.get(box) ?? 0) + 1;
   liveSerial.set(box, serial);
   box.textContent = "";
-  if (text) requestAnimationFrame(() => { if (liveSerial.get(box) === serial) box.textContent = text; });
+  if (text) requestAnimationFrame(() => { if (liveSerial.get(box) === serial) writeLive(box, text); });
 }
 
 function showError(text) {
@@ -306,6 +323,12 @@ function enableAgain(id) {
 /// montrés seulement (un texte caché, mais lié, serait lu).
 function describeBy(dialog, ...ids) {
   dialog.setAttribute("aria-describedby", ids.filter((id) => !$(id).hidden).join(" "));
+}
+
+/// Recopie l'élément choisi d'une liste des Options, que ses boutons donnent en description :
+/// Orca tait l'élément choisi aux flèches sous WebKitGTK (A31).
+function describeChosen(listId) {
+  $(`${listId}-chosen`).textContent = $(listId).selectedOptions[0]?.textContent ?? "";
 }
 
 /// Un ajout réussi, dit une fois la boîte fermée. Un jeton « Ajouter seulement » ne voit pas
@@ -5752,6 +5775,9 @@ async function startExtract() {
       $("xt-password-field").hidden = false;
       $("xt-password").value = "";
       fieldError($("xt-password"), t(refusal.text));
+      // Liée aussi au bouton : Orca tait ce champ quand il prend le focus (A31).
+      $("xt-go").dataset.errorLinked = "";
+      $("xt-go").setAttribute("aria-describedby", errorTextId(dialogLive(dialog, "alert")));
       $("xt-password").focus();
     } else if (refusal?.field === "confirm") {
       $("xt-confirm-field").hidden = false;
@@ -6184,6 +6210,7 @@ function renderLogins(select) {
 }
 
 function syncLoginButtons() {
+  describeChosen("logins");
   const chosen = !!$("logins").value;
   $("login-new").disabled = !connected;
   $("login-edit").disabled = !connected || !chosen;
@@ -6329,6 +6356,7 @@ function notifySummary(target) {
 }
 
 function syncNotifyButtons() {
+  describeChosen("notify-targets");
   const target = chosenNotify();
   $("notify-summary").textContent = notifySummary(target);
   $("notify-new").disabled = !connected || notifyTargets.length >= 10;
@@ -6825,6 +6853,7 @@ async function loadHostKeys() {
 }
 
 function syncHostKeyButtons() {
+  describeChosen("hostkeys");
   $("hostkey-forget").disabled = !connected || !$("hostkeys").value;
 }
 
@@ -7049,6 +7078,7 @@ function chosenRuleIndex() {
 }
 
 function syncRuleButtons() {
+  describeChosen("rules");
   const i = chosenRuleIndex();
   const rule = rules[i];
   $("rule-summary").textContent = rule ? ruleText(rule) : "";
@@ -7272,6 +7302,7 @@ function renderPlugins(select) {
   else if (plugins.length) list.value = plugins[0].pluginId;
   list.hidden = !plugins.length;
   $("plugins-empty").hidden = plugins.length > 0;
+  describeChosen("plugins");
   const chosen = plugins.find((p) => p.pluginId === list.value);
   $("plugin-facts").hidden = !chosen;
   if (chosen) {
@@ -7471,6 +7502,7 @@ function renderRemote() {
     $(id).disabled = !connected;
   }
   $("r-token-revoke").disabled = !connected || !list.value;
+  describeChosen("r-tokens");
 }
 
 /// Attend que l'écoute suive les réglages enregistrés (au plus 5 s), en montrant l'état.

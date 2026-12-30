@@ -134,7 +134,7 @@ test("la boîte reste ouverte, l'erreur liée au champ, puis la connexion la fer
   assert.ok(dialog.open, "toujours ouverte");
   assert.deepEqual(logins, []);
   assert.equal(field.getAttribute("aria-invalid"), "true");
-  assert.ok(described(field).includes(error.id), described(field).join(" "));
+  assert.ok(described(field).includes(`${error.id}-text`), described(field).join(" "));
   assert.equal(error.hidden, false);
   assert.match(error.textContent, /\(12 /, "le nombre de caractères, pas le texte");
   assert.doesNotMatch(error.textContent, /pas un jeton/);

@@ -161,6 +161,7 @@ Colonnes :
 | A28 | Lien expiré : attente commencée, lien reçu, lien illisible ou délai passé, annoncés pendant que le navigateur est devant : le lecteur d'écran les tait | 4.1.3 | page, bureau | Annonce gardée et dite au retour dans la fenêtre (`announceOnReturn`) | phase 11, étape 5 |
 | A29 | Notifications, export et import des réglages, identifiants, clés SSH, plugins, appareils, proxy, diagnostic : résultats écrits en même temps que la liste refaite, la boîte fermée ou le focus déplacé (perdus comme A21) ; focus perdu quand le bouton, grisé pendant son travail, échoue ou que l'on renonce dans la boîte du système ; avancement d'une mise à jour redit à chaque morceau | 2.4.3, 4.1.3 | page | Annonces dites à part (`announceLater`, `sayStatus`) ; résumé de la destination lu en entrant dans la liste ; début de l'essai d'envoi dit ; focus rendu au bouton (`enableAgain`) ; texte d'avancement hors des zones annoncées | phase 11, étape 5 |
 | A30 | Avertissements des petites boîtes montrés mais jamais lus à l'ouverture : clé d'un serveur SSH changée et son empreinte, fichiers partiels supprimés (« Supprimer », « Retélécharger »), éléments importés désactivés, fermeture de l'application par une mise à jour | 1.3.1, 3.3.2 | page | Boîte liée à ceux de ses textes qui sont montrés (`describeBy`) | phase 11, étape 5 |
+| A31 | Sous Linux, Orca 46 tait l'élément choisi aux flèches dans les listes des Options (règles, identifiants, clés SSH, notifications, plugins, appareils) : rien ne dit ce que « Modifier… » ou « Supprimer » va toucher ; il tait aussi le champ du mot de passe d'une archive, donc « Mot de passe faux ». Plus large : WebKitGTK rend une description vide quand `aria-describedby` vise un élément `role="alert"` ou `role="status"`, donc aucune erreur de champ n'accompagnait son champ (l'arbre et une page d'essai le montrent) | 3.3.1, 4.1.2 | page (bureau Linux) | Boutons de ces listes décrits par l'élément choisi (`describeChosen`) ; texte d'une erreur de champ dans un `span` de l'alerte, seul lié (`writeLive`, `errorTextId`) ; trois notes liées passées de `role="status"` à `aria-live` ; erreur du mot de passe liée aussi au bouton « Extraire » | phase 11, étape 5 |
 | T1 | Les tests axe des boîtes passaient sans rien vérifier | — | tests | `elementFromPoint` fourni, règle sautée = échec, défaut glissé | 960260a |
 | T3 | La règle 2.5.3 (`label-content-name-mismatch`), marquée expérimentale jusqu'à axe-core 4.10, ne tournait pas : A20 bis passait | — | tests | axe-core 4.14, où elle tourne par défaut, avec un contexte 2D minimal pour jsdom (`text-canvas.cjs`) | lot 3 de l'étape 7 de la phase 10 |
 | T2 | A12 et A13 passaient les contrôles de l'ATF et l'arbre sémantique de Compose, qui les voyaient nommés | — | tests | Contrôle de l'arbre réel d'Android (`assertButtonsNamed`) | 07a08d5 |
@@ -179,8 +180,18 @@ Colonnes :
     Orca+Z avant de taper, et Orca les réactive quand le focus revient sur la boîte ;
   - les zones `aria-live` ne sont pas annoncées (le script ne sait que s'y déplacer) :
     « Empreinte retirée », « Miroir ajouté »… se taisent ; une erreur liée à un champ
-    (A15) est lue, avec lui, quand il prend le focus. Les versions suivantes d'Orca ne sont
-    pas vérifiées.
+    (A15) est lue, avec lui, quand il prend le focus. Le 2026-12-30, la même version de
+    WebKitGTK (2.52.6) rendait pourtant cette description vide : corrigé (A31). Les versions suivantes d'Orca ne sont
+    pas vérifiées ;
+  - constaté le 2026-12-30 (journal d'Orca) : le champ « Mot de passe de l'archive » prend le
+    focus sans être lu, ni son nom ni « Mot de passe faux », alors que la page expose le nom,
+    la description et le focus. Contourné (A31) : l'erreur est dite sur « Extraire », vérifié
+    dans le journal d'Orca le même jour ;
+  - constaté le même jour : dans la liste des règles (`<select size>`), les flèches changent la
+    règle choisie sans que son nom soit lu ; à l'entrée dans la liste, seul son résumé l'est.
+    Contourné (A31) : les boutons disent l'élément choisi (« Modifier…, 2. Notices », vérifié).
+    Les autres listes du même genre des Options (notifications, identifiants, clés SSH, plugins,
+    appareils) n'ont pas été essayées avec Orca.
 - **Ligne nommée (A18).** Le nom tiré des cellules change ce que lit NVDA sur une ligne :
   revérifié avec NVDA le 2026-11-18, chaque ligne lue une fois, sélection annoncée.
 - **Annonces des changements d'état.** Une tâche qui finit ou échoue n'est pas annoncée
@@ -489,6 +500,8 @@ ses données. Résultats à reporter ici.
 | Bureau, phase 11, étape 5, séance 3, partie B | Windows 11, Edge avec l'extension | NVDA | conforme le 2026-12-29 après correction d'A28 : lien expiré, essai 70 (6 points) |
 | Bureau, phase 11, étape 5, séance 4 | Windows 11 | NVDA | conforme le 2026-12-29 après correction d'A29 et A30 : notifications, export et import des réglages, petites boîtes de confirmation (14 points) |
 | Bureau, variante d'essai sous WSLg | Ubuntu 24.04 | Orca 46.1 | conforme le 2026-11-18 après correction d'A18, avec les limites d'Orca 46 (section 5) : noms et rôles, tableau (lignes lues), menu par la touche Menu, Propriétés, boîte « Ajouter » (champ non valide), Options, zoom. Annonces `aria-live` non lues par Orca 46 |
+| Bureau, phase 11, étape 5, séance courte | Ubuntu 24.04 (WSLg) | Orca 46.1 | faite le 2026-12-30, 9 points déclarés conformes par l'utilisateur : bibliothèque, extraction, règles. Le journal d'Orca montre deux manques (section 5) : champ du mot de passe d'une archive et son erreur, nom de la règle choisie aux flèches ; contournés et revérifiés dans le journal le même jour, son coupé, sans l'utilisateur (A31) |
+| Bureau, vérification d'A31 | Windows 11 | NVDA | conforme le 2026-12-30 : mot de passe faux lu avec le champ et avec « Extraire », règle choisie lue avec « Modifier… », adresse de proxy refusée lue avec son champ (10 points) |
 | Préparation de l'essai Orca sous WSLg | — | — | Écueils de l'environnement, pas de l'application : NVDA (Windows) garde Insert, à quitter pendant l'essai ; Verr. Maj n'arrive que comme état, inutilisable comme touche Orca ; Maj+F10 retenu par la fenêtre WSLg (la touche Menu ouvre le menu) ; speech-dispatcher lancé par systemd sans `PULSE_SERVER` (bloquait Orca) ; `xkbcomp` manquant (`x11-xkb-utils`) ; crochet d'apport qui figeait Orca ; Orca en français par `language-pack-fr` et `language-pack-gnome-fr` |
 | Application Android | Android 15 (tablette) | TalkBack | conforme le 2026-11-18, après correction d'A12 et A13 : liste, ajout, détails, clé SSH acceptée, réglages, boîte d'ajout. Bibliothèque, fiche, statistiques, « Tags et note » et « Déjà téléchargé » conformes le 2026-12-18 (section 5) |
 | Extension | Windows 11, Edge | NVDA | conforme le 2026-11-18 : fenêtre de l'icône (page sans vidéo, page Framatube avec vidéo), options (« Vérifier », réglage enregistré), zoom à 200 %. L'avertissement d'Edge sur `background.scripts` (gardé pour Firefox) est sans effet |

@@ -341,7 +341,7 @@ test("Options : une adresse de proxy refusée est liée à son champ, qui prend 
     document.getElementById("proxy-apply").click();
     await settle();
     assert.equal(url.getAttribute("aria-invalid"), "true");
-    assert.ok((url.getAttribute("aria-describedby") ?? "").split(/\s+/).includes("proxy-error"));
+    assert.ok((url.getAttribute("aria-describedby") ?? "").split(/\s+/).includes("proxy-error-text"));
     assert.match(document.getElementById("proxy-error").textContent, /illisible/);
     assert.equal(document.activeElement?.id, "proxy-url");
   } finally {
@@ -399,7 +399,7 @@ test("Options › Notifications : destination, erreur liée au champ, jeton gard
     await settle();
     assert.ok(dialog.open, "boîte encore ouverte");
     assert.equal(url.getAttribute("aria-invalid"), "true");
-    assert.ok((url.getAttribute("aria-describedby") ?? "").split(/\s+/).includes("notify-form-error"));
+    assert.ok((url.getAttribute("aria-describedby") ?? "").split(/\s+/).includes("notify-form-error-text"));
     assert.equal(document.activeElement?.id, "notify-url");
     assert.equal(document.getElementById("notify-form-error").textContent, "adresse : http:// ou https:// attendu");
     url.value = "https://exemple.org/hook";
@@ -540,7 +540,9 @@ test("guide : recherche sans casse ni accents, résultats suivants et précéden
   const count = document.getElementById("guide-count");
   assert.equal(field.value, "");
   assert.equal(count.textContent, "");
-  assert.equal(count.getAttribute("role"), "status", "nombre de résultats annoncé");
+  // Pas de `role="status"` : lié au champ, il serait muet sous Linux (A31).
+  assert.equal(count.getAttribute("aria-live"), "polite", "nombre de résultats annoncé");
+  assert.equal(count.getAttribute("role"), null);
   assert.deepEqual(await audit(dialog), []);
 
   // Ctrl+F : le champ de recherche.
@@ -778,7 +780,21 @@ for (const [button, dialog] of [["tb-add", "add-dialog"], ["tb-history", "histor
 /** Description d'un champ, telle que la lit un lecteur d'écran (`aria-describedby`). */
 function described(field) {
   return (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
-    .map((id) => window.document.getElementById(id)?.textContent.trim() ?? "").join(" ");
+    .map((id) => {
+      const box = window.document.getElementById(id);
+      // WebKitGTK en rend une description vide (A31).
+      assert.ok(!["alert", "status"].includes(box?.getAttribute("role")), `${id} : lié, mais muet sous Linux`);
+      return box?.textContent.trim() ?? "";
+    }).join(" ");
+}
+
+/// Attend une annonce dite à part (`announceLater`, 0,9 s) : jusqu'à 5 s, sur une machine
+/// chargée ; `expected` : texte exact ou expression.
+async function heard(read, expected) {
+  const ok = () => (expected instanceof RegExp ? expected.test(read()) : read() === expected);
+  for (let i = 0; i < 100 && !ok(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  if (expected instanceof RegExp) assert.match(read(), expected);
+  else assert.equal(read(), expected);
 }
 
 function assertAlertIn(dialog, pattern) {
@@ -2026,17 +2042,14 @@ test("bibliothèque au lecteur d'écran : nombre, détails, fichier introuvable,
     // Le nombre se dit à part, une fois le tableau posé : en même temps, NVDA le taisait.
     assert.equal(document.getElementById("h-status").textContent, "2 entrée(s)");
     assert.equal(said(), "", "pas pendant le changement du tableau");
-    await wait(1000);
-    assert.equal(said(), "2 entrée(s)");
+    await heard(() => said(), "2 entrée(s)");
     const query = document.getElementById("h-query");
     query.value = "film";
     query.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await wait(1300);
-    assert.equal(said(), "1 entrée(s)");
+    await heard(() => said(), "1 entrée(s)");
     query.value = "";
     query.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await wait(1300);
-    assert.equal(said(), "2 entrée(s)");
+    await heard(() => said(), "2 entrée(s)");
 
     // Tab ne lit que le bouton du nom : il dit que le fichier est introuvable.
     assert.equal(picks()[0].getAttribute("aria-label"), null);
@@ -2044,15 +2057,13 @@ test("bibliothèque au lecteur d'écran : nombre, détails, fichier introuvable,
 
     // Choisir une entrée ouvre ses détails plus bas : dit.
     picks()[0].click();
-    await wait(1000);
-    assert.equal(said(), "Détails affichés sous la liste.");
+    await heard(() => said(), "Détails affichés sous la liste.");
 
     // Confirmation d'une action : visible, et dite à part elle aussi.
     document.getElementById("hd-save").click();
     await settle();
-    await wait(1000);
     assert.equal(document.getElementById("hd-done").textContent, "Tags et note enregistrés");
-    assert.equal(said(), "Tags et note enregistrés");
+    await heard(said, "Tags et note enregistrés");
     for (const id of ["h-status", "hd-done", "st-total"]) {
       assert.equal(document.getElementById(id).getAttribute("role"), null, `${id} : dit une seule fois`);
     }
@@ -2122,16 +2133,13 @@ test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, 
     assert.equal($("v-page").getAttribute("aria-invalid"), null);
     assert.equal(document.activeElement, $("v-quality"));
     assert.equal(said("video-dialog"), "", "pas pendant le changement de focus");
-    await wait();
-    assert.equal(said("video-dialog"), "Vidéo trouvée : Notice");
+    await heard(() => said("video-dialog"), "Vidéo trouvée : Notice");
     $("v-page").value = "https://exemple.org/liste";
     $("v-probe").click();
     await settle();
-    await wait();
-    assert.equal(said("video-dialog"), "Liste de lecture trouvée : Cours. 2 cochée(s) sur 2");
+    await heard(() => said("video-dialog"), "Liste de lecture trouvée : Cours. 2 cochée(s) sur 2");
     $("v-list-none").click();
-    await wait();
-    assert.equal(said("video-dialog"), "0 cochée(s) sur 2");
+    await heard(() => said("video-dialog"), "0 cochée(s) sur 2");
 
     // Outils : le bouton garde le focus, le début et la fin de l'installation sont dits.
     const button = $("v-tools-install");
@@ -2142,12 +2150,10 @@ test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, 
     assert.equal(button.disabled, false);
     assert.equal(button.getAttribute("aria-disabled"), "true");
     assert.equal(document.activeElement, button);
-    await wait();
-    assert.equal(said("video-dialog"), "Installation en cours…");
+    await heard(() => said("video-dialog"), "Installation en cours…");
     notify("media.tools", { ready: false, installing: false, error: "réseau", ytdlp: null, ffmpeg: null });
     await settle();
-    await wait();
-    assert.equal(said("video-dialog"), "Dernière installation en échec : réseau");
+    await heard(() => said("video-dialog"), "Dernière installation en échec : réseau");
     await closeAll();
 
     // Liens : nombre trouvé, focus rendu, filtre et cases dits.
@@ -2158,15 +2164,12 @@ test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, 
     $("l-scan").click();
     await settle();
     assert.equal(document.activeElement, $("l-scan"));
-    await wait();
-    assert.equal(said("links-dialog"), "2 lien(s) trouvé(s) dans https://exemple.org/");
+    await heard(() => said("links-dialog"), "2 lien(s) trouvé(s) dans https://exemple.org/");
     $("l-ext").value = "zip";
     $("l-ext").dispatchEvent(new window.Event("input", { bubbles: true }));
-    await wait();
-    assert.equal(said("links-dialog"), "1 coché(s) sur 1 montré(s), 2 trouvé(s)");
+    await heard(() => said("links-dialog"), "1 coché(s) sur 1 montré(s), 2 trouvé(s)");
     $("l-check-none").click();
-    await wait();
-    assert.equal(said("links-dialog"), "0 coché(s) sur 1 montré(s), 2 trouvé(s)");
+    await heard(() => said("links-dialog"), "0 coché(s) sur 1 montré(s), 2 trouvé(s)");
     await closeAll();
 
     // Projets : nombre à l'ouverture, action dite après la notification qui refait le tableau.
@@ -2174,16 +2177,14 @@ test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, 
     await settle();
     $("tb-projects").click();
     await settle();
-    await wait();
-    assert.equal(said("projects-dialog"), $("pj-status").textContent);
+    await heard(() => said("projects-dialog"), $("pj-status").textContent);
     assert.match(said("projects-dialog"), /projet\(s\)$/);
     $("pj-table").querySelector('button[data-project="p9"][data-action="pause"]').click();
     await settle();
     notify("project.updated", { projectId: "p9", project: { ...project, paused: true } });
     await settle();
     assert.match(said("projects-dialog"), /projet\(s\)$/, "pas encore");
-    await wait();
-    assert.match(said("projects-dialog"), /^Projet « Docs » en pause/);
+    await heard(() => said("projects-dialog"), /^Projet « Docs » en pause/);
 
     // Flux enregistré : dit une fois « Projets » rouverte, à la place du nombre.
     $("pj-feed").click();
@@ -2194,8 +2195,7 @@ test("vidéo, liens, projets et flux au lecteur d'écran : états dits à part, 
     $("fd-save").click();
     await settle();
     assert.ok($("projects-dialog").open);
-    await wait();
-    assert.equal(said("projects-dialog"), "Flux « Podcast » enregistré");
+    await heard(() => said("projects-dialog"), "Flux « Podcast » enregistré");
   } finally {
     for (const m of ["media.probe", "linkscan.run", "linkscan.probe", "project.pause", "project.set", "media.installTools"]) delete ENGINE[m];
     if (originalTools) ENGINE["media.tools"] = originalTools;
@@ -2252,8 +2252,7 @@ test("extraction et règles au lecteur d'écran : étapes, fin et corbeille ense
     document.querySelector('#menu [data-command="extract"]').click();
     await settle();
     assert.equal(said("extract-dialog"), "", "pas pendant le changement de focus");
-    await wait();
-    assert.match(said("extract-dialog"), /^Archive ZIP, 3[,.]0 Mio décompressés\.$/);
+    await heard(() => said("extract-dialog"), /^Archive ZIP, 3[,.]0 Mio décompressés\.$/);
     // Refus sans champ : le bouton reprend le focus.
     $("xt-trash").checked = true;
     $("xt-go").focus();
@@ -2269,8 +2268,7 @@ test("extraction et règles au lecteur d'écran : étapes, fin et corbeille ense
     await settle();
     note({ ...done, report: { ...done.report, trashed: true } });
     await settle();
-    await wait();
-    assert.match(said("extract-dialog"), /^Extraction finie : 3 fichier\(s\), 1 dossier\(s\), 3[,.]0 Mio\. Archive mise à la corbeille\.$/);
+    await heard(() => said("extract-dialog"), /^Extraction finie : 3 fichier\(s\), 1 dossier\(s\), 3[,.]0 Mio\. Archive mise à la corbeille\.$/);
     await closeAll();
 
     // Règles : le résumé de celle choisie, puis chaque action, jamais les deux.
@@ -2281,12 +2279,10 @@ test("extraction et règles au lecteur d'écran : étapes, fin et corbeille ense
     assert.match($("rules").getAttribute("aria-describedby"), /^rule-summary /);
     $("rules").value = "r2";
     $("rules").dispatchEvent(new window.Event("change", { bubbles: true }));
-    await wait();
-    assert.equal(said("settings"), "Si type .zip, alors dossier Rangés.");
+    await heard(() => said("settings"), "Si type .zip, alors dossier Rangés.");
     $("rule-toggle").click();
     await settle();
-    await wait();
-    assert.equal(said("settings"), "Règle désactivée");
+    await heard(() => said("settings"), "Règle désactivée");
     // Refus sans champ : dit, et le bouton reprend le focus.
     $("rules").value = "r1";
     $("rule-edit").click();
@@ -2301,8 +2297,7 @@ test("extraction et règles au lecteur d'écran : étapes, fin et corbeille ense
     $("rule-save").click();
     await settle();
     assert.equal($("rule-dialog").open, false);
-    await wait();
-    assert.equal(said("settings"), "Règle enregistrée");
+    await heard(() => said("settings"), "Règle enregistrée");
   } finally {
     for (const m of ["archive.list", "extract.start", "rules.set"]) delete ENGINE[m];
     ENGINE["rules.list"] = rulesList;
@@ -2349,8 +2344,7 @@ test("notifications, export et import au lecteur d'écran, avertissements liés 
     await settle();
     assert.match($("notify-targets").getAttribute("aria-describedby"), /^notify-summary /);
     $("notify-targets").dispatchEvent(new window.Event("change", { bubbles: true }));
-    await wait();
-    assert.match(said("settings"), /^ntfy, https:/, "résumé de la destination choisie");
+    await heard(() => said("settings"), /^ntfy, https:/, "résumé de la destination choisie");
     // Refus sans champ : dit, et le bouton reprend le focus.
     $("notify-edit").click();
     await settle();
@@ -2364,14 +2358,12 @@ test("notifications, export et import au lecteur d'écran, avertissements liés 
     await settle();
     assert.equal(document.activeElement, $("notify-targets"));
     assert.doesNotMatch(said("settings"), /enregistrée/, "pas pendant le changement de focus");
-    await wait();
-    assert.equal(said("settings"), "Destination Téléphone enregistrée");
+    await heard(() => said("settings"), "Destination Téléphone enregistrée");
     $("notify-test").focus();
     $("notify-test").click();
     await settle();
     assert.equal(document.activeElement, $("notify-test"));
-    await wait();
-    assert.equal(said("settings"), "Essai envoyé à Téléphone");
+    await heard(() => said("settings"), "Essai envoyé à Téléphone");
 
     // Export : renoncer dans la boîte du système rend le focus au bouton.
     $("tab-general").click();
@@ -2386,16 +2378,14 @@ test("notifications, export et import au lecteur d'écran, avertissements liés 
     SETTINGS_FILE.savePath = "/home/essai/r.json";
     $("ex-save").click();
     await settle();
-    await wait();
-    assert.equal(said("settings"), "Réglages exportés dans /home/essai/r.json");
+    await heard(() => said("settings"), "Réglages exportés dans /home/essai/r.json");
 
     // Import : fichier illisible, refus, puis résultat.
     SETTINGS_FILE.pick = "/home/essai/r.json";
     SETTINGS_FILE.text = "pas du json";
     $("settings-import").click();
     await settle();
-    await wait();
-    assert.match(said("settings"), /pas du JSON lisible/);
+    await heard(() => said("settings"), /pas du JSON lisible/);
     SETTINGS_FILE.text = JSON.stringify({ format: "aurodownloader-settings", version: 1, settings: { "downloads.dir": "/x" } });
     $("settings-import").click();
     await settle();
@@ -2410,8 +2400,7 @@ test("notifications, export et import au lecteur d'écran, avertissements liés 
     await settle();
     assert.equal(document.activeElement, $("im-close"));
     assert.doesNotMatch(said("import-dialog"), /terminé/);
-    await wait();
-    assert.match(said("import-dialog"), /^Import terminé : 1 ajout/);
+    await heard(() => said("import-dialog"), /^Import terminé : 1 ajout/);
     await closeAll();
 
     // Confirmations : leurs avertissements montrés, et eux seuls, sont lus à l'ouverture.
@@ -2452,6 +2441,81 @@ test("notifications, export et import au lecteur d'écran, avertissements liés 
     Object.assign(SETTINGS_FILE, keep);
     await closeAll();
     notify("task.removed", { taskIds: ["fini4", "cle"] });
+    await settle();
+  }
+});
+
+test("Orca : boutons des listes des Options décrits par l'élément choisi, mot de passe faux lié à « Extraire » (A31)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const rulesList = ENGINE["rules.list"];
+  const rule = (id, name) => ({ ruleId: id, name, enabled: true, match: { extensions: ["zip"] }, actions: { folder: "Rangés" } });
+  ENGINE["rules.list"] = () => ({ rules: [rule("r1", "Un"), rule("r2", "Deux")] });
+  ENGINE["archive.list"] = () => ({
+    format: "zip", archiveSize: 4096, entryCount: 3, totalSize: 3 * MIB, truncated: true, entries: [],
+    listEncrypted: false, multiVolume: false, alerts: { executables: 0, unsafePaths: 0, encrypted: 3, bomb: null },
+  });
+  ENGINE["extract.start"] = () => { throw { code: "EXTRACT_BAD_PASSWORD", message: "faux" }; };
+  const lists = {
+    rules: ["rule-edit", "rule-up", "rule-down", "rule-toggle", "rule-delete"],
+    logins: ["login-edit", "login-delete"],
+    hostkeys: ["hostkey-forget"],
+    "notify-targets": ["notify-edit", "notify-test", "notify-delete"],
+    plugins: ["plugin-toggle", "plugin-remove"],
+    "r-tokens": ["r-token-revoke"],
+  };
+  notify("task.added", { task: task("chiffree", "completed", { fileName: "chiffree.zip", displayName: "chiffree.zip", finishedAt: NOW }) });
+  await settle();
+  try {
+    $("tb-settings").click();
+    await settle();
+    $("tab-rules").click();
+    await settle();
+    // Aucune description prise dans une alerte ou un état : vide sous WebKitGTK.
+    for (const field of document.querySelectorAll("[aria-describedby]")) described(field);
+    // Toute liste à plusieurs lignes des Options, y compris une future.
+    assert.deepEqual([...document.querySelectorAll("#settings select[size]")].map((s) => s.id).sort(), Object.keys(lists).sort());
+    let filled = 0;
+    for (const [list, buttons] of Object.entries(lists)) {
+      if ($(list).options.length) {
+        $(list).selectedIndex = 0;
+        $(list).dispatchEvent(new window.Event("change", { bubbles: true }));
+      }
+      const chosen = $(list).selectedOptions[0]?.textContent ?? "";
+      if (chosen) filled += 1;
+      assert.equal($(`${list}-chosen`).textContent, chosen, list);
+      for (const id of buttons) assert.equal($(id).getAttribute("aria-describedby"), `${list}-chosen`, id);
+    }
+    assert.ok(filled >= 3, `listes remplies : ${filled}`);
+    $("rules").value = "r2";
+    $("rules").dispatchEvent(new window.Event("change", { bubbles: true }));
+    assert.equal($("rules-chosen").textContent, "2. Deux");
+    await closeAll();
+
+    row("chiffree").firstElementChild.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    row("chiffree").focus();
+    key(document.querySelector("#grid tbody"), "ContextMenu");
+    await settle();
+    document.querySelector('#menu [data-command="extract"]').click();
+    await settle();
+    $("xt-password").value = "faux";
+    $("xt-go").click();
+    await settle();
+    assert.equal(document.activeElement, $("xt-password"));
+    assert.match(described($("xt-password")), /Mot de passe faux/);
+    assert.match(described($("xt-go")), /Mot de passe faux/);
+    // Un nouvel essai efface l'erreur, et son lien.
+    ENGINE["extract.start"] = () => new Promise(() => {});
+    $("xt-password").value = "juste";
+    $("xt-go").click();
+    await settle();
+    assert.equal($("xt-go").getAttribute("aria-describedby"), null);
+  } finally {
+    for (const m of ["archive.list", "extract.start"]) delete ENGINE[m];
+    ENGINE["rules.list"] = rulesList;
+    await closeAll();
+    notify("task.removed", { taskIds: ["chiffree"] });
     await settle();
   }
 });
@@ -2997,7 +3061,7 @@ test("antivirus : onglet des Options, état « Suspect », jamais ouvert, Propri
     assert.equal(sent.set.length, 0);
     assert.equal(document.activeElement, $("scan-timeout"));
     assert.equal($("scan-timeout").getAttribute("aria-invalid"), "true");
-    assert.ok($("scan-timeout").getAttribute("aria-describedby").split(" ").includes("scan-error"));
+    assert.ok($("scan-timeout").getAttribute("aria-describedby").split(" ").includes("scan-error-text"));
     $("scan-timeout").value = "5";
     $("scan-save").click();
     await settle();
