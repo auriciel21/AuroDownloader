@@ -1383,7 +1383,9 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   `bridge.rs` ; extension : `originPage` de `decide.js`, `likelyTabs` ; essais 64 à 69 conformes
   sous Edge et Firefox) ; 3. Android (tags et note, miroirs, Metalink, analyse de liens,
   VirusTotal) ; 4. rangement selon l'âge ; 5. lecteur d'écran (boîtes jamais essayées, essai 70
-  compris) ; 6. porte, puis 0.5.0.
+  compris) ; 6. porte, puis 0.5.0. Étapes 1 à 5 terminées le 2026-12-30 ; porte franchie le même
+  jour, déclarée par l'utilisateur (audit R1 à R6 corrigé, bancs longs, migration 38 vers 40,
+  essais réels : `docs/AUDIT-PHASE11.md`).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,

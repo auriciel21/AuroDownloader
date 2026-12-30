@@ -983,6 +983,16 @@ ouvre. N'importe quelle page web peut aussi l'ouvrir, en général après une qu
 Risque résiduel accepté : une page peut faire passer la fenêtre au premier plan, ou ouvrir
 l'application.
 
+## Complément du 2026-12-30 : audit de la phase 11 (`docs/AUDIT-PHASE11.md`)
+
+- **R3, secrets en cours de saisie sous Android.** Le mot de passe d'un site et le jeton d'une
+  notification entraient dans l'état que le système garde pour recréer la fenêtre. Ils ne sont
+  plus tenus que par l'écran : tourner l'appareil les efface. Essayé sur les deux appareils.
+- **R4, adresse et secrets d'un lien neuf.** Les secrets vont d'abord au coffre, puis l'adresse,
+  les en-têtes et la page changent en une seule transaction. Test :
+  `a_refusing_vault_leaves_the_task_as_it_was`.
+- **R5, dépendances.** `zbus` mis à jour ; les alertes restantes sont décrites dans le rapport.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

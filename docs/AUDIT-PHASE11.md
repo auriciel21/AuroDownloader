@@ -187,7 +187,7 @@ Décision de l'utilisateur du 2026-12-30 : R1 à R6 corrigés comme proposé.
 | --- | --- | --- |
 | R1 | `mirrors::matches_part` : jusqu'à trois morceaux déjà reçus comparés à la nouvelle adresse ; texte « même taille, mais un contenu différent » (page et CLI) | `another_file_of_the_same_size_is_never_mixed_in`, `disk_samples_prefer_telling_blocks` ; page : `live.test.js` |
 | R2 | âge revérifié juste avant d'agir (`tidy_launch`) | `more_days_during_a_pass_spare_the_files_still_queued` |
-| R3 | `remember` à la place de `rememberSaveable` pour le mot de passe et le jeton | compilation et lecture seulement |
+| R3 | `remember` à la place de `rememberSaveable` pour le mot de passe et le jeton | compilation, lecture, puis essai réel (section 5) |
 | R4 | secrets d'abord, puis adresse, en-têtes et page en une transaction (`tasks::replace_url`) | `a_refusing_vault_leaves_the_task_as_it_was` |
 | R5 | `zbus` 6.11.0 et 5.19.2, `zvariant` 5.15.2 ; `ringbuf` et `chrono` inchangés | licences, compilation sous Linux |
 | R6 | ancien nom réservé tant que la base n'a pas suivi ; reprise d'après la destination | `a_name_taken_again_before_a_stop_is_not_the_tidied_file`, `the_old_name_stays_reserved_until_the_base_follows`, `a_name_taken_again_is_not_the_moved_file`, `the_old_name_is_reserved_until_the_end` |
@@ -268,3 +268,7 @@ après, fichiers des appareils comparés aux originaux par leur SHA-256.
 
 Les écrans d'Android ajoutés en phase 11 avaient été essayés le 2026-12-28, carte SD et TalkBack
 compris (SPEC §4.4) ; ils n'ont pas été refaits en entier.
+
+### Suite
+
+Porte de la phase 11 franchie le 2026-12-30, déclarée par l'utilisateur.
