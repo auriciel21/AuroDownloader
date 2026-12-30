@@ -249,4 +249,22 @@ moteur actuel en migre une copie.
 
 Aucun défaut du moteur. Un contrôle du script était faux au premier passage : `auro extract
 --list` ne montre que les extractions en cours. Hors de cet essai : la base de l'application
-Android, et la page d'origine donnée par l'extension.
+Android (essayée ci-dessous), et la page d'origine donnée par l'extension.
+
+### Essais réels sur la tablette et le téléphone (2026-12-30)
+
+Tablette (Android 15) et téléphone (Android 17), faits avec l'utilisateur : application d'essai
+à identifiant distinct (« Auro Essai », dossier à part), à côté de la sienne ; la 0.4.0, puis le
+code du commit 6933f84 installé par-dessus ; fichiers servis par le PC. Bases relevées avant et
+après, fichiers des appareils comparés aux originaux par leur SHA-256.
+
+| Essai | Tablette | Téléphone |
+| --- | --- | --- |
+| Mise à jour de la 0.4.0, base de 38 à 40 : contenu identique table par table, copie `.bak-v38`, mot de passe d'un site relu du coffre, tag, note, projet | conforme | conforme |
+| Téléchargement mis en pause par la 0.4.0, repris et fini après la mise à jour, avec un miroir | conforme | conforme |
+| Miroir de même taille mais au contenu différent refusé, bon miroir accepté | conforme | conforme |
+| Écran tourné pendant la saisie d'un mot de passe de site, puis d'un jeton de notification (R3) : secret effacé, autres champs gardés | conforme | conforme |
+| Metalink, analyse de liens, extraction d'un ZIP | conforme | conforme |
+
+Les écrans d'Android ajoutés en phase 11 avaient été essayés le 2026-12-28, carte SD et TalkBack
+compris (SPEC §4.4) ; ils n'ont pas été refaits en entier.
