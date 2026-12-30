@@ -272,3 +272,4 @@ compris (SPEC §4.4) ; ils n'ont pas été refaits en entier.
 ### Suite
 
 Porte de la phase 11 franchie le 2026-12-30, déclarée par l'utilisateur.
+Version 0.5.0 publiée le même jour (`docs/PUBLICATION.md`, section 6 quaterdecies).

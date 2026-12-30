@@ -526,6 +526,45 @@ Mise à jour depuis l'installation 0.3.2 du mainteneur (Windows x64) : Options �
 `auro.db.bak-v35`, intégrité bonne, toutes les lignes d'avant intactes (182 entrées de la
 bibliothèque, 49 tâches) ; journal du moteur sans avertissement.
 
+## 6 quaterdecies. Version 0.5.0 (2026-12-30)
+
+Phase 11 : lien expiré repris depuis la page d'origine, rangement selon l'âge, compléments
+d'Android (Metalink, miroirs, analyse de liens, tags et note, VirusTotal), essais au lecteur
+d'écran ; correctifs R1 à R6 de l'audit. Publiée après la porte de la phase 11
+(`docs/AUDIT-PHASE11.md`). Version portée par le commit 9b9c17d (CI n° 225 verte, partie avec
+retard : incident de GitHub Actions). Étiquette `v0.5.0` avec les notes en français et en anglais.
+
+Workflow réussi du premier coup : 17 fichiers, `.xpi` signé par Mozilla.
+
+Vérifié sur le brouillon, avant la publication (cinq fichiers téléchargés par le mainteneur) :
+empreintes de l'installateur x64, de l'APK, du `.xpi` et de `latest.json` face à `SHA256SUMS` ;
+signature de mise à jour de l'installateur x64 vérifiée avec la clé publique de
+`tauri.conf.json` ; notes de `latest.json` égales à celles de l'étiquette ; APK en
+`versionCode` 500, signatures v2 et v3 valides, même certificat que la 0.4.0 ; `_firefox.xpi`
+en version 0.5.0, avec les fichiers de signature de Mozilla, contenu égal à celui du dépôt.
+
+Vérifié après la publication : publication immuable, dernière version ; les 12 empreintes de
+`SHA256SUMS` égales à celles que GitHub a calculées ; `latest.json` annonce 0.5.0, ses quatre
+paquets pointent vers `v0.5.0` et chaque signature est celle de son `.sig`.
+
+Workflow « Image Docker » lancé par la publication, vert : `0.5.0`, `0.5` et `latest`, même
+empreinte `sha256:1253289b…` sur GHCR et Docker Hub, amd64 et arm64.
+
+Installation du mainteneur (Windows x64) passée de la 0.4.0 à la 0.5.0 : Options › À propos montre
+« AuroDownloader 0.5.0, moteur 0.5.0 » ; intégrité de la base bonne, journal du moteur sans
+avertissement. **Cette mise à jour n'a pas essayé la migration 38 vers 40** : la base y était déjà.
+
+Incident trouvé à cette occasion : le 2026-12-29 à 22 h 07, après l'essai 70, un `aurod` d'essai
+(code de la phase 11) a ouvert la vraie base du mainteneur et l'a migrée de la version 38 à la 40.
+Le moteur 0.4.0 installé refusait ensuite de l'ouvrir, et l'application est restée sans moteur
+jusqu'à la 0.5.0. Rien de perdu : par rapport à la copie `auro.db.bak-v38`, toutes les entrées de la
+bibliothèque sont intactes (190, plus une), une tâche terminée a quitté la liste et reste dans la
+bibliothèque ; schéma égal à celui de la 0.5.0. Cause très probable, déduite et non prouvée :
+`AURO_DAEMON`, posé pour l'application d'essai, transmis au navigateur qu'elle a ouvert, puis au
+vrai relais, qui a lancé l'`aurod` d'essai au point d'accès par défaut. Règle ajoutée aux essais de
+l'extension dans `CLAUDE.md`. La migration elle-même avait été essayée à part, sur une base
+fabriquée par la 0.4.0 (`docs/AUDIT-PHASE11.md`).
+
 ## 7. Extension Firefox signée par Mozilla (facultative)
 
 Sans signature, Firefox (version normale) ne charge l'extension que temporairement : elle

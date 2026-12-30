@@ -728,6 +728,11 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `_extension.zip`, et `_firefox.xpi` signé.
   `AURO_ENDPOINT` remplace le point d'accès par défaut (`paths::endpoint`) : un navigateur
   d'essai lancé avec lui fait parler le relais à un moteur d'essai.
+- `AURO_DAEMON` : jamais dans l'environnement d'une application d'essai qui peut ouvrir un
+  navigateur (celui-ci en hérite, puis le vrai relais lance l'`aurod` d'essai sur la base réelle :
+  incident du 2026-12-29, base migrée de 38 à 40, contenu intact). En fin d'essai avec un
+  navigateur : le faire fermer entièrement, puis vérifier en lecture seule que la version du
+  schéma de la base réelle n'a pas changé.
 - Essais de l'extension : jamais dans les profils de navigateur de l'utilisateur. Un profil
   d'essai Edge se connecte de lui-même à son compte Microsoft et synchronise : ne pas
   l'utiliser. Chrome de marque ignore `--load-extension` ; Chrome for Testing a été refusé
@@ -1385,7 +1390,10 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   VirusTotal) ; 4. rangement selon l'âge ; 5. lecteur d'écran (boîtes jamais essayées, essai 70
   compris) ; 6. porte, puis 0.5.0. Étapes 1 à 5 terminées le 2026-12-30 ; porte franchie le même
   jour, déclarée par l'utilisateur (audit R1 à R6 corrigé, bancs longs, migration 38 vers 40,
-  essais réels : `docs/AUDIT-PHASE11.md`).
+  essais réels : `docs/AUDIT-PHASE11.md`). **Version 0.5.0 publiée le même jour**
+  (étiquette `v0.5.0`, commit 9b9c17d ; `.xpi` signé, image Docker) : installation 0.4.0 de
+  l'utilisateur mise à jour, base déjà migrée de 38 à 40 par un moteur d'essai le 2026-12-29
+  (incident sans perte, section 6 quaterdecies).
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,
