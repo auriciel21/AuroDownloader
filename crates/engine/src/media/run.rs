@@ -920,7 +920,7 @@ async fn direct(
         {
             Some(id) => {
                 // Adresse fraîche à chaque exécution ; ses validateurs restent, pour `If-Range`.
-                tasks::replace_url(conn, &id, url, None, None)?;
+                tasks::replace_url(conn, &id, url, None, None, None)?;
                 id
             }
             None => {

@@ -2125,8 +2125,13 @@ pub async fn await_link(rpc: &mut Rpc, id: &str) -> Result<()> {
             }
             Some("mismatch") => {
                 let added = params["addedTaskId"].as_str().unwrap_or_default();
+                let why = if params["foundBytes"] == params["expectedBytes"] {
+                    "Ce fichier a la même taille, mais un autre contenu"
+                } else {
+                    "Ce fichier n'a pas la même taille"
+                };
                 println!(
-                    "Ce fichier n'a pas la même taille : ajouté à part, en pause ({added}).\n  \
+                    "{why} : ajouté à part, en pause ({added}).\n  \
                      Pour le télécharger : auro resume {added}\n  \
                      Pour l'oublier : auro cancel {added}\nL'attente continue."
                 );

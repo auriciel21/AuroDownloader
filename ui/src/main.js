@@ -1287,7 +1287,7 @@ let refreshCapable = false;
 let linkWait = null;
 /// Numéro du dernier changement de l'attente : une réponse lue avant lui est périmée.
 let linkWaitSeq = 0;
-/// Fichiers d'une autre taille, ajoutés à part en pause : questions à poser, une à la fois.
+/// Autres fichiers que celui attendu, ajoutés à part en pause : questions à poser, une à la fois.
 const mismatches = [];
 /// Question affichée.
 let mismatchShown = null;
@@ -1413,8 +1413,12 @@ function presentMismatch() {
   if (!item) return;
   mismatchShown = item;
   const size = (value) => (value != null ? bytes(value, lang, t) : t("taille inconnue"));
-  $("mismatch-text").textContent = t("Le lien reçu du navigateur donne « {0} » ({1}), un autre fichier que « {2} » ({3}).",
-    taskNameOf(item.addedTaskId), size(item.foundBytes), item.name, size(item.expectedBytes));
+  // Même taille : ce sont les octets déjà reçus qui ne s'y retrouvent pas (SPEC §7.13).
+  $("mismatch-text").textContent = item.foundBytes != null && item.foundBytes === item.expectedBytes
+    ? t("Le lien reçu du navigateur donne « {0} », un autre fichier que « {1} » : même taille ({2}), mais un contenu différent.",
+      taskNameOf(item.addedTaskId), item.name, size(item.expectedBytes))
+    : t("Le lien reçu du navigateur donne « {0} » ({1}), un autre fichier que « {2} » ({3}).",
+      taskNameOf(item.addedTaskId), size(item.foundBytes), item.name, size(item.expectedBytes));
   $("mismatch-note").textContent = linkWait
     ? t("Il est dans la liste, en pause. Le lien neuf de « {0} » reste attendu.", item.name)
     : t("Il est dans la liste, en pause.");

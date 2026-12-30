@@ -634,6 +634,13 @@ pub enum EngineError {
     )]
     SourceMismatch { expected: u64, found: String },
 
+    /// Même taille, mais pas les octets déjà reçus (audit R1, SPEC §7.13).
+    #[error(
+        "la nouvelle adresse donne un autre fichier de même taille : son contenu diffère de ce \
+         qui est déjà téléchargé"
+    )]
+    SourceContent,
+
     #[error("{}", unreachable_text(.0))]
     SourceUnreachable(#[source] NetError),
 
@@ -1106,6 +1113,14 @@ pub struct NotifyChange {
     pub language: Option<store::notify::Language>,
 }
 
+/// Octets déjà écrits d'une tâche commencée.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Received {
+    part: PathBuf,
+    /// Premier et dernier octet de chaque plage écrite.
+    written: Vec<(u64, u64)>,
+}
+
 /// Ce que la boucle donne pour vérifier une nouvelle adresse (SPEC §7.13).
 #[derive(Debug, Clone)]
 pub struct SourceCheck {
@@ -1114,6 +1129,8 @@ pub struct SourceCheck {
     expect_bytes: Option<u64>,
     /// En-têtes à envoyer ; sans les secrets si l'hôte change.
     headers: Vec<StoredHeader>,
+    /// Ce qui est déjà reçu, à retrouver à la nouvelle adresse.
+    received: Received,
     /// L'hôte change : les secrets de la tâche (cookies) ne suivent pas.
     other_host: bool,
     /// Identifiants du site de la nouvelle adresse (SPEC §7.14).
@@ -1134,10 +1151,18 @@ pub struct MirrorCheck {
     mirror_login: Option<store::logins::LoginRow>,
 }
 
+/// En-têtes et page d'un lien neuf pris au navigateur (SPEC §7.13 bis).
+struct BrowserLink {
+    headers: Vec<(String, String)>,
+    page_url: Option<String>,
+}
+
 /// Ce que le moteur a appris de la nouvelle adresse.
 #[derive(Debug, Clone)]
 pub struct SourceFacts {
     total_bytes: u64,
+    /// Ce qui a été comparé à la nouvelle adresse.
+    received: Received,
     accepts_ranges: bool,
     etag: Option<String>,
     last_modified: Option<String>,
@@ -2571,6 +2596,38 @@ impl Engine {
         self.set_url_with(task_id, url, false).await
     }
 
+    /// La nouvelle adresse, qui annonce la bonne taille, porte-t-elle aussi les octets déjà
+    /// reçus (audit R1) ? Sans plages, le téléchargement repartira du début : rien ne se
+    /// mélange.
+    async fn same_content(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+        auth: Option<&net::auth::Auth>,
+        probe: &net::Probe,
+        received: &Received,
+    ) -> Result<bool, NetError> {
+        let Some(total) = probe.total_bytes.filter(|_| probe.accepts_ranges) else {
+            return Ok(true);
+        };
+        let if_range =
+            net::headers::if_range_validator(probe.etag.as_deref(), probe.last_modified.as_deref());
+        let side = crate::mirrors::Side {
+            url,
+            headers,
+            auth,
+            if_range: if_range.as_deref(),
+        };
+        crate::mirrors::matches_part(
+            &self.client,
+            &side,
+            &received.part,
+            &received.written,
+            total,
+        )
+        .await
+    }
+
     /// [`Self::set_url`] ; `link_headers` : les en-têtes de la tâche viennent d'être
     /// remplacés par ceux de la nouvelle adresse (lien neuf d'un plugin), qui les suivent
     /// même vers un autre hôte. Sinon, les secrets de l'ancien hôte n'iraient pas au nouveau.
@@ -2612,8 +2669,16 @@ impl Engine {
                             .map_or_else(|| "taille inconnue".into(), |n| n.to_string()),
                     });
                 }
+                if !self
+                    .same_content(url, &headers, auth.as_ref(), &probe, &check.received)
+                    .await
+                    .map_err(EngineError::SourceUnreachable)?
+                {
+                    return Err(EngineError::SourceContent);
+                }
                 Some(SourceFacts {
                     total_bytes: expected,
+                    received: check.received,
                     accepts_ranges: probe.accepts_ranges,
                     etag: probe.etag,
                     last_modified: probe.last_modified,
@@ -4683,7 +4748,7 @@ impl Scheduler {
                 reply,
             } => {
                 let replaced = self.visible(&task_id).and_then(|()| {
-                    self.replace_url(&task_id, &url, facts, public_only, link_headers)
+                    self.replace_url(&task_id, &url, facts, public_only, link_headers, None)
                 });
                 let _ = reply.send(replaced);
             }
@@ -4844,13 +4909,12 @@ impl Scheduler {
                 reply,
             } => {
                 let taken = self.visible(&task_id).and_then(|()| {
-                    // Les secrets de l'ancien hôte partent avec son adresse ; ceux du lien
-                    // neuf n'arrivent qu'une fois la sienne enregistrée.
-                    self.replace_url(&task_id, &url, facts, false, false)?;
-                    self.replace_headers(&task_id, headers)?;
-                    if let Some(page) = page_url.as_deref().and_then(refresh::clean_page) {
-                        tasks::set_page(&self.conn, &task_id, &page)?;
-                    }
+                    // Adresse, en-têtes et page ensemble, ou rien (audit R4).
+                    let link = BrowserLink {
+                        headers,
+                        page_url: page_url.as_deref().and_then(refresh::clean_page),
+                    };
+                    self.replace_url(&task_id, &url, facts, false, false, Some(link))?;
                     Ok(())
                 });
                 let _ = reply.send(taken);
@@ -6180,20 +6244,13 @@ impl Scheduler {
             });
         }
         let stored = self.store_secrets(headers)?;
-        let new_ids: Vec<String> = stored
-            .iter()
-            .filter_map(|(_, s)| match s {
-                Stored::Secret(id) => Some(id.clone()),
-                Stored::Plain(_) => None,
-            })
-            .collect();
         match store::headers::replace(&mut self.conn, task_id, &stored) {
             Ok(old) => {
                 self.vault().forget(old);
                 Ok(())
             }
             Err(e) => {
-                self.vault().forget(new_ids);
+                self.vault().forget(secret_ids(stored));
                 Err(e.into())
             }
         }
@@ -7050,8 +7107,21 @@ impl Scheduler {
         // Une tâche terminée ou annulée ne reprendra pas : son retéléchargement
         // réapprendra tout.
         let resumable = !matches!(task.state, TaskState::Completed | TaskState::Cancelled);
+        let expect_bytes = task.total_bytes.filter(|_| resumable);
+        let received = match (&task.file_name, expect_bytes) {
+            (Some(name), Some(_)) => Received {
+                part: part_path(&Path::new(&task.dest_dir).join(name)),
+                written: store::segments::load_segments(&self.conn, task_id)?
+                    .iter()
+                    .filter(|s| s.written > 0)
+                    .map(|s| (s.start, s.start + s.written - 1))
+                    .collect(),
+            },
+            _ => Received::default(),
+        };
         Ok(SourceCheck {
-            expect_bytes: task.total_bytes.filter(|_| resumable),
+            expect_bytes,
+            received,
             headers,
             other_host,
             login,
@@ -7149,9 +7219,13 @@ impl Scheduler {
         facts: Option<SourceFacts>,
         public_only: bool,
         link_headers: bool,
+        browser: Option<BrowserLink>,
     ) -> Result<TaskRow, EngineError> {
         let check = self.check_source(task_id, url, link_headers)?;
-        if check.expect_bytes != facts.as_ref().map(|f| f.total_bytes) {
+        // Des octets reçus depuis n'ont pas été comparés à la nouvelle adresse.
+        if check.expect_bytes != facts.as_ref().map(|f| f.total_bytes)
+            || facts.as_ref().is_some_and(|f| f.received != check.received)
+        {
             return Err(EngineError::BadRequest(format!(
                 "la tâche {task_id} a changé pendant la vérification de l'adresse : réessayer"
             )));
@@ -7171,18 +7245,38 @@ impl Scheduler {
             last_modified: f.last_modified.as_deref(),
             total_bytes: Some(f.total_bytes),
         });
-        tasks::replace_url(
+        // Secrets du lien neuf d'abord au coffre : s'il refuse, rien n'a changé (audit R4).
+        let link = match browser {
+            Some(link) => {
+                net::check_task_headers(&link.headers)
+                    .map_err(|e| EngineError::BadRequest(e.to_string()))?;
+                Some((self.store_secrets(link.headers)?, link.page_url))
+            }
+            None => None,
+        };
+        let replaced = tasks::replace_url(
             &mut self.conn,
             task_id,
             url,
             revalidation.as_ref(),
             display_name.as_deref(),
-        )?;
+            link.as_ref().map(|(h, page)| (&h[..], page.as_deref())),
+        );
+        match replaced {
+            // Les secrets de l'ancienne adresse, plus référencés.
+            Ok(old) => self.vault().forget(old),
+            Err(e) => {
+                if let Some((stored, _)) = link {
+                    self.vault().forget(secret_ids(stored));
+                }
+                return Err(e.into());
+            }
+        }
         // Les cookies de l'ancien hôte n'iront pas au nouveau (référence effacée avant le
         // secret, SPEC §5.1) ; seulement une fois la nouvelle adresse enregistrée : une
         // écriture refusée les laissait perdus pour l'ancienne (audit P16). Entre les deux,
         // `net` ne les envoie de toute façon qu'à leur origine (audit T7).
-        if check.other_host {
+        if check.other_host && link.is_none() {
             self.drop_secrets(task_id);
         }
         let task = load_task(&self.conn, task_id)?;

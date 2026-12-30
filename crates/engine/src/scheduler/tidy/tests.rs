@@ -734,3 +734,87 @@ async fn the_report_is_kept_thirty_days() {
         1
     );
 }
+
+/// Le nom que le renommage a libéré, repris par un autre fichier avant un arrêt brutal (CI
+/// n° 220, audit R6) : le fichier est reconnu à sa destination, jamais confondu avec l'autre.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_taken_again_before_a_stop_is_not_the_tidied_file() {
+    let mut c = cut(to_folder("Archives")).await;
+    c.target(false);
+    std::fs::rename(&c.from, &c.to).unwrap();
+    std::fs::write(&c.from, b"un autre").unwrap();
+    assert_eq!(c.recovered(), TidyState::Done);
+    assert_eq!(c.history_path(), c.to);
+    assert_eq!(std::fs::read(&c.from).unwrap(), b"un autre");
+    // Même taille et même date (jamais du moteur : le nom reste réservé) : rien ne les
+    // distingue, aucun des deux n'est effacé.
+    let mut c = cut(to_folder("Archives")).await;
+    c.target(false);
+    std::fs::rename(&c.from, &c.to).unwrap();
+    std::fs::write(&c.from, b"CONTENU").unwrap();
+    assert_eq!(c.recovered(), TidyState::Waiting);
+    assert_eq!(std::fs::read(&c.to).unwrap(), b"contenu");
+    assert_eq!(std::fs::read(&c.from).unwrap(), b"CONTENU");
+}
+
+/// Tant que la base n'a pas suivi le fichier, aucun téléchargement ne prend son ancien nom.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_old_name_stays_reserved_until_the_base_follows() {
+    let mut c = cut(to_folder("Archives")).await;
+    c.target(false);
+    let dir = c.case.downloads().to_string_lossy().into_owned();
+    let names = |conn: &Connection| tasks::reserved_names(conn, &dir, "").unwrap();
+    std::fs::rename(&c.from, &c.to).unwrap();
+    assert_eq!(names(&c.conn), ["a.bin"]);
+    assert_eq!(c.recovered(), TidyState::Done);
+    assert!(names(&c.conn).is_empty());
+}
+
+/// Un nombre de jours augmenté pendant un passage vaut pour les fichiers qu'il n'a pas
+/// encore pris (audit R2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn more_days_during_a_pass_spare_the_files_still_queued() {
+    let case = Case::new();
+    let engine = case.engine(LONG).await;
+    rule(&engine, to_folder("Archives")).await;
+    download(&engine, "a.bin", b"un", None).await;
+    download(&engine, "b.bin", b"deux", None).await;
+    testing::stop(&engine).await;
+    // Les deux ont l'âge voulu dès le premier passage.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let engine = case
+        .engine_with(Timing {
+            day: Duration::from_millis(100),
+            pace: Duration::from_millis(400),
+            ..quick()
+        })
+        .await;
+    timeout(WAIT, async {
+        while engine
+            .tidy_files()
+            .await
+            .unwrap()
+            .iter()
+            .all(|f| f.state == TidyState::Waiting)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    rule(
+        &engine,
+        json!({"days": 3650, "action": "move", "folder": "Archives"}),
+    )
+    .await;
+    timeout(WAIT, async {
+        while !case.downloads().join("Archives/a.bin").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(1800)).await;
+    assert!(case.downloads().join("b.bin").exists(), "plus assez vieux");
+    testing::stop(&engine).await;
+}

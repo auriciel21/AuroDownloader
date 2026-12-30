@@ -478,6 +478,7 @@ async fn a_split_task_moved_to_a_server_without_ranges_restarts_whole() {
             total_bytes: Some(SIZE as u64),
         }),
         None,
+        None,
     )
     .unwrap();
     let before = server.requests().len();

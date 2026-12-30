@@ -952,7 +952,7 @@ remplacer l'adresse d'une tâche arrêtée.
 - **Bornes.** Une seule attente, en mémoire, commencée par l'utilisateur, 10 minutes au plus,
   annulable. Test : `a_wait_ends_by_itself_and_never_takes_a_late_link`.
 - **Rien ne change avant la vérification.** L'adresse n'est prise que si elle donne la même
-  taille ; sinon le fichier est ajouté à part, en pause, et l'application demande. Les secrets
+  taille et les octets déjà reçus (audit R1 de la phase 11, le 2026-12-30) ; sinon le fichier est ajouté à part, en pause, et l'application demande. Les secrets
   de l'ancienne adresse sont oubliés. Test :
   `the_next_link_of_the_browser_replaces_an_expired_one`.
 - **Page d'origine.** Gardée en base sans ancre, nom ni mot de passe
@@ -961,7 +961,8 @@ remplacer l'adresse d'une tâche arrêtée.
 
 Risques résiduels acceptés :
 
-- un autre fichier de même taille passerait, sauf empreinte fournie (SPEC 7.13 bis) ;
+- un autre fichier de même taille, identique dans les morceaux comparés, passerait, sauf
+  empreinte fournie (SPEC 7.13) ;
 - l'adresse de la page est gardée entière, paramètres compris, dans la base locale, comme celle
   du fichier.
 

@@ -30,7 +30,7 @@
           "minimum": 0
         },
         "foundBytes": {
-          "description": "null : taille inconnue.",
+          "description": "null : taille inconnue. Égale à expectedBytes : même taille, contenu différent.",
           "type": [
             "integer",
             "null"

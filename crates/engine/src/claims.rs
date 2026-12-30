@@ -125,7 +125,14 @@ pub fn reserve(
     for _ in 0..1000 {
         let candidate = available_name_as(dir, wanted, &skip, is_file);
         if claims::insert(conn, &dir_text, &candidate, ClaimKind::Dir, owner)? {
-            return Ok(candidate);
+            // Pris par une tâche entre la lecture de `reserved` et la réservation.
+            let recorded = crate::store::tasks::reserved_names(conn, &dir_text, "")?
+                .iter()
+                .any(|r| same_name(r, &candidate));
+            if !recorded {
+                return Ok(candidate);
+            }
+            claims::delete(conn, &dir_text, &candidate)?;
         }
         skip.push(candidate);
     }

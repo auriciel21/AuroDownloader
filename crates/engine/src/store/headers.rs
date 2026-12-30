@@ -87,11 +87,21 @@ pub fn replace(
 ) -> Result<Vec<String>, StoreError> {
     // Immédiate : lue puis écrite, pendant que d'autres connexions écrivent (WAL).
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // Les mêmes que `secret_refs` (audit S14).
-    let old = secret_refs(&tx, task_id)?;
-    tx.execute("DELETE FROM task_headers WHERE task_id = ?1", [task_id])?;
-    insert(&tx, task_id, headers)?;
+    let old = replace_in(&tx, task_id, headers)?;
     tx.commit()?;
+    Ok(old)
+}
+
+/// [`replace`], dans une transaction déjà ouverte.
+pub(super) fn replace_in(
+    tx: &Transaction<'_>,
+    task_id: &str,
+    headers: &[StoredHeader],
+) -> Result<Vec<String>, StoreError> {
+    // Les mêmes que `secret_refs` (audit S14).
+    let old = secret_refs(tx, task_id)?;
+    tx.execute("DELETE FROM task_headers WHERE task_id = ?1", [task_id])?;
+    insert(tx, task_id, headers)?;
     Ok(old)
 }
 

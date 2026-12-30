@@ -17,6 +17,10 @@ const SIZE: usize = 1024 * 1024;
 const PAGE: &str = "https://exemple.org/dossier/page?id=3";
 
 fn engine(dir: &Path) -> Engine {
+    engine_with(dir, crate::secrets::Vault::memory())
+}
+
+fn engine_with(dir: &Path, vault: crate::secrets::Vault) -> Engine {
     Engine::start(Config {
         db_path: dir.join("auro.db"),
         client: Client::with_timeouts(Duration::from_secs(5), Duration::from_secs(5)).unwrap(),
@@ -24,6 +28,7 @@ fn engine(dir: &Path) -> Engine {
             connections: Some(1),
             buffer: 4096,
             checkpoint_every: Duration::from_millis(20),
+            vault,
             ..Options::default()
         },
         disk_recheck: DISK_RECHECK,
@@ -237,4 +242,109 @@ fn a_page_keeps_neither_anchor_nor_password() {
     for bad in ["", "page", "file:///c:/x", "chrome://settings", "blob:x"] {
         assert_eq!(clean_page(bad), None, "{bad}");
     }
+}
+
+/// Un autre fichier de même taille (volumes d'une archive) : les octets déjà reçus le
+/// trahissent. Il s'ajoute à part, la tâche garde son adresse, et le bon lien la finit.
+#[tokio::test]
+async fn another_file_of_the_same_size_is_never_mixed_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    engine
+        .set_download_dir(Some(dir.path().to_str().unwrap().to_owned()))
+        .await
+        .unwrap();
+    let (id, old) = stopped(&engine, dir.path()).await;
+    let other = {
+        let mut site = FileSite::new(SIZE as u64);
+        site.shift = 1;
+        serve_file(Arc::new(Mutex::new(site)))
+    };
+    let mut events = engine.subscribe();
+    engine.start_refresh(&id).await.unwrap();
+    assert_eq!(step(&mut events, &id).await, Step::Waiting);
+    let outcome = engine.offer_refresh(offered(other.url("/part2.rar"))).await;
+    let Outcome::Added(added) = outcome.unwrap() else {
+        panic!("autre fichier pris");
+    };
+    let size = SIZE as u64;
+    assert_eq!(
+        step(&mut events, &id).await,
+        Step::Mismatch {
+            added: added.clone(),
+            expected: size,
+            found: Some(size)
+        }
+    );
+    assert_eq!(engine.get(&added).await.unwrap().state, TaskState::Paused);
+    // Donnée à la main : refusée, rien ne change non plus.
+    assert!(engine.set_url(&id, &other.url("/part2.rar")).await.is_err());
+    let conn = store::open(&dir.path().join("auro.db")).unwrap();
+    let url = store::tasks::primary_source(&conn, &id).unwrap().url;
+    assert_eq!(url, old.url("/film.bin"));
+    drop(conn);
+
+    let fresh = site(SIZE);
+    let outcome = engine.offer_refresh(offered(fresh.url("/neuf.bin"))).await;
+    assert_eq!(outcome.unwrap(), Outcome::Taken(id.clone()));
+    until(&engine, &id, |t| t.state == TaskState::Completed).await;
+    assert!(std::fs::read(dir.path().join("film.bin")).unwrap() == content(SIZE));
+    crate::testing::stop(&engine).await;
+}
+
+/// Le coffre refuse les cookies du lien neuf : la tâche garde son adresse, ses cookies et sa
+/// page, jamais la nouvelle adresse sans ce qui l'ouvre.
+#[tokio::test]
+async fn a_refusing_vault_leaves_the_task_as_it_was() {
+    use crate::secrets::VaultError;
+    /// Garde l'ancien cookie, refuse le neuf.
+    #[derive(Debug)]
+    struct Full;
+    impl crate::secrets::Backend for Full {
+        fn kind(&self) -> &'static str {
+            "plein"
+        }
+        fn put(&self, _: &str, _: &str, secret: &[u8]) -> Result<(), VaultError> {
+            if secret.starts_with(b"neuf") {
+                return Err(VaultError("plein".into()));
+            }
+            Ok(())
+        }
+        fn get(&self, _: &str, _: &str) -> Result<Option<Vec<u8>>, VaultError> {
+            Ok(Some(b"ancien=1".to_vec()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), VaultError> {
+            Ok(())
+        }
+        fn ids(&self, _: &str) -> Result<Vec<String>, VaultError> {
+            Ok(Vec::new())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vault = crate::secrets::Vault::with_backend(Arc::new(Full));
+    let engine = engine_with(dir.path(), vault);
+    let (id, old) = stopped(&engine, dir.path()).await;
+    let read = || {
+        let conn = store::open(&dir.path().join("auro.db")).unwrap();
+        (
+            store::tasks::primary_source(&conn, &id).unwrap().url,
+            store::headers::secret_refs(&conn, &id).unwrap(),
+            conn.query_row("SELECT page_url FROM tasks WHERE id = ?1", [&id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .unwrap(),
+        )
+    };
+    let before = read();
+    assert_eq!(
+        (before.0.clone(), before.1.len()),
+        (old.url("/film.bin"), 1)
+    );
+    engine.start_refresh(&id).await.unwrap();
+    let fresh = site(SIZE);
+    let outcome = engine.offer_refresh(offered(fresh.url("/neuf.bin"))).await;
+    // Laissé à l'ajout ordinaire ; la tâche n'a rien pris.
+    assert_eq!(outcome.unwrap(), Outcome::NotWaiting);
+    assert_eq!(read(), before);
+    crate::testing::stop(&engine).await;
 }

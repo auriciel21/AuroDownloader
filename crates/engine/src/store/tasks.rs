@@ -4,6 +4,8 @@
 //! Chaque changement d'état est vérifié contre la table de la SPEC §5.5, dans la même
 //! transaction que l'écriture : une transition interdite n'est jamais enregistrée.
 
+use std::path::Path;
+
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 use super::headers::{self, StoredHeader};
@@ -747,7 +749,10 @@ pub fn load_sources(conn: &Connection, task_id: &str) -> Result<Vec<SourceRow>, 
 /// Noms de fichier enregistrés par les autres tâches du dossier `dest_dir` qui peuvent
 /// encore écrire leur `.part` : toutes, sauf les terminées et les annulées. Un nouveau
 /// téléchargement ne doit prendre aucun de ces noms, même si leur `.part` manque sur le
-/// disque (SPEC §7.1, étape 3).
+/// disque (SPEC §7.1, étape 3). Aussi l'ancien nom d'un fichier que le moteur déplace, range ou
+/// met à la corbeille, terminé ou non, tant que la base ne l'a pas suivi : libre sur le disque
+/// après un renommage, il ferait prendre un autre fichier pour lui après un arrêt brutal
+/// (audit R6, SPEC §5.6, règle 7).
 pub fn reserved_names(
     conn: &Connection,
     dest_dir: &str,
@@ -758,9 +763,25 @@ pub fn reserved_names(
          WHERE dest_dir = ?1 AND id <> ?2 AND file_name IS NOT NULL
            AND state NOT IN ('completed', 'cancelled')",
     )?;
-    let names = stmt
+    let mut names = stmt
         .query_map(params![dest_dir, except_task], |r| r.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
+    let mut leaving = conn.prepare(
+        "SELECT from_path FROM file_moves WHERE task_id <> ?1
+         UNION SELECT path FROM tidy_files WHERE state IN ('moving', 'moved', 'trashing')",
+    )?;
+    let paths = leaving
+        .query_map([except_task], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for path in paths.iter().map(Path::new) {
+        if path.parent() != Some(Path::new(dest_dir)) {
+            continue;
+        }
+        if let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) {
+            names.extend(name.strip_suffix(".part").map(str::to_owned));
+            names.push(name);
+        }
+    }
     Ok(names)
 }
 
@@ -902,7 +923,9 @@ pub fn plugin_origin(
         .optional()?)
 }
 
-/// Remplace l'adresse de la source préférée d'une tâche, et oublie ses échecs. Avec
+/// Remplace l'adresse de la source préférée d'une tâche, et oublie ses échecs. `link` :
+/// en-têtes et page d'un lien neuf, pris dans la même transaction ; renvoie les références des
+/// secrets remplacés, à effacer du coffre. Avec
 /// `check`, les validateurs de la source deviennent ceux de la nouvelle adresse, que les
 /// requêtes suivantes vérifieront (`If-Range`) ; sans (tâche pas encore préparée), la
 /// préparation les apprendra. `display_name` : nouveau nom affiché, s'il change.
@@ -912,8 +935,16 @@ pub fn replace_url(
     url: &str,
     check: Option<&Revalidation<'_>>,
     display_name: Option<&str>,
-) -> Result<(), StoreError> {
+    link: Option<(&[StoredHeader], Option<&str>)>,
+) -> Result<Vec<String>, StoreError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut old = Vec::new();
+    if let Some((stored, page)) = link {
+        old = headers::replace_in(&tx, task_id, stored)?;
+        if let Some(page) = page {
+            set_page(&tx, task_id, page)?;
+        }
+    }
     let source_id: String = tx
         .query_row(
             "SELECT id FROM sources WHERE task_id = ?1 ORDER BY rank, id LIMIT 1",
@@ -957,7 +988,7 @@ pub fn replace_url(
         params![task_id, now_ms()],
     )?;
     tx.commit()?;
-    Ok(())
+    Ok(old)
 }
 
 /// Changement d'état demandé.

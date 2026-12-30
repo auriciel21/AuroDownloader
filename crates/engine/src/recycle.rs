@@ -5,8 +5,8 @@
 //! ordinaire désigné par un chemin absolu (ni dossier, ni lien). Un échec ne fait jamais
 //! échouer l'extraction : l'archive reste, et le résultat le dit.
 //!
-//! Windows : `IFileOperation` avec `FOF_ALLOWUNDO | FOF_WANTNUKEWARNING` et sans fenêtre
-//! (crate `trash`) : un fichier que la corbeille ne peut pas prendre (trop grand, lecteur
+//! Windows : `ITransferSource::RecycleItem`, qui ne sait que mettre à la corbeille (crate
+//! `trash`) : un fichier que la corbeille ne peut pas prendre (trop grand, lecteur
 //! réseau) est sauté et signalé, jamais effacé pour de bon. Linux : corbeille de
 //! freedesktop.org. Android : pas de corbeille, l'archive est supprimée pour de bon
 //! ([`Recycle::Delete`], case « Supprimer l'archive ensuite », SPEC §7.28, lot 5).

@@ -176,3 +176,36 @@ fn same_origin_compares_scheme_host_and_port() {
     assert!(!same_origin("https://h/a", "http://h/a"));
     assert!(!same_origin("https://h/a", "pas une adresse"));
 }
+
+/// Une image de disque commence par des zéros : ce sont les autres morceaux qui servent.
+/// Seulement dans les plages écrites, et rien sans fichier.
+#[test]
+fn disk_samples_prefer_telling_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("image.iso.part");
+    let block = SAMPLE_BYTES as usize;
+    let mut data = vec![0u8; block * 40];
+    for (i, b) in data.iter_mut().enumerate().skip(block * 10) {
+        *b = (i % 251) as u8;
+    }
+    std::fs::write(&part, &data).unwrap();
+    let written = [
+        (0, SAMPLE_BYTES * 25 - 1),
+        (SAMPLE_BYTES * 30, SAMPLE_BYTES * 35 - 1),
+    ];
+    for seed in 1..50 {
+        let samples = disk_samples(&part, &written, seed * 7919);
+        assert_eq!(samples.len(), SAMPLES, "{seed}");
+        for (at, bytes) in &samples {
+            let end = at + bytes.len() as u64 - 1;
+            assert!(written.iter().any(|(a, b)| a <= at && end <= *b), "{at}");
+            assert_eq!(bytes[..], data[*at as usize..=end as usize]);
+            assert!(bytes.iter().any(|b| *b != bytes[0]), "{seed} : {at}");
+        }
+    }
+    // Rien que des zéros : ils servent, faute de mieux ; quelques octets reçus aussi.
+    assert!(!disk_samples(&part, &[(0, SAMPLE_BYTES * 10 - 1)], 3).is_empty());
+    assert_eq!(disk_samples(&part, &[(5, 9)], 3), [(5, vec![0; 5])]);
+    assert!(disk_samples(&part, &[], 3).is_empty());
+    assert!(disk_samples(&dir.path().join("absent"), &written, 3).is_empty());
+}

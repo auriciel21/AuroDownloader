@@ -8,6 +8,8 @@
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 
 use crate::net::auth::Auth;
 use crate::net::{Client, NetError, RangeRequest};
@@ -100,6 +102,92 @@ pub async fn validate(
         last_modified: probe.last_modified,
         content_length: total,
     })
+}
+
+/// L'adresse `side` sert-elle le fichier dont `part` porte déjà les plages `written`
+/// (SPEC §7.13) ? Compare jusqu'à [`SAMPLES`] morceaux écrits sur le disque, le premier reçu
+/// d'abord : la taille seule laisserait passer un autre fichier de même taille (volumes d'une
+/// archive), dont les octets se mélangeraient aux premiers. Rien à comparer (aucun octet reçu,
+/// `.part` absent : le téléchargement repartira du début) : vrai.
+pub async fn matches_part(
+    client: &Client,
+    side: &Side<'_>,
+    part: &Path,
+    written: &[(u64, u64)],
+    total: u64,
+) -> Result<bool, NetError> {
+    let (path, ranges) = (part.to_owned(), written.to_vec());
+    let samples = tokio::task::spawn_blocking(move || disk_samples(&path, &ranges, random()))
+        .await
+        .unwrap_or_default();
+    for (first, expected) in samples {
+        let last = first + expected.len() as u64 - 1;
+        if read_range(client, side, first, last, total).await? != expected {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Positions essayées au plus pour trouver des morceaux qui distinguent deux fichiers.
+const SAMPLE_TRIES: usize = 24;
+
+/// Jusqu'à [`SAMPLES`] morceaux des plages écrites `(premier, dernier)` : position et octets.
+/// Un morceau fait d'un seul octet répété (zéros d'une image de disque) ne distingue rien : il
+/// ne sert que faute d'un autre.
+fn disk_samples(part: &Path, written: &[(u64, u64)], seed: u64) -> Vec<(u64, Vec<u8>)> {
+    let Ok(mut file) = std::fs::File::open(part) else {
+        return Vec::new();
+    };
+    let mut ranges: Vec<(u64, u64)> = written.iter().copied().filter(|(a, b)| a <= b).collect();
+    ranges.sort_unstable();
+    let received: u64 = ranges.iter().map(|(a, b)| b - a + 1).sum();
+    if received == 0 {
+        return Vec::new();
+    }
+    let mut state = seed | 1;
+    let (mut telling, mut plain) = (Vec::new(), Vec::new());
+    for attempt in 0..SAMPLE_TRIES {
+        // Rang parmi les octets reçus, puis sa place dans le fichier.
+        let mut rank = 0;
+        if attempt > 0 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            rank = state % received;
+        }
+        let mut chosen = None;
+        for &(first, last) in &ranges {
+            let len = last - first + 1;
+            if rank < len {
+                // Un morceau entier s'il tient dans la plage.
+                let at = (first + rank).min((last + 1).saturating_sub(SAMPLE_BYTES).max(first));
+                chosen = Some((at, (last - at + 1).min(SAMPLE_BYTES)));
+                break;
+            }
+            rank -= len;
+        }
+        let Some((at, len)) = chosen else { continue };
+        if telling.iter().chain(&plain).any(|(a, _)| *a == at) {
+            continue;
+        }
+        let mut bytes = vec![0; usize::try_from(len).unwrap_or(0)];
+        // Fichier raccourci entre-temps : la reprise le verra.
+        if file.seek(SeekFrom::Start(at)).is_err() || file.read_exact(&mut bytes).is_err() {
+            continue;
+        }
+        if bytes.iter().any(|b| *b != bytes[0]) {
+            telling.push((at, bytes));
+            if telling.len() == SAMPLES {
+                return telling;
+            }
+        } else {
+            plain.push((at, bytes));
+        }
+    }
+    let missing = SAMPLES - telling.len();
+    telling.extend(plain.into_iter().take(missing));
+    telling
 }
 
 fn random() -> u64 {

@@ -136,6 +136,7 @@ impl From<EngineError> for RpcError {
             EngineError::FileExists(_) => Self::new(-32024, "FILE_EXISTS", message),
             EngineError::FileMissing(_) => Self::new(-32025, "FILE_MISSING", message),
             EngineError::Move(_) => Self::new(-32026, "MOVE_FAILED", message),
+            EngineError::SourceContent => Self::new(-32027, "SOURCE_MISMATCH", message),
             EngineError::SourceMismatch { .. } => Self::new(-32027, "SOURCE_MISMATCH", message),
             EngineError::MirrorRefused(_) => Self::new(-32027, "SOURCE_MISMATCH", message),
             EngineError::SourceUnreachable(crate::net::NetError::AddressForbidden) => {

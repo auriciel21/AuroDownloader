@@ -134,7 +134,8 @@ pub enum Recovered {
 /// - Phase `moved` : la base désigne déjà la nouvelle place ; l'original est effacé.
 /// - Phase `moving`, copie temporaire présente : elle est effacée (incomplète, ou complète
 ///   mais pas encore renommée).
-/// - Phase `moving`, seule la destination existe : le renommage a eu lieu, la tâche suit.
+/// - Phase `moving`, seule la destination existe, ou les deux sans qu'une copie ait commencé :
+///   le renommage a eu lieu, la tâche suit ; un autre fichier a pu prendre l'ancien nom.
 /// - Phase `moving`, les deux existent après une copie vers un autre volume, de même
 ///   taille : la copie était complète et renommée ; la tâche suit, l'original est effacé.
 /// - Sinon : la tâche garde son emplacement, et aucun fichier n'est effacé.
@@ -155,10 +156,21 @@ pub fn recover(conn: &mut Connection) -> Result<Vec<(String, Recovered)>, StoreE
     Ok(done)
 }
 
+/// Le fichier d'une tâche terminée est-il, d'après sa taille, encore à l'ancienne place et non
+/// à la nouvelle ?
+fn stayed(conn: &Connection, m: &FileMove, from: Option<u64>, to: u64) -> Result<bool, StoreError> {
+    let task = crate::store::tasks::load_task(conn, &m.task_id)?;
+    Ok(task.state == crate::store::tasks::TaskState::Completed
+        && task.total_bytes.is_some()
+        && task.total_bytes == from
+        && task.total_bytes != Some(to))
+}
+
 fn recover_one(conn: &mut Connection, m: &FileMove) -> Result<Recovered, StoreError> {
     let (from, to) = (Path::new(&m.from_path), Path::new(&m.to_path));
     if m.phase == Phase::Moved {
-        if to.exists() {
+        // L'original seulement : un fichier d'une autre taille a pris son nom depuis.
+        if to.exists() && len(from) == len(to) {
             remove_quietly(from, "fin d'un déplacement");
         }
         moves::forget(conn, &m.task_id)?;
@@ -169,7 +181,12 @@ fn recover_one(conn: &mut Connection, m: &FileMove) -> Result<Recovered, StoreEr
     }
     let (from_len, to_len) = (len(from), len(to));
     match (from_len, to_len) {
-        (None, Some(_)) => {
+        // Sans copie, la destination était libre et réservée : le renommage y a mis le fichier,
+        // et ce qui est à l'ancienne place est à un autre (audit R6). Sauf si la taille de la
+        // tâche dit l'inverse.
+        (from, Some(b))
+            if from.is_none() || (m.temp_path.is_none() && !stayed(conn, m, from, b)?) =>
+        {
             moves::commit(conn, &m.task_id, Phase::Moving)?;
             Ok(Recovered::Finished)
         }
@@ -388,6 +405,38 @@ mod tests {
         );
         assert!(!c.from().exists());
         assert_eq!(c.location(), (c.dst(), Some("b.iso".into())));
+    }
+
+    /// Renommé, puis l'ancien nom repris par un autre fichier avant l'arrêt (audit R6) : la
+    /// tâche suit son fichier, l'autre reste.
+    #[test]
+    fn a_name_taken_again_is_not_the_moved_file() {
+        let mut c = case();
+        std::fs::write(c.to(), b"octets").unwrap();
+        std::fs::write(c.from(), b"un autre").unwrap();
+        moves::begin(&c.conn, &journal(&c, false)).unwrap();
+        assert_eq!(
+            recover(&mut c.conn).unwrap(),
+            vec![(c.id.clone(), Recovered::Finished)]
+        );
+        assert_eq!(c.location(), (c.dst(), Some("b.iso".into())));
+        assert_eq!(std::fs::read(c.from()).unwrap(), b"un autre");
+    }
+
+    /// L'ancien nom reste réservé jusqu'à la fin, effacement de l'original compris ; un
+    /// fichier d'une autre taille qui l'aurait pris n'est jamais effacé.
+    #[test]
+    fn the_old_name_is_reserved_until_the_end() {
+        let mut c = case();
+        std::fs::write(c.to(), b"octets").unwrap();
+        moves::begin(&c.conn, &journal(&c, true)).unwrap();
+        moves::commit(&mut c.conn, &c.id, Phase::Moved).unwrap();
+        let names = |c: &Case| tasks::reserved_names(&c.conn, &c.src(), "").unwrap();
+        assert!(names(&c).contains(&"a.iso".to_owned()));
+        std::fs::write(c.from(), b"un autre").unwrap();
+        recover(&mut c.conn).unwrap();
+        assert!(c.from().exists());
+        assert!(names(&c).is_empty());
     }
 
     fn journal(c: &Case, temp: bool) -> FileMove {

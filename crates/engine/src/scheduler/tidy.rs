@@ -351,7 +351,8 @@ fn remove_original(file: &TidyFile) {
 /// - `moved` : la base désigne la copie ; l'original est effacé ;
 /// - `trashing` : fichier parti de son dossier, l'action est faite ; sinon il attend ;
 /// - `moving`, copie temporaire : effacée ;
-/// - `moving`, seule la destination existe : le renommage a eu lieu ;
+/// - `moving`, le fichier n'est plus qu'à destination, sans qu'une copie ait commencé : le
+///   renommage a eu lieu, même si un autre fichier a pris l'ancien nom ;
 /// - `moving`, les deux existent après une copie, de mêmes taille et date : la copie était
 ///   complète ;
 /// - sinon le fichier n'a pas bougé : il attend le passage suivant.
@@ -376,7 +377,11 @@ pub(super) fn recover(conn: &mut Connection) -> Result<(), StoreError> {
                     crate::moves::remove_quietly(Path::new(temp), "copie interrompue");
                 }
                 let arrived = same_file(&file, to);
-                if gone(from) && arrived {
+                // Reconnu à destination et plus à l'ancienne place : le renommage a eu lieu, même
+                // si un autre fichier a pris l'ancien nom (audit R6). Reconnu aux deux : dans le
+                // doute, l'original.
+                let renamed = file.temp_path.is_none() && !same_file(&file, from);
+                if arrived && (renamed || gone(from)) {
                     tidy::commit_move(conn, &file.id, false, now)?;
                     true
                 } else if file.temp_path.is_some() && arrived && same_file(&file, from) {
@@ -565,6 +570,15 @@ impl Scheduler {
         else {
             return Ok(());
         };
+        // Jours augmentés depuis le début du passage : il n'a plus l'âge voulu (audit R2). Un
+        // sous-titre suit sa vidéo, déjà rangée.
+        let day = millis(self.config.planning.tidy.day);
+        let due = file
+            .finished_at
+            .saturating_add(i64::from(age.days).saturating_mul(day));
+        if file.is_main() && due > now_ms() {
+            return Ok(());
+        }
         if let Some(acted) = self.tidy_refusal(&file)? {
             self.tidy_record(&file, acted);
             return Ok(());

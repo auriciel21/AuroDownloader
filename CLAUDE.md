@@ -40,6 +40,8 @@ téléchargement.
   et risques de perte, constats P1 à P5, décisions et suivi.
 - `docs/AUDIT-PHASE10.md` : audit de la phase 10 avant la 0.4.0 (porte, 2026-12-27) : sécurité
   et risques de perte, constats Q1 à Q8, décisions et suivi.
+- `docs/AUDIT-PHASE11.md` : audit de la phase 11 avant la 0.5.0 (porte, 2026-12-30) : constats
+  R1 à R6, décisions et suivi.
 - `docs/MESURES.md` : relevés datés du banc de performance face à aria2. Ajouter une
   section datée à chaque nouvelle campagne, sans réécrire les anciennes.
 - `docs/guide` : guide de l'utilisateur (phase 7, étape 9), en français (`fr`) et en anglais
@@ -563,6 +565,10 @@ téléchargement.
   Lot 3 (2026-12-29) : page (`rule-age…` et `syncRuleAge`, `d-tidy`, `tidy-box`, `hd-trashed` ;
   `loadTidy`, `renderTidySection`, `onTidyDone` ; `tidySummary`, `tidyWorthTelling` de
   `model.js`), bureau : `notice.rs` et `clipboard::notify` (commun avec le presse-papiers).
+  Audit de la phase 11 (correctifs du 2026-12-30) : `mirrors::matches_part` (morceaux déjà reçus
+  comparés à une nouvelle adresse, `Engine::same_content`, `EngineError::SourceContent`) ;
+  `tasks::reserved_names` garde aussi l'ancien nom d'un fichier en cours de déplacement ou de
+  rangement ; `tasks::replace_url` prend adresse, en-têtes et page ensemble.
   Lot 4 (essais, 2026-12-29) : `toast.rs` du bureau (clic d'une notification de Windows, panneau
   compris : adresse `aurodownloader:<jeton>` déclarée par `windows/hooks.nsh`, `opened::split_click`
   qui ignore tout ce qui la suit ; remplace `tauri-winrt-notification`), `refreshHistoryFiles` de

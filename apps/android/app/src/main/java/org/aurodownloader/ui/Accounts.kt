@@ -400,7 +400,8 @@ private fun LoginDialog(
     val existing = login.id.isNotEmpty()
     var site by rememberSaveable(login.id) { mutableStateOf(login.site) }
     var username by rememberSaveable(login.id) { mutableStateOf(login.username) }
-    var password by rememberSaveable(login.id) { mutableStateOf("") }
+    // Pas `rememberSaveable` : un secret n'entre pas dans l'état gardé par Android.
+    var password by remember(login.id) { mutableStateOf("") }
     var allowPlain by rememberSaveable(login.id) { mutableStateOf(login.allowPlain) }
     // Clé choisie dans cette boîte (copiée, pas encore enregistrée), ou l'ancienne retirée.
     var newKey by rememberSaveable(login.id) { mutableStateOf<String?>(null) }
@@ -805,7 +806,8 @@ private fun NotifyDialog(
     var name by rememberSaveable(target.id) { mutableStateOf(target.name) }
     var kind by rememberSaveable(target.id) { mutableStateOf(target.kind) }
     var url by rememberSaveable(target.id) { mutableStateOf(target.url) }
-    var token by rememberSaveable(target.id) { mutableStateOf("") }
+    // Pas `rememberSaveable` : un secret n'entre pas dans l'état gardé par Android.
+    var token by remember(target.id) { mutableStateOf("") }
     var dropToken by rememberSaveable(target.id) { mutableStateOf(false) }
     var events by rememberSaveable(target.id) { mutableStateOf(target.events.toList()) }
     var discreet by rememberSaveable(target.id) { mutableStateOf(target.discreet) }

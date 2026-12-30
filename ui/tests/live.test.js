@@ -4413,6 +4413,13 @@ test("Lien neuf attendu du navigateur : page d'origine, attente, question (SPEC 
     $("mismatch-dialog").close();
     await settle();
     assert.deepEqual(asked, []);
+
+    // Même taille, autre contenu : le texte le dit, sinon la question n'aurait pas de sens.
+    mismatch({ foundBytes: 100 * MIB });
+    await settle();
+    assert.match($("mismatch-text").textContent, /« autre\.iso », un autre fichier que « echec\.iso » : même taille \(100.*\), mais un contenu différent/);
+    $("mismatch-dialog").close();
+    await settle();
     mismatch();
     await settle();
     $("mismatch-dialog").close("forget");

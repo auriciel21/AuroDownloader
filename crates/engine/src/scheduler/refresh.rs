@@ -3,8 +3,8 @@
 //! téléchargement que l'extension confie au relais prend la place de l'ancienne adresse.
 //!
 //! Une attente à la fois, en mémoire seulement, 10 minutes au plus. Rien n'est changé dans la
-//! tâche avant que la nouvelle adresse ait répondu avec un fichier de même taille ; un
-//! fichier d'une autre taille devient un téléchargement à part, en pause, et l'attente
+//! tâche avant que la nouvelle adresse ait répondu avec le même fichier (taille, et morceaux
+//! déjà reçus) ; un autre fichier devient un téléchargement à part, en pause, et l'attente
 //! continue.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,8 +37,8 @@ pub enum Step {
     Waiting,
     /// La tâche a sa nouvelle adresse et reprend : attente finie.
     Taken,
-    /// Fichier d'une autre taille (`found`, inconnue : `None`), ajouté à part en pause ;
-    /// l'attente continue.
+    /// Autre fichier, ajouté à part en pause ; l'attente continue. `found` : sa taille
+    /// (inconnue : `None`) ; égale à `expected`, c'est son contenu qui diffère.
     Mismatch {
         added: String,
         expected: u64,
@@ -324,7 +324,29 @@ impl Engine {
                         return Err(EngineError::SourceUnreachable(e));
                     }
                 };
-                if probe.total_bytes != Some(expected) {
+                // Même taille : les octets déjà reçus doivent s'y retrouver (audit R1).
+                let same = if probe.total_bytes == Some(expected) {
+                    self.same_content(
+                        &offered.url,
+                        &offered.headers,
+                        auth.as_ref(),
+                        &probe,
+                        &check.received,
+                    )
+                    .await
+                } else {
+                    Ok(false)
+                };
+                let same = match same {
+                    Ok(same) => same,
+                    Err(e) => {
+                        if self.waits.is_current(generation) {
+                            self.announce_refresh(task_id, Step::Unreachable);
+                        }
+                        return Err(EngineError::SourceUnreachable(e));
+                    }
+                };
+                if !same {
                     if !self.waits.is_current(generation) {
                         return Ok(Outcome::NotWaiting);
                     }
@@ -350,6 +372,7 @@ impl Engine {
                 }
                 Some(SourceFacts {
                     total_bytes: expected,
+                    received: check.received,
                     accepts_ranges: probe.accepts_ranges,
                     etag: probe.etag,
                     last_modified: probe.last_modified,

@@ -264,6 +264,8 @@ export const EN = {
   "Nouveau téléchargement ?": "New download?",
   "Le lien reçu du navigateur donne « {0} » ({1}), un autre fichier que « {2} » ({3}).":
     "The link received from the browser gives “{0}” ({1}), a different file from “{2}” ({3}).",
+  "Le lien reçu du navigateur donne « {0} », un autre fichier que « {1} » : même taille ({2}), mais un contenu différent.":
+    "The link received from the browser gives “{0}”, a different file from “{1}”: same size ({2}), but different content.",
   "taille inconnue": "unknown size",
   "Il est dans la liste, en pause. Le lien neuf de « {0} » reste attendu.":
     "It is in the list, paused. AuroDownloader is still waiting for the new link for “{0}”.",
@@ -273,8 +275,8 @@ export const EN = {
   "Le télécharger": "Download it",
   "Nouvelle adresse de « {0} », par exemple un lien régénéré sur le site d'origine.":
     "New address for “{0}”, for example a link generated again on the original site.",
-  "AuroDownloader vérifie que la nouvelle adresse donne un fichier de même taille, puis reprend là où le téléchargement s'était arrêté.":
-    "AuroDownloader checks that the new address gives a file of the same size, then resumes where the download stopped.",
+  "AuroDownloader vérifie que la nouvelle adresse donne le même fichier (taille et morceaux déjà reçus), puis reprend là où le téléchargement s'était arrêté.":
+    "AuroDownloader checks that the new address gives the same file (size and pieces already received), then resumes where the download stopped.",
   // Propriétés
   "Fichier": "File",
   "Dossier": "Folder",
