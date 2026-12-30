@@ -192,5 +192,61 @@ Décision de l'utilisateur du 2026-12-30 : R1 à R6 corrigés comme proposé.
 | R5 | `zbus` 6.11.0 et 5.19.2, `zvariant` 5.15.2 ; `ringbuf` et `chrono` inchangés | licences, compilation sous Linux |
 | R6 | ancien nom réservé tant que la base n'a pas suivi ; reprise d'après la destination | `a_name_taken_again_before_a_stop_is_not_the_tidied_file`, `the_old_name_stays_reserved_until_the_base_follows`, `a_name_taken_again_is_not_the_moved_file`, `the_old_name_is_reserved_until_the_end` |
 
-Les tests de R1, R2, R4 et R6 échouaient sur le code d'avant. Le commentaire de `recycle.rs` est
+Les tests de R1, R2 et R6 échouaient sur le code d'avant ; celui de R4, en remettant l'ancien ordre
+d'écriture. Le commentaire de `recycle.rs` est
 corrigé aussi.
+
+## 5. Bancs et migration de la porte
+
+### Bancs longs, sur le commit 0644f2a (2026-12-30)
+
+| | Windows | Linux (WSL) |
+| --- | --- | --- |
+| Licences (moteur, bureau, plugins) | vertes | — |
+| Reprise, 1 000 cycles sur 1 Gio | vert : 841 arrêts brutaux, 819 reprises, 160 fichiers vérifiés | vert : 814 arrêts brutaux, 793 reprises, 187 fichiers vérifiés |
+| `aurod`, 150 cycles | vert (65 fichiers vérifiés) | vert (87) |
+| Rangement selon l'âge, par renommage puis par copie, 150 arrêts chacun | vert | vert |
+| Extractions vers un dossier, 150 cycles | vert (189 résultats vérifiés) | vert (184) |
+| Extractions vers des documents, 150 cycles | vert (136 résultats) | vert (127) |
+| Extractions par une règle, corbeille d'essai, 150 cycles | vert (164 tâches) | vert (168) |
+| Copie vers un document, 150 cycles | vert (60 documents) | vert (74) |
+| Copies de sites, 150 cycles | vert (22 copies identiques à leur référence) | vert (21) |
+| Vidéos, 150 cycles | vert (77 vidéos) | vert (103) |
+| Torrents, 150 cycles | vert (62 torrents) | vert (66) |
+| Fuzzing de l'interface distante, 5 000 cas | vert | vert |
+| Fuzzing de l'import des réglages, 3 000 cas | vert | vert |
+
+Aucun fichier abîmé, aucun résultat partiel. Les arrêts tombent au hasard : aucun n'est tombé,
+sur aucun des deux systèmes, entre la réservation du nom d'une extraction et son renommage. Entre
+le renommage d'un fichier téléchargé et l'enregistrement de sa fin : aucun sous Windows, 4 sous
+Linux (bancs de reprise et d'`aurod`) ; pour les torrents, aucun sous Windows, 3 sous Linux.
+
+CI n° 222 verte sur le même commit, tests instrumentés d'Android 8.0, 10, 13 et 14 compris ; le
+travail Windows, rouge au n° 220 à cause de R6, passe.
+
+### Migration d'une base 0.4.0 (2026-12-30)
+
+Essai sous WSL (`~/mig040`, sockets et corbeille d'essai, jamais la base réelle) : la 0.4.0,
+compilée à son étiquette, fabrique une base (téléchargements, dont quatre ZIP, l'un chiffré,
+l'un déjà extrait ; tâche commencée puis mise en pause, tâches en pause, à cookie, en échec ;
+torrent, copie de site, projet, flux lu puis mis en pause, tags et note, verdict de l'antivirus,
+destination de notification, règle, identifiants, jeton, plage horaire, limite, réglages) ; le
+moteur actuel en migre une copie.
+
+- Contenu d'avant intact, table par table (colonnes communes, multiensemble des lignes) ;
+  intégrité et clés étrangères bonnes ; migrations 1 à 38 avant, 1 à 40 après ; copie
+  `.bak-v38` faite avant.
+- Tâche commencée par la 0.4.0 : un autre fichier de même taille est refusé (R1), le même
+  fichier à une autre adresse est accepté, et le téléchargement finit octet pour octet.
+- Rangement selon l'âge (jours raccourcis) : rien avant l'âge ; un fichier déplacé, intact, un
+  autre mis à la corbeille d'essai, un troisième gardé par `auro tidy keep` ; les fichiers
+  d'avant ne sont jamais rangés ; pages d'origine d'avant inconnues.
+- Bibliothèque, projets, flux, extraction, recherche, statistiques, antivirus, notifications,
+  export et import essayés de nouveau sur la base migrée ; un export fait par la 0.4.0 se lit,
+  sans rien à changer.
+- La 0.4.0 refuse la base migrée (« la base est en version 40, plus récente que la version
+  38 ») ; la base migrée et la base d'origine restent inchangées (empreintes MD5).
+
+Aucun défaut du moteur. Un contrôle du script était faux au premier passage : `auro extract
+--list` ne montre que les extractions en cours. Hors de cet essai : la base de l'application
+Android, et la page d'origine donnée par l'extension.
