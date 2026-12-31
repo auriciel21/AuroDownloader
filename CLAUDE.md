@@ -1394,6 +1394,13 @@ adb shell pm clear org.aurodownloader ; adb uninstall org.aurodownloader.test
   (étiquette `v0.5.0`, commit 9b9c17d ; `.xpi` signé, image Docker) : installation 0.4.0 de
   l'utilisateur mise à jour, base déjà migrée de 38 à 40 par un moteur d'essai le 2026-12-29
   (incident sans perte, section 6 quaterdecies).
+- Phase 12 « Installer et mettre à jour sans effort », plan du 2026-12-31 (validé par
+  l'utilisateur, SPEC 9.3) : 1. garde-fou (un moteur d'essai refuse la base réelle) ;
+  2. extension mise à jour d'elle-même (Firefox, Edge, Chrome) ; 3. nouvelle version signalée
+  sur Android ; 4. `winget` et page GitHub ; 5. recherche dans les torrents et les copies de
+  sites ; 6. entretien (AGP 9, dépendances sans mainteneur, découpage de `ui/src/main.js`) ;
+  7. porte, puis 0.6.0. L'application reste gratuite : aucun service à abonnement ; des frais
+  uniques se décident avec l'utilisateur.
 - Limites de débit (SPEC 7.6) : toute lecture réseau d'un segment attend
   `Throttle::ready`, puis paie ce qu'elle a reçu (`Throttle::pay`, dans
   `transfer::pump`). Un seau dont la limite change se règle par `Bucket::set_rate`,
