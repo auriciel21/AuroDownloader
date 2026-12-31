@@ -98,6 +98,40 @@ pub struct Reply {
     pub body: Body,
     /// Connexion fermée après ce nombre d'octets du corps.
     pub cut_after: Option<u64>,
+    /// Corps retenu à un octet donné jusqu'à l'accord du test.
+    pub hold: Option<Hold>,
+}
+
+/// Retient l'envoi d'un corps après ses `after` premiers octets, jusqu'à [`Hold::release`] :
+/// un téléchargement en cours ne peut pas finir avant, quelle que soit la charge de la
+/// machine. Libéré, il ne retient plus aucune réponse.
+#[derive(Debug, Clone)]
+pub struct Hold {
+    after: u64,
+    released: Arc<AtomicBool>,
+}
+
+impl Hold {
+    pub fn after(after: u64) -> Self {
+        Hold {
+            after,
+            released: Arc::default(),
+        }
+    }
+
+    pub fn release(&self) {
+        self.released.store(true, Ordering::SeqCst);
+    }
+
+    /// Revient à la libération, au bout d'une minute au plus (test en échec).
+    fn wait(&self) {
+        for _ in 0..6000 {
+            if self.released.load(Ordering::SeqCst) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 /// Débit bridé : `chunk` octets du corps, puis une pause de `delay`.
@@ -198,7 +232,15 @@ fn write_reply(stream: &mut impl Write, reply: &Reply, pace: Option<Pace>) -> st
     let chunk = pace.map_or(64 * 1024, |p| p.chunk.max(1)) as u64;
     let mut sent = 0;
     while sent < len {
-        let n = chunk.min(len - sent);
+        let mut n = chunk.min(len - sent);
+        if let Some(hold) = &reply.hold {
+            if sent == hold.after {
+                stream.flush()?;
+                hold.wait();
+            } else if sent < hold.after {
+                n = n.min(hold.after - sent);
+            }
+        }
         match &reply.body {
             Body::Bytes(b) => stream.write_all(&b[sent as usize..(sent + n) as usize])?,
             Body::Generated { first, .. } => {
@@ -381,6 +423,7 @@ pub fn reply(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Reply {
         head: head(status, headers),
         body: Body::Bytes(body.to_vec()),
         cut_after: None,
+        hold: None,
     }
 }
 
@@ -526,6 +569,9 @@ pub struct FileSite {
     /// Un `206` porte au plus ce nombre d'octets, même si la plage demandée est plus longue
     /// (RFC 9110 le permet) ; `None` : toute la plage.
     pub max_range: Option<u64>,
+    /// Aucun octet du fichier n'est servi à partir de cette position avant l'accord du test
+    /// ([`Hold`]).
+    pub hold: Option<Hold>,
 }
 
 impl FileSite {
@@ -548,6 +594,7 @@ impl FileSite {
             corrupt_responses: 0,
             served: Vec::new(),
             max_range: None,
+            hold: None,
         }
     }
 }
@@ -751,6 +798,13 @@ pub fn file_handler(
         } else {
             body
         };
+        // Position dans le fichier ramenée à celle du corps : une plage qui commence plus loin
+        // est retenue dès son premier octet.
+        let start = range.map_or(0, |(first, _)| first);
+        let hold = site.hold.clone().map(|h| Hold {
+            after: h.after.saturating_sub(start),
+            ..h
+        });
         // Plages servies, et octets faux (F-12).
         if let Body::Generated { first, len } = body
             && len > 0
@@ -783,6 +837,7 @@ pub fn file_handler(
             head: head(status, &header_refs),
             body,
             cut_after: cut.then_some(site.cut_after),
+            hold,
         }
     }
 }

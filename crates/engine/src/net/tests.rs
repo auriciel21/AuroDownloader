@@ -218,6 +218,7 @@ async fn a_head_cut_short_falls_back_to_a_get() {
             head: Vec::new(),
             body: crate::testing::Body::Bytes(Vec::new()),
             cut_after: Some(0),
+            hold: None,
         },
         _ => reply(
             "206 Partial Content",

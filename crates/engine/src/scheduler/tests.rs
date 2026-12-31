@@ -7,7 +7,7 @@ use rusqlite::params;
 use tokio::time::timeout;
 
 use super::*;
-use crate::testing::{FileSite, Pace, Server, content, serve_file, serve_file_paced};
+use crate::testing::{FileSite, Hold, Pace, Server, content, serve_file, serve_file_paced};
 
 const SIZE: usize = 256 * 1024;
 const WAIT: Duration = Duration::from_secs(30);
@@ -1394,17 +1394,19 @@ mod planning {
     async fn a_scheduled_queue_downloads_only_inside_its_window() {
         WINDOW_CLOCK.store(monday(12, 0), Ordering::SeqCst);
         let dir = tempfile::tempdir().unwrap();
-        // Une connexion à 1,6 Mo/s : 12 Mio prennent 8 s, bien plus que l'attente du premier
-        // point de contrôle, même sous la charge de la CI (à 8 Mio et plusieurs connexions,
-        // la tâche a fini avant la fermeture sous Windows, CI de d3e161f, 2026-12-16).
-        let len = 12 << 20;
-        let server = slow_site(len);
-        let engine = Engine::start(planning_config(
-            dir.path(),
-            window_clock,
-            crate::power::unplugged,
-        ))
-        .unwrap();
+        // Le serveur retient la seconde moitié jusqu'à la fermeture de la plage : la tâche ne
+        // peut pas finir avant. Un débit bridé ne suffisait pas : un premier point de contrôle
+        // très lent (disque chargé) laissait tout arriver (CI de d3e161f, 2026-12-16, et de
+        // 13f52f5, 2026-12-30, sous Windows).
+        let len = 1 << 20;
+        let hold = Hold::after(len as u64 / 2);
+        let mut site = FileSite::new(len as u64);
+        site.hold = Some(hold.clone());
+        let server = serve_file(Arc::new(Mutex::new(site)));
+        let mut config = planning_config(dir.path(), window_clock, crate::power::unplugged);
+        // Le silence du serveur retenu n'est pas une panne, même si le test traîne.
+        config.client = Client::with_timeouts(Duration::from_secs(5), WAIT * 4).unwrap();
+        let engine = Engine::start(config).unwrap();
         let mut events = engine.subscribe();
         let view = attach(
             &engine,
@@ -1435,7 +1437,7 @@ mod planning {
         wait_state(&mut events, &id, TaskState::Active).await;
         // Des octets enregistrés avant la fermeture : attendus, pas supposés au bout d'un
         // délai fixe (toute la suite en parallèle retarde le premier point de contrôle).
-        timeout(Duration::from_secs(10), async {
+        timeout(WAIT, async {
             while engine.get(&id).await.unwrap().done_bytes == 0 {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
@@ -1457,6 +1459,7 @@ mod planning {
         assert!(!engine.schedules().await.unwrap()[0].open);
 
         // Rouverte : elle reprend où elle en était et finit.
+        hold.release();
         WINDOW_CLOCK.store(monday(13, 30), Ordering::SeqCst);
         wait_state(&mut events, &id, TaskState::Completed).await;
         assert_file(dir.path(), "plage.bin", len);
