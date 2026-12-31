@@ -7,7 +7,7 @@ desktop application installed (it goes through its relay, `auro-relay`).
 ## Installing
 
 The extension is not yet in the browser stores. The desktop application installs it with
-itself, in the `extensions` folder of its installation, and updates it with itself. Options,
+itself, in the `extensions` folder of its installation, and updates that folder with itself. Options,
 General, "Open the extensions folder" opens that folder (on Windows, by default
 `%LOCALAPPDATA%\AuroDownloader\extensions`; `.deb` package:
 `/usr/lib/AuroDownloader/extensions`). Its `README.txt` file sums up what follows. The
@@ -22,7 +22,8 @@ extension is also published on its own, on the [Releases](https://github.com/aur
 - **Firefox**:
   - if the `extensions` folder holds `AuroDownloader-firefox.xpi`, the extension signed by
     Mozilla: `about:addons`, gear icon, "Install Add-on From File…", then this file. It stays
-    installed; after an application update, install it again;
+    installed, and Firefox updates it by itself from version 0.6.0 on (an older version
+    needs this file to be installed one last time);
   - otherwise: `about:debugging#/runtime/this-firefox`, "Load Temporary Add-on…", file
     `AuroDownloader/manifest.json` inside the `extensions` folder, to load again at each
     Firefox start.

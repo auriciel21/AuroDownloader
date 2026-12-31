@@ -15,7 +15,8 @@ Chrome et Edge
 Firefox
   - Avec le fichier AuroDownloader-firefox.xpi (extension signée par Mozilla) :
     about:addons, roue dentée, « Installer un module depuis un fichier… », puis ce
-    fichier. Après une mise à jour d'AuroDownloader, installez-le de nouveau.
+    fichier. Firefox la met ensuite à jour de lui-même (à partir de la version 0.6.0 de
+    l'extension).
   - Sans ce fichier : about:debugging#/runtime/this-firefox, « Charger un module
     complémentaire temporaire… », fichier AuroDownloader/manifest.json. Firefox l'oublie
     à chaque fermeture.
@@ -37,8 +38,8 @@ Chrome and Edge
 
 Firefox
   - With the file AuroDownloader-firefox.xpi (extension signed by Mozilla):
-    about:addons, gear icon, "Install Add-on From File…", then this file. After an
-    AuroDownloader update, install it again.
+    about:addons, gear icon, "Install Add-on From File…", then this file. Firefox
+    then updates it by itself (from version 0.6.0 of the extension).
   - Without this file: about:debugging#/runtime/this-firefox, "Load Temporary Add-on…",
     file AuroDownloader/manifest.json. Firefox forgets it each time it closes.
   Then, in about:addons, AuroDownloader, Permissions: allow access to all sites, or the

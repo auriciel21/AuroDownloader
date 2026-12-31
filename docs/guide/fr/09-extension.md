@@ -7,8 +7,8 @@ l'application de bureau installée (elle passe par son relais, `auro-relay`).
 ## Installer
 
 L'extension n'est pas encore dans les boutiques des navigateurs. L'application de bureau
-l'installe avec elle, dans le dossier `extensions` de son installation, et la met à jour avec
-elle. Options, Général, « Ouvrir le dossier des extensions » ouvre ce dossier (sous Windows,
+l'installe avec elle, dans le dossier `extensions` de son installation, et met ce dossier à
+jour avec elle. Options, Général, « Ouvrir le dossier des extensions » ouvre ce dossier (sous Windows,
 par défaut `%LOCALAPPDATA%\AuroDownloader\extensions` ; paquet `.deb` :
 `/usr/lib/AuroDownloader/extensions`). Son fichier `README.txt` résume ce qui suit.
 L'extension est aussi publiée seule, sur la page des [publications](https://github.com/auriciel21/AuroDownloader/releases), dans
@@ -23,8 +23,9 @@ L'extension est aussi publiée seule, sur la page des [publications](https://git
 - **Firefox** :
   - si le dossier `extensions` contient `AuroDownloader-firefox.xpi`, l'extension signée par
     Mozilla : `about:addons`, roue dentée, « Installer un module depuis un fichier… », puis ce
-    fichier. Elle reste installée ; après une mise à jour de l'application, installez-la de
-    nouveau ;
+    fichier. Elle reste installée, et Firefox la met à jour de lui-même à partir de la
+    version 0.6.0 (une version plus ancienne demande d'installer ce fichier une dernière
+    fois) ;
   - sinon : `about:debugging#/runtime/this-firefox`, « Charger un module complémentaire
     temporaire… », fichier `AuroDownloader/manifest.json` du dossier `extensions`, à recharger
     à chaque démarrage de Firefox.

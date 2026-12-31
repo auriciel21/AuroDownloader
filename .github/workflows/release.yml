@@ -402,6 +402,17 @@ jobs:
         with:
           path: dist
           name: extension
+      # Mises à jour de l'extension Firefox (SPEC 7.34) : lues par Firefox à la dernière
+      # publication. Sans .xpi signé pour cette version, le fichier de la précédente est repris.
+      - name: firefox-updates.json
+        run: |
+          set -eu
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/firefox-updates.json" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/firefox-updates.json" \
+            || rm -f "$RUNNER_TEMP/firefox-updates.json"
+          node scripts/firefox-updates.mjs "$GITHUB_REF_NAME" dist extension/manifest.json \
+            "$RUNNER_TEMP/firefox-updates.json"
+          if [ -f dist/firefox-updates.json ]; then cat dist/firefox-updates.json; fi
       - name: latest.json et SHA256SUMS
         run: |
           set -eu

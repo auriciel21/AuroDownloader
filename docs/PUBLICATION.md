@@ -595,9 +595,19 @@ Un numéro de version déjà envoyé à Mozilla ne peut pas l'être de nouveau :
 workflow ne le signera pas. Si Mozilla l'a signé après coup, le `.xpi` se télécharge depuis
 le Developer Hub (« Gérer le statut et les versions ») et peut être joint à la main au
 brouillon, sous le nom `AuroDownloader_<version>_firefox.xpi` ; les installateurs de cette
-version ne l'auront pas. Ce n'est possible qu'avant « Publish release » : une publication
+version ne l'auront pas. Refaire alors `firefox-updates.json` et `SHA256SUMS`, qui ne le
+connaissent pas : `node scripts/firefox-updates.mjs v<version> <dossier du .xpi>
+extension/manifest.json`. Ce n'est possible qu'avant « Publish release » : une publication
 est immuable. Mozilla peut tarder plusieurs jours (0.2.0, section 6 ter) : fixer d'avance
 l'attente acceptable, puis publier sans `.xpi`, qui ira dans la version suivante.
+
+Mises à jour (SPEC 7.34, à partir de la 0.6.0) : l'extension porte l'adresse
+`releases/latest/download/firefox-updates.json`. Le workflow joint ce fichier à chaque
+publication (version, adresse et empreinte SHA-256 du `.xpi`) ; sans signature, il reprend
+celui de la publication précédente. Vérifier avant « Publish release » que le brouillon le
+contient. Les versions jusqu'à la 0.5.0 n'ont pas cette adresse : l'utilisateur installe la
+0.6.0 à la main, une dernière fois. La première mise à jour automatique ne se verra donc qu'à
+la version qui suit la 0.6.0.
 
 Les clés se révoquent ou se refont sur la même page ; remplacer alors les deux secrets.
 
