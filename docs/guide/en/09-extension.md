@@ -14,6 +14,12 @@ General, "Open the extensions folder" opens that folder (on Windows, by default
 extension is also published on its own, on the [Releases](https://github.com/auriciel21/AuroDownloader/releases) page, in
 `AuroDownloader_<version>_extension.zip`.
 
+The simplest way: Options, General, **Browsers**. For Firefox, "Install the extension" opens
+Firefox, which asks for your consent; then allow access to all sites (see below). For Chrome
+and Edge, "Install by hand" opens the folder and recalls the steps. Nothing is installed in a
+browser without your consent. If the signed extension is missing, or if Firefox is a Snap
+package (Ubuntu's), which cannot see that folder, Firefox is also done by hand.
+
 - **Chrome**: `chrome://extensions`, "Developer mode", "Load unpacked", `AuroDownloader`
   folder inside the `extensions` folder. After an application update, "Reload" under the
   extension, or restart Chrome.

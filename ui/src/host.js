@@ -51,7 +51,9 @@
 //   « Réglages » (la CLI reste : auro settings).
 // - openExtensions() (SPEC §4.5), facultatif : ouvre le dossier des extensions de navigateur
 //   installé avec l'application, montré quand info() rend `extensions` vrai. Sans lui, pas de
-//   rubrique « Extension de navigateur ».
+//   rubrique « Navigateurs ».
+// - browsers() et installExtension() (SPEC §7.34), avec openExtensions : navigateurs trouvés
+//   ([{id, found, install}]) ; extension signée proposée à Firefox.
 
 export function tauriHost() {
   const { invoke } = window.__TAURI__.core;
@@ -69,6 +71,8 @@ export function tauriHost() {
     openSite: (dir, name, start) => invoke("open_site", { dir, name, start }),
     revealFile: (dir, name) => invoke("reveal_file", { dir, name }),
     openExtensions: () => invoke("open_extensions"),
+    browsers: () => invoke("browsers"),
+    installExtension: () => invoke("install_extension"),
     saveText: (name, text) => invoke("save_text", { name, text }),
     // Impression de la page par la fenêtre (WebKitGTK n'imprime pas par window.print).
     print: () => invoke("print_page"),

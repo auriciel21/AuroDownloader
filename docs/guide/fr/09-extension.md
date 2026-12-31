@@ -14,6 +14,13 @@ par défaut `%LOCALAPPDATA%\AuroDownloader\extensions` ; paquet `.deb` :
 L'extension est aussi publiée seule, sur la page des [publications](https://github.com/auriciel21/AuroDownloader/releases), dans
 `AuroDownloader_<version>_extension.zip`.
 
+Le plus simple : Options, Général, **Navigateurs**. Pour Firefox, « Installer l'extension »
+ouvre Firefox, qui demande votre accord ; autorisez ensuite l'accès à tous les sites (voir plus
+bas). Pour Chrome et Edge, « Installer à la main » ouvre le dossier et rappelle les étapes.
+Rien ne s'installe dans un navigateur sans votre accord. Si l'extension signée manque, ou si
+Firefox est un paquet Snap (celui d'Ubuntu), qui ne voit pas ce dossier, Firefox s'installe
+aussi à la main.
+
 - **Chrome** : `chrome://extensions`, « Mode développeur », « Charger l'extension non
   empaquetée », dossier `AuroDownloader` du dossier `extensions`. Après une mise à jour de
   l'application, « Recharger » sous l'extension, ou redémarrez Chrome.

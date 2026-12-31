@@ -22,7 +22,8 @@ to the next.
   as it is not installed). The update is checked by its signature; nothing is
   installed without your consent. During the installation, the application closes, then
   restarts, and downloads resume.
-- **Browser extension**: "Open the extensions folder", installed with the application; see
+- **Browsers**: Firefox, Edge and Chrome found on the computer; "Install the extension"
+  (Firefox) or "Install by hand", and "Open the extensions folder"; see
   [Browser extension](09-extension.md#installing).
 - **Settings**: see [Exporting and importing settings](#exporting-and-importing-settings).
 

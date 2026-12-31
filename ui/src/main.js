@@ -8139,6 +8139,8 @@ function applyInfo(next) {
   // Sous Linux, pas d'animation : la page y est dessinée sans composition (style.css).
   document.documentElement.dataset.platform = info.platform;
   translatePage();
+  renderBrowsers();
+  speak($("browsers-status"), "");
   renderDest();
   $("pref-lang").value = info.prefs.lang;
   $("pref-tray").checked = info.prefs.closeToTray && info.tray;
@@ -9322,6 +9324,63 @@ function openSettings(tab = "tab-general") {
   renderLinks();
   loadTools();
   renderClipboardWarning();
+  loadBrowsers();
+}
+
+// Rubrique « Navigateurs » (SPEC §7.34) : l'extension installée depuis ici dans Firefox, qui
+// demande l'accord de l'utilisateur ; à la main ailleurs, dossier ouvert et étapes dites.
+const BROWSER_NAMES = { firefox: "Firefox", edge: "Microsoft Edge", chrome: "Google Chrome" };
+let browsers = [];
+
+async function loadBrowsers() {
+  if (!caps.extensions || typeof host.browsers !== "function") return;
+  speak($("browsers-status"), "");
+  try {
+    browsers = await host.browsers();
+  } catch {
+    // Dossier disparu : « Ouvrir le dossier des extensions » le dit quand on le demande.
+    browsers = [];
+  }
+  renderBrowsers();
+}
+
+function renderBrowsers() {
+  $("browsers").hidden = browsers.length === 0;
+  $("browsers").replaceChildren(...browsers.map((browser) => {
+    const name = BROWSER_NAMES[browser.id] ?? browser.id;
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = t("{0} : {1}", name, t(browser.found ? "Trouvé sur cet ordinateur" : "Non trouvé"));
+    item.append(label);
+    if (browser.found) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.browser = browser.id;
+      button.textContent = t(browser.install ? "Installer l'extension" : "Installer à la main");
+      button.setAttribute("aria-label", t("{0} : {1}", button.textContent, name));
+      button.addEventListener("click", () => installInBrowser(browser));
+      item.append(button);
+    }
+    return item;
+  }));
+}
+
+function browserSteps(browser) {
+  if (browser.install) return t("Firefox s'ouvre : confirmez l'ajout d'AuroDownloader. Puis, dans about:addons, AuroDownloader, Permissions, autorisez l'accès à tous les sites.");
+  if (browser.id === "edge") return t("Dossier ouvert. Dans Edge, ouvrez edge://extensions, activez le « Mode développeur », choisissez « Charger l'élément décompressé », puis le dossier AuroDownloader.");
+  if (browser.id === "chrome") return t("Dossier ouvert. Dans Chrome, ouvrez chrome://extensions, activez le « Mode développeur », choisissez « Charger l'extension non empaquetée », puis le dossier AuroDownloader.");
+  return t("Dossier ouvert. Suivez les étapes de Firefox dans le fichier README.txt.");
+}
+
+async function installInBrowser(browser) {
+  showError("");
+  speak($("browsers-status"), "");
+  try {
+    await (browser.install ? host.installExtension() : host.openExtensions());
+    speak($("browsers-status"), browserSteps(browser));
+  } catch (e) {
+    showError(refused(e));
+  }
 }
 
 let helpReturn = null;

@@ -996,9 +996,23 @@ export const EN = {
     "At each launch, then once a day, from GitHub, which sees the IP address and the version in use, nothing else. Nothing is installed without your consent.",
   "Rechercher maintenant": "Check now",
   // Dossier des extensions de navigateur installé avec l'application (SPEC 4.5, 2026-12-02).
-  "Extension de navigateur": "Browser extension",
-  "Pour Firefox, Chrome et Edge, installée avec l'application et mise à jour avec elle. Le fichier README.txt du dossier, et le guide (F1), disent comment la charger dans le navigateur.":
-    "For Firefox, Chrome and Edge, installed with the application and updated with it. The README.txt file in the folder, and the guide (F1), tell how to load it into the browser.",
+  // Rubrique « Navigateurs » (SPEC 7.34).
+  "Navigateurs": "Browsers",
+  "L'extension confie à AuroDownloader les téléchargements du navigateur. Rien ne s'y installe sans votre accord. Le guide (F1) et le fichier README.txt du dossier en disent plus.":
+    "The extension hands the browser's downloads to AuroDownloader. Nothing is installed there without your consent. The guide (F1) and the README.txt file in the folder tell more.",
+  "Trouvé sur cet ordinateur": "Found on this computer",
+  "Non trouvé": "Not found",
+  "Installer l'extension": "Install the extension",
+  "Installer à la main": "Install by hand",
+  "{0} : {1}": "{0}: {1}",
+  "Firefox s'ouvre : confirmez l'ajout d'AuroDownloader. Puis, dans about:addons, AuroDownloader, Permissions, autorisez l'accès à tous les sites.":
+    "Firefox opens: confirm adding AuroDownloader. Then, in about:addons, AuroDownloader, Permissions, allow access to all sites.",
+  "Dossier ouvert. Dans Edge, ouvrez edge://extensions, activez le « Mode développeur », choisissez « Charger l'élément décompressé », puis le dossier AuroDownloader.":
+    "Folder opened. In Edge, open edge://extensions, turn on \"Developer mode\", choose \"Load unpacked\", then the AuroDownloader folder.",
+  "Dossier ouvert. Dans Chrome, ouvrez chrome://extensions, activez le « Mode développeur », choisissez « Charger l'extension non empaquetée », puis le dossier AuroDownloader.":
+    "Folder opened. In Chrome, open chrome://extensions, turn on \"Developer mode\", choose \"Load unpacked\", then the AuroDownloader folder.",
+  "Dossier ouvert. Suivez les étapes de Firefox dans le fichier README.txt.":
+    "Folder opened. Follow the Firefox steps in the README.txt file.",
   "Ouvrir le dossier des extensions": "Open the extensions folder",
   "Nouvelle version": "New version",
   "Nouveautés": "What's new",

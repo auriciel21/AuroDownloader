@@ -24,8 +24,9 @@ rubrique à l'autre.
   qu'elle n'est pas installée). La mise à jour est vérifiée par sa signature ;
   rien ne s'installe sans votre accord. Pendant l'installation, l'application se ferme, puis
   redémarre, et les téléchargements reprennent.
-- **Extension de navigateur** : « Ouvrir le dossier des extensions », installé avec
-  l'application ; voir [Extension de navigateur](09-extension.md#installer).
+- **Navigateurs** : Firefox, Edge et Chrome trouvés sur l'ordinateur ; « Installer
+  l'extension » (Firefox) ou « Installer à la main », et « Ouvrir le dossier des
+  extensions » ; voir [Extension de navigateur](09-extension.md#installer).
 - **Réglages** : voir [Exporter et importer les réglages](#exporter-et-importer-les-réglages).
 
 ### Exporter et importer les réglages

@@ -14,6 +14,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod browsers;
 mod clipboard;
 mod files;
 mod links;
@@ -476,6 +477,20 @@ fn open_extensions(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Navigateurs trouvés sur la machine (rubrique « Navigateurs », SPEC §7.34).
+#[tauri::command]
+fn browsers(app: AppHandle) -> Result<Vec<browsers::Browser>, String> {
+    let dir = extensions_dir(&app).ok_or("dossier des extensions introuvable")?;
+    Ok(browsers::detect(&dir))
+}
+
+/// Propose l'extension signée à Firefox, qui demande l'accord de l'utilisateur.
+#[tauri::command]
+fn install_extension(app: AppHandle) -> Result<(), String> {
+    let dir = extensions_dir(&app).ok_or("dossier des extensions introuvable")?;
+    browsers::install_in_firefox(&dir)
+}
+
 /// Liens magnet et fichiers `.torrent` reçus du système depuis la dernière demande ; la page
 /// les met dans la boîte « Ajouter », à confirmer.
 #[tauri::command]
@@ -893,6 +908,8 @@ fn main() {
             open_site,
             reveal_file,
             open_extensions,
+            browsers,
+            install_extension,
             save_text,
             save_diagnostic,
             pick_settings,

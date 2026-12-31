@@ -3212,7 +3212,7 @@ L'extension suit les nouvelles versions sans que l'utilisateur la recharge ni la
   - *Edge* : clé `Software\Microsoft\Edge\Extensions\<identifiant>` avec `update_url`, sous `HKCU` (à essayer : Microsoft ne documente que `HKLM`, qui demande un administrateur ; fiche masquée à essayer aussi). Repli : page de la boutique ouverte dans Edge. Clés retirées à la désinstallation.
   - *Chrome* : dossier de l'extension et mode d'emploi, tant qu'elle n'est pas dans sa boutique.
 - **Lots** : 1. Firefox, mises à jour (`update_url`, `firefox-updates.json`, publication) ; 2. rubrique « Navigateurs », avec Firefox et Chrome ; 3. page de confidentialité, rappel de la fenêtre, archive et fiche d'Edge ; 4. Edge dans la rubrique, identifiant admis par le relais ; 5. essais réels, par l'utilisateur.
-- **État** : lot 1 écrit le 2026-12-31. La mise à jour par Firefox ne peut s'essayer pour de vrai qu'entre deux versions signées qui portent toutes deux cette adresse : donc à la version qui suit la 0.6.0.
+- **État** : lots 1 et 2 écrits le 2026-12-31. Lot 2 : `browsers.rs` du bureau (navigateurs trouvés par `App Paths` sous Windows, par `PATH` sous Linux ; aucun profil lu, donc l'état dit « trouvé » ou non, pas si l'extension y est déjà), commandes `browsers` et `install_extension`, Firefox lancé sans les variables `AURO_*` ; Firefox en paquet Snap, ou sans `.xpi` signé : à la main ; Edge à la main jusqu'au lot 4. Essai réel conforme le 2026-12-31 sous Windows (Firefox, Edge et Chrome trouvés, extension signée proposée par Firefox). La mise à jour par Firefox ne peut s'essayer pour de vrai qu'entre deux versions signées qui portent toutes deux cette adresse : donc à la version qui suit la 0.6.0.
 
 ## 8. Sécurité, vie privée et cadre légal
 

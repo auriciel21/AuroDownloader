@@ -70,6 +70,8 @@ const ENGINE = {
 const APP_INFO = { lang: "fr", prefs: { lang: "fr", closeToTray: true, showOnAdd: true }, tray: true, executableExtensions: ["exe"], platform: "linux", autostart: false, version: "0.1.0", extensions: true };
 /** Dossier des extensions (SPEC 4.5) : vrai pour un dossier disparu depuis le lancement. */
 let extensionsGone = false;
+/** Navigateurs trouvés (SPEC 7.34). */
+const BROWSERS = [{ id: "firefox", found: true, install: true }, { id: "edge", found: true, install: false }, { id: "chrome", found: false, install: false }];
 
 /** Faux hôte des mises à jour (étape 8b) : installation qui se met à jour, clé présente. */
 const FOUND = {
@@ -159,6 +161,8 @@ before(async () => {
           case "update_check": return { checkedAt: 1_790_000_000, found: UPDATE.next };
           case "update_install": UPDATE.installs += 1; return null;
           case "update_open_page": UPDATE.pages.push(args.version); return null;
+          case "browsers": return structuredClone(BROWSERS);
+          case "install_extension":
           case "open_extensions":
             if (extensionsGone) throw "dossier des extensions introuvable";
             return null;
@@ -759,6 +763,43 @@ test("Options › Général : « Ouvrir le dossier des extensions », et son ref
     button.click();
     await settle();
     assertAlertIn(settings, /dossier des extensions introuvable/);
+  } finally {
+    extensionsGone = false;
+  }
+});
+
+test("Options › Général, « Navigateurs » : Firefox installé d'ici, Edge à la main, étapes dites, refus dans la boîte", async () => {
+  await closeAll();
+  const document = window.document;
+  document.getElementById("tb-settings").click();
+  await settle();
+  const settings = document.getElementById("settings");
+  const items = [...document.querySelectorAll("#browsers li")];
+  assert.deepEqual(items.map((li) => li.querySelector("span").textContent), [
+    "Firefox : Trouvé sur cet ordinateur", "Microsoft Edge : Trouvé sur cet ordinateur", "Google Chrome : Non trouvé",
+  ]);
+  const buttons = items.map((li) => li.querySelector("button"));
+  assert.equal(buttons[0].getAttribute("aria-label"), "Installer l'extension : Firefox");
+  assert.equal(buttons[1].getAttribute("aria-label"), "Installer à la main : Microsoft Edge");
+  assert.equal(buttons[2], null, "navigateur absent : rien à installer");
+  const status = document.getElementById("browsers-status");
+  const press = async (button) => {
+    calls.length = 0;
+    button.click();
+    await settle();
+    await new Promise((done) => window.requestAnimationFrame(done));
+    return [...calls];
+  };
+  assert.deepEqual(await press(buttons[0]), ["install_extension"]);
+  assert.match(status.textContent, /Firefox s'ouvre : confirmez/);
+  assert.deepEqual(await press(buttons[1]), ["open_extensions"]);
+  assert.match(status.textContent, /edge:\/\/extensions/);
+  assert.deepEqual(await audit(settings), []);
+  extensionsGone = true;
+  try {
+    await press(buttons[0]);
+    assertAlertIn(settings, /dossier des extensions introuvable/);
+    assert.equal(status.textContent, "", "pas d'étapes après un refus");
   } finally {
     extensionsGone = false;
   }

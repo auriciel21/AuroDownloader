@@ -732,7 +732,9 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `update_url` du manifeste (sous `gecko` seulement, jamais à la racine) vers
   `releases/latest/download/firefox-updates.json`, écrit par `scripts/firefox-updates.mjs`
   dans `release.yml` (sans `.xpi` signé, celui de la publication précédente est repris) ;
-  `web-ext lint --self-hosted`.
+  `web-ext lint --self-hosted`. Lot 2 (2026-12-31) : rubrique « Navigateurs » d'Options ›
+  Général (`loadBrowsers`, `renderBrowsers`, `installInBrowser` ; bureau : `browsers.rs`,
+  commandes `browsers`, `install_extension` ; navigateur lancé sans variables `AURO_*`).
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel
