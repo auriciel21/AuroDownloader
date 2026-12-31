@@ -186,6 +186,21 @@ for (const lang of ["fr", "en"]) {
     assert.deepEqual(await audit(window), []);
   });
 
+  // Boutiques (SPEC 7.34) : rappel des droits lu avec « Télécharger » ; réglages qui mènent à la
+  // page de confidentialité.
+  test(`rappel des droits et page de confidentialité (${lang})`, async () => {
+    const m = messages(lang);
+    const popup = (await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO)).document;
+    assert.equal(popup.getElementById("choice").hidden, false);
+    const rights = popup.getElementById(popup.getElementById("download").getAttribute("aria-describedby"));
+    assert.equal(rights.textContent, m.popupRights.message);
+    const window = await open("options.html", ["decide.js", "options.js"], lang);
+    const link = window.document.getElementById("privacy");
+    assert.equal(link.href, m.privacyUrl.message);
+    assert.equal(link.textContent, m.privacyLink.message);
+    assert.deepEqual(await audit(window), []);
+  });
+
   // « Liens de cette page » (SPEC 7.30) : résultat dans sa ligne annoncée, créée d'avance.
   test(`fenêtre de l'icône, liens de cette page (${lang})`, async () => {
     const window = await open("popup.html", ["video.js", "sniff.js", "links.js", "popup.js"], lang, VIDEO);

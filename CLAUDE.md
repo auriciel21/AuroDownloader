@@ -735,6 +735,10 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `web-ext lint --self-hosted`. Lot 2 (2026-12-31) : rubrique « Navigateurs » d'Options ›
   Général (`loadBrowsers`, `renderBrowsers`, `installInBrowser` ; bureau : `browsers.rs`,
   commandes `browsers`, `install_extension` ; navigateur lancé sans variables `AURO_*`).
+  Lot 3 (2026-12-31) : `docs/CONFIDENTIALITE.md` et `docs/PRIVACY.md` (à tenir à jour quand ce
+  que l'extension lit, transmet ou garde change), `docs/boutique/EDGE.md` (fiche, permissions
+  justifiées, comparées au manifeste par un test), `scripts/extension-edge.mjs`
+  (`_edge.zip` : manifeste sans `key` ni Firefox), rappel des droits de la fenêtre (`rights`).
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel

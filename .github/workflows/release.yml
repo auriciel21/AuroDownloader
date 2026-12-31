@@ -77,6 +77,9 @@ jobs:
           mkdir -p dist
           (cd extension && zip -r -X "../dist/AuroDownloader_${version}_extension.zip" . -x 'tests/*')
           unzip -l "dist/AuroDownloader_${version}_extension.zip"
+          # À déposer à la main dans la boutique d'Edge (docs/PUBLICATION.md, section 9).
+          node scripts/extension-edge.mjs extension "$RUNNER_TEMP/edge"
+          (cd "$RUNNER_TEMP/edge" && zip -r -X "$GITHUB_WORKSPACE/dist/AuroDownloader_${version}_edge.zip" .)
       - name: AMO configuré ?
         id: amo
         env:

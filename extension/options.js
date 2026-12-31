@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
 for (const el of document.querySelectorAll("[data-i18n-placeholder]")) el.placeholder = t(el.dataset.i18nPlaceholder);
 document.documentElement.lang = chrome.i18n.getUILanguage();
+$("privacy").href = t("privacyUrl");
 
 async function load() {
   const s = settings(await chrome.storage.sync.get(null));

@@ -102,6 +102,10 @@ downloads before AuroDownloader.
   it appears under "Already downloaded" only in the icon window of a private window, and it
   is forgotten when the last private window closes.
 
+The [Privacy](https://github.com/auriciel21/AuroDownloader/blob/main/docs/PRIVACY.md) page, also opened from the
+extension's settings, tells what it reads, whom it hands it to (the application, on your
+computer) and what it keeps.
+
 ## Settings
 
 Icon window, "Settings":

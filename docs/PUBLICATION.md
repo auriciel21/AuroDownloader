@@ -165,7 +165,7 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
    - signe les installateurs et les AppImage pour la mise à jour, puis l'APK ;
    - prépare un **brouillon** de publication avec `latest.json` et `SHA256SUMS`.
 5. Relire le brouillon (onglet « Releases ») : quatre installateurs ou AppImage avec leur
-   `.sig`, deux `.deb`, deux archives pour serveur, l'APK, l'extension (`_extension.zip`, et
+   `.sig`, deux `.deb`, deux archives pour serveur, l'APK, l'extension (`_extension.zip`, `_edge.zip` depuis la 0.6.0, et
    `_firefox.xpi` si la
    signature Firefox est configurée), `latest.json`, `SHA256SUMS` ; essayer au moins un
    installateur.
@@ -679,3 +679,26 @@ sh packaging/docker/essai.sh ghcr.io/auriciel21/aurodownloader:<version>
 GHCR doit montrer la description et la licence ; la provenance et le SBOM se lisent par
 `docker buildx imagetools inspect <image>:<version> --format '{{ json .Provenance }}'` (ou
 `.SBOM`).
+
+## 9. Extension dans la boutique d'Edge
+
+Compte développeur ouvert par l'utilisateur le 2026-12-31 (type individuel, gratuit). Textes :
+`docs/boutique/EDGE.md`. Envois à la main, à chaque version (décision, SPEC 7.34).
+
+### Créer la fiche sans la publier (une fois)
+
+1. Partner Center, programme Microsoft Edge, « Create new extension ».
+2. « Packages » : déposer l'archive d'Edge. Relever l'identifiant de l'extension s'il est
+   montré (32 lettres de `a` à `p`) ; ce n'est pas l'identifiant du produit.
+3. Remplir les autres pages avec `docs/boutique/EDGE.md`, enregistrer le brouillon.
+   **Ne pas cliquer sur « Publish »** : l'application publiée n'admet pas encore cet
+   identifiant, l'extension ne marcherait pas pendant l'examen.
+4. Ajouter l'identifiant au relais (lot 4), publier la version de l'application.
+5. Remplacer l'archive par celle de cette version, puis « Publish ». L'examen peut prendre
+   sept jours ouvrés.
+
+### À chaque version
+
+Après « Publish release » sur GitHub : déposer `AuroDownloader_<version>_edge.zip` dans
+« Packages », puis « Publish ». Si les permissions ou les données lues ont changé : mettre
+d'abord à jour la fiche et la page de confidentialité.

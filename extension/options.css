@@ -48,3 +48,4 @@ legend { padding: 0 4px; }
 fieldset:disabled { color: var(--muted); }
 input[type="text"] { width: 100%; box-sizing: border-box; font: inherit; }
 .hint, .status { color: var(--muted); margin: 6px 0; overflow-wrap: anywhere; }
+a { color: var(--accent); }

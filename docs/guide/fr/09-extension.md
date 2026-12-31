@@ -111,6 +111,10 @@ sinon il prend les téléchargements avant AuroDownloader.
   fenêtre de l'icône d'une fenêtre privée, et il est oublié à la fermeture de la dernière
   fenêtre privée.
 
+La page [Confidentialité](https://github.com/auriciel21/AuroDownloader/blob/main/docs/CONFIDENTIALITE.md), ouverte aussi
+depuis les réglages de l'extension, dit ce qu'elle lit, à qui elle le transmet (l'application,
+sur votre ordinateur) et ce qu'elle garde.
+
 ## Réglages
 
 Fenêtre de l'icône, « Réglages » :
