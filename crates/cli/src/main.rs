@@ -2827,9 +2827,7 @@ async fn engine(action: EngineAction, target: &Target) -> Result<()> {
                 println!("Le moteur tourne déjà sur {endpoint}.");
                 return Ok(());
             }
-            client::check_start(endpoint, db.as_deref())?;
-            client::start_daemon(endpoint, db.as_deref(), target.ca_cert.as_deref())?;
-            client::wait_for(endpoint).await?;
+            client::start(endpoint, db.as_deref(), target.ca_cert.as_deref()).await?;
             println!("Moteur démarré sur {endpoint}.");
             Ok(())
         }

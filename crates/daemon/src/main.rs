@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use auro_engine::export::{Documents, FolderHost};
+use auro_engine::launch::TEST_BUILD_EXIT;
 use auro_engine::media;
 use auro_engine::net::Client;
 use auro_engine::paths;
@@ -127,10 +128,22 @@ struct Args {
     /// moteur arrêté
     #[arg(long)]
     erase_secrets: bool,
+
+    /// Paquets : sort en erreur si ce programme n'est pas construit pour être installé
+    /// (`AURO_RELEASE_BUILD=1` à la compilation, SPEC §4.6)
+    #[arg(long, hide = true)]
+    check_release_build: bool,
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if args.check_release_build {
+        if !paths::RELEASE_BUILD {
+            eprintln!("aurod : construction d'essai (compiler avec AURO_RELEASE_BUILD=1)");
+            std::process::exit(TEST_BUILD_EXIT);
+        }
+        return Ok(());
+    }
     // Le point d'accès effectif (`--endpoint`, sinon `AURO_ENDPOINT`, sinon le défaut),
     // comparé au seul vrai défaut (audit R3).
     let effective = args.endpoint.clone().unwrap_or_else(paths::endpoint);
@@ -139,6 +152,12 @@ fn main() -> Result<()> {
         Some(db) => db,
         None => paths::database().context("dossier de données introuvable ; préciser --db")?,
     };
+    // Avant toute ouverture, coffre compris (SPEC §4.6). Un code de sortie à part : le client
+    // qui l'a lancé le dit aussitôt.
+    if let Err(e) = paths::check_database(&db) {
+        eprintln!("aurod : {e}");
+        std::process::exit(TEST_BUILD_EXIT);
+    }
     let vault = vault_for(&db, args.vault_key.or_else(vault_key_from_env))?;
     // Désinstallation (« Supprimer aussi les données », audit C4) : rien d'autre.
     if args.erase_secrets {

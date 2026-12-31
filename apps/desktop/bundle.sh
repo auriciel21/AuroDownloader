@@ -14,7 +14,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 triple=$(rustc -vV | sed -n 's/^host: //p')
 
-cargo build --release --manifest-path "$root/Cargo.toml" -p auro-daemon -p auro-cli
+# Marque des programmes à installer, lue à la compilation (SPEC 4.6) : sans elle, `aurod`
+# refuse la base réelle. Les programmes marqués ne restent que dans les paquets : aucun essai
+# ne doit les prendre pour les siens (Tauri les copie aussi à côté de l'application).
+unmarked() {
+  for name in aurod auro auro-relay; do
+    rm -f "$here/binaries/$name-$triple" "$root/target/release/$name" "$here/target/release/$name"
+  done
+}
+trap unmarked EXIT
+AURO_RELEASE_BUILD=1 cargo build --release --manifest-path "$root/Cargo.toml" -p auro-daemon -p auro-cli
+"$root/target/release/aurod" --check-release-build
 mkdir -p "$here/binaries"
 for name in aurod auro auro-relay; do
   cp "$root/target/release/$name" "$here/binaries/$name-$triple"

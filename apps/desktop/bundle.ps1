@@ -21,7 +21,18 @@ function Run([string]$what, [scriptblock]$cmd) {
 }
 
 $triple = ((rustc -vV) -match '^host: ') -replace '^host: ', ''
-Run 'moteur, CLI et relais' { cargo build --release --manifest-path "$root\Cargo.toml" -p auro-daemon -p auro-cli }
+# Marque des programmes à installer, lue à la compilation (SPEC 4.6) : sans elle, `aurod`
+# refuse la base réelle. Jamais pour l'installateur d'essai.
+$before = $env:AURO_RELEASE_BUILD
+$env:AURO_RELEASE_BUILD = if ($Essai) { $null } else { '1' }
+try {
+    Run 'moteur, CLI et relais' { cargo build --release --manifest-path "$root\Cargo.toml" -p auro-daemon -p auro-cli }
+} finally {
+    $env:AURO_RELEASE_BUILD = $before
+}
+if (-not $Essai) {
+    Run 'marque du moteur à installer' { & "$root\target\release\aurod.exe" --check-release-build }
+}
 
 $bin = New-Item -ItemType Directory -Force "$PSScriptRoot\binaries"
 foreach ($name in 'aurod', 'auro', 'auro-relay') {
@@ -45,4 +56,12 @@ try {
     Run 'installateur' { cargo tauri build --bundles nsis @configs }
 } finally {
     Pop-Location
+    # Les programmes marqués ne restent que dans l'installateur : aucun essai ne doit les
+    # prendre pour les siens (Tauri les copie aussi à côté de l'application construite).
+    if (-not $Essai) {
+        foreach ($name in 'aurod', 'auro', 'auro-relay') {
+            Remove-Item -Force -ErrorAction SilentlyContinue "$bin\$name-$triple.exe",
+                "$root\target\release\$name.exe", "$PSScriptRoot\target\release\$name.exe"
+        }
+    }
 }

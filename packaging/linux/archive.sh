@@ -21,14 +21,17 @@ esac
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$root/Cargo.toml")
 [ -n "$version" ] || { echo "archive.sh : version introuvable dans Cargo.toml" >&2; exit 1; }
 
-cargo build --release --locked --manifest-path "$root/Cargo.toml" --target "$target" \
+# Marque des programmes à installer, lue à la compilation (SPEC 4.6) : sans elle, `aurod`
+# refuse la base réelle.
+AURO_RELEASE_BUILD=1 cargo build --release --locked --manifest-path "$root/Cargo.toml" --target "$target" \
   -p auro-daemon -p auro-cli
 
 name="AuroDownloader-server_${version}_linux_${arch}"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# Les programmes marqués ne restent que dans l'archive : aucun essai ne doit les prendre.
+trap 'rm -rf "$work"; rm -f "$root/target/$target/release/aurod" "$root/target/$target/release/auro"' EXIT
 dir="$work/$name"
 mkdir -p "$dir/man"
 
@@ -49,6 +52,8 @@ done
   echo "archive.sh : auro ne démarre pas" >&2
   exit 1
 }
+
+[ "$arch" != "$(uname -m)" ] || "$dir/aurod" --check-release-build
 
 cp "$here/install.sh" "$here/aurod.service" "$here/README.txt" "$here/LISEZMOI.txt" "$dir/"
 chmod 755 "$dir/install.sh"

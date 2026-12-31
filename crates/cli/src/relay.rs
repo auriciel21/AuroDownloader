@@ -166,7 +166,7 @@ fn open_desktop(endpoint: &str) -> io::Result<bool> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    auro_engine::launch::spawn_detached(&mut command, false).map(|()| true)
+    auro_engine::launch::spawn_detached(&mut command, false).map(|_| true)
 }
 
 fn refusal(code: &str, message: impl Into<String>) -> Value {

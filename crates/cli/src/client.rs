@@ -3,7 +3,6 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use auro_engine::launch::{self, ConnectError};
@@ -184,35 +183,19 @@ pub fn check_start(endpoint: &str, db: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// Attend que le moteur réponde, dix secondes au plus.
-pub async fn wait_for(endpoint: &str) -> Result<Rpc> {
-    wait_for_session(endpoint, &Session::CLI).await
-}
-
-/// Attend que le moteur réponde, dix secondes au plus, et ouvre la session `session`.
-pub async fn wait_for_session(endpoint: &str, session: &Session) -> Result<Rpc> {
-    let mut last = None;
-    for _ in 0..100 {
-        match Rpc::open(endpoint, session).await {
-            Ok(rpc) => return Ok(rpc),
-            Err(e) => last = Some(e),
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    Err(last.map_or_else(
-        || anyhow::anyhow!("le moteur ne répond pas"),
-        anyhow::Error::from,
-    ))
-    .with_context(|| format!("le moteur ne répond pas sur {endpoint}"))
-}
-
-/// Lance `aurod` détaché (`auro_engine::launch`, commun avec l'application de bureau).
-pub fn start_daemon(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -> Result<()> {
-    Ok(launch::start_daemon(endpoint, db, ca_cert)?)
+/// Démarre `aurod` s'il ne tourne pas, avec sa base, et ouvre la session (« engine start »).
+pub async fn start(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -> Result<Rpc> {
+    check_start(endpoint, db)?;
+    let connect = || Rpc::connect(endpoint);
+    launch::connect_or_start(endpoint, true, db, ca_cert, || Ok(()), connect)
+        .await
+        .with_context(|| format!("le moteur ne répond pas sur {endpoint}"))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use tokio::io::AsyncBufReadExt;
 

@@ -84,8 +84,19 @@ WebKitGTK 4.1 and its development files (`libwebkit2gtk-4.1-dev` and the package
 
 ```
 cargo test --workspace
-cargo run -p auro-cli -- get https://deb.debian.org/debian/README -o .
+cargo run -p auro-cli -- probe https://deb.debian.org/debian/README
 ```
+
+A program built this way is a test build: it refuses to open your real data (the default
+database), so that a trial can never damage it. Give it its own database and endpoint
+(`auro --endpoint <endpoint> engine start --db <file>`), or, to use your own build for real,
+set `AURO_RELEASE_BUILD=1` when compiling:
+
+```
+AURO_RELEASE_BUILD=1 cargo build --release -p auro-daemon -p auro-cli
+```
+
+(PowerShell: `$env:AURO_RELEASE_BUILD = '1'` first.) The packaging scripts set it themselves.
 
 The desktop application is a separate Cargo workspace:
 

@@ -35,6 +35,8 @@ impl std::ops::DerefMut for Db {
 }
 
 pub fn open_db(path: &Path) -> Result<Db> {
+    // Jamais la base réelle par une construction d'essai (SPEC §4.6).
+    auro_engine::paths::check_database(path)?;
     let lock = auro_engine::store::lock::acquire(path)
         .with_context(|| format!("impossible d'ouvrir la base {}", path.display()))?;
     let conn = auro_engine::store::open(path)

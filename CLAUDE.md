@@ -616,6 +616,14 @@ téléchargement.
   invalide a démarré `aurod` sur la base réelle, migrée en version 3 (contenu intact,
   copie `auro.db.bak-v2`). Depuis, `aurod` refuse un point d'accès autre que celui par
   défaut sans `--db`, et la CLI ne démarre d'elle-même que le moteur par défaut.
+- Garde de la base réelle (phase 12, étape 1, SPEC §4.6, 2026-12-31) : `paths::RELEASE_BUILD`
+  (`AURO_RELEASE_BUILD=1` à la compilation, posée par `bundle.ps1` sauf `-Essai`, `bundle.sh` et
+  `archive.sh`, vérifiée par `aurod --check-release-build`), `paths::check_database` (`aurod`
+  avant le coffre, `direct::open_db` de la CLI), code 78 `launch::TEST_BUILD_EXIT` et
+  `ConnectError::TestBuild`. Toute commande de ce fichier faite par `cargo run` ou `target` est
+  donc une construction d'essai : `--endpoint` et `--db` obligatoires. Ne jamais poser la
+  variable pour un essai, ni dans l'environnement de la machine ; tout nouveau programme qui
+  ouvre une base appelle `check_database`. Les moteurs publiés jusqu'à la 0.5.0 ne l'ont pas.
 - `apps/desktop` (`auro-desktop`, binaire `aurodownloader`) : application de bureau Tauri 2
   (SPEC 4.3), espace de travail Cargo à part (Tauri demande WebKitGTK 4.1, absent de
   l'Ubuntu 20.04 de WSL). `bridge` : liaison avec le moteur (démarrage d'`aurod`, session,
@@ -863,9 +871,8 @@ cargo deny check licenses
 cargo deny --manifest-path apps/desktop/Cargo.toml --config deny.toml check licenses
 cargo run -p auro-cli -- db migrate auro.db
 cargo run -p auro-cli -- probe https://deb.debian.org/debian/README
-# Client du moteur ; `aurod` démarre de lui-même s'il ne tourne pas (base et point
-# d'accès par défaut de l'utilisateur). Pour un essai isolé : --endpoint et
-# `engine start --db`, puis `engine stop`.
+# Client du moteur. Une construction d'essai refuse la base par défaut (SPEC 4.6) : démarrer
+# d'abord un moteur d'essai (--endpoint et `engine start --db`), puis `engine stop`.
 cargo run -p auro-cli -- get https://deb.debian.org/debian/README -o .
 cargo run -p auro-cli -- add <url>… --paused ; list ; resume <id>… ; watch ; remove <id>… ; engine stop
 cargo run -p auro-cli -- restart <id>… --delete-files   # retélécharger depuis le début

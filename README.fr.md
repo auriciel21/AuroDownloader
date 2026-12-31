@@ -88,8 +88,20 @@ Linux, pour l'application de bureau, WebKitGTK 4.1 et ses fichiers de développe
 
 ```
 cargo test --workspace
-cargo run -p auro-cli -- get https://deb.debian.org/debian/README -o .
+cargo run -p auro-cli -- probe https://deb.debian.org/debian/README
 ```
+
+Un programme compilé ainsi est une construction d'essai : il refuse d'ouvrir vos vraies
+données (la base par défaut), qu'un essai ne peut donc jamais abîmer. Donnez-lui sa base et
+son point d'accès (`auro --endpoint <point> engine start --db <fichier>`) ou, pour vous
+servir vraiment de votre construction, posez `AURO_RELEASE_BUILD=1` à la compilation :
+
+```
+AURO_RELEASE_BUILD=1 cargo build --release -p auro-daemon -p auro-cli
+```
+
+(Sous PowerShell : `$env:AURO_RELEASE_BUILD = '1'` d'abord.) Les scripts des paquets la
+posent eux-mêmes.
 
 L'application de bureau est un espace de travail Cargo à part :
 

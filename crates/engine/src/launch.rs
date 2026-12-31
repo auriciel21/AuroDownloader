@@ -5,13 +5,16 @@
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use crate::paths;
 
 /// Délai de réponse d'un `aurod` lancé par un client.
 pub const START_WAIT: Duration = Duration::from_secs(10);
+
+/// Code de sortie d'un `aurod` d'essai qui refuse la base réelle (SPEC §4.6).
+pub const TEST_BUILD_EXIT: i32 = 78;
 
 /// Personne n'écoute sur le point d'accès : seul cas où un client lance `aurod`. Un canal
 /// d'un autre utilisateur, un dossier refusé ou un canal occupé ne lancent rien (audit C8).
@@ -45,6 +48,10 @@ pub enum ConnectError {
     /// impossible.
     #[error(transparent)]
     Io(#[from] io::Error),
+    /// L'`aurod` lancé est une construction d'essai, et la base celle de l'utilisateur
+    /// ([`paths::check_database`]).
+    #[error("{} est une construction d'essai : il n'ouvre pas la base réelle", .0.display())]
+    TestBuild(PathBuf),
     /// `aurod` lancé, mais muet au bout de [`START_WAIT`].
     #[error("aurod lancé, mais ne répond pas : {0}")]
     NoAnswer(io::Error),
@@ -86,18 +93,26 @@ where
         return Err(ConnectError::TestEndpoint(endpoint.to_owned()));
     }
     permit().map_err(ConnectError::NotPermitted)?;
-    start_daemon(endpoint, db, ca_cert)?;
+    let mut daemon = start_daemon(endpoint, db, ca_cert)?;
     let deadline = tokio::time::Instant::now() + START_WAIT;
     loop {
         tokio::time::sleep(Duration::from_millis(100)).await;
         match connect().await {
             Ok(found) => return Ok(found),
+            Err(_) if refused_real_database(&mut daemon) => {
+                return Err(ConnectError::TestBuild(daemon_program()));
+            }
             Err(e) if tokio::time::Instant::now() >= deadline => {
                 return Err(ConnectError::NoAnswer(e));
             }
             Err(_) => {}
         }
     }
+}
+
+/// `aurod` est-il sorti parce que c'est une construction d'essai ([`TEST_BUILD_EXIT`]) ?
+fn refused_real_database(daemon: &mut Child) -> bool {
+    matches!(daemon.try_wait(), Ok(Some(status)) if status.code() == Some(TEST_BUILD_EXIT))
 }
 
 /// `aurod` à côté du programme qui l'appelle, sinon dans le `PATH`. `AURO_DAEMON` le
@@ -116,7 +131,11 @@ pub fn daemon_program() -> PathBuf {
 
 /// Lance `aurod` détaché : il survit au programme qui l'a lancé et ne reçoit pas son
 /// Ctrl-C. Sa sortie d'erreur va dans `aurod.log`, à côté de sa base.
-pub fn start_daemon(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -> io::Result<()> {
+pub fn start_daemon(
+    endpoint: &str,
+    db: Option<&Path>,
+    ca_cert: Option<&Path>,
+) -> io::Result<Child> {
     let program = daemon_program();
     let mut command = Command::new(&program);
     command.arg("--endpoint").arg(endpoint);
@@ -145,7 +164,7 @@ pub fn start_daemon(endpoint: &str, db: Option<&Path>, ca_cert: Option<&Path>) -
 /// processus d'un navigateur), ne reçoit pas son Ctrl-C et n'hérite pas de ses entrée et
 /// sorties. `console` : un programme en mode console, lancé sans fenêtre (`aurod`) ; sinon
 /// un programme à fenêtres (l'application de bureau, SPEC §7.30).
-pub fn spawn_detached(command: &mut Command, console: bool) -> io::Result<()> {
+pub fn spawn_detached(command: &mut Command, console: bool) -> io::Result<Child> {
     let program = PathBuf::from(command.get_program());
     #[cfg(windows)]
     let spawned = {
@@ -181,7 +200,7 @@ pub fn spawn_detached(command: &mut Command, console: bool) -> io::Result<()> {
         // Son propre groupe : le Ctrl-C du terminal ne l'atteint pas.
         command.process_group(0).spawn()
     };
-    spawned.map(drop).map_err(|e| {
+    spawned.map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("impossible de lancer {} : {e}", program.display()),
