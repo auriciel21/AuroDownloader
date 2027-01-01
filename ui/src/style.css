@@ -1096,7 +1096,7 @@ input.token { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monosp
 /* Mises à jour (étape 8b) : rubrique d'Options › Général, notes de la version proposée. */
 .updates { border: 1px solid var(--row-line); border-radius: 4px; margin: 12px 0 0; padding: 4px 10px 8px; }
 .browsers { list-style: none; margin: 0 0 6px; padding: 0; }
-.browsers li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.browsers li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
 .browsers li span { flex: 1; }
 .updates legend { padding: 0 4px; font-weight: 600; }
 .update-notes { max-height: 220px; overflow: auto; margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--row-line); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; }

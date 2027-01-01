@@ -6,8 +6,8 @@ l'application de bureau installée (elle passe par son relais, `auro-relay`).
 
 ## Installer
 
-L'extension n'est pas encore dans les boutiques des navigateurs. L'application de bureau
-l'installe avec elle, dans le dossier `extensions` de son installation, et met ce dossier à
+L'extension n'est ni dans la boutique de Chrome ni dans le catalogue de Firefox. L'application
+de bureau l'installe avec elle, dans le dossier `extensions` de son installation, et met ce dossier à
 jour avec elle. Options, Général, « Ouvrir le dossier des extensions » ouvre ce dossier (sous Windows,
 par défaut `%LOCALAPPDATA%\AuroDownloader\extensions` ; paquet `.deb` :
 `/usr/lib/AuroDownloader/extensions`). Son fichier `README.txt` résume ce qui suit.
@@ -16,7 +16,10 @@ L'extension est aussi publiée seule, sur la page des [publications](https://git
 
 Le plus simple : Options, Général, **Navigateurs**. Pour Firefox, « Installer l'extension »
 ouvre Firefox, qui demande votre accord ; autorisez ensuite l'accès à tous les sites (voir plus
-bas). Pour Chrome et Edge, « Installer à la main » ouvre le dossier et rappelle les étapes.
+bas). Pour Edge, « Installer l'extension » ouvre la page de l'extension dans la boutique d'Edge :
+cliquez sur « Obtenir » ; Edge la met ensuite à jour de lui-même. La page est introuvable tant que
+Microsoft n'a pas accepté l'extension : prenez alors « Installer à la main ». Pour Chrome,
+« Installer à la main » ouvre le dossier et rappelle les étapes.
 Rien ne s'installe dans un navigateur sans votre accord. Si l'extension signée manque, ou si
 Firefox est un paquet Snap (celui d'Ubuntu), qui ne voit pas ce dossier, Firefox s'installe
 aussi à la main.
@@ -24,9 +27,10 @@ aussi à la main.
 - **Chrome** : `chrome://extensions`, « Mode développeur », « Charger l'extension non
   empaquetée », dossier `AuroDownloader` du dossier `extensions`. Après une mise à jour de
   l'application, « Recharger » sous l'extension, ou redémarrez Chrome.
-- **Edge** : `edge://extensions`, « Mode développeur », « Charger l'élément décompressé »,
+- **Edge**, à la main : `edge://extensions`, « Mode développeur », « Charger l'élément décompressé »,
   même dossier. Edge signale un avertissement sur `background.scripts` (pour Firefox) : il est
-  sans effet.
+  sans effet. Si vous installez ensuite l'extension de la boutique, retirez celle-ci : ensemble,
+  elles prendraient chacune les téléchargements.
 - **Firefox** :
   - si le dossier `extensions` contient `AuroDownloader-firefox.xpi`, l'extension signée par
     Mozilla : `about:addons`, roue dentée, « Installer un module depuis un fichier… », puis ce

@@ -23,7 +23,7 @@ to the next.
   installed without your consent. During the installation, the application closes, then
   restarts, and downloads resume.
 - **Browsers**: Firefox, Edge and Chrome found on the computer; "Install the extension"
-  (Firefox) or "Install by hand", and "Open the extensions folder"; see
+  (Firefox, Edge) or "Install by hand", and "Open the extensions folder"; see
   [Browser extension](09-extension.md#installing).
 - **Settings**: see [Exporting and importing settings](#exporting-and-importing-settings).
 

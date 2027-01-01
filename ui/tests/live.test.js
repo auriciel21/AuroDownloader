@@ -71,7 +71,7 @@ const APP_INFO = { lang: "fr", prefs: { lang: "fr", closeToTray: true, showOnAdd
 /** Dossier des extensions (SPEC 4.5) : vrai pour un dossier disparu depuis le lancement. */
 let extensionsGone = false;
 /** Navigateurs trouvés (SPEC 7.34). */
-const BROWSERS = [{ id: "firefox", found: true, install: true }, { id: "edge", found: true, install: false }, { id: "chrome", found: false, install: false }];
+const BROWSERS = [{ id: "firefox", found: true, install: true }, { id: "edge", found: true, install: true }, { id: "chrome", found: false, install: false }];
 
 /** Faux hôte des mises à jour (étape 8b) : installation qui se met à jour, clé présente. */
 const FOUND = {
@@ -96,6 +96,8 @@ const SETTINGS_FILE = { pick: null, text: "", savePath: null, saved: [] };
 
 let window;
 const calls = [];
+// Navigateurs demandés à install_extension.
+const installs = [];
 /** Écouteurs des événements de l'hôte (« engine » : notifications du moteur). */
 const listeners = {};
 let rev = 1;
@@ -163,6 +165,9 @@ before(async () => {
           case "update_open_page": UPDATE.pages.push(args.version); return null;
           case "browsers": return structuredClone(BROWSERS);
           case "install_extension":
+            if (extensionsGone) throw "dossier des extensions introuvable";
+            installs.push(args.browser);
+            return null;
           case "open_extensions":
             if (extensionsGone) throw "dossier des extensions introuvable";
             return null;
@@ -768,7 +773,7 @@ test("Options › Général : « Ouvrir le dossier des extensions », et son ref
   }
 });
 
-test("Options › Général, « Navigateurs » : Firefox installé d'ici, Edge à la main, étapes dites, refus dans la boîte", async () => {
+test("Options › Général, « Navigateurs » : Firefox et Edge installés d'ici, Edge aussi à la main, étapes dites, refus dans la boîte", async () => {
   await closeAll();
   const document = window.document;
   document.getElementById("tb-settings").click();
@@ -778,10 +783,10 @@ test("Options › Général, « Navigateurs » : Firefox installé d'ici, Edge �
   assert.deepEqual(items.map((li) => li.querySelector("span").textContent), [
     "Firefox : Trouvé sur cet ordinateur", "Microsoft Edge : Trouvé sur cet ordinateur", "Google Chrome : Non trouvé",
   ]);
-  const buttons = items.map((li) => li.querySelector("button"));
-  assert.equal(buttons[0].getAttribute("aria-label"), "Installer l'extension : Firefox");
-  assert.equal(buttons[1].getAttribute("aria-label"), "Installer à la main : Microsoft Edge");
-  assert.equal(buttons[2], null, "navigateur absent : rien à installer");
+  const buttons = [...document.querySelectorAll("#browsers button")];
+  assert.deepEqual(buttons.map((b) => b.getAttribute("aria-label")), [
+    "Installer l'extension : Firefox", "Installer l'extension : Microsoft Edge", "Installer à la main : Microsoft Edge",
+  ], "navigateur absent : rien à installer");
   const status = document.getElementById("browsers-status");
   const press = async (button) => {
     calls.length = 0;
@@ -792,8 +797,12 @@ test("Options › Général, « Navigateurs » : Firefox installé d'ici, Edge �
   };
   assert.deepEqual(await press(buttons[0]), ["install_extension"]);
   assert.match(status.textContent, /Firefox s'ouvre : confirmez/);
-  assert.deepEqual(await press(buttons[1]), ["open_extensions"]);
-  assert.match(status.textContent, /edge:\/\/extensions/);
+  assert.deepEqual(installs, ["firefox"]);
+  assert.deepEqual(await press(buttons[1]), ["install_extension"]);
+  assert.deepEqual(installs, ["firefox", "edge"]);
+  assert.match(status.textContent, /Edge s'ouvre sur la page de l'extension/);
+  assert.deepEqual(await press(buttons[2]), ["open_extensions"]);
+  assert.match(status.textContent, /Dossier ouvert\. Dans Edge, ouvrez edge:\/\/extensions/);
   assert.deepEqual(await audit(settings), []);
   extensionsGone = true;
   try {

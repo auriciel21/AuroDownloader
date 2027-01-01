@@ -688,12 +688,13 @@ Compte développeur ouvert par l'utilisateur le 2026-12-31 (type individuel, gra
 ### Créer la fiche sans la publier (une fois)
 
 1. Partner Center, programme Microsoft Edge, « Create new extension ».
-2. « Packages » : déposer l'archive d'Edge. Relever l'identifiant de l'extension s'il est
-   montré (32 lettres de `a` à `p`) ; ce n'est pas l'identifiant du produit.
+2. « Packages » : déposer l'archive d'Edge. Identifiant donné le 2026-12-31 (« CRX ID ») :
+   `imjdijcnbofdjdglflbkcdpibchapipn`.
 3. Remplir les autres pages avec `docs/boutique/EDGE.md`, enregistrer le brouillon.
    **Ne pas cliquer sur « Publish »** : l'application publiée n'admet pas encore cet
    identifiant, l'extension ne marcherait pas pendant l'examen.
-4. Ajouter l'identifiant au relais (lot 4), publier la version de l'application.
+4. Publier la version de l'application qui admet l'identifiant (0.6.0 ; relais et rubrique
+   « Navigateurs » : fait, lot 4).
 5. Remplacer l'archive par celle de cette version, puis « Publish ». L'examen peut prendre
    sept jours ouvrés.
 

@@ -484,11 +484,11 @@ fn browsers(app: AppHandle) -> Result<Vec<browsers::Browser>, String> {
     Ok(browsers::detect(&dir))
 }
 
-/// Propose l'extension signée à Firefox, qui demande l'accord de l'utilisateur.
+/// Propose l'extension à Firefox ou à Edge, qui demande l'accord de l'utilisateur.
 #[tauri::command]
-fn install_extension(app: AppHandle) -> Result<(), String> {
+fn install_extension(app: AppHandle, browser: String) -> Result<(), String> {
     let dir = extensions_dir(&app).ok_or("dossier des extensions introuvable")?;
-    browsers::install_in_firefox(&dir)
+    browsers::install(&dir, &browser)
 }
 
 /// Liens magnet et fichiers `.torrent` reçus du système depuis la dernière demande ; la page

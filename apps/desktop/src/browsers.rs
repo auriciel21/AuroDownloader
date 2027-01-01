@@ -1,13 +1,19 @@
 //! Rubrique « Navigateurs » des Options (SPEC §7.34) : navigateurs trouvés sur la machine, et
-//! extension proposée à Firefox. Lecture seule : rien n'est écrit dans le registre ni dans
+//! extension proposée à Firefox et à Edge. Lecture seule : rien n'est écrit dans le registre ni dans
 //! le profil d'un navigateur, et aucun profil n'est lu.
 
 use serde::Serialize;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Extension signée par Mozilla, dans le dossier `extensions` de l'installation.
 const FIREFOX_XPI: &str = "AuroDownloader-firefox.xpi";
+
+/// Page de l'extension dans la boutique d'Edge (fiche masquée, ouverte par son lien). Le
+/// relais admet le même identifiant (`native-messaging`, comparés par un test).
+const EDGE_PAGE: &str =
+    "https://microsoftedge.microsoft.com/addons/detail/imjdijcnbofdjdglflbkcdpibchapipn";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Browser {
@@ -28,13 +34,15 @@ fn list(
         .into_iter()
         .map(|id| {
             let program = find(id);
-            Browser {
-                id,
-                found: program.is_some(),
-                install: id == "firefox"
-                    && program.is_some_and(|p| readable(&p))
-                    && extensions.join(FIREFOX_XPI).is_file(),
-            }
+            let found = program.is_some();
+            let install = match id {
+                "firefox" => {
+                    program.is_some_and(|p| readable(&p)) && extensions.join(FIREFOX_XPI).is_file()
+                }
+                "edge" => found,
+                _ => false,
+            };
+            Browser { id, found, install }
         })
         .collect()
 }
@@ -43,14 +51,28 @@ pub fn detect(extensions: &Path) -> Vec<Browser> {
     list(extensions, find, reads_our_files)
 }
 
-/// Ouvre Firefox sur l'extension signée : il demande lui-même l'accord de l'utilisateur.
-pub fn install_in_firefox(extensions: &Path) -> Result<(), String> {
-    let xpi = extensions.join(FIREFOX_XPI);
-    if !xpi.is_file() {
-        return Err("extension signée pour Firefox introuvable".into());
+/// Ce que le navigateur ouvre pour proposer l'extension.
+fn offer(extensions: &Path, id: &str) -> Result<OsString, String> {
+    match id {
+        "firefox" => {
+            let xpi = extensions.join(FIREFOX_XPI);
+            if xpi.is_file() {
+                Ok(xpi.into())
+            } else {
+                Err("extension signée pour Firefox introuvable".into())
+            }
+        }
+        "edge" => Ok(EDGE_PAGE.into()),
+        _ => Err("l'extension ne s'installe qu'à la main dans ce navigateur".into()),
     }
-    let program = find("firefox").ok_or("Firefox introuvable")?;
-    let mut child = auro_engine::launch::spawn_detached(&mut command(&program, &xpi), false)
+}
+
+/// Ouvre Firefox sur l'extension signée, ou Edge sur la page de sa boutique : le navigateur
+/// demande lui-même l'accord de l'utilisateur.
+pub fn install(extensions: &Path, id: &str) -> Result<(), String> {
+    let opened = offer(extensions, id)?;
+    let program = find(id).ok_or("navigateur introuvable")?;
+    let mut child = auro_engine::launch::spawn_detached(&mut command(&program, &opened), false)
         .map_err(|e| e.to_string())?;
     // Attendu à part : sous Unix, il resterait sinon en processus défunt.
     std::thread::spawn(move || child.wait());
@@ -59,9 +81,9 @@ pub fn install_in_firefox(extensions: &Path) -> Result<(), String> {
 
 /// Le navigateur garde son environnement pour le relais qu'il lance : celui d'un essai
 /// (`AURO_DAEMON`, incident du 2026-12-29) ne lui passe jamais.
-fn command(program: &Path, xpi: &Path) -> Command {
+fn command(program: &Path, opened: &OsStr) -> Command {
     let mut command = Command::new(program);
-    command.arg(xpi);
+    command.arg(opened);
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("AURO_") {
             command.env_remove(name);
@@ -132,7 +154,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_firefox_with_its_signed_extension_is_installed_from_here() {
+    fn firefox_needs_its_signed_extension_and_edge_its_store_page() {
         let dir = tempfile::tempdir().unwrap();
         let all = |id: &str| Some(PathBuf::from(id));
         let state = |list: Vec<Browser>| {
@@ -140,14 +162,14 @@ mod tests {
                 .map(|b| (b.id, b.found, b.install))
                 .collect::<Vec<_>>()
         };
-        let manual = [
+        let by_hand = [
             ("firefox", true, false),
-            ("edge", true, false),
+            ("edge", true, true),
             ("chrome", true, false),
         ];
-        assert_eq!(state(list(dir.path(), all, |_| true)), manual, "sans .xpi");
+        assert_eq!(state(list(dir.path(), all, |_| true)), by_hand, "sans .xpi");
         std::fs::write(dir.path().join(FIREFOX_XPI), b"xpi").unwrap();
-        assert_eq!(state(list(dir.path(), all, |_| false)), manual, "Snap");
+        assert_eq!(state(list(dir.path(), all, |_| false)), by_hand, "Snap");
         assert_eq!(
             state(list(dir.path(), all, |_| true))[0],
             ("firefox", true, true)
@@ -163,8 +185,8 @@ mod tests {
     }
 
     #[test]
-    fn firefox_receives_the_extension_alone_and_never_a_trial_engine() {
-        let command = command(Path::new("firefox"), Path::new("/a b/x.xpi"));
+    fn a_browser_receives_the_extension_alone_and_never_a_trial_engine() {
+        let command = command(Path::new("firefox"), OsStr::new("/a b/x.xpi"));
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["/a b/x.xpi"]);
         assert!(
             command
@@ -176,7 +198,31 @@ mod tests {
     #[test]
     fn a_missing_signed_extension_starts_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(install_in_firefox(dir.path()).is_err());
+        assert!(install(dir.path(), "firefox").is_err());
+        assert!(install(dir.path(), "chrome").is_err());
+        assert!(install(dir.path(), "--version").is_err());
+    }
+
+    /// Sans cela, l'extension de la boutique s'installerait mais le relais la refuserait.
+    #[test]
+    fn the_relay_admits_the_store_extension_and_the_one_loaded_from_the_folder() {
+        let id = EDGE_PAGE.rsplit('/').next().unwrap();
+        assert!(id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)));
+        for manifest in [
+            include_str!("../native-messaging/windows/chromium.json"),
+            include_str!("../native-messaging/linux/chromium.json"),
+        ] {
+            let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
+            assert_eq!(
+                manifest["allowed_origins"],
+                serde_json::json!([
+                    "chrome-extension://blpdooihcodaljmhaldncnkgchpaaheo/",
+                    format!("chrome-extension://{id}/"),
+                ])
+            );
+        }
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(offer(dir.path(), "edge").unwrap(), EDGE_PAGE);
     }
 
     #[cfg(not(windows))]

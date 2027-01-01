@@ -9352,32 +9352,35 @@ function renderBrowsers() {
     const label = document.createElement("span");
     label.textContent = t("{0} : {1}", name, t(browser.found ? "Trouvé sur cet ordinateur" : "Non trouvé"));
     item.append(label);
-    if (browser.found) {
+    // Edge garde aussi le chargement à la main : la page de sa boutique peut manquer.
+    const ways = !browser.found ? [] : !browser.install ? [true] : browser.id === "edge" ? [false, true] : [false];
+    for (const byHand of ways) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.browser = browser.id;
-      button.textContent = t(browser.install ? "Installer l'extension" : "Installer à la main");
+      button.textContent = t(byHand ? "Installer à la main" : "Installer l'extension");
       button.setAttribute("aria-label", t("{0} : {1}", button.textContent, name));
-      button.addEventListener("click", () => installInBrowser(browser));
+      button.addEventListener("click", () => installInBrowser(browser, byHand));
       item.append(button);
     }
     return item;
   }));
 }
 
-function browserSteps(browser) {
-  if (browser.install) return t("Firefox s'ouvre : confirmez l'ajout d'AuroDownloader. Puis, dans about:addons, AuroDownloader, Permissions, autorisez l'accès à tous les sites.");
+function browserSteps(browser, byHand) {
+  if (!byHand && browser.id === "edge") return t("Edge s'ouvre sur la page de l'extension : cliquez sur « Obtenir ». Si vous l'aviez chargée depuis le dossier, retirez l'ancienne dans edge://extensions. Page introuvable : l'extension n'est pas encore dans la boutique, choisissez « Installer à la main ».");
+  if (!byHand) return t("Firefox s'ouvre : confirmez l'ajout d'AuroDownloader. Puis, dans about:addons, AuroDownloader, Permissions, autorisez l'accès à tous les sites.");
   if (browser.id === "edge") return t("Dossier ouvert. Dans Edge, ouvrez edge://extensions, activez le « Mode développeur », choisissez « Charger l'élément décompressé », puis le dossier AuroDownloader.");
   if (browser.id === "chrome") return t("Dossier ouvert. Dans Chrome, ouvrez chrome://extensions, activez le « Mode développeur », choisissez « Charger l'extension non empaquetée », puis le dossier AuroDownloader.");
   return t("Dossier ouvert. Suivez les étapes de Firefox dans le fichier README.txt.");
 }
 
-async function installInBrowser(browser) {
+async function installInBrowser(browser, byHand) {
   showError("");
   speak($("browsers-status"), "");
   try {
-    await (browser.install ? host.installExtension() : host.openExtensions());
-    speak($("browsers-status"), browserSteps(browser));
+    await (byHand ? host.openExtensions() : host.installExtension(browser.id));
+    speak($("browsers-status"), browserSteps(browser, byHand));
   } catch (e) {
     showError(refused(e));
   }

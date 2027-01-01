@@ -1,7 +1,8 @@
 # Fiche de l'extension dans la boutique d'Edge
 
 Textes à recopier dans Partner Center (SPEC 7.34). Marche à suivre : `docs/PUBLICATION.md`,
-section 9. Les titres anglais sont ceux de la documentation de Microsoft ; l'écran peut varier.
+section 9. Identifiant de l'extension dans la boutique (« CRX ID ») :
+`imjdijcnbofdjdglflbkcdpibchapipn`. Les titres anglais sont ceux de la documentation de Microsoft ; l'écran peut varier.
 
 ## Package
 

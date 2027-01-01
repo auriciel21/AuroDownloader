@@ -6,8 +6,8 @@ desktop application installed (it goes through its relay, `auro-relay`).
 
 ## Installing
 
-The extension is not yet in the browser stores. The desktop application installs it with
-itself, in the `extensions` folder of its installation, and updates that folder with itself. Options,
+The extension is neither in the Chrome store nor in the Firefox catalogue. The desktop
+application installs it with itself, in the `extensions` folder of its installation, and updates that folder with itself. Options,
 General, "Open the extensions folder" opens that folder (on Windows, by default
 `%LOCALAPPDATA%\AuroDownloader\extensions`; `.deb` package:
 `/usr/lib/AuroDownloader/extensions`). Its `README.txt` file sums up what follows. The
@@ -15,16 +15,20 @@ extension is also published on its own, on the [Releases](https://github.com/aur
 `AuroDownloader_<version>_extension.zip`.
 
 The simplest way: Options, General, **Browsers**. For Firefox, "Install the extension" opens
-Firefox, which asks for your consent; then allow access to all sites (see below). For Chrome
-and Edge, "Install by hand" opens the folder and recalls the steps. Nothing is installed in a
+Firefox, which asks for your consent; then allow access to all sites (see below). For Edge,
+"Install the extension" opens the extension's page in the Edge store: click "Get"; Edge then
+updates it by itself. The page is not found until Microsoft has accepted the extension: use
+"Install by hand" in that case. For Chrome, "Install by hand" opens the folder and recalls the
+steps. Nothing is installed in a
 browser without your consent. If the signed extension is missing, or if Firefox is a Snap
 package (Ubuntu's), which cannot see that folder, Firefox is also done by hand.
 
 - **Chrome**: `chrome://extensions`, "Developer mode", "Load unpacked", `AuroDownloader`
   folder inside the `extensions` folder. After an application update, "Reload" under the
   extension, or restart Chrome.
-- **Edge**: `edge://extensions`, "Developer mode", "Load unpacked", same folder. Edge reports
-  a warning about `background.scripts` (for Firefox): it has no effect.
+- **Edge**, by hand: `edge://extensions`, "Developer mode", "Load unpacked", same folder. Edge reports
+  a warning about `background.scripts` (for Firefox): it has no effect. If you later install the
+  extension from the store, remove this one: together, they would each take the downloads.
 - **Firefox**:
   - if the `extensions` folder holds `AuroDownloader-firefox.xpi`, the extension signed by
     Mozilla: `about:addons`, gear icon, "Install Add-on From File…", then this file. It stays

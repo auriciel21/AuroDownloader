@@ -52,8 +52,9 @@
 // - openExtensions() (SPEC §4.5), facultatif : ouvre le dossier des extensions de navigateur
 //   installé avec l'application, montré quand info() rend `extensions` vrai. Sans lui, pas de
 //   rubrique « Navigateurs ».
-// - browsers() et installExtension() (SPEC §7.34), avec openExtensions : navigateurs trouvés
-//   ([{id, found, install}]) ; extension signée proposée à Firefox.
+// - browsers() et installExtension(browser) (SPEC §7.34), avec openExtensions : navigateurs
+//   trouvés ([{id, found, install}]) ; extension signée proposée à Firefox, page de la
+//   boutique ouverte dans Edge.
 
 export function tauriHost() {
   const { invoke } = window.__TAURI__.core;
@@ -72,7 +73,7 @@ export function tauriHost() {
     revealFile: (dir, name) => invoke("reveal_file", { dir, name }),
     openExtensions: () => invoke("open_extensions"),
     browsers: () => invoke("browsers"),
-    installExtension: () => invoke("install_extension"),
+    installExtension: (browser) => invoke("install_extension", { browser }),
     saveText: (name, text) => invoke("save_text", { name, text }),
     // Impression de la page par la fenêtre (WebKitGTK n'imprime pas par window.print).
     print: () => invoke("print_page"),

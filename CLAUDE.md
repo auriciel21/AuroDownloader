@@ -739,6 +739,10 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   que l'extension lit, transmet ou garde change), `docs/boutique/EDGE.md` (fiche, permissions
   justifiées, comparées au manifeste par un test), `scripts/extension-edge.mjs`
   (`_edge.zip` : manifeste sans `key` ni Firefox), rappel des droits de la fenêtre (`rights`).
+  Lot 4 (2026-12-31) : identifiant de la boutique d'Edge `imjdijcnbofdjdglflbkcdpibchapipn` dans les
+  deux `native-messaging/*/chromium.json` (l'ancien reste, pour le dossier) et dans `EDGE_PAGE`
+  de `browsers.rs`, comparés par un test ; `install_extension(browser)` ; fiche à ne publier
+  qu'après la version de l'application qui l'admet.
   Accessibilité (étape 7b) : `tests/a11y.test.cjs` (axe-core et jsdom pris dans `ui/node_modules`).
   Contrôle et signature par Mozilla (2026-12-02) : `scripts/web-ext` (web-ext figé par son
   `package-lock.json`, outil seulement) ; `web-ext lint` dans la CI, `web-ext sign --channel

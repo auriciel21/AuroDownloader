@@ -1007,6 +1007,8 @@ export const EN = {
   "{0} : {1}": "{0}: {1}",
   "Firefox s'ouvre : confirmez l'ajout d'AuroDownloader. Puis, dans about:addons, AuroDownloader, Permissions, autorisez l'accès à tous les sites.":
     "Firefox opens: confirm adding AuroDownloader. Then, in about:addons, AuroDownloader, Permissions, allow access to all sites.",
+  "Edge s'ouvre sur la page de l'extension : cliquez sur « Obtenir ». Si vous l'aviez chargée depuis le dossier, retirez l'ancienne dans edge://extensions. Page introuvable : l'extension n'est pas encore dans la boutique, choisissez « Installer à la main ».":
+    "Edge opens on the extension's page: click \"Get\". If you had loaded it from the folder, remove the old one in edge://extensions. Page not found: the extension is not in the store yet, choose \"Install by hand\".",
   "Dossier ouvert. Dans Edge, ouvrez edge://extensions, activez le « Mode développeur », choisissez « Charger l'élément décompressé », puis le dossier AuroDownloader.":
     "Folder opened. In Edge, open edge://extensions, turn on \"Developer mode\", choose \"Load unpacked\", then the AuroDownloader folder.",
   "Dossier ouvert. Dans Chrome, ouvrez chrome://extensions, activez le « Mode développeur », choisissez « Charger l'extension non empaquetée », puis le dossier AuroDownloader.":

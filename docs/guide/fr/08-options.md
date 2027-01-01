@@ -25,7 +25,7 @@ rubrique à l'autre.
   rien ne s'installe sans votre accord. Pendant l'installation, l'application se ferme, puis
   redémarre, et les téléchargements reprennent.
 - **Navigateurs** : Firefox, Edge et Chrome trouvés sur l'ordinateur ; « Installer
-  l'extension » (Firefox) ou « Installer à la main », et « Ouvrir le dossier des
+  l'extension » (Firefox, Edge) ou « Installer à la main », et « Ouvrir le dossier des
   extensions » ; voir [Extension de navigateur](09-extension.md#installer).
 - **Réglages** : voir [Exporter et importer les réglages](#exporter-et-importer-les-réglages).
 
