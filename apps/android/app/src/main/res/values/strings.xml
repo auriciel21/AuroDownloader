@@ -229,7 +229,7 @@
     <string name="library_search">Rechercher</string>
     <string name="library_search_hint">site:exemple.org ext:pdf depuis:30j</string>
     <string name="search_help">Syntaxe de la recherche</string>
-    <string name="search_help_text">Tous les mots sont exigés ; majuscules et accents ne comptent pas.\n\"rapport annuel\" : la phrase exacte.\n-brouillon : sans ce mot.\nsite:debian.org : ce site et ses sous-domaines.\ntag:astronomie : ce tag.\ntype:vidéo : vidéo, musique, document, archive, image, programme, autre.\next:iso : cette extension ; ext:iso,img : l\'une ou l\'autre.\n&gt;4G, &lt;100M : une taille (K, M, G, T).\ndepuis:2026-03, avant:2026-06-01 : fini à partir de, ou avant, cette date.\ndepuis:30j : ces 30 derniers jours (aussi 2s, 6m, 1a).\nétat:échec : terminé, échec, annulé.\ndoublon : les fichiers téléchargés plusieurs fois.\nanalyse:suspect : sain, suspect, erreur, aucune.\nUn mot-clé inconnu est cherché comme du texte.</string>
+    <string name="search_help_text">Tous les mots sont exigés ; majuscules et accents ne comptent pas.\n\"rapport annuel\" : la phrase exacte.\n-brouillon : sans ce mot.\nfichier:notice.pdf : un torrent qui contient ce fichier, ou un fichier de ce nom ; un mot simple regarde aussi les fichiers contenus.\nsite:debian.org : ce site et ses sous-domaines.\ntag:astronomie : ce tag.\ntype:vidéo : vidéo, musique, document, archive, image, programme, autre.\next:iso : cette extension ; ext:iso,img : l\'une ou l\'autre.\n&gt;4G, &lt;100M : une taille (K, M, G, T).\ndepuis:2026-03, avant:2026-06-01 : fini à partir de, ou avant, cette date.\ndepuis:30j : ces 30 derniers jours (aussi 2s, 6m, 1a).\nétat:échec : terminé, échec, annulé.\ndoublon : les fichiers téléchargés plusieurs fois.\nanalyse:suspect : sain, suspect, erreur, aucune.\nUn mot-clé inconnu est cherché comme du texte.</string>
     <string name="f_type">Type</string>
     <string name="f_period">Période</string>
     <string name="type_video">Vidéos</string>
@@ -246,6 +246,17 @@
     <string name="entry_missing">Introuvable</string>
     <string name="entry_suspect">Suspect</string>
     <string name="entry_tags_line">Tags : %1$s</string>
+    <!-- Fichiers contenus trouvés par la recherche (SPEC §7.37) -->
+    <string name="entry_inside">Contient : %1$s</string>
+    <plurals name="entry_inside_more">
+        <item quantity="one">Contient : %1$s et %2$d autre</item>
+        <item quantity="other">Contient : %1$s et %2$d autres</item>
+    </plurals>
+    <string name="f_inside">Fichiers trouvés par la recherche</string>
+    <plurals name="inside_rest">
+        <item quantity="one">et %1$d autre</item>
+        <item quantity="other">et %1$d autres</item>
+    </plurals>
     <string name="entry_sheet">Fiche</string>
     <string name="f_finished">Fini le</string>
     <string name="f_site">Site</string>

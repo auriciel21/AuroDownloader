@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.aurodownloader.engine.HistoryEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
@@ -696,6 +697,43 @@ class AccessibilityTest {
         } finally {
             rule.runOnUiThread { app.projects.delete(id!!) {} }
             rule.waitUntil(20_000) { app.downloads.projects[id!!] == null }
+        }
+        rule.onNode(hasText(text(R.string.tab_downloads)) and hasClickAction()).performClick()
+    }
+
+    /**
+     * Entrée trouvée par ses fichiers contenus (phase 12, étape 5, SPEC §7.37) : sa ligne et sa
+     * fiche le disent, encore après une relecture sans la recherche. Entrée donnée à l'écran
+     * telle que le moteur la rend : un vrai torrent demanderait un pair.
+     */
+    @Test
+    fun entreeTrouveeParSesFichiers() {
+        val app = rule.activity.application as AuroApp
+        val name = "essai-torrent-${System.currentTimeMillis()}"
+        val json = JSONObject().put("historyId", name).put("displayName", name).put("kind", "torrent")
+            .put("finalState", "completed").put("finishedAt", System.currentTimeMillis())
+        val names = JSONArray().put("docs/notice.pdf").put("notice-en.pdf").put("notice-fr.pdf")
+        val found = HistoryEntry.from(JSONObject(json.toString()).put("inside", JSONObject().put("count", 5).put("names", names)))
+        fun more(id: Int, count: Int, vararg args: Any) = rule.activity.resources.getQuantityString(id, count, *args)
+        try {
+            rule.onNode(hasText(text(R.string.tab_library)) and hasClickAction()).performClick()
+            rule.waitUntil(20_000) { app.library.loaded.value && !app.library.loading.value }
+            rule.runOnUiThread {
+                app.library.entries.add(0, found)
+                app.library.replace(HistoryEntry.from(json))
+            }
+            val line = more(R.plurals.entry_inside_more, 4, "notice.pdf", 4)
+            // La ligne entière, lue d'un seul tenant par TalkBack.
+            val row = hasText(name) and hasText(line) and hasClickAction()
+            rule.waitUntil(20_000) { rule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+            root().tryPerformAccessibilityChecks()
+            rule.onNode(row).performClick()
+            val paths = "docs/notice.pdf\nnotice-en.pdf\nnotice-fr.pdf\n" + more(R.plurals.inside_rest, 2, 2)
+            rule.onNode(hasText(text(R.string.f_inside)) and hasText(paths)).assertExists()
+            checkWholeScreen("fiche trouvée par ses fichiers")
+            rule.onNodeWithContentDescription(text(R.string.back)).performClick()
+        } finally {
+            rule.runOnUiThread { app.library.forget(name) }
         }
         rule.onNode(hasText(text(R.string.tab_downloads)) and hasClickAction()).performClick()
     }

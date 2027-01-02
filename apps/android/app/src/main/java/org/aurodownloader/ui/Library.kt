@@ -71,6 +71,7 @@ import org.aurodownloader.AuroApp
 import org.aurodownloader.R
 import org.aurodownloader.engine.EngineError
 import org.aurodownloader.engine.HistoryEntry
+import org.aurodownloader.engine.Inside
 import org.aurodownloader.engine.VirusTotalReport
 import org.aurodownloader.engine.LIBRARY_PERIODS
 import org.aurodownloader.engine.LIBRARY_TYPES
@@ -151,6 +152,20 @@ private fun Context.marks(entry: HistoryEntry): List<String> = buildList {
         "failed" -> add(getString(R.string.state_failed))
         "cancelled" -> add(getString(R.string.state_cancelled))
     }
+}
+
+/** « Contient : notice.pdf et 3 autres » (SPEC §7.37). */
+private fun Context.insideText(inside: Inside): String {
+    val more = inside.count - 1
+    return if (more == 0) getString(R.string.entry_inside, inside.first)
+    else resources.getQuantityString(R.plurals.entry_inside_more, more, inside.first, more)
+}
+
+/** Chemins des fichiers trouvés, un par ligne, et combien d'autres ne sont pas montrés. */
+private fun Context.insideLines(inside: Inside): String {
+    val more = inside.count - inside.names.size
+    val rest = if (more > 0) listOf(resources.getQuantityString(R.plurals.inside_rest, more, more)) else emptyList()
+    return (inside.names + rest).joinToString("\n")
 }
 
 /**
@@ -295,6 +310,16 @@ private fun EntryRow(entry: HistoryEntry, open: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        // Trouvée par ses fichiers : dit juste après le nom, comme sur le bureau.
+        entry.inside?.let {
+            Text(
+                context.insideText(it),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         val facts = listOfNotNull(
             entry.totalBytes?.let { context.bytes(it) },
             context.date(entry.finishedAt),
@@ -380,6 +405,7 @@ fun EntryScreen(
             Text(entry.name, style = MaterialTheme.typography.titleLarge)
             val marks = context.marks(entry)
             if (marks.isNotEmpty()) Text(marks.joinToString(" · "), color = MaterialTheme.colorScheme.error)
+            entry.inside?.let { Fact(R.string.f_inside, context.insideLines(it)) }
             Fact(R.string.f_size, entry.totalBytes?.let { context.bytes(it) } ?: stringResource(R.string.unknown_size))
             Fact(R.string.f_finished, context.date(entry.finishedAt))
             entry.host?.let { Fact(R.string.f_site, it) }

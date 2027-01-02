@@ -47,7 +47,9 @@ from the list, most recent first, like the [library](07-organising.md#library) o
 version.
 
 - **Search**: the same [syntax](07-organising.md#search-syntax) as on the desktop (`site:`,
-  `ext:`, `type:`, `since:30d`, `duplicate`…); the **?** button recalls the essentials.
+  `ext:`, `type:`, `file:`, `since:30d`, `duplicate`…); the **?** button recalls the essentials.
+  A torrent found by one of its files says so under its name ("Contains: manual.pdf and 3
+  more"); its entry shows the first ones.
 - **Type** chips (Videos, Music, Documents, Archives, Images, Programs) and **Period** chips
   (7 days, 30 days, 1 year): one of each at most, with the search.
 - An entry says "Missing" if its file was moved or deleted, "Suspect" if the antivirus judged

@@ -6,6 +6,26 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * Fichiers d'un torrent ou d'une copie de site qui répondent à la recherche (SPEC §7.37) :
+ * leur nombre, et les chemins des trois premiers au plus.
+ */
+data class Inside(val count: Int, val names: List<String>) {
+    /** Nom du premier fichier trouvé, sans ses dossiers. */
+    val first get() = names.first().substringAfterLast('/')
+
+    companion object {
+        /** Champ `inside` d'une entrée ; `null` : trouvée autrement, ou rien à montrer. */
+        fun fieldOf(json: JSONObject): Inside? {
+            val inside = json.optJSONObject("inside") ?: return null
+            val list = inside.optJSONArray("names") ?: return null
+            val names = (0 until list.length()).map { list.optString(it) }.filter { it.isNotEmpty() }
+            if (names.isEmpty()) return null
+            return Inside(maxOf(inside.optInt("count"), names.size), names)
+        }
+    }
+}
+
+/**
  * Une entrée de la bibliothèque (`history.list`, SPEC §6.5 et §7.23) : un téléchargement
  * fini, gardé après le retrait de sa tâche.
  */
@@ -35,6 +55,8 @@ data class HistoryEntry(
     val scanDetail: String?,
     /** Dernière extraction de l'archive (SPEC §7.28), ou `null`. */
     val extract: Extraction? = null,
+    /** Fichiers contenus qui répondent à la recherche, sinon `null`. */
+    val inside: Inside? = null,
 ) {
     val isSuspect get() = scanState == "suspect"
     val isDocument get() = finalPath?.startsWith("content://") == true
@@ -76,6 +98,7 @@ data class HistoryEntry(
                 scanState = scan?.text("state"),
                 scanDetail = scan?.text("detail"),
                 extract = Extraction.fieldOf(json),
+                inside = Inside.fieldOf(json),
             )
         }
 
@@ -227,10 +250,13 @@ class Library(private val engine: EngineClient) {
 
     fun find(id: String): HistoryEntry? = entries.firstOrNull { it.id == id }
 
-    /** Remplace une entrée relue (tags, note, fichier effacé). */
+    /**
+     * Remplace une entrée relue (tags, note, fichier effacé) ; relue sans la recherche, elle
+     * garde les fichiers contenus que celle-ci avait trouvés.
+     */
     fun replace(entry: HistoryEntry) {
         val i = entries.indexOfFirst { it.id == entry.id }
-        if (i >= 0) entries[i] = entry
+        if (i >= 0) entries[i] = entry.copy(inside = entry.inside ?: entries[i].inside)
     }
 
     fun forget(id: String) {

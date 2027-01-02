@@ -48,8 +48,9 @@ la liste, les plus récents d'abord, comme la [bibliothèque](07-organisation.md
 la version de bureau.
 
 - **Rechercher** : la même [syntaxe](07-organisation.md#syntaxe-de-la-recherche) que sur le
-  bureau (`site:`, `ext:`, `type:`, `depuis:30j`, `doublon`…) ; le bouton **?** en rappelle
-  l'essentiel.
+  bureau (`site:`, `ext:`, `type:`, `fichier:`, `depuis:30j`, `doublon`…) ; le bouton **?** en
+  rappelle l'essentiel. Un torrent trouvé par un de ses fichiers le dit sous son nom
+  (« Contient : notice.pdf et 3 autres ») ; sa fiche montre les premiers.
 - Puces **Type** (Vidéos, Musique, Documents, Archives, Images, Programmes) et **Période**
   (7 jours, 30 jours, 1 an) : une de chaque au plus, avec la recherche.
 - Une entrée dit « Introuvable » si son fichier a été déplacé ou effacé, « Suspect » si

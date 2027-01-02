@@ -213,7 +213,7 @@
     <string name="library_search">Search</string>
     <string name="library_search_hint">site:example.org ext:pdf since:30d</string>
     <string name="search_help">Search syntax</string>
-    <string name="search_help_text">All words are required; case and accents do not matter.\n\"annual report\": the exact phrase.\n-draft: without this word.\nsite:debian.org: this site and its subdomains.\ntag:astronomy: this tag.\ntype:video: video, music, document, archive, image, program, other.\next:iso: this extension; ext:iso,img: either one.\n&gt;4G, &lt;100M: a size (K, M, G, T).\nsince:2026-03, before:2026-06-01: finished from, or before, this date.\nsince:30d: the last 30 days (also 2w, 6m, 1y).\nstate:failed: completed, failed, cancelled.\nduplicate: files downloaded several times.\nscan:suspect: clean, suspect, error, none.\nAn unknown keyword is searched as text.</string>
+    <string name="search_help_text">All words are required; case and accents do not matter.\n\"annual report\": the exact phrase.\n-draft: without this word.\nfile:manual.pdf: a torrent that contains this file, or a file with this name; a plain word also looks at the files contained.\nsite:debian.org: this site and its subdomains.\ntag:astronomy: this tag.\ntype:video: video, music, document, archive, image, program, other.\next:iso: this extension; ext:iso,img: either one.\n&gt;4G, &lt;100M: a size (K, M, G, T).\nsince:2026-03, before:2026-06-01: finished from, or before, this date.\nsince:30d: the last 30 days (also 2w, 6m, 1y).\nstate:failed: completed, failed, cancelled.\nduplicate: files downloaded several times.\nscan:suspect: clean, suspect, error, none.\nAn unknown keyword is searched as text.</string>
     <string name="f_type">Type</string>
     <string name="f_period">Period</string>
     <string name="type_video">Videos</string>
@@ -230,6 +230,16 @@
     <string name="entry_missing">Missing</string>
     <string name="entry_suspect">Suspect</string>
     <string name="entry_tags_line">Tags: %1$s</string>
+    <string name="entry_inside">Contains: %1$s</string>
+    <plurals name="entry_inside_more">
+        <item quantity="one">Contains: %1$s and %2$d more</item>
+        <item quantity="other">Contains: %1$s and %2$d more</item>
+    </plurals>
+    <string name="f_inside">Files found by the search</string>
+    <plurals name="inside_rest">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
     <string name="entry_sheet">Entry</string>
     <string name="f_finished">Finished</string>
     <string name="f_site">Site</string>
