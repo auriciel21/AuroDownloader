@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Mise à jour de l'application (SPEC §7.35) : ouvrir l'installateur d'Android sur son
+         propre APK ; Android demande l'accord de l'utilisateur à chaque fois. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Dossier public des téléchargements sous Android 8 à 10 ; inutile ensuite. Lecture
          et écriture : sous Android 10, l'écriture seule ne donne pas accès au stockage
          partagé (CI, émulateur Android 10, 2026-12-12). -->
@@ -25,7 +28,7 @@
         android:name=".AuroApp"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"

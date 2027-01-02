@@ -993,6 +993,19 @@ l'application.
   `a_refusing_vault_leaves_the_task_as_it_was`.
 - **R5, dépendances.** `zbus` mis à jour ; les alertes restantes sont décrites dans le rapport.
 
+## Complément du 2027-01-02 : mise à jour sous Android (SPEC 7.35)
+
+- **Ce qui s'ajoute.** La permission `REQUEST_INSTALL_PACKAGES`, et une requête par jour au plus
+  vers GitHub, à l'ouverture, sans modèle d'appareil ni version installée.
+- **Fausse version.** Seule une adresse de la publication de ce dépôt est acceptée, et Android
+  refuse un APK signé par une autre clé. L'empreinte vient du même endroit que l'adresse : elle
+  protège d'un fichier abîmé, pas d'un compte GitHub compromis. La clé de signature le fait.
+- **Fichier échangé entre le contrôle et l'installation.** L'APK reste dans le dossier privé de
+  l'application, prêté en lecture à l'installateur.
+- **Rien sans accord.** Télécharger et installer demandent chacun un geste ; Android ajoute sa
+  propre demande. Une autre application ne peut pas déclencher la boîte : l'adresse d'essai
+  n'est lue que par un APK de débogage.
+
 ## 5. Vérifications
 
 - Campagne de la porte, sous Windows et sous Linux :

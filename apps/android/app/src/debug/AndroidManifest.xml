@@ -6,11 +6,15 @@
   du système) : seule l'application elle-même l'ouvre. Sans racine, il n'apparaît pas dans
   le sélecteur de dossiers. Absent de l'APK publié.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- HTTP en clair : serveur local des essais de la mise à jour (SPEC 7.35). -->
+    <application
+        android:networkSecurityConfig="@xml/essai_network"
+        tools:replace="android:networkSecurityConfig">
         <provider
             android:name=".EssaiDocuments"
-            android:authorities="org.aurodownloader.essai.documents"
+            android:authorities="${applicationId}.essai.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

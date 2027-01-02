@@ -50,7 +50,8 @@ The desktop application looks for updates at each launch, then once a day, and o
 version;
 nothing is installed without your consent (Options, General, "Updates"). The `.deb` package
 only tells you, with a link to the release page: install the new package like the first one.
-On Android, install the new APK over the old one.
+On Android, the application announces the new version, downloads it and opens the installer; see
+[Android](10-android.md#new-version).
 
 ## Uninstalling
 

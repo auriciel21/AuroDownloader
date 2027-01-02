@@ -16,6 +16,13 @@ val auroAbis: List<String> = (findProperty("auroAbis") as String? ?: "arm64-v8a"
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
     .onEach { require(it in rustTargets) { "auroAbis : $it inconnue (${rustTargets.keys})" } }
 
+// Variante d'essai (`-PauroEssai=9.1.0`, APK de débogage) : autre identifiant, donc installée à
+// côté de l'application de l'utilisateur sans toucher à ses données, à la version donnée
+// (essais de la mise à jour, SPEC §7.35). Jamais pour une publication.
+val auroEssai = (findProperty("auroEssai") as String?)?.also {
+    require(Regex("\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}").matches(it)) { "auroEssai : version x.y.z attendue" }
+}
+
 android {
     namespace = "org.aurodownloader"
     compileSdk = 36
@@ -53,7 +60,18 @@ android {
         }
     }
 
+    defaultConfig.manifestPlaceholders["appLabel"] = "@string/app_name"
+    if (auroEssai != null) {
+        val (major, minor, patch) = auroEssai.split(".").map { it.toInt() }
+        defaultConfig.versionName = auroEssai
+        defaultConfig.versionCode = major * 10000 + minor * 100 + patch
+        defaultConfig.manifestPlaceholders["appLabel"] = "AuroDownloader Essai"
+    }
+
     buildTypes {
+        debug {
+            if (auroEssai != null) applicationIdSuffix = ".essai"
+        }
         release {
             isMinifyEnabled = false
             if (keystore != null) signingConfig = signingConfigs.getByName("release")

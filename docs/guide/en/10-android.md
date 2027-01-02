@@ -137,6 +137,25 @@ subscription runs only from the desktop.
 A download goes on when the application is closed: a notification shows the progress, with
 "Pause all". So does an archive extraction, until it ends. Android may ask to allow notifications on the first download.
 
+## New version
+
+When you open the application, it checks on GitHub, once a day at most, whether a newer version
+exists (from 0.6.0 on). A banner announces it at the top of the downloads: **Later** hides it
+until the next version, **View** shows what is new. Then:
+
+1. **Download**: the new version arrives like an ordinary download (resuming, "Wi-Fi only"), and
+   its checksum is verified.
+2. **Allow…**, the first time: Android asks you to let AuroDownloader install applications. Turn
+   that setting on, then come back to the application.
+3. **Install**: Android asks for your consent. The application closes during the installation;
+   open it again, and the running downloads resume.
+
+Your downloads, settings and library stay. Android refuses a version that is not signed with the
+same key. Some antivirus programs report that an application can install another one: here, only
+itself. **Open the version's page** always lets you take the APK by hand.
+
+In the **Settings**, **Look for new versions** turns this check off, and **Look now** runs it.
+
 ## Settings
 
 - **Download folder** (`Download/AuroDownloader` at first): **Change folder…** opens

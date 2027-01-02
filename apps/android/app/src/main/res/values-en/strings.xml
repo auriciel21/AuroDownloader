@@ -695,4 +695,27 @@
     <string name="links_size_reading">reading the size</string>
     <string name="links_already">already downloaded</string>
     <string name="links_no_address">No address in what was shared.</string>
+    <!-- Nouvelle version de l'application (SPEC 7.35). -->
+    <string name="update_available">AuroDownloader %1$s is available.</string>
+    <string name="update_see">View</string>
+    <string name="update_later">Later</string>
+    <string name="update_title">New version: %1$s</string>
+    <string name="update_download">Download</string>
+    <string name="update_install">Install</string>
+    <string name="update_allow">Allow…</string>
+    <string name="update_download_note">Downloads %1$s, then Android asks for your consent to install.</string>
+    <string name="update_ready_note">Ready to install. The application closes during the installation; running downloads resume when you open it again.</string>
+    <string name="update_allow_note">Android first asks you to allow installing from AuroDownloader: \"Allow…\" opens that setting. Then come back here.</string>
+    <string name="update_page_only">This version is installed from its page.</string>
+    <string name="update_open_page">Open the version\'s page</string>
+    <string name="update_auto">Look for new versions</string>
+    <string name="update_auto_note">When you open the application, once a day at most, on GitHub. Nothing is installed without your consent.</string>
+    <string name="update_check">Look now</string>
+    <string name="update_checking">Looking…</string>
+    <string name="update_none">You have the latest version.</string>
+    <string name="update_check_failed">Could not look for a new version: check the connection, then try again.</string>
+    <string name="update_unreadable">The downloaded file is not a version of AuroDownloader: it is not installed.</string>
+    <string name="update_other_key">This version is signed with another key than the installed application: it is not installed.</string>
+    <string name="update_not_newer">This version is not newer than the installed one.</string>
+    <string name="update_no_installer">Android could not open the installer: get the APK from the version\'s page.</string>
 </resources>

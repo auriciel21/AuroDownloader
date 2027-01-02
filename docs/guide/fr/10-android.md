@@ -148,6 +148,28 @@ Un téléchargement continue quand l'application est fermée : une notification 
 l'avancement, avec « Tout mettre en pause ». Une extraction d'archive aussi, jusqu'à sa fin. Android peut demander d'autoriser les
 notifications au premier téléchargement.
 
+## Nouvelle version
+
+Quand vous ouvrez l'application, elle regarde sur GitHub, une fois par jour au plus, si une
+version plus récente existe (à partir de la 0.6.0). Un bandeau l'annonce en haut des
+téléchargements : **Plus tard** le cache jusqu'à la version suivante, **Voir** montre les
+nouveautés. Ensuite :
+
+1. **Télécharger** : la nouvelle version arrive comme un téléchargement ordinaire (reprise,
+   « Wi-Fi seulement »), et son empreinte est vérifiée.
+2. **Autoriser…**, la première fois : Android demande de laisser AuroDownloader installer des
+   applications. Activez ce réglage, puis revenez dans l'application.
+3. **Installer** : Android demande votre accord. L'application se ferme pendant l'installation ;
+   rouvrez-la, et les téléchargements en cours reprennent.
+
+Vos téléchargements, vos réglages et votre bibliothèque restent. Android refuse une version qui
+ne serait pas signée par la même clé. Certains antivirus signalent qu'une application peut en
+installer une autre : ici, seulement elle-même. **Ouvrir la page de la version** permet toujours
+de prendre l'APK à la main.
+
+Dans les **Réglages**, **Rechercher les nouvelles versions** coupe cette recherche, et
+**Rechercher maintenant** la lance.
+
 ## Réglages
 
 - **Dossier des téléchargements** (`Download/AuroDownloader` au départ) : **Changer de

@@ -7,6 +7,10 @@
 // Paquets attendus (noms de Tauri) : *_x64-setup.exe, *_arm64-setup.exe (NSIS),
 // *_amd64.AppImage, *_aarch64.AppImage. Un paquet manquant, ou sans signature, est une
 // erreur : une publication incomplète laisserait une plateforme sans mise à jour.
+//
+// Champ `android` (SPEC 7.35) : l'APK, sa taille et son SHA-256, lus par l'application Android ;
+// à la racine, car le greffon de Tauri exige une signature à lui pour chaque plateforme.
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +23,19 @@ export const PLATFORMS = {
   "linux-x86_64": /_amd64\.AppImage$/,
   "linux-aarch64": /_aarch64\.AppImage$/,
 };
+
+/** L'APK de la publication : `{url, sha256, size}`. */
+export function androidApk(version, files, readFile) {
+  const name = `AuroDownloader_${version}_arm64.apk`;
+  if (!files.includes(name)) throw new Error(`APK ${name} absent`);
+  const bytes = readFile(name);
+  if (bytes.length === 0) throw new Error(`APK ${name} vide`);
+  return {
+    url: `${REPO}/releases/download/v${version}/${name}`,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    size: bytes.length,
+  };
+}
 
 export function latestJson(version, files, readSig, notes, date) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`version invalide : ${version}`);
@@ -43,7 +60,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     process.exit(2);
   }
   const files = readdirSync(dir);
-  const json = latestJson(version.replace(/^v/, ""), files, (name) => readFileSync(join(dir, name), "utf8"),
+  const number = version.replace(/^v/, "");
+  const json = latestJson(number, files, (name) => readFileSync(join(dir, name), "utf8"),
     readFileSync(notesFile, "utf8"), new Date());
+  json.android = androidApk(number, files, (name) => readFileSync(join(dir, name)));
   process.stdout.write(`${JSON.stringify(json, null, 2)}\n`);
 }

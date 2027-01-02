@@ -49,7 +49,7 @@ class DocumentsTest {
         val name = "Musique-${System.nanoTime()}"
         folder = File(app.filesDir, "essai-documents/${EssaiDocuments.ROOT}/$name")
         assertTrue(folder.mkdirs())
-        val uri = DocumentsContract.buildTreeDocumentUri(EssaiDocuments.AUTHORITY, "${EssaiDocuments.ROOT}/$name")
+        val uri = DocumentsContract.buildTreeDocumentUri(EssaiDocuments.authority(app), "${EssaiDocuments.ROOT}/$name")
         tree = Destination.Tree(uri.toString(), "Essai › Musique")
         EssaiDocuments.refuseCreate = false
     }
@@ -117,7 +117,7 @@ class DocumentsTest {
         assertEquals("Essai › Musique", export.getString("label"))
         assertEquals(expectedName, export.getString("documentName"))
         val document = Uri.parse(export.getString("documentUri"))
-        assertEquals(EssaiDocuments.AUTHORITY, document.authority)
+        assertEquals(EssaiDocuments.authority(app), document.authority)
         // Relu comme le ferait une autre application, par le fournisseur.
         val resolver = app.contentResolver
         val difference = resolver.openInputStream(document)!!.use { body.firstDifference(it) }

@@ -6,4 +6,6 @@
     <external-path name="telechargements" path="Download/" />
     <external-path name="documents" path="Documents/" />
     <external-files-path name="application" path="." />
+    <!-- APK d'une mise à jour (SPEC §7.35), prêté au seul installateur d'Android. -->
+    <files-path name="mises-a-jour" path="updates/" />
 </paths>

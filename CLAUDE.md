@@ -785,6 +785,12 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   `ANDROID_SERIAL` pour viser un appareil). Signature de l'APK de publication par
   l'environnement (`AURO_KEYSTORE`, `AURO_KEYSTORE_PASSWORD`, `AURO_KEY_ALIAS`,
   `AURO_KEY_PASSWORD`), jamais de clé dans le dépôt.
+  Nouvelle version (phase 12, étape 3, SPEC §7.35, 2027-01-02) : `Updates.kt` (`latest.json`,
+  champ `android` écrit par `scripts/latest-json.mjs` ; APK téléchargé par le moteur dans
+  `files/updates/<version>`, puis installateur d'Android ; ménage au démarrage suivant),
+  `ui/Update.kt` (`UpdateBanner`, `UpdateDialog`, `UpdateSettings`), tests `UpdatesTest` ; essais :
+  `-PauroEssai=<version>` (APK de débogage `org.aurodownloader.essai`, à côté de l'application
+  de l'utilisateur) et `--es update <adresse d'un latest.json>`.
   `local.properties` (chemin du SDK, non versionné). `AuroApp` (moteur démarré une fois
   par processus, dossier par défaut `Download/AuroDownloader`, dossier choisi par le sélecteur
   du système et traduit en chemin, essai d'écriture (`acceptFolder`, 2026-12-02), sinon

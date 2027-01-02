@@ -51,7 +51,9 @@ Voir [Extension de navigateur](09-extension.md).
 L'application de bureau cherche ses mises à jour à chaque lancement, puis une fois par jour,
 et propose une version nouvelle ; rien ne s'installe sans votre accord (Options, Général, « Mises à jour »).
 Le paquet `.deb` ne fait que prévenir, avec le lien de la page de la version : installez le
-nouveau paquet comme le premier. Sous Android, installez le nouvel APK par-dessus l'ancien.
+nouveau paquet comme le premier. Sous Android, l'application signale la
+nouvelle version, la télécharge et ouvre l'installateur ; voir
+[Android](10-android.md#nouvelle-version).
 
 ## Désinstallation
 

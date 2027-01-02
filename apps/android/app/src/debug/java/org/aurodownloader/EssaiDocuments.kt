@@ -1,5 +1,6 @@
 package org.aurodownloader
 
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
@@ -104,7 +105,8 @@ class EssaiDocuments : DocumentsProvider() {
     }
 
     companion object {
-        const val AUTHORITY = "org.aurodownloader.essai.documents"
+        /** Nom propre à chaque identifiant : la variante d'essai s'installe à côté d'un APK de débogage. */
+        fun authority(context: Context): String = "${context.packageName}.essai.documents"
 
         /** Identifiant de la racine des arbres d'essai (`files/essai-documents/racine`). */
         const val ROOT = "racine"

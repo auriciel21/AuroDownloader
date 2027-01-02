@@ -711,4 +711,27 @@
     <string name="links_size_reading">taille en cours de lecture</string>
     <string name="links_already">déjà téléchargé</string>
     <string name="links_no_address">Aucune adresse dans ce qui est partagé.</string>
+    <!-- Nouvelle version de l'application (SPEC 7.35). -->
+    <string name="update_available">AuroDownloader %1$s est disponible.</string>
+    <string name="update_see">Voir</string>
+    <string name="update_later">Plus tard</string>
+    <string name="update_title">Nouvelle version : %1$s</string>
+    <string name="update_download">Télécharger</string>
+    <string name="update_install">Installer</string>
+    <string name="update_allow">Autoriser…</string>
+    <string name="update_download_note">Téléchargement de %1$s, puis Android demande votre accord pour installer.</string>
+    <string name="update_ready_note">Prête à installer. L\'application se ferme pendant l\'installation ; les téléchargements en cours reprennent quand vous la rouvrez.</string>
+    <string name="update_allow_note">Android demande d\'abord de vous laisser installer depuis AuroDownloader : « Autoriser… » ouvre ce réglage. Revenez ensuite ici.</string>
+    <string name="update_page_only">Cette version s\'installe depuis sa page.</string>
+    <string name="update_open_page">Ouvrir la page de la version</string>
+    <string name="update_auto">Rechercher les nouvelles versions</string>
+    <string name="update_auto_note">À l\'ouverture, une fois par jour au plus, sur GitHub. Rien ne s\'installe sans votre accord.</string>
+    <string name="update_check">Rechercher maintenant</string>
+    <string name="update_checking">Recherche…</string>
+    <string name="update_none">Vous avez la dernière version.</string>
+    <string name="update_check_failed">Recherche impossible : vérifiez la connexion, puis réessayez.</string>
+    <string name="update_unreadable">Le fichier téléchargé n\'est pas une version d\'AuroDownloader : il n\'est pas installé.</string>
+    <string name="update_other_key">Cette version est signée par une autre clé que l\'application installée : elle n\'est pas installée.</string>
+    <string name="update_not_newer">Cette version n\'est pas plus récente que celle installée.</string>
+    <string name="update_no_installer">Android n\'a pas pu ouvrir l\'installateur : prenez l\'APK sur la page de la version.</string>
 </resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  APK de débogage seulement : HTTP en clair permis, pour le serveur local des essais de la
+  mise à jour (SPEC 7.35). Remplace la configuration de rustls-platform-verifier, qui ne le
+  permet que vers les listes de révocation et reste seule dans l'APK publié.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

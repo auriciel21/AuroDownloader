@@ -84,6 +84,10 @@ class AuroApp : Application() {
     lateinit var projects: Projects
         private set
 
+    /** Nouvelle version de l'application (SPEC §7.35). */
+    lateinit var updates: Updates
+        private set
+
     override fun onCreate() {
         super.onCreate()
         // Dossier d'attente des destinations documents (SPEC §7.5 bis) : dans le dossier de
@@ -109,8 +113,10 @@ class AuroApp : Application() {
         accounts = Accounts(engine)
         projects = Projects(engine)
         background = Background(this)
+        updates = Updates(this)
         downloads.onCompleted = { task ->
-            index(task)
+            // L'APK d'une mise à jour reste dans le dossier privé : rien à indexer.
+            if (!updates.isOurs(task)) index(task)
             if (!background.visible) background.notifyEnd(task, failed = false)
         }
         downloads.onExtracted = { extraction ->

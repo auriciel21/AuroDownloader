@@ -384,6 +384,7 @@ fun AuroScreens(app: AuroApp, open: (Task) -> Unit, entryActions: EntryActions) 
         )
     }
     app.metalink.value?.let { MetalinkDialog(app, it) }
+    UpdateDialog(app, entryActions.openPage)
     val question = app.already.value
     if (question != null) {
         AlreadyDialog(
@@ -482,6 +483,7 @@ private fun ListScreen(
         // Réseau qui ne convient pas : les téléchargements attendent (SPEC §7.15).
         val waiting = app.background.waiting.value
         Column(Modifier.padding(padding)) {
+        UpdateBanner(app)
         if (waiting != null) {
             Text(
                 stringResource(waiting),
@@ -1103,6 +1105,8 @@ private fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
             AccountRows(app, open)
             Spacer(Modifier.height(16.dp))
+            UpdateSettings(app)
+            Spacer(Modifier.height(16.dp))
             AboutLines(app)
         }
     }
@@ -1130,7 +1134,7 @@ private fun Choice(label: String, selected: Boolean, choose: () -> Unit) {
 }
 
 @Composable
-private fun Toggle(label: String, note: String, on: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(label: String, note: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

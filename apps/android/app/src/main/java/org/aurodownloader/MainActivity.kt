@@ -47,7 +47,10 @@ class MainActivity : ComponentActivity() {
     // protection d'Android pour la suite ([Background]).
     override fun onStart() {
         super.onStart()
-        if (app.running) app.background.visible = true
+        if (app.running) {
+            app.background.visible = true
+            app.updates.onScreen()
+        }
     }
 
     override fun onStop() {
@@ -69,13 +72,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Adresse donnée par adb (`--es url`, essais) ; les liens partagés ou ouverts passent par
+     * Adresse donnée par adb (`--es url`, ou `--es update` pour un `latest.json` d'essai) ; les liens partagés ou ouverts passent par
      * [ShareActivity]. Seulement dans l'APK de débogage : l'activité est ouverte à toutes les
      * applications, qui pourraient sinon ajouter un téléchargement sans rien montrer (audit C15).
      */
     private fun addFrom(intent: Intent) {
         if (!debuggable()) return
         if (!app.running) return
+        intent.getStringExtra("update")?.let(app.updates::checkTrial)
         val url = intent.getStringExtra("url") ?: return
         app.add(url) { error ->
             val text = if (error == null) getString(R.string.added) else getString(R.string.refused, error.message ?: "")
@@ -91,6 +95,8 @@ class MainActivity : ComponentActivity() {
      * un paquet d'installation (SPEC §8.1).
      */
     private fun openFile(task: Task) {
+        // L'APK d'une mise à jour : par sa boîte, seule à ouvrir l'installateur (SPEC §7.35).
+        if (app.updates.isOurs(task)) return app.updates.show()
         // Copiée vers une destination document (SPEC §7.5 bis) : le document, dont
         // l'application garde la permission, et qu'elle prête en lecture.
         if (task.exportLabel != null) {
