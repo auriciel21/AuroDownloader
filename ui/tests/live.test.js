@@ -1961,6 +1961,91 @@ test("bibliothèque : choisir une entrée, tags et note, filtres, page source, r
   }
 });
 
+test("recherche dans les fichiers contenus : ligne trouvée, son explication, bibliothèque (SPEC 7.37)", async () => {
+  await closeAll();
+  const { document } = window;
+  const $ = (id) => document.getElementById(id);
+  const status = (capabilities) => listeners.engine({ payload: { kind: "status", state: "up", engine: { engine: { version: "0.1.0" }, capabilities, scope: "admin" } } });
+  const base = ["media", "linkscan", "crawl"];
+  const original = ENGINE["history.list"];
+  const asked = [];
+  let fail = false;
+  const shown = () => [...document.querySelectorAll("#tasks tr[data-task-id]")].map((r) => r.dataset.taskId);
+  ENGINE["task.findFiles"] = (params) => {
+    asked.push(params);
+    if (fail) throw new Error("arrêté");
+    return { terms: [{ index: 0, tasks: params.search.includes("notice")
+      ? [{ taskId: "pause", count: 5, names: ["docs/notice.pdf", "docs/b-notice.pdf", "c-notice.pdf"] }] : [] }] };
+  };
+  ENGINE["history.list"] = (params) => ({ nextCursor: null, items: params.search ? [{
+    historyId: "h1", taskId: null, displayName: "Dossier partagé", finalPath: "/dl/Dossier partagé", totalBytes: 1,
+    sourceHost: null, finalState: "completed", sha256: null, finishedAt: NOW, url: null, pageUrl: null,
+    tags: [], note: null, present: false, kind: "torrent",
+    inside: { count: 5, names: ["docs/notice.pdf", "docs/b-notice.pdf", "c-notice.pdf"] },
+  }] : [] });
+  const field = $("ls-query");
+  const type = async (text) => {
+    field.value = text;
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await settle();
+  };
+  try {
+    status([...base, "findFiles"]);
+    await settle();
+    document.querySelector('#tree [data-view="all"]').click();
+    await type("notice");
+    assert.deepEqual(asked, [{ search: "notice" }]);
+    assert.deepEqual(shown(), ["pause"]);
+    assert.equal($("ls-count").textContent, "1 dans la liste", "compté avec la réponse du moteur");
+    const row = document.querySelector('#tasks tr[data-task-id="pause"]');
+    const line = row.querySelector(".inside");
+    assert.equal(line.hidden, false);
+    assert.equal(line.textContent, "Contient : notice.pdf et 4 autres");
+    assert.equal(line.title, "docs/notice.pdf\ndocs/b-notice.pdf\nc-notice.pdf\net 2 autres");
+    // Lue avec la ligne, juste après son nom.
+    const parts = row.getAttribute("aria-labelledby").split(" ");
+    assert.equal(parts[1], line.id);
+    assert.deepEqual(await audit($("grid")), []);
+
+    // Un terme sans fichiers : rien n'est demandé, et l'explication part.
+    await type("état:pause");
+    assert.equal(asked.length, 1);
+    assert.ok(shown().includes("pause"));
+    assert.equal(line.hidden, true);
+    assert.equal(line.textContent, "");
+
+    // Moteur en échec, puis plus ancien : la recherche de la page reste.
+    fail = true;
+    await type("notice");
+    assert.deepEqual(shown(), []);
+    fail = false;
+    status(base);
+    await settle();
+    await type("notices");
+    assert.equal(asked.length, 2);
+
+    // Bibliothèque : sous le nom, dans le nom du bouton, et en entier dans les détails.
+    $("ls-library").click();
+    await settle();
+    const pick = $("h-table").querySelector("button.pick");
+    assert.equal(pick.getAttribute("aria-label"), "Dossier partagé (introuvable). Contient : notice.pdf et 4 autres");
+    pick.click();
+    await settle();
+    assert.equal($("hd-inside-box").hidden, false);
+    assert.deepEqual([...$("hd-inside").children].map((li) => li.textContent),
+      ["docs/notice.pdf", "docs/b-notice.pdf", "c-notice.pdf", "et 2 autres"]);
+    assert.deepEqual(await audit($("history-dialog")), []);
+    $("history-dialog").close();
+  } finally {
+    ENGINE["history.list"] = original;
+    delete ENGINE["task.findFiles"];
+    status(base);
+    await settle();
+    await type("");
+  }
+});
+
 test("recherche de la liste : Ctrl+F, sans casse ni accents, nombres, lien vers la bibliothèque", async () => {
   const { document } = window;
   const listed = [];
@@ -2597,7 +2682,7 @@ test("recherche à syntaxe : exemple dans les champs, « ? » vers la rubrique d
   assert.ok(library.hasAttribute("open"));
   assert.match(document.getElementById("h-query").placeholder, /site:debian\.org ext:iso >1G depuis:30j/);
   assert.equal(document.querySelector('label[for="h-query"]').textContent,
-    "Rechercher (nom, dossier, site, adresse, tags ou note)");
+    "Rechercher (nom, dossier, site, adresse, tags, note ou fichiers contenus)");
   const libraryHelp = document.getElementById("h-help");
   libraryHelp.focus();
   libraryHelp.click();

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const { parseSearch, matchesSearch, searchPhrase, MAX_SEARCH_TERMS } = await import("../src/model.js");
+const { parseSearch, matchesSearch, searchPhrase, MAX_SEARCH_TERMS, asksFiles, fileHits, insideOf, insideText, insideLines } = await import("../src/model.js");
 
 test("le lecteur de la page lit chaque exemple commun comme le moteur", () => {
   const url = new URL("../../crates/engine/src/search/examples.json", import.meta.url);
@@ -82,4 +82,46 @@ test("un nom cherché tel quel, en phrase", () => {
   assert.deepEqual(parseSearch(searchPhrase("site:x.iso")), [{ text: "site:x.iso" }]);
   assert.equal(searchPhrase('a"b'), 'a"b');
   assert.equal(searchPhrase(""), "");
+});
+
+test("fichiers contenus : réponse du moteur jointe aux termes de la page (SPEC 7.37)", () => {
+  const t = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
+  const tasks = [
+    { taskId: "tor", kind: "torrent", fileName: "Dossier partagé", destDir: "/dl", state: "active" },
+    { taskId: "one", kind: "torrent", fileName: "notice.iso", destDir: "/dl", state: "active" },
+    { taskId: "web", kind: "http", fileName: "Notice seule.pdf", destDir: "/dl", state: "completed" },
+    { taskId: "site", kind: "site", fileName: "notice.example", destDir: "/dl", state: "completed" },
+  ];
+  const hit = (taskId, ...names) => ({ taskId, count: names.length, names: names.slice(0, 3) });
+  const find = (text, terms) => {
+    const found = terms && fileHits({ terms });
+    return tasks.filter((task) => matchesSearch(task, text, Date.now(), found)).map((task) => task.taskId);
+  };
+  const notice = { index: 0, tasks: [hit("one", "notice.iso"), hit("tor", "docs/Notice.pdf")] };
+
+  assert.deepEqual(find("notice", [notice]), ["tor", "one", "web", "site"]);
+  assert.deepEqual(find("notice"), ["one", "web", "site"], "sans réponse du moteur : comme avant");
+  assert.deepEqual(find("fichier:notice", [notice]), ["tor", "one", "web"], "le nom d'une copie n'est pas celui d'un fichier");
+  assert.deepEqual(find("fichier:notice"), ["web"]);
+  assert.deepEqual(find("-fichier:notice", [notice]), ["site"]);
+  assert.deepEqual(find("-notice", [notice]), ["tor"], "un mot exclu ne regarde que la tâche");
+  // Chaque réponse va à son terme.
+  assert.deepEqual(find("ext:pdf notice", [notice]), ["web"]);
+  assert.deepEqual(find("partage notice", [{ ...notice, index: 1 }]), ["tor"]);
+
+  assert.equal(asksFiles(parseSearch("-mot ext:iso >1G")), false);
+  assert.equal(asksFiles(parseSearch("mot")), true);
+  assert.equal(asksFiles(parseSearch("-fichier:mot")), true);
+
+  // Ce que montre la ligne : le terme le plus précis, jamais un mot que la tâche a déjà.
+  const show = (task, text, terms) => insideText(insideOf(task, parseSearch(text), fileHits({ terms })), t);
+  const many = { index: 1, tasks: [hit("tor", "a.pdf", "b.pdf", "c.pdf", "d.pdf")] };
+  assert.equal(show(tasks[0], "notice pdf", [notice, many]), "Contient : Notice.pdf");
+  assert.equal(show(tasks[0], "fichier:pdf", [{ ...many, index: 0 }]), "Contient : a.pdf et 3 autres");
+  assert.equal(show(tasks[0], "partage", [{ index: 0, tasks: [hit("tor", "partage/x")] }]), "");
+  assert.equal(show(tasks[1], "fichier:notice", [notice]), "", "torrent d'un seul fichier : déjà son nom");
+  assert.equal(show(tasks[2], "notice", [notice]), "");
+  assert.equal(insideText({ count: 2, names: ["a", "b"] }, t), "Contient : a et 1 autre");
+  assert.deepEqual(insideLines(hit("tor", "x/a", "b", "c", "d"), t), ["x/a", "b", "c", "et 1 autre"]);
+  assert.deepEqual(insideLines(null, t), []);
 });

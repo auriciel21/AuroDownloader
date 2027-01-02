@@ -128,6 +128,7 @@ majuscules et les accents ne comptent pas ; tous les termes sont exigés.
 | `tag:astronomie` | ce tag (bibliothèque seulement : les téléchargements de la liste n'en ont pas) |
 | `type:vidéo` | ce type : vidéo, musique, document, archive, image, programme, autre |
 | `ext:iso` | cette extension |
+| `fichier:notice.pdf` | un torrent ou une copie de site qui contient ce fichier (ou un fichier de ce nom) |
 | `>4G`, `<100M`, `>=1.5G` | une taille (K, M, G, T ; une taille inconnue ne correspond jamais) |
 | `depuis:2026-03`, `avant:2026-06-01` | fini à partir de, ou avant, cette date (année, mois ou jour) |
 | `depuis:30j` | ces 30 derniers jours (aussi `2s` semaines, `6m` mois, `1a` an) |
@@ -135,8 +136,16 @@ majuscules et les accents ne comptent pas ; tous les termes sont exigés.
 | `doublon` | dans la bibliothèque, les fichiers de même empreinte téléchargés plusieurs fois ; dans la liste, ceux arrêtés « déjà dans la bibliothèque » |
 | `analyse:suspect` | ce verdict de l'[antivirus](08-options.md#antivirus) : sain, suspect, erreur, aucune (jamais analysé) |
 
+Un mot simple regarde aussi les **fichiers contenus** dans un torrent ou une copie de site : la
+ligne trouvée l'indique, par exemple « Contient : notice.pdf et 3 autres ». `fichier:` ne regarde
+que ces noms, et `fichier:.pdf` trouve tout ce qui contient un PDF. Un mot exclu (`-brouillon`) ne
+regarde que le téléchargement lui-même ; `-fichier:brouillon` écarte d'après les fichiers
+contenus. Ne sont pas cherchés : les fichiers d'un torrent que vous avez laissés de côté, ni les
+images, styles et scripts d'une copie. Les noms restent dans la bibliothèque après le retrait de
+la liste, sauf pour les torrents et les copies retirés avant la version 0.6.0.
+
 Plusieurs valeurs d'un même mot-clé, séparées par des virgules, valent « l'une ou l'autre » :
-`ext:iso,img`. Les mots-clés s'écrivent aussi sans accent ou en anglais (`etat:`, `state:`,
+`ext:iso,img`. Les mots-clés s'écrivent aussi sans accent ou en anglais (`etat:`, `state:`, `file:`,
 `since:`, `before:`, `duplicate`, `scan:`). Un mot-clé inconnu ou mal écrit est cherché comme du texte.
 Dans la liste, la date est celle de la fin d'un téléchargement fini, sinon celle de son ajout.
 Exemple : `site:debian.org ext:iso >1G depuis:30j`.
@@ -148,8 +157,8 @@ récents d'abord : Fini le, Nom, Taille, État (terminé, en échec, annulé), S
 son adresse d'origine, la page où le lien a été trouvé, son emplacement et son empreinte
 SHA-256.
 
-- **Rechercher (nom, dossier, site, adresse, tags ou note)** : la liste se filtre pendant la
-  frappe, avec la syntaxe décrite plus haut (bouton « ? » à côté du champ).
+- **Rechercher (nom, dossier, site, adresse, tags, note ou fichiers contenus)** : la liste se
+  filtre pendant la frappe, avec la syntaxe décrite plus haut (bouton « ? » à côté du champ).
 - **Filtres** : Type (Documents, Vidéos, Archives…), Site (et ses sous-domaines), Taille,
   Fini (Aujourd'hui, Ces 7 derniers jours…), État, **Doublons seulement** (fichiers de même
   empreinte téléchargés plusieurs fois) ; ils se combinent avec la recherche.

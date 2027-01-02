@@ -578,6 +578,8 @@ téléchargement.
   `find`), migration 41 (`history_files` : une liste par tâche, sur sa dernière entrée), mot-clé
   `fichier:` (`What::File` ; `file` du jeu d'exemples), `task.findFiles` (hors de la boucle,
   capacité `findFiles`), `inside` de `history.list` ; un mot exclu ne regarde que l'entrée.
+  Lot 2 (page) : `findListFiles` et `findFilesSoon` de `main.js`, `fileHits`, `insideOf`,
+  `insideText`, `insideLines` de `model.js`, `.inside` des lignes, `hd-inside`.
 - `packaging/linux` (étape 8.6b) : archive pour serveur et NAS, `archive.sh <cible musl>`
   (`aurod` et `auro` statiques, vérifiés par `readelf` ; allocateur `mimalloc` sous musl seulement, `docs/MESURES.md` du 2026-12-05), `aurod.service` (service `systemd` de
   l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`

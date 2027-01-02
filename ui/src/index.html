@@ -484,7 +484,7 @@
     <form method="dialog">
       <h2 id="history-title" data-i18n="Bibliothèque">Bibliothèque</h2>
       <div class="field">
-        <label for="h-query" data-i18n="Rechercher (nom, dossier, site, adresse, tags ou note)">Rechercher (nom, dossier, site, adresse, tags ou note)</label>
+        <label for="h-query" data-i18n="Rechercher (nom, dossier, site, adresse, tags, note ou fichiers contenus)">Rechercher (nom, dossier, site, adresse, tags, note ou fichiers contenus)</label>
         <span class="search-row">
           <input id="h-query" type="search" spellcheck="false" autocomplete="off"
             data-i18n-placeholder="ex. : site:debian.org ext:iso >1G depuis:30j"
@@ -548,6 +548,11 @@
           <dt>SHA-256</dt><dd id="hd-sha"></dd>
           <dt data-i18n="Analyse antivirus">Analyse antivirus</dt><dd id="hd-scan"></dd>
         </dl>
+        <!-- Fichiers contenus trouvés (SPEC §7.37) : champ inside de history.list. -->
+        <div id="hd-inside-box" hidden>
+          <h4 id="hd-inside-title" data-i18n="Fichiers trouvés par la recherche">Fichiers trouvés par la recherche</h4>
+          <ul id="hd-inside" class="already-list" aria-labelledby="hd-inside-title"></ul>
+        </div>
         <!-- Mis à la corbeille par une règle (SPEC §7.33) : champ trashed de history.list. -->
         <p id="hd-trashed" class="note flush" hidden></p>
         <!-- Dernière extraction de l'entrée (SPEC §7.28, lot 4b) : champ extract de history.list. -->
@@ -2011,7 +2016,7 @@
 
   <template id="row">
     <tr role="row" tabindex="-1" aria-selected="false">
-      <td role="gridcell" class="name"><svg class="kind" aria-hidden="true"><use/></svg><span class="text"></span></td>
+      <td role="gridcell" class="name"><svg class="kind" aria-hidden="true"><use/></svg><span class="text"></span><span class="inside" hidden></span></td>
       <td role="gridcell" class="size num"></td>
       <td role="gridcell" class="progress"><div class="meter"><progress max="1" value="0"></progress><div class="meter-fill"></div></div><span class="pct num"></span></td>
       <td role="gridcell" class="state"></td>

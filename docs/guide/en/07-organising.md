@@ -121,6 +121,7 @@ not matter; every term is required.
 | `tag:astronomy` | this tag (library only: downloads in the list have none) |
 | `type:video` | this type: video, music, document, archive, image, program, other |
 | `ext:iso` | this extension |
+| `file:manual.pdf` | a torrent or a site copy that contains this file (or a file with this name) |
 | `>4G`, `<100M`, `>=1.5G` | a size (K, M, G, T; an unknown size never matches) |
 | `since:2026-03`, `before:2026-06-01` | finished from, or before, this date (year, month or day) |
 | `since:30d` | the last 30 days (also `2w` weeks, `6m` months, `1y` year) |
@@ -128,8 +129,16 @@ not matter; every term is required.
 | `duplicate` | in the library, files with the same checksum downloaded several times; in the list, those stopped "already in the library" |
 | `scan:suspect` | this [antivirus](08-options.md#antivirus) verdict: clean, suspect, error, none (never scanned) |
 
+A plain word also looks at the **files contained** in a torrent or a site copy: the matching line
+says so, for example "Contains: manual.pdf and 3 more". `file:` looks at these names only, and
+`file:.pdf` finds everything that contains a PDF. An excluded word (`-draft`) looks at the download
+itself only; `-file:draft` excludes by contained files. Not searched: the files of a torrent you
+left out, and the images, styles and scripts of a copy. The names stay in the library after you
+remove the download from the list, except for torrents and copies removed before version
+0.6.0.
+
 Several values of one keyword, separated by commas, mean "either": `ext:iso,img`. Keywords can
-also be written in French (`depuis:`, `avant:`, `état:`, `doublon`, `analyse:`). An unknown or misspelt
+also be written in French (`depuis:`, `avant:`, `état:`, `fichier:`, `doublon`, `analyse:`). An unknown or misspelt
 keyword is searched as text. In the list, the date is the end of a finished download, otherwise
 the date it was added. Example: `site:debian.org ext:iso >1G since:30d`.
 
@@ -139,7 +148,8 @@ the date it was added. Example: `site:debian.org ext:iso >1G since:30d`.
 Finished, Name, Size, State (completed, failed, cancelled), Site. Each keeps its original
 address, the page where the link was found, its location and its SHA-256 checksum.
 
-- **Search (name, folder, site, address, tags or note)**: the list filters as you type, with
+- **Search (name, folder, site, address, tags, note or contained files)**: the list filters as you
+  type, with
   the syntax described above ("?" button next to the field).
 - **Filters**: Type (Documents, Videos, Archives…), Site (and its subdomains), Size, Finished
   (Today, Last 7 days…), State, **Duplicates only** (files with the same checksum downloaded

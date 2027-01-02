@@ -56,6 +56,7 @@ auro proxy manual socks5://hôte:1080 -u moi ; auro proxy system
 auro notify add ntfy https://ntfy.sh/<sujet> --name Téléphone ; auro notify test Téléphone
 auro history [texte] [--tag linux] [--csv]   # adresse, tags et note de chaque entrée
 auro history site:debian.org ext:iso ">1G" depuis:30j   # syntaxe de la recherche (chapitre 7)
+auro history fichier:notice.pdf   # dans les fichiers des torrents et des copies de sites
 auro history "rapport -brouillon"   # une exclusion ou une phrase : entre guillemets
 auro history edit 4f2a9c1e --tags linux,iso --note "Notice d'origine"
 auro history --type documents --site exemple.org --min-size 1M --since 2026-01-01

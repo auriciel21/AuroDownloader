@@ -86,6 +86,7 @@
     {"method": "media.installTools", "params": {"force": false}, "replay": false},
     {"method": "task.add", "params": {"media": {"pageUrl": "${url:/video.html}", "format": "bv*+ba/b", "container": "mp4", "subtitles": ["fr"], "title": "Essai"}, "startPaused": true}, "expect": ["ok", "TOOLS_MISSING"]},
     {"method": "history.list", "params": {"limit": 50}},
+    {"method": "task.findFiles", "params": {"search": "fichier:notice.pdf rapport -brouillon"}},
     {"method": "history.list", "params": {"search": "a.bin", "limit": 50}},
     {"method": "history.list", "params": {"search": "tag:astronomie type:vidéo <100M avant:2026-06-01 -brouillon", "limit": 101}},
     {"method": "task.add", "params": {"sources": [{"url": "${url:/bibliotheque.bin}"}], "startPaused": true}, "save": {"entryTask": "/taskId"}},

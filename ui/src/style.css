@@ -382,6 +382,14 @@ col.c-added { width: 132px; }
 #grid tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 td.name .kind { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; color: var(--accent); }
+/* Trouvée par un fichier contenu (SPEC §7.37) : une ligne sous le nom. */
+td.name .inside {
+  display: block; padding-left: 22px; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; font-weight: 400; color: var(--muted);
+}
+td.name .inside[hidden] { display: none; }
+#h-table td.name .inside { padding-left: 0; }
+#grid tr[aria-selected="true"] td.name .inside { color: inherit; }
 tr[data-state="completed"] .kind { color: var(--done); }
 tr[data-state="failed"] .kind, tr[data-state="cancelled"] .kind { color: var(--muted); }
 tr[data-state="completed"] td.state { color: var(--done); }
@@ -836,7 +844,7 @@ dialog.wide.library { width: min(860px, calc(100vw - 32px)); }
 .hd-facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
 /* Adresses déjà téléchargées (« Ajouter ») et autres copies d'un fichier (bibliothèque). */
 .already-list { margin: 2px 0 6px; padding-left: 20px; font-size: 13px; overflow-wrap: anywhere; }
-#hd-copies-box h4 { margin: 4px 0 2px; font-size: 13px; color: var(--muted); }
+#hd-copies-box h4, #hd-inside-box h4 { margin: 4px 0 2px; font-size: 13px; color: var(--muted); }
 .hd-actions { flex-wrap: wrap; gap: 4px; }
 /* Ce que la dernière action a fait, visible quelques secondes. */
 .hd-done { color: var(--done); min-height: 1.4em; margin: 0 0 6px; }

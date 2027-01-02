@@ -255,12 +255,22 @@ const STATE_GROUP = {
   completed: "completed", failed: "failed", cancelled: "cancelled",
 };
 
+const hasText = (task, text) =>
+  [taskFileName(task), task.displayName ?? "", task.destDir ?? ""].some((s) => fold(s).includes(text));
+
 /// Une tâche répond-elle à un terme ? `null` : impossible à dire (taille inconnue), écartée
-/// même exclue, comme dans la bibliothèque.
-function taskMeets(task, term, now) {
+/// même exclue, comme dans la bibliothèque. `inside` : les tâches dont un fichier contenu y
+/// répond, d'après le moteur (SPEC §7.37).
+function taskMeets(task, term, now, inside) {
   const name = taskFileName(task);
   if (term.text !== undefined) {
-    return [name, task.displayName ?? "", task.destDir ?? ""].some((s) => fold(s).includes(term.text));
+    // Un mot exclu ne regarde que la tâche elle-même.
+    return hasText(task, term.text) || (!term.not && inside?.has(task.taskId) === true);
+  }
+  if (term.file) {
+    return inside?.has(task.taskId) === true
+      // Un seul fichier : son nom. Torrents et copies de sites : le moteur seul le sait.
+      || (task.kind !== "torrent" && task.kind !== "site" && term.file.some((f) => fold(name).includes(f)));
   }
   if (term.site) {
     const host = (task.host ?? "").toLowerCase();
@@ -293,13 +303,50 @@ function taskMeets(task, term, now) {
 
 /// La tâche répond à la recherche de la liste (Ctrl+F, étape 8.3c ; syntaxe depuis la
 /// phase 9) : chaque terme, sans casse ni accents (texte dans son nom ou son dossier) ; un
-/// texte vide garde tout. `query` : le texte saisi, ou ses termes déjà lus (`parseSearch`).
-export function matchesSearch(task, query, now = Date.now()) {
+/// texte vide garde tout. `query` : le texte saisi, ou ses termes déjà lus (`parseSearch`) ;
+/// `found` : ce que le moteur a trouvé dans les fichiers contenus (`fileHits`).
+export function matchesSearch(task, query, now = Date.now(), found = null) {
   const terms = Array.isArray(query) ? query : parseSearch(query);
-  return terms.every((term) => {
-    const meets = taskMeets(task, term, now);
+  return terms.every((term, i) => {
+    const meets = taskMeets(task, term, now, found?.get(i));
     return meets !== null && meets !== Boolean(term.not);
   });
+}
+
+/// La recherche porte-t-elle sur les fichiers contenus (SPEC §7.37) ? Sinon, rien à demander.
+export const asksFiles = (terms) => terms.some((term) => term.file || (term.text !== undefined && !term.not));
+
+/// Réponse de `task.findFiles`, par rang de terme puis par tâche.
+export const fileHits = (result) =>
+  new Map((result?.terms ?? []).map((hit) => [hit.index, new Map(hit.tasks.map((h) => [h.taskId, h]))]));
+
+/// Les fichiers contenus qui font trouver une tâche : ceux du terme le plus précis, sans ceux
+/// d'un mot que la tâche a déjà dans son nom ou son dossier. `null` : rien à montrer.
+export function insideOf(task, terms, found) {
+  let best = null;
+  terms.forEach((term, i) => {
+    const hit = found?.get(i)?.get(task.taskId);
+    if (!hit || term.not || (term.text !== undefined && hasText(task, term.text))) return;
+    if (!best || hit.count < best.count) best = hit;
+  });
+  // Torrent d'un seul fichier : déjà son nom.
+  return best?.count === 1 && best.names[0] === taskFileName(task) ? null : best;
+}
+
+/// « Contient : notice.pdf et 3 autres » : le nom du premier fichier trouvé, sans ses dossiers.
+export function insideText(inside, t) {
+  if (!inside) return "";
+  const name = inside.names[0].split("/").pop();
+  const more = inside.count - 1;
+  if (!more) return t("Contient : {0}", name);
+  return more === 1 ? t("Contient : {0} et 1 autre", name) : t("Contient : {0} et {1} autres", name, more);
+}
+
+/// Chemins des fichiers trouvés, trois au plus, et ceux qui ne sont pas montrés.
+export function insideLines(inside, t) {
+  if (!inside) return [];
+  const more = inside.count - inside.names.length;
+  return [...inside.names, ...(more === 1 ? [t("et 1 autre")] : more > 1 ? [t("et {0} autres", more)] : [])];
 }
 
 /// Type d'un fichier d'après son extension ; les archives découpées (`.r00`, `.7z.001`)
@@ -861,10 +908,10 @@ export class TaskStore {
   }
 
   /// Tâches d'une vue de l'arborescence, triées ; `query` : recherche de la liste.
-  list(view, column = "added", descending = true, query = "") {
+  list(view, column = "added", descending = true, query = "", found = null) {
     const terms = parseSearch(query);
     const now = Date.now();
-    const shown = [...this.tasks.values()].filter((t) => inView(t, view) && matchesSearch(t, terms, now));
+    const shown = [...this.tasks.values()].filter((t) => inView(t, view) && matchesSearch(t, terms, now, found));
     return sortTasks(shown, column, descending);
   }
 

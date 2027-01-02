@@ -6,6 +6,7 @@ import {
   TaskStore, GROUPS, CATEGORIES, COLUMNS, LIVE_COLUMNS, category, taskFileName, fold,
   canPause, canResume, canCancel, canRemove, canRestart, canRelocate, canAwaitLink, canSetChecksum, detailsOutdated,
   parseChecksum, ALGO_LABELS, historyCsv, localStamp, canChooseFiles, isFinishedDownload, isMagnet,
+  asksFiles, fileHits, insideLines, insideOf, insideText, parseSearch,
   libraryParams, searchPhrase, splitPath, tagsOf, sourcePage, redoParams, otherCopies,
   shareRatio, qualityChoices, exactFormat, formatContent, parseMirrors, canAddMirror, sourceName,
   SOURCE_STATES, MAX_SOURCES, isMetalinkName, isMetalinkUrl, scanRequest, linkFilter, reclassifyLink,
@@ -609,7 +610,7 @@ function renderRow(taskId) {
     row.dataset.taskId = taskId;
     // Nom de la ligne : ses cellules, dans l'ordre. Chromium le tire du contenu, WebKitGTK non,
     // et Orca ne lisait rien d'une ligne qui prend le focus (essai Orca du 2026-11-18).
-    const parts = ["name .text", "size", "pct", "state", "eta", "rate", "added"].map((sel) => {
+    const parts = ["name .text", "inside", "size", "pct", "state", "eta", "rate", "added"].map((sel) => {
       const part = row.querySelector(`.${sel}`);
       part.id = `row-${taskId}-${sel.split(" ")[0]}`;
       return part.id;
@@ -670,9 +671,19 @@ function renderRow(taskId) {
 /// Met le tableau dans l'ordre de la vue ; ne déplace que les lignes mal placées, pour
 /// garder le focus de celle qui l'a.
 function renderList() {
-  const wanted = store.list(view, sort.column, sort.descending, listQuery).map((task) => {
+  const query = listQuery.trim();
+  const terms = parseSearch(query);
+  const found = listFound?.query === query ? listFound.hits : null;
+  const wanted = store.list(view, sort.column, sort.descending, query, found).map((task) => {
     if (!rows.has(task.taskId)) renderRow(task.taskId);
-    return rows.get(task.taskId);
+    const row = rows.get(task.taskId);
+    // Trouvée par ses fichiers (SPEC §7.37) : la ligne le dit, sous son nom.
+    const inside = insideOf(task, terms, found);
+    const line = row.querySelector(".inside");
+    setText(line, insideText(inside, t));
+    line.title = insideLines(inside, t).join("\n");
+    line.hidden = !inside;
+    return row;
   });
   const keep = new Set(wanted);
   const children = [...body.children];
@@ -728,6 +739,40 @@ function listCountText() {
 let listSaid = "";
 let listSaidAt = 0;
 
+/// Ce que le moteur trouve dans les fichiers des torrents et des copies de sites (SPEC §7.37),
+/// pour la recherche `query` ; jamais mêlé à une autre.
+let listFound = null;
+let findFilesCapable = false;
+let findSeq = 0;
+let findTimer = null;
+
+/// Demande au moteur les fichiers contenus qui répondent à la recherche de la liste, puis
+/// refait la liste : les résultats de la page sont déjà affichés.
+async function findListFiles() {
+  const seq = ++findSeq;
+  clearTimeout(findTimer);
+  findTimer = null;
+  const query = listQuery.trim();
+  let hits = null;
+  if (query && connected && caps.read && findFilesCapable && asksFiles(parseSearch(query))) {
+    try {
+      hits = fileHits(await host.call("task.findFiles", { search: query }));
+    } catch {
+      hits = null; // La recherche de la page reste.
+    }
+    if (seq !== findSeq) return;
+  }
+  const before = listFound;
+  listFound = hits && { query, hits };
+  if (before || hits) renderList();
+}
+
+/// Des tâches ont changé pendant une recherche : redemande, au plus toutes les 2 secondes.
+function findFilesSoon() {
+  if (!listQuery.trim() || findTimer || listSearchTimer) return;
+  findTimer = setTimeout(findListFiles, 2000);
+}
+
 function searchList(text) {
   listQuery = text;
   renderList();
@@ -751,6 +796,7 @@ async function renderSearchStatus() {
   const seq = ++listSearchSeq;
   const query = listQuery.trim();
   let library = 0;
+  const files = findListFiles();
   if (query && connected && caps.read) {
     try {
       // Même texte à syntaxe, lu par le moteur (phase 9, SPEC §7.23).
@@ -758,8 +804,9 @@ async function renderSearchStatus() {
     } catch {
       library = 0;
     }
-    if (seq !== listSearchSeq) return;
   }
+  await files;
+  if (seq !== listSearchSeq) return;
   const link = $("ls-library");
   link.hidden = !query || library === 0;
   setText(link, library > LIBRARY_PEEK ? t("Plus de {0} résultats dans la bibliothèque", LIBRARY_PEEK)
@@ -2227,11 +2274,13 @@ function renderAll() {
 }
 
 // Changements regroupés et dessinés une fois par image.
-const pending = { rows: new Set(), list: false };
+const pending = { rows: new Set(), list: false, files: false };
 let frame = 0;
 
 function schedule(result) {
   for (const id of result.changed) pending.rows.add(id);
+  // Tâche ajoutée, retirée ou d'un autre état : ses fichiers contenus ont pu changer.
+  pending.files ||= result.list;
   // Un tri sur une valeur qui bouge suit l'avancement.
   pending.list ||= result.list || (result.changed.size > 0 && LIVE_COLUMNS.has(sort.column));
   if (frame) return;
@@ -2240,6 +2289,7 @@ function schedule(result) {
     for (const id of pending.rows) renderRow(id);
     if (pending.list) renderList();
     else renderToolbar();
+    if (pending.files) findFilesSoon();
     renderSummary();
     if (detailsTask) {
       if (!store.tasks.has(detailsTask)) $("details").close();
@@ -2247,6 +2297,7 @@ function schedule(result) {
     }
     pending.rows.clear();
     pending.list = false;
+    pending.files = false;
   });
 }
 
@@ -2271,6 +2322,7 @@ async function resync() {
   if (mine !== syncing) return;
   const result = store.load(snapshot);
   renderAll();
+  findFilesSoon();
   renderLimit();
   renderDest();
   renderPlanning();
@@ -2315,6 +2367,8 @@ function onStatus(status) {
     refreshCapable = status.engine?.capabilities?.includes("browserRefresh") === true;
     // Rangement selon l'âge (SPEC §7.33) : depuis le 2026-12-29.
     tidyCapable = status.engine?.capabilities?.includes("tidy") === true;
+    // Recherche dans les fichiers contenus (SPEC §7.37) : depuis le 2027-01-02.
+    findFilesCapable = status.engine?.capabilities?.includes("findFiles") === true;
     syncProjectMode();
     $("tab-media").hidden = !mediaCapable;
     resync();
@@ -5014,6 +5068,14 @@ function renderHistory() {
       // Le bouton est tout ce que Tab fait lire de la ligne (A22).
       pick.setAttribute("aria-label", h.displayName + missing.textContent);
     }
+    // Trouvée par ses fichiers, torrent ou copie de site (SPEC §7.37).
+    if (h.inside) {
+      const inside = document.createElement("span");
+      inside.className = "inside";
+      inside.textContent = insideText(h.inside, t);
+      name.append(inside);
+      pick.setAttribute("aria-label", `${pick.getAttribute("aria-label") ?? h.displayName}. ${inside.textContent}`);
+    }
     cell("size", h.totalBytes != null ? bytes(h.totalBytes, lang, t) : "");
     cell("state", stateText({ state: h.finalState, scan: h.scan }, t));
     cell("host", h.sourceHost ?? "");
@@ -5091,6 +5153,9 @@ function renderHistoryDetails() {
   $("hd-note").value = entry.note ?? "";
   if (historyCopies.for !== entry.historyId) loadCopies(entry);
   renderCopies();
+  // Fichiers contenus qui répondent à la recherche (SPEC §7.37).
+  $("hd-inside-box").hidden = !entry.inside;
+  fillLines($("hd-inside"), insideLines(entry.inside, t));
   // Mis à la corbeille par une règle (SPEC §7.33).
   $("hd-trashed").hidden = !entry.trashed;
   $("hd-trashed").textContent = entry.trashed
