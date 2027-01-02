@@ -1026,3 +1026,12 @@ l'application.
 
 Porte de la phase 6 franchie le 2026-11-12, déclarée par l'utilisateur sur ce rapport et sur
 la campagne du même jour.
+
+## Complément du 2027-01-02 : désinstallation sous Windows
+
+Jusqu'à la 0.5.0, la case « Supprimer aussi les données » du désinstallateur n'effaçait pas les
+données du moteur (base, journaux, outils, certificat de l'accès à distance et sa clé, secrets du
+coffre de Windows) : l'installateur publié se prenait pour celui d'essai (SPEC 7.36). Corrigé pour
+la 0.6.0. Une version antérieure désinstallée laisse donc le dossier
+`%LOCALAPPDATA%\AuroDownloader`, à effacer à la main, et ses secrets dans le Gestionnaire
+d'identification.

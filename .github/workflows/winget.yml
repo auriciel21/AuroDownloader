@@ -64,7 +64,8 @@ jobs:
           $other = $out | Where-Object { $_ -match 'Manifest (Warning|Error)' -and $_ -notmatch 'schema header URL does not match' }
           if ($code -ne 0 -and ($code -ne -1978335192 -or $other)) { throw "winget validate : $code" }
           exit 0
-      - name: Installation, réinstallation, désinstallation
+      - name: Installation, puis réinstallation par-dessus
+        timeout-minutes: 6
         run: |
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroDownloader'
           winget settings --enable LocalManifestFiles
@@ -78,9 +79,29 @@ jobs:
               if (-not (Test-Path "$folder\$exe.exe")) { throw "$exe.exe absent ($pass)" }
             }
             & "$folder\auro.exe" --version
+            # Installateur réel et non d'essai (défaut jusqu'à la 0.5.0, SPEC 4.6).
+            if ([version]$app.DisplayVersion -ge [version]'0.6.0') {
+              $click = (Get-ItemProperty 'HKCU:\Software\Classes\aurodownloader\shell\open\command').'(default)'
+              if ($click -ne "`"$folder\aurodownloader.exe`" `"%1`"") { throw "adresse des notifications : $click" }
+            }
+            "installation ($pass) : conforme"
           }
-          winget uninstall --manifest $env:MANIFEST --accept-source-agreements --disable-interactivity
-          if ($LASTEXITCODE -ne 0) { throw "désinstallation : $LASTEXITCODE" }
+      - name: Désinstallation
+        timeout-minutes: 3
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroDownloader'
+          $app = Get-ItemProperty $key
+          if ($app.QuietUninstallString) {
+            winget uninstall --manifest $env:MANIFEST --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "désinstallation : $LASTEXITCODE" }
+          } elseif ([version]$env:TAG.Substring(1) -ge [version]'0.6.0') {
+            throw 'QuietUninstallString absente : winget uninstall ouvrirait une fenêtre'
+          } else {
+            # Avant la 0.6.0, winget ouvre la fenêtre du désinstallateur : silence demandé ici.
+            '::warning::winget uninstall demande une confirmation à l''écran pour cette version'
+            Start-Process $app.UninstallString.Trim('"') '/S' -Wait
+          }
           # Le désinstallateur NSIS finit dans une copie de lui-même.
-          foreach ($i in 1..30) { if (-not (Test-Path $key)) { break }; Start-Sleep 1 }
+          foreach ($i in 1..60) { if (-not (Test-Path $key)) { break }; Start-Sleep 1 }
           if (Test-Path $key) { throw 'entrée de désinstallation restée' }
+          exit 0

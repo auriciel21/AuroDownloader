@@ -832,7 +832,9 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   2027-01-02) : fichiers winget d'une publication (`Auriciel.AuroDownloader`), validés et
   essayés (installation, réinstallation, désinstallation) sur une machine de GitHub, jamais sur
   le poste de l'utilisateur ; proposés à Microsoft par lui (`docs/PUBLICATION.md`, section 10).
-  Captures des README : `docs/guide/images`.
+  Captures des README : `docs/guide/images`. `windows/hooks.nsh` : tout choix « vrai ou essai »
+  passe par la macro `AURO_SETUP`, jamais au premier niveau (`PRODUCTNAME` n'y est pas défini ;
+  défaut de toutes les versions jusqu'à la 0.5.0).
 - `.github/workflows/` (étape 8, SPEC 4.6) : `ci.yml` (8a : moteur et bureau sous Windows,
   Linux et ARM64 natif, page, extension et scripts, licences, Android sur l'émulateur
   (Android 8.0, 10, 13 et 14 : travail `android-emulator`, 2026-12-12) ;

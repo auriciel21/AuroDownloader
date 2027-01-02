@@ -10,12 +10,22 @@
 
 ; L'installateur d'essai (« AuroDownloader Essai », bundle.ps1 -Essai) ne touche ni au
 ; moteur du point d'accès par défaut ni au dossier des données réelles : ce sont ceux
-; d'une vraie installation sur la même machine.
-!if "${PRODUCTNAME}" == "AuroDownloader"
-  !define AURO_REAL
-!endif
+; d'une vraie installation sur la même machine. Le modèle de Tauri inclut ce fichier avant de
+; définir PRODUCTNAME : ces choix se font dans une macro, au premier crochet, jamais au
+; premier niveau (jusqu'à la 0.5.0, tout installateur se prenait pour celui d'essai).
+!macro AURO_SETUP
+  !ifndef AURO_CLICK
+    !if "${PRODUCTNAME}" == "AuroDownloader"
+      !define AURO_REAL
+      !define AURO_CLICK "Software\Classes\aurodownloader"
+    !else
+      !define AURO_CLICK "Software\Classes\aurodownloader-essai"
+    !endif
+  !endif
+!macroend
 
 !macro AURO_STOP_ALL
+  !insertmacro AURO_SETUP
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro CheckIfAppIsRunning "$INSTDIR\auro-relay.exe" "${PRODUCTNAME}"
   !ifdef AURO_REAL
@@ -36,12 +46,16 @@
 
 ; Adresse propre à l'application, ouverte par le clic d'une notification, même rangée dans le
 ; panneau de Windows (SPEC 7.33, module `toast`) : elle ne fait que montrer la fenêtre.
-!ifdef AURO_REAL
-  !define AURO_CLICK "Software\Classes\aurodownloader"
-!else
-  !define AURO_CLICK "Software\Classes\aurodownloader-essai"
-!endif
+; Clé AURO_CLICK : voir AURO_SETUP.
 !define AURO_CLICK_COMMAND '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+
+; Retire l'adresse d'une notification, seulement si elle désigne le programme de ce dossier.
+!macro AURO_UNREGISTER_CLICK KEY
+  ReadRegStr $0 HKCU "${KEY}\shell\open\command" ""
+  ${If} $0 == '${AURO_CLICK_COMMAND}'
+    DeleteRegKey HKCU "${KEY}"
+  ${EndIf}
+!macroend
 
 ; Retire une déclaration, seulement si elle désigne le manifeste de ce dossier : une autre
 ; installation garde la sienne.
@@ -60,10 +74,18 @@
 ; lorsqu'il affiche son choix de langue (désactivé ici), et sinon la désinstallation la
 ; redemande à chaque fois.
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro AURO_SETUP
   WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
+  ; Désinstallation sans fenêtre : sans elle, `winget uninstall` ouvre le désinstallateur et
+  ; l'attend (SPEC 7.36). Effacée avec sa clé par le modèle de Tauri.
+  WriteRegStr HKCU "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegStr HKCU "${AURO_CHROME}" "" "$INSTDIR\relay-chromium.json"
   WriteRegStr HKCU "${AURO_EDGE}" "" "$INSTDIR\relay-chromium.json"
   WriteRegStr HKCU "${AURO_FIREFOX}" "" "$INSTDIR\relay-firefox.json"
+  !ifdef AURO_REAL
+    ; Adresse déclarée par erreur sous le nom de l'essai par la 0.5.0.
+    !insertmacro AURO_UNREGISTER_CLICK "Software\Classes\aurodownloader-essai"
+  !endif
   WriteRegStr HKCU "${AURO_CLICK}" "" "URL:${PRODUCTNAME}"
   WriteRegStr HKCU "${AURO_CLICK}" "URL Protocol" ""
   WriteRegStr HKCU "${AURO_CLICK}\DefaultIcon" "" '"$INSTDIR\${MAINBINARYNAME}.exe",0'
@@ -101,14 +123,12 @@
 ; sa clé privée (audit C4). Ce dossier peut aussi être celui du programme : rien d'autre n'y
 ; est touché. Les fichiers téléchargés ne le sont jamais.
 !macro NSIS_HOOK_POSTUNINSTALL
+  !insertmacro AURO_SETUP
   ${If} $UpdateMode <> 1
     !insertmacro AURO_UNREGISTER "${AURO_CHROME}" "relay-chromium.json"
     !insertmacro AURO_UNREGISTER "${AURO_EDGE}" "relay-chromium.json"
     !insertmacro AURO_UNREGISTER "${AURO_FIREFOX}" "relay-firefox.json"
-    ReadRegStr $0 HKCU "${AURO_CLICK}\shell\open\command" ""
-    ${If} $0 == '${AURO_CLICK_COMMAND}'
-      DeleteRegKey HKCU "${AURO_CLICK}"
-    ${EndIf}
+    !insertmacro AURO_UNREGISTER_CLICK "${AURO_CLICK}"
   ${EndIf}
   !ifdef AURO_REAL
   ${If} $DeleteAppDataCheckboxState = 1
