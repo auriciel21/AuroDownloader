@@ -69,9 +69,27 @@ jobs:
         run: |
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroDownloader'
           winget settings --enable LocalManifestFiles
+          # Depuis un fichier local, winget garde à l'installateur sa marque « venu d'Internet » :
+          # Windows demanderait une confirmation à l'écran. Coupée sur cette machine jetable, comme
+          # dans Tools/SandboxTest.ps1 de winget-pkgs ; un paquet du catalogue est marqué sûr.
+          $policy = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy ModRiskFileTypes '.exe'
           foreach ($pass in 'première', 'par-dessus') {
-            winget install --manifest $env:MANIFEST --force --accept-package-agreements --accept-source-agreements --disable-interactivity
-            if ($LASTEXITCODE -ne 0) { throw "installation ($pass) : $LASTEXITCODE" }
+            $run = Start-Process winget -NoNewWindow -PassThru -ArgumentList "install --manifest `"$env:MANIFEST`" --force --accept-package-agreements --accept-source-agreements --disable-interactivity"
+            $null = $run.Handle # sans elle, ExitCode reste vide
+            if (-not $run.WaitForExit(150000)) {
+              '--- fenêtres ouvertes'
+              Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String
+              '--- processus récents'
+              Get-Process | Where-Object { $_.StartTime -ge $run.StartTime } | Format-Table Id, ProcessName, Path -AutoSize | Out-String
+              '--- journal de winget'
+              Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" |
+                Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 40
+              $run.Kill($true)
+              throw "installation ($pass) : bloquée plus de 150 s"
+            }
+            if ($run.ExitCode -ne 0) { throw "installation ($pass) : $($run.ExitCode)" }
             $app = Get-ItemProperty $key
             if ($app.DisplayVersion -ne $env:TAG.Substring(1)) { throw "version installée : $($app.DisplayVersion)" }
             $folder = $app.InstallLocation.Trim('"')
