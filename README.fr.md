@@ -9,9 +9,28 @@ JSON-RPC, avec par-dessus une application de bureau, une application Android, un
 web, une ligne de commande et une extension de navigateur. Aucune ne contient de logique de
 téléchargement : toutes parlent au même moteur.
 
-> **État : version 1 en préparation.** Rien n'est encore publié. Les fonctions ci-dessous
-> sont écrites et testées ; les paquets seront publiés sur la page des
-> [publications](https://github.com/auriciel21/AuroDownloader/releases).
+> **Télécharger** : la dernière version est sur la page des
+> [publications](https://github.com/auriciel21/AuroDownloader/releases/latest), avec ses
+> nouveautés. La version 1 est en préparation.
+
+![La fenêtre d'AuroDownloader : barre d'outils, catégories à gauche, tableau des téléchargements](docs/guide/images/fr/01-fenetre.png)
+
+<details>
+<summary>Autres captures d'écran</summary>
+
+Les Propriétés d'un téléchargement en cours : connexions, empreinte et carte des segments.
+
+![Les Propriétés d'un téléchargement en cours, avec la carte des segments](docs/guide/images/fr/03-proprietes.png)
+
+La bibliothèque : tout ce que vous avez téléchargé, avec recherche, filtres et statistiques.
+
+![La bibliothèque : recherche, filtres et téléchargements finis](docs/guide/images/fr/12-bibliotheque.png)
+
+L'analyse de liens : les fichiers d'une page web, filtrés et cochés.
+
+![Les liens d'une page, filtrés et cochés](docs/guide/images/fr/06-liens.png)
+
+</details>
 
 ## Fonctions
 
@@ -30,8 +49,13 @@ téléchargement : toutes parlent au même moteur.
   téléchargement), plages horaires avec veille ou extinction à la fin, règles qui rangent
   les téléchargements dans des dossiers et les renomment, commande lancée à la fin d'un
   téléchargement.
-- **Analyse de liens** : tous les liens de fichiers d'une page web ou d'une liste, filtrés
-  par type et par taille.
+- **Analyse de liens** : tous les liens de fichiers d'une page web, d'un site entier ou d'une
+  liste, filtrés par type et par taille ; copie d'un site hors ligne ; pages et flux surveillés
+  pour leurs nouveaux fichiers.
+- **Bibliothèque** : chaque téléchargement fini, avec recherche, tags, notes, statistiques et
+  doublons.
+- **Archives** : contenu montré avant le téléchargement, extraction à la demande ou par une
+  règle.
 - **Extension de navigateur** pour Firefox, Chrome et Edge : téléchargements, liens magnet et
   vidéo de la page, confiés à AuroDownloader.
 - **Interface web distante** : la même fenêtre depuis un téléphone ou un autre ordinateur,
@@ -48,8 +72,8 @@ téléchargement : toutes parlent au même moteur.
 
 ## Installation
 
-Une fois la version 1 sortie, depuis la page des
-[publications](https://github.com/auriciel21/AuroDownloader/releases) :
+Depuis la page des
+[publications](https://github.com/auriciel21/AuroDownloader/releases/latest) :
 
 | Système | Paquet |
 | --- | --- |

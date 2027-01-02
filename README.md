@@ -9,9 +9,28 @@ with a desktop application, an Android application, a web interface, a command l
 a browser extension on top. None of them contains download logic: they all talk to the
 same engine.
 
-> **Status: version 1 in preparation.** Nothing has been released yet. The features below
-> are written and tested; packages will be published on the
-> [Releases](https://github.com/auriciel21/AuroDownloader/releases) page.
+> **Download**: the latest version is on the
+> [Releases](https://github.com/auriciel21/AuroDownloader/releases/latest) page; what changed
+> is listed there. Version 1 is in preparation.
+
+![The AuroDownloader window: toolbar, categories on the left, table of downloads](docs/guide/images/en/01-fenetre.png)
+
+<details>
+<summary>More screenshots</summary>
+
+Properties of a running download: connections, checksum and segment map.
+
+![The Properties of a running download, with the segment map](docs/guide/images/en/03-proprietes.png)
+
+The library: everything you have downloaded, with search, filters and statistics.
+
+![The library: search, filters and finished downloads](docs/guide/images/en/12-bibliotheque.png)
+
+The link grabber: the files of a web page, filtered and ticked.
+
+![The links of a page, filtered and ticked](docs/guide/images/en/06-liens.png)
+
+</details>
 
 ## Features
 
@@ -29,7 +48,10 @@ same engine.
 - **Organisation**: queues and priorities, speed limits (global, per queue, per download),
   time windows with sleep or shutdown at the end, rules that sort downloads into folders
   and rename them, a command run when a download finishes.
-- **Link grabber**: all the file links of a web page or a list, filtered by type and size.
+- **Link grabber**: all the file links of a web page, a whole site or a list, filtered by type
+  and size; offline copy of a site; pages and feeds watched for new files.
+- **Library**: every finished download, with search, tags, notes, statistics and duplicates.
+- **Archives**: contents shown before downloading, extraction on request or by a rule.
 - **Browser extension** for Firefox, Chrome and Edge: downloads, magnet links and the video
   of the page, sent to AuroDownloader.
 - **Remote web interface**: the same window from a phone or another computer, with access
@@ -47,8 +69,7 @@ same engine.
 
 ## Installing
 
-Once version 1 is out, from the [Releases](https://github.com/auriciel21/AuroDownloader/releases)
-page:
+From the [Releases](https://github.com/auriciel21/AuroDownloader/releases/latest) page:
 
 | System | Package |
 | --- | --- |

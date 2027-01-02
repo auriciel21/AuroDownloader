@@ -180,6 +180,7 @@ d'elle-même quand le secret `SIGNPATH_API_TOKEN` existe.
    essayée, puis envoyée à GHCR et à Docker Hub (section 8). Attendre son vert, puis vérifier
    comme à la section 8. Un échec ne touche pas la publication : corriger, puis relancer à la
    main.
+8. Il lance aussi le workflow « winget » : proposer ses fichiers à Microsoft (section 10).
 
 Un brouillon raté : le supprimer, ainsi que l'étiquette (`git push origin
 :refs/tags/v0.2.0`, puis `git tag -d v0.2.0`), corriger, recommencer. Une version
@@ -703,3 +704,40 @@ Compte développeur ouvert par l'utilisateur le 2026-12-31 (type individuel, gra
 Après « Publish release » sur GitHub : déposer `AuroDownloader_<version>_edge.zip` dans
 « Packages », puis « Publish ». Si les permissions ou les données lues ont changé : mettre
 d'abord à jour la fiche et la page de confidentialité.
+
+## 10. Paquet `winget` et page GitHub
+
+Décisions et choix : SPEC 7.36. Rien ne part sans vous : le workflow fabrique et essaie les
+fichiers, vous les proposez à Microsoft.
+
+### À chaque version
+
+1. Le workflow « winget » part à la publication. Pour une version plus ancienne que lui :
+   « Actions », « winget », « Run workflow », branche `main`, étiquette (`v0.5.0`).
+2. Attendre qu'il soit vert, puis télécharger en bas de sa page l'artefact
+   `winget-v<version>` et le décompresser : il contient un dossier `manifests`.
+3. Ouvrir `https://github.com/microsoft/winget-pkgs/upload/master` ; la première fois, GitHub
+   propose de copier (« Fork ») le dépôt dans votre compte : accepter. Y glisser le dossier
+   `manifests` entier, pour garder ses sous-dossiers : quatre fichiers sous
+   `manifests/a/Auriciel/AuroDownloader/<version>/`, rien d'autre.
+4. Titre : `New package: Auriciel.AuroDownloader version <version>` la première fois, puis
+   `Update: Auriciel.AuroDownloader to <version>`. « Propose changes », puis « Create pull
+   request ».
+5. Dans le modèle, cocher ce qui est vrai : pas d'autre demande ouverte pour ce paquet, un seul
+   paquet modifié, `winget validate` et `winget install --manifest` (faits par le workflow).
+6. La première fois, un robot demande d'accepter le contrat de contribution de Microsoft (CLA) :
+   le lire et y répondre soi-même.
+7. Les analyses de Microsoft puis un modérateur suivent, en quelques jours. En cas de refus (antivirus,
+   programme non signé), rapporter le message avant toute autre tentative.
+
+Une fois le premier paquet accepté : ajouter la commande `winget install
+Auriciel.AuroDownloader` aux README et au guide (01).
+
+### Page du dépôt (une fois)
+
+Page du dépôt, roue dentée à côté de « About » :
+
+- Description : `Free, open source download manager for Windows, Linux and Android: segmented downloads, safe resume, BitTorrent, video, browser extension.`
+- Website : `https://github.com/auriciel21/AuroDownloader/releases/latest`
+- Topics : `download-manager`, `downloader`, `bittorrent`, `metalink`, `rust`, `tauri`, `android`,
+  `windows`, `linux`, `browser-extension`, `self-hosted`, `open-source`

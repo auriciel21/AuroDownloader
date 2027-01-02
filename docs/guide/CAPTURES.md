@@ -15,6 +15,12 @@ Chaque capture se fait deux fois : interface en français pour `docs/guide/fr`, 
 - Fichiers publics seulement (miroir Debian, Framatube, Internet Archive).
 - Format PNG, la fenêtre seule (Alt+Impr. écran sous Windows).
 
+## Déjà faites
+
+`01-fenetre`, `03-proprietes`, `06-liens` et `12-bibliotheque`, le 2027-01-02, dans les deux
+langues, par Claude sur l'application d'essai (page seule, 1400 × 760, échelle 1,25) : montrées
+par les README.
+
 ## Liste
 
 Fichiers : `docs/guide/images/fr/<nom>.png` et `docs/guide/images/en/<nom>.png`, même nom dans
@@ -30,6 +36,7 @@ les deux langues.
 | `06-liens.png` | « Analyser des liens » sur une page du miroir Debian, filtres et liens cochés | 06, « Tous les fichiers d'une page » | Les liens d'une page, filtrés et cochés / The links of a page, filtered and ticked |
 | `07-planification.png` | « Planification » avec une plage du lundi au vendredi, 23:00 à 07:00, et une action de fin | 07, « Planification » | La planification d'une file : plages horaires et action de fin / A queue's schedule: time slots and end action |
 | `08-options.png` | Options, Général, rubrique « Mises à jour » visible | 08, « Général » | Les Options, rubrique Général / The Options, General section |
+| `12-bibliotheque.png` | La boîte « Bibliothèque » avec quelques téléchargements finis | README | La bibliothèque : recherche, filtres et téléchargements finis / The library: search, filters and finished downloads |
 | `09-extension.png` | La fenêtre de l'icône de l'extension sur une page Framatube : qualité, sous-titres, Télécharger | 09, « Ce qu'elle fait » | La fenêtre de l'extension sur une page de vidéo / The extension's window on a video page |
 | `10-android-liste.png` | L'application Android : la liste avec deux ou trois téléchargements | 10, « La liste et les détails » | La liste des téléchargements sur Android / The download list on Android |
 | `11-android-details.png` | L'application Android : les détails d'un téléchargement | 10, « La liste et les détails » | Les détails d'un téléchargement sur Android / The details of a download on Android |

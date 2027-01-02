@@ -1,0 +1,80 @@
+name: winget
+
+# Fichiers winget d'une publication (SPEC 7.36, phase 12, étape 4) : fabriqués depuis ses
+# empreintes, validés, puis essayés pour de vrai sur une machine Windows neuve (installation,
+# version, réinstallation par-dessus, désinstallation). Rien n'est envoyé : l'utilisateur
+# propose lui-même les fichiers à microsoft/winget-pkgs (docs/PUBLICATION.md, section 10).
+#
+# À la publication d'une version, ou à la main avec l'étiquette d'une publication publiée.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Étiquette d'une publication déjà publiée (v0.x.y)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    name: fichiers et essai
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Fichiers
+        run: |
+          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+$') { throw "étiquette « $env:TAG » : v0.x.y attendue" }
+          $draft = gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0 -or $draft -ne 'false') { throw "aucune publication publiée pour $env:TAG" }
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern SHA256SUMS --dir sums
+          if ($LASTEXITCODE -ne 0) { throw 'SHA256SUMS absent' }
+          $dir = node scripts/winget.mjs $env:TAG sums/SHA256SUMS winget
+          if ($LASTEXITCODE -ne 0) { throw 'fichiers non fabriqués' }
+          "MANIFEST=$((Resolve-Path "winget/$dir").Path)" >> $env:GITHUB_ENV
+          Get-ChildItem "winget/$dir" | ForEach-Object { "--- $($_.Name)"; Get-Content $_ }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-${{ env.TAG }}
+          path: winget
+          if-no-files-found: error
+      - name: Validation
+        run: |
+          winget --version
+          winget validate --manifest $env:MANIFEST --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget validate : $LASTEXITCODE" }
+      - name: Installation, réinstallation, désinstallation
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroDownloader'
+          winget settings --enable LocalManifestFiles
+          foreach ($pass in 'première', 'par-dessus') {
+            winget install --manifest $env:MANIFEST --force --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "installation ($pass) : $LASTEXITCODE" }
+            $app = Get-ItemProperty $key
+            if ($app.DisplayVersion -ne $env:TAG.Substring(1)) { throw "version installée : $($app.DisplayVersion)" }
+            $folder = $app.InstallLocation.Trim('"')
+            foreach ($exe in 'aurodownloader', 'aurod', 'auro', 'auro-relay') {
+              if (-not (Test-Path "$folder\$exe.exe")) { throw "$exe.exe absent ($pass)" }
+            }
+            & "$folder\auro.exe" --version
+          }
+          winget uninstall --manifest $env:MANIFEST --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "désinstallation : $LASTEXITCODE" }
+          # Le désinstallateur NSIS finit dans une copie de lui-même.
+          foreach ($i in 1..30) { if (-not (Test-Path $key)) { break }; Start-Sleep 1 }
+          if (Test-Path $key) { throw 'entrée de désinstallation restée' }

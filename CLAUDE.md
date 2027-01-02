@@ -828,6 +828,11 @@ l'extension sans ses tests, copiée par les deux scripts dans `target/extensions
   d'Android (`Transfers.kt` : `TransferJob`, transfert lancé par l'utilisateur, Android 14
   et plus ; `TransferService`, Android 8 à 13), notifications, « Wi-Fi seulement »,
   redémarrage (`BootReceiver`). Le moteur Android démarre sans réseau utilisable.
+- `scripts/winget.mjs` et `.github/workflows/winget.yml` (phase 12, étape 4, SPEC §7.36,
+  2027-01-02) : fichiers winget d'une publication (`Auriciel.AuroDownloader`), validés et
+  essayés (installation, réinstallation, désinstallation) sur une machine de GitHub, jamais sur
+  le poste de l'utilisateur ; proposés à Microsoft par lui (`docs/PUBLICATION.md`, section 10).
+  Captures des README : `docs/guide/images`.
 - `.github/workflows/` (étape 8, SPEC 4.6) : `ci.yml` (8a : moteur et bureau sous Windows,
   Linux et ARM64 natif, page, extension et scripts, licences, Android sur l'émulateur
   (Android 8.0, 10, 13 et 14 : travail `android-emulator`, 2026-12-12) ;

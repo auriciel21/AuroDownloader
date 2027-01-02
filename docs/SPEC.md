@@ -3232,6 +3232,18 @@ L'application Android signale une nouvelle version, la télécharge et la confie
 - **Essai réel (2027-01-02, tablette Android 15)** : 9.0.0 mise à jour en 9.1.0 par l'application elle-même (téléchargement, accord d'installation, installateur, réouverture sans bandeau, tâche, APK et entrée retirés) ; corrigé : le dossier vide de la version restait dans `files/updates`.
 - **Limites** : la première version à le faire est la 0.6.0, qui signalera la suivante ; l'APK d'une publication ne s'essaie ainsi pour de vrai qu'à ce moment. Un antivirus peut signaler la permission d'installer.
 
+### 7.36 Paquet `winget` et page GitHub (phase 12, étape 4, conception du 2027-01-02)
+
+Décisions de l'utilisateur du 2027-01-02 marquées « décision » ; le reste est un choix par défaut.
+
+- **Identifiant** (décision) : `Auriciel.AuroDownloader`, définitif. Commande : `winget install Auriciel.AuroDownloader`.
+- **Première version** (décision) : la 0.5.0, déjà publiée, pour savoir avant la 0.6.0 si l'installateur, non signé, passe les analyses de Microsoft.
+- **Envois** (décision) : à la main, par l'utilisateur, depuis son compte GitHub ; aucun jeton dans le dépôt. `scripts/winget.mjs` fabrique les quatre fichiers (schéma 1.28 ; anglais par défaut, français) à partir des empreintes de la publication (`SHA256SUMS`).
+- **Contrôle** : `.github/workflows/winget.yml`, à chaque publication ou à la main, valide les fichiers puis installe l'application par `winget` sur une machine Windows neuve, l'installe de nouveau par-dessus, vérifie la version et les programmes, et la désinstalle. Jamais sur le poste de l'utilisateur, où l'essai remplacerait son installation.
+- **Mises à jour** : l'application se met à jour elle-même, sur accord (section 4.6). `RequireExplicitUpgrade` : `winget upgrade --all` la laisse donc de côté, pour ne pas la fermer pendant des téléchargements ; `winget upgrade Auriciel.AuroDownloader` reste possible. `winget` reconnaît une application installée sans lui par son entrée de désinstallation.
+- **Guide et README** : la commande n'y entre qu'une fois le paquet accepté par Microsoft.
+- **Page GitHub** : README à jour dans les deux langues, captures faites par Claude sur l'application d'essai avec des fichiers libres et validées par l'utilisateur (décision), dans `docs/guide/images`. Description, site et mots-clés du dépôt : réglés par l'utilisateur, textes dans `docs/PUBLICATION.md`, section 10.
+
 ## 8. Sécurité, vie privée et cadre légal
 
 Un gestionnaire de téléchargement écrit sur le disque des fichiers venus d'ailleurs et ouvre un port réseau local : ce sont les deux surfaces d'attaque à traiter en priorité. Les parades ci-dessous sont des exigences de conception, vérifiées par des tests dédiés (section 9).
