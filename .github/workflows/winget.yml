@@ -56,8 +56,14 @@ jobs:
       - name: Validation
         run: |
           winget --version
-          winget validate --manifest $env:MANIFEST --disable-interactivity
-          if ($LASTEXITCODE -ne 0) { throw "winget validate : $LASTEXITCODE" }
+          $out = winget validate --manifest $env:MANIFEST --disable-interactivity
+          $code = $LASTEXITCODE
+          $out
+          # Le winget de la machine (1.11 le 2027-01-02) ne connaît pas l'en-tête du schéma 1.28,
+          # celui que demande winget-pkgs : ce seul avertissement est admis.
+          $other = $out | Where-Object { $_ -match 'Manifest (Warning|Error)' -and $_ -notmatch 'schema header URL does not match' }
+          if ($code -ne 0 -and ($code -ne -1978335192 -or $other)) { throw "winget validate : $code" }
+          exit 0
       - name: Installation, réinstallation, désinstallation
         run: |
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroDownloader'
