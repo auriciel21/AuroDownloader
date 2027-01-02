@@ -1,7 +1,7 @@
 //! Recherche à syntaxe (phase 9, étape 1, SPEC §7.23, « Recherche à syntaxe ») : lecture du
 //! texte saisi en termes, tous exigés. Mots comparés sans casse ni accents ([`fold`]),
-//! `"phrase"`, `-exclusion`, mots-clés `site:`, `tag:`, `type:`, `ext:`, tailles (`>4G`),
-//! dates (`depuis:`, `avant:`), `état:`, `analyse:` et `doublon`. Un mot-clé inconnu ou illisible est
+//! `"phrase"`, `-exclusion`, mots-clés `site:`, `tag:`, `type:`, `ext:`, `fichier:`, tailles
+//! (`>4G`), dates (`depuis:`, `avant:`), `état:`, `analyse:` et `doublon`. Un mot-clé inconnu ou illisible est
 //! cherché comme du texte : la lecture n'échoue jamais.
 //!
 //! La page a le même lecteur (`ui/src/model.js`, `parseSearch`) ; les deux sont vérifiés par
@@ -38,6 +38,8 @@ pub enum What {
     Type(Vec<&'static str>),
     /// Fin du nom du fichier, après un point (`iso`, `tar.gz`).
     Ext(Vec<String>),
+    /// Nom d'un fichier contenu, torrent ou copie de site (un au moins ; SPEC §7.37).
+    File(Vec<String>),
     /// Taille comparée, en octets.
     Size(Cmp, u64),
     /// Fini (ou ajouté) à partir de ce moment.
@@ -124,6 +126,7 @@ impl Term {
             What::Tag(v) => json!({ "tag": v }),
             What::Type(v) => json!({ "type": v }),
             What::Ext(v) => json!({ "ext": v }),
+            What::File(v) => json!({ "file": v }),
             What::Size(cmp, bytes) => json!({ "size": cmp.sql(), "bytes": bytes }),
             What::Since(w) => json!({ "since": w.json() }),
             What::Before(w) => json!({ "before": w.json() }),
@@ -144,6 +147,11 @@ impl Term {
 pub fn fold(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
+        // Le cas courant, sans décomposition : des milliers de noms de fichiers (SPEC §7.37).
+        if c.is_ascii() {
+            out.push(c.to_ascii_lowercase());
+            continue;
+        }
         let folded: String = std::iter::once(c)
             .nfd()
             .filter(|m| !is_mark(*m))
@@ -242,6 +250,7 @@ fn read_word(word: &str, colon: Option<usize>, quoted: bool) -> Option<What> {
             "tag" => list(value, |v| Some(v.to_owned())).map(What::Tag),
             "type" => list(value, type_of).map(What::Type),
             "ext" => list(value, no_dot).map(What::Ext),
+            "fichier" | "file" => list(value, |v| Some(v.to_owned())).map(What::File),
             "depuis" | "since" => when(value).map(What::Since),
             "avant" | "before" => when(value).map(What::Before),
             "etat" | "state" => list(value, state_of).map(What::State),

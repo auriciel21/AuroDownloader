@@ -62,6 +62,7 @@ pub fn required(method: &str, params: &Value) -> Option<Scope> {
         | "settings.get" | "events.subscribe" | "events.unsubscribe" | "sync.snapshot"
         | "history.list"
         | "history.stats"
+        | "task.findFiles"
         // État des outils de la vidéo (SPEC §7.17).
         | "media.tools" => Scope::Read,
         // Contenu d'une archive (SPEC §7.25) : à une adresse, le moteur lit le réseau comme

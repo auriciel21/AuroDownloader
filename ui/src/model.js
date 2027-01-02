@@ -161,6 +161,7 @@ function readSearchWord(word, colon, quoted) {
       case "tag": return list("tag", (v) => v);
       case "type": return list("type", (v) => SEARCH_TYPES.get(v));
       case "ext": return list("ext", noLeadingDot);
+      case "fichier": case "file": return list("file", (v) => v);
       case "depuis": case "since": return when("since");
       case "avant": case "before": return when("before");
       case "etat": case "state": return list("state", (v) => SEARCH_STATES.get(v));

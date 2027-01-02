@@ -2579,6 +2579,10 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
                 if let Some(note) = h["note"].as_str() {
                     println!("    note : {}", note.replace('\n', " / "));
                 }
+                // Trouvée par ses fichiers, torrent ou copie de site (SPEC §7.37).
+                if let Some(line) = inside_text(&h["inside"]) {
+                    println!("    {line}");
+                }
                 if h["present"] == json!(false) {
                     println!("    introuvable : {}", text("finalPath"));
                 }
@@ -2604,6 +2608,25 @@ pub async fn history(rpc: &mut Rpc, filters: &HistoryFilters, csv: bool) -> Resu
         println!("Historique vide.");
     }
     Ok(())
+}
+
+/// « contient : a.pdf, b.pdf et 4 autres » : les fichiers contenus qui répondent à la
+/// recherche.
+fn inside_text(inside: &Value) -> Option<String> {
+    let names: Vec<&str> = inside["names"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let more = inside["count"]
+        .as_u64()
+        .unwrap_or(0)
+        .saturating_sub(names.len() as u64);
+    Some(match more {
+        0 => format!("contient : {}", names.join(", ")),
+        1 => format!("contient : {} et 1 autre", names.join(", ")),
+        n => format!("contient : {} et {n} autres", names.join(", ")),
+    })
 }
 
 /// Réglages du proxy, lisibles ; jamais le mot de passe.
@@ -5004,6 +5027,18 @@ fn extract_hint(e: anyhow::Error) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fichiers contenus trouvés par la recherche (SPEC §7.37) : trois noms, puis le reste.
+    #[test]
+    fn inside_text_names_the_files_and_counts_the_others() {
+        let text = |count: u64, names: &[&str]| {
+            inside_text(&json!({"count": count, "names": names})).unwrap()
+        };
+        assert_eq!(text(1, &["docs/a.pdf"]), "contient : docs/a.pdf");
+        assert_eq!(text(4, &["a", "b", "c"]), "contient : a, b, c et 1 autre");
+        assert_eq!(text(9, &["a", "b", "c"]), "contient : a, b, c et 6 autres");
+        assert_eq!(inside_text(&Value::Null), None);
+    }
 
     /// `auro archive` : résumé, alertes, marques des entrées, coupe à 200 lignes.
     #[test]

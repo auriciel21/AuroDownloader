@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aurodownloader.org/protocol/methods/task.findFiles.json",
+  "title": "task.findFiles",
+  "description": "Recherche de la liste dans les fichiers contenus des torrents et des copies de sites (SPEC 7.37, depuis le 2027-01-02, capacité findFiles). Portée read.",
+  "$defs": {
+    "params": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "description": "Texte à syntaxe, comme celui de history.list (SPEC 7.23).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "search"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "terms": {
+          "description": "Un élément par terme qui porte sur les fichiers contenus : un texte non exclu, un fichier:, exclu ou non (les tâches qui le contiennent, à écarter par le client).",
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "description": "Rang du terme dans la recherche lue, à partir de 0.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "allOf": [
+                    {
+                      "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/inside"
+                    }
+                  ],
+                  "type": "object",
+                  "properties": {
+                    "taskId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "taskId"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "index",
+              "tasks"
+            ]
+          }
+        }
+      },
+      "required": [
+        "terms"
+      ]
+    }
+  }
+}

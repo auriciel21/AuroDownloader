@@ -573,6 +573,11 @@ téléchargement.
   compris : adresse `aurodownloader:<jeton>` déclarée par `windows/hooks.nsh`, `opened::split_click`
   qui ignore tout ce qui la suit ; remplace `tauri-winrt-notification`), `refreshHistoryFiles` de
   la page.
+  Fichiers contenus dans un torrent ou une copie de site (phase 12, étape 5, SPEC §7.37, lot 1
+  le 2027-01-02) : `store::contents` (`save` dans la transaction qui écrit l'entrée, `inside`,
+  `find`), migration 41 (`history_files` : une liste par tâche, sur sa dernière entrée), mot-clé
+  `fichier:` (`What::File` ; `file` du jeu d'exemples), `task.findFiles` (hors de la boucle,
+  capacité `findFiles`), `inside` de `history.list` ; un mot exclu ne regarde que l'entrée.
 - `packaging/linux` (étape 8.6b) : archive pour serveur et NAS, `archive.sh <cible musl>`
   (`aurod` et `auro` statiques, vérifiés par `readelf` ; allocateur `mimalloc` sous musl seulement, `docs/MESURES.md` du 2026-12-05), `aurod.service` (service `systemd` de
   l'utilisateur ; aussi dans le `.deb`, désactivé, par `tauri.bundle.json`), `install.sh`

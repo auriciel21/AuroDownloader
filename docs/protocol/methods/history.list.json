@@ -13,7 +13,7 @@
         },
         "search": {
           "type": "string",
-          "description": "Texte à syntaxe : mots en ET sans casse ni accents, phrase, exclusion, site:, tag:, type:, ext:, tailles, depuis:, avant:, état:, doublon (SPEC 7.23) ; en ET avec les autres filtres (depuis le 2026-12-14)."
+          "description": "Texte à syntaxe : mots en ET sans casse ni accents, phrase, exclusion, site:, tag:, type:, ext:, tailles, depuis:, avant:, état:, doublon (SPEC 7.23), fichier: (SPEC 7.37) ; en ET avec les autres filtres (depuis le 2026-12-14)."
         },
         "tag": {
           "description": "Seulement les entrées qui ont ce tag, casse ignorée (depuis le 2026-12-03).",
@@ -182,6 +182,9 @@
                   "boolean",
                   "null"
                 ]
+              },
+              "inside": {
+                "$ref": "https://aurodownloader.org/protocol/common.json#/$defs/historyEntry/properties/inside"
               }
             },
             "required": [

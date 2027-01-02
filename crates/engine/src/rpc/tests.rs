@@ -7562,3 +7562,72 @@ async fn tidying_by_age_goes_through_the_protocol() {
     assert_eq!(history["items"][0]["present"], false);
     crate::testing::stop(&engine).await;
 }
+
+/// Fichiers contenus (SPEC §7.37) : `task.findFiles` avant la fin, `inside` de la
+/// bibliothèque après le retrait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_files_of_a_torrent_are_searched_through_the_protocol() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let mut c = TestClient::connect(&engine);
+    let greeted = c.result("engine.hello", hello()).await;
+    assert!(
+        greeted["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("findFiles"))
+    );
+    let mut metainfo =
+        b"d4:infod6:lengthi3e4:name5:x.bin12:piece lengthi16384e6:pieces20:".to_vec();
+    metainfo.extend([7u8; 20]);
+    metainfo.extend_from_slice(b"ee");
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&metainfo);
+    let added = c
+        .result(
+            "task.add",
+            json!({"sources": [{"torrent": encoded}], "destDir": dir_text(dir.path()),
+                   "startPaused": true}),
+        )
+        .await;
+    let id = added["taskId"].as_str().unwrap().to_owned();
+    // La préparation, qui lit le réseau, écrirait ces lignes.
+    crate::store::open(&dir.path().join("auro.db"))
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO task_files (task_id, file_index, path, length)
+             VALUES ('{id}', 0, 'docs/Notice.pdf', 1), ('{id}', 1, 'docs/plan.pdf', 2);"
+        ))
+        .unwrap();
+    let found = c
+        .result(
+            "task.findFiles",
+            json!({"search": "ext:iso notice -fichier:pdf"}),
+        )
+        .await;
+    assert_eq!(
+        found,
+        json!({"terms": [
+            {"index": 1, "tasks": [{"taskId": id, "count": 1, "names": ["docs/Notice.pdf"]}]},
+            {"index": 2, "tasks": [
+                {"taskId": id, "count": 2, "names": ["docs/Notice.pdf", "docs/plan.pdf"]}]},
+        ]})
+    );
+    assert_eq!(
+        c.error_code("task.findFiles", json!({})).await,
+        "INVALID_PARAMS"
+    );
+
+    c.result("task.cancel", json!({"taskIds": [id]})).await;
+    c.result("task.remove", json!({"taskIds": [id]})).await;
+    let listed = c
+        .result("history.list", json!({"search": "fichier:notice"}))
+        .await;
+    assert_eq!(
+        listed["items"][0]["inside"],
+        json!({"count": 1, "names": ["docs/Notice.pdf"]})
+    );
+    let listed = c.result("history.list", json!({})).await;
+    assert_eq!(listed["items"][0]["inside"], Value::Null);
+    crate::testing::stop(&engine).await;
+}

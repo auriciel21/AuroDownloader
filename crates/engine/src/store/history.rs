@@ -45,6 +45,8 @@ pub struct HistoryRow {
     pub scan: Option<super::scan::ScanView>,
     /// Mis à la corbeille par une règle (SPEC §7.33, migration 40) : quand, et son nom.
     pub trashed: Option<(i64, String)>,
+    /// Fichiers contenus qui répondent à la recherche ([`list`] avec `search`, SPEC §7.37).
+    pub inside: Option<super::contents::Inside>,
 }
 
 /// Position dans la liste, après laquelle reprend la page suivante : la date de fin et
@@ -335,6 +337,7 @@ fn raw_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawRow> {
                 Some(at) => Some((at, r.get::<_, Option<String>>(15)?.unwrap_or_default())),
                 None => None,
             },
+            inside: None,
         },
         r.get(4)?,
         r.get(13)?,
@@ -374,7 +377,35 @@ pub fn list(conn: &Connection, filter: &HistoryFilter) -> Result<Vec<HistoryRow>
     let rows = stmt
         .query_map(rusqlite::params_from_iter(values), raw_row)?
         .collect::<Result<Vec<_>, _>>()?;
-    rows.into_iter().map(|raw| finish_row(conn, raw)).collect()
+    let terms = filter
+        .search
+        .as_deref()
+        .map(crate::search::parse)
+        .unwrap_or_default();
+    rows.into_iter()
+        .map(|raw| {
+            let mut entry = finish_row(conn, raw)?;
+            if !terms.is_empty() {
+                entry.inside = {
+                    let mut own = vec![entry.display_name.as_str()];
+                    own.extend(
+                        [
+                            &entry.final_path,
+                            &entry.source_host,
+                            &entry.url,
+                            &entry.page_url,
+                            &entry.note,
+                        ]
+                        .into_iter()
+                        .filter_map(|f| f.as_deref()),
+                    );
+                    own.extend(entry.tags.iter().map(String::as_str));
+                    super::contents::inside(conn, &entry.id, &terms, &own)?
+                };
+            }
+            Ok(entry)
+        })
+        .collect()
 }
 
 /// Conditions de [`list`] (et de [`stats`]) et leurs valeurs : les [`FIXED_VALUES`] fixes
@@ -711,6 +742,10 @@ fn search_sql(terms: &[crate::search::Term], now: i64, values: &mut Vec<Value>) 
                     "EXISTS (SELECT 1 FROM history_tags t WHERE t.history_id = history.id
                               AND instr(auro_fold(t.tag), {p}) > 0)"
                 ));
+                // Fichiers contenus (SPEC §7.37) ; une exclusion ne regarde que l'entrée.
+                if !term.not {
+                    parts.push(in_files(&p));
+                }
                 format!("({})", parts.join(" OR "))
             }
             What::Site(sites) => {
@@ -751,6 +786,24 @@ fn search_sql(terms: &[crate::search::Term], now: i64, values: &mut Vec<Value>) 
                         let n = bind(values, Value::Integer(tail.chars().count() as i64));
                         let p = bind(values, Value::Text(tail));
                         format!("substr(auro_fold(display_name), -{n}) = {p}")
+                    })
+                    .collect();
+                format!("({})", parts.join(" OR "))
+            }
+            // Fichiers contenus (SPEC §7.37) ; le nom de l'entrée quand elle n'en a pas la
+            // liste : un seul fichier. Une copie de site sans liste n'en est pas un.
+            What::File(names) => {
+                let parts: Vec<String> = names
+                    .iter()
+                    .map(|n| {
+                        let p = bind(values, Value::Text(n.clone()));
+                        format!(
+                            "{} OR (kind IS NOT 'site'
+                              AND instr(auro_fold(display_name), {p}) > 0
+                              AND NOT EXISTS (SELECT 1 FROM history_files f
+                                               WHERE f.history_id = history.id))",
+                            in_files(&p)
+                        )
                     })
                     .collect();
                 format!("({})", parts.join(" OR "))
@@ -819,6 +872,14 @@ fn search_sql(terms: &[crate::search::Term], now: i64, values: &mut Vec<Value>) 
         }
     }
     sql
+}
+
+/// Condition : un fichier contenu de l'entrée a le texte `p` (paramètre) dans son chemin.
+fn in_files(p: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM history_files f WHERE f.history_id = history.id
+                  AND instr(auro_fold(f.names), {p}) > 0)"
+    )
 }
 
 /// Ce que l'utilisateur change d'une entrée (`history.update`) : ses tags, sa note

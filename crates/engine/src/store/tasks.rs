@@ -1249,6 +1249,7 @@ pub(crate) fn complete_task_in(
     if super::settings::flag(tx, super::settings::Flag::HistoryEnabled)? {
         let host = reference_host(tx, task_id)?;
         let (url, page) = super::history::origin(tx, task_id)?;
+        let entry = new_id();
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes,
                                   source_host, final_state, sha256, finished_at, url, page_url,
@@ -1268,8 +1269,10 @@ pub(crate) fn complete_task_in(
              FROM tasks WHERE id = ?1
                -- Une tâche interne d'une vidéo n'a pas d'historique : sa vidéo en a un.
                AND parent_id IS NULL",
-            params![task_id, new_id(), final_path, total, host, now, url, page],
+            params![task_id, entry, final_path, total, host, now, url, page],
         )?;
+        // Noms des fichiers contenus, gardés avec l'entrée (SPEC §7.37).
+        super::contents::save(tx, &entry, task_id)?;
     }
     tx.execute(
         "UPDATE tasks SET state = 'completed', total_bytes = ?2, done_bytes = ?2,
@@ -1450,14 +1453,16 @@ pub fn remove_task(conn: &mut Connection, task_id: &str) -> Result<(), StoreErro
     if !recorded && super::settings::flag(&tx, super::settings::Flag::HistoryEnabled)? {
         let host = reference_host(&tx, task_id)?;
         let (url, page) = super::history::origin(&tx, task_id)?;
+        let entry = new_id();
         tx.execute(
             "INSERT INTO history (id, task_id, display_name, final_path, total_bytes, source_host,
                                   final_state, finished_at, url, page_url, kind, active_ms)
              SELECT ?2, id, display_name, NULL, total_bytes, ?3, state,
                     COALESCE(finished_at, ?4), ?5, ?6, kind, active_ms
              FROM tasks WHERE id = ?1",
-            params![task_id, new_id(), host, now_ms(), url, page],
+            params![task_id, entry, host, now_ms(), url, page],
         )?;
+        super::contents::save(&tx, &entry, task_id)?;
     }
     tx.execute("DELETE FROM tasks WHERE id = ?1", [task_id])?;
     tx.commit()?;

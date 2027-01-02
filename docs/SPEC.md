@@ -1184,6 +1184,18 @@ CREATE INDEX tidy_files_by_group ON tidy_files (group_id);
 ALTER TABLE history ADD COLUMN trashed_at INTEGER;
 ALTER TABLE history ADD COLUMN trashed_rule TEXT;
 
+-- Migration 0041 (2027-01-02, section 7.37, phase 12, étape 5) : noms des fichiers d'un torrent
+-- ou d'une copie de site, gardés avec l'entrée de la bibliothèque après le retrait de la tâche.
+--
+-- names : chemins relatifs, un par ligne (un nom nettoyé n'a pas de saut de ligne) ; fichiers
+-- choisis d'un torrent ; pages et fichiers cochés d'une copie, sans le dossier de l'hôte. Une
+-- tâche n'a de liste que sur une seule entrée, la dernière qui en avait une.
+CREATE TABLE history_files (
+  history_id TEXT PRIMARY KEY REFERENCES history(id) ON DELETE CASCADE,
+  names      TEXT NOT NULL
+);
+-- Remplie pour les entrées dont la tâche est encore dans la liste.
+
 CREATE INDEX idx_tasks_queue_state ON tasks (queue_id, state, priority DESC, position);
 CREATE INDEX idx_segments_state    ON segments (task_id, state);   -- retiré par la migration 0017
 CREATE INDEX idx_sources_task      ON sources (task_id, rank);
@@ -1279,7 +1291,7 @@ Le premier appel d'un client est `engine.hello`. Il annonce la plage de versions
       "rev":1042}}
 ```
 
-Capacités annoncées par ce moteur : `torrent` depuis le 2026-11-09 (section 7.16) ; `media` sous Windows et Linux (section 7.17) ; `linkscan` et `metalink` depuis le 2026-11-11 (sections 7.18 et 7.7) ; `crawl` depuis le 2026-11-26 (section 7.18 bis) ; `site` depuis le 2026-11-26 (étape B2, section 7.18 ter) ; `projects` depuis le 2026-11-27 (section 7.18 quater) ; `documents` selon l'hôte, depuis le 2026-12-13 (section 7.5 bis) ; `archive` depuis le 2026-12-15 (section 7.25) ; `extract` depuis le 2026-12-22 (section 7.28) ; `browserLinks` depuis le 2026-12-24 (`linkscan.take`, sujet `links`, section 7.30) ; `browserRefresh` depuis le 2026-12-28 (`refresh.start`, section 7.13 bis) ; `tidy` depuis le 2026-12-29, sauf sous Android (section 7.33) ; avant, aucune.
+Capacités annoncées par ce moteur : `torrent` depuis le 2026-11-09 (section 7.16) ; `media` sous Windows et Linux (section 7.17) ; `linkscan` et `metalink` depuis le 2026-11-11 (sections 7.18 et 7.7) ; `crawl` depuis le 2026-11-26 (section 7.18 bis) ; `site` depuis le 2026-11-26 (étape B2, section 7.18 ter) ; `projects` depuis le 2026-11-27 (section 7.18 quater) ; `documents` selon l'hôte, depuis le 2026-12-13 (section 7.5 bis) ; `archive` depuis le 2026-12-15 (section 7.25) ; `extract` depuis le 2026-12-22 (section 7.28) ; `browserLinks` depuis le 2026-12-24 (`linkscan.take`, sujet `links`, section 7.30) ; `browserRefresh` depuis le 2026-12-28 (`refresh.start`, section 7.13 bis) ; `tidy` depuis le 2026-12-29, sauf sous Android (section 7.33) ; `findFiles` depuis le 2027-01-02 (`task.findFiles`, section 7.37) ; avant, aucune.
 
 Aucune plage commune : le moteur répond par l'erreur `PROTOCOL_UNSUPPORTED` et ferme la connexion.
 
@@ -1351,6 +1363,7 @@ Paramètre facultatif `scope` (depuis le 2026-11-07) : la portée que le client 
 | `media.tools` | aucun | État des outils de la vidéo : `ytdlp` et `ffmpeg` (`version`, `origin` : `download` ou `system`, ou `null`), `ready`, `installing`, `error` (section 7.17, depuis le 2026-11-09) |
 | `media.installTools` | `force` (booléen, faux par défaut : seulement ce qui manque) | Lance l'installation en arrière-plan et rend l'état aussitôt ; la fin s'annonce par `media.tools`. `CAPABILITY_MISSING` hors de Windows et Linux (section 7.17) |
 | `history.list` / `history.clear` | `query`, `search`, `tag`, `after`, `before`, `minSize`, `maxSize`, `host`, `types[]`, `states[]`, `duplicates`, `sha256`, `taskId` (entrées de cette tâche, depuis le 2026-12-28), `limit`, `cursor` | Entrées d'historique ; nombre d'entrées effacées (section 6.5, depuis le 2026-11-08 ; filtres et champs de la bibliothèque depuis le 2026-12-03 ; `extract` de chaque entrée, sa dernière extraction ou `null`, depuis le 2026-12-22) |
+| `task.findFiles` | `search` (texte à syntaxe) | `terms[]` : pour chaque terme qui porte sur les fichiers contenus (texte non exclu, `fichier:`), `index` (son rang) et `tasks[]` (`taskId`, `count`, `names[]` : trois chemins au plus) ; portée `read` (section 7.37, depuis le 2027-01-02). De même, `inside` (`count`, `names[]`, ou `null`) des entrées de `history.list` avec `search` |
 | `history.known` | `urls[]` (1 à 1 000) | `known[]` : les adresses déjà dans la bibliothèque (terminées), comparées comme `checkDuplicate` (sans les identifiants écrits dans l'adresse) ; `url`, et `entry` (comme `history.list`) pour une portée `read`. Portée `add` (section 7.29, depuis le 2026-12-23) |
 | `history.stats` | les filtres de `history.list`, sans `limit` ni `cursor` | `total`, `months[]`, `types[]`, `sites[]` : entrées terminées (section 7.23, « Statistiques », depuis le 2026-12-14) |
 | `history.update` | `historyId`, `tags[]`, `note` | Tags ou note d'une entrée de la bibliothèque ; l'entrée (section 6.5, depuis le 2026-12-03) |
@@ -3260,6 +3273,7 @@ Décisions de l'utilisateur du 2027-01-02 marquées « décision » ; le reste e
 - **Page** : les résultats connus de la page s'affichent aussitôt, ceux du moteur s'y ajoutent ; la demande attend une courte pause de la frappe et se refait quand des tâches changent. La ligne trouvée par ses fichiers le dit (« Contient : notice.pdf et 3 autres »), lue par les lecteurs d'écran ; de même dans la bibliothèque et sur Android. CLI : même ligne dans `auro history`. Guide et aide d'Android : une ligne pour `fichier:`.
 - **Tests** : exemples communs aux deux lecteurs (`search/examples.json`) ; conservation, effacement, mode sans historique, copie mise à jour, migration depuis la 40 ; exclusions ; schémas et corpus ; page et axe-core ; durée d'une recherche mesurée sur une bibliothèque de plusieurs copies de 20 000 éléments ; bancs de reprise des torrents et des copies de sites.
 - **Lots** : 1. moteur, protocole, CLI ; 2. page et guide ; 3. Android ; 4. essais réels par l'utilisateur sur la variante d'essai et la tablette.
+- **Précisions de l'écriture (lot 1, 2027-01-02)** : module `store::contents` (`save`, `inside`, `find`), `What::File` de `search`. `inside` montre d'abord les fichiers qui répondent au plus de termes, et pas ceux d'un mot que l'entrée a déjà dans son propre nom. Un torrent d'un seul fichier n'a pas de liste : son nom suffit. `task.findFiles` lit la base hors de la boucle du moteur, par une connexion à part. Mesure (Windows, `--release`, 5 copies de 20 000 pages) : 24 à 58 ms dans la bibliothèque, 105 à 168 ms dans la liste, 31 à 47 ms à la fin d'une copie pour garder ses noms ; 0,8 Mo par copie.
 
 ## 8. Sécurité, vie privée et cadre légal
 

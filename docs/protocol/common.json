@@ -672,6 +672,15 @@
         }
       }
     },
+    "inside": {
+      "description": "Fichiers contenus trouvés par une recherche (SPEC 7.37).",
+      "type": "object",
+      "properties": {
+        "count": {"type": "integer", "minimum": 1},
+        "names": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}
+      },
+      "required": ["count", "names"]
+    },
     "historyEntry": {
       "type": "object",
       "properties": {
@@ -781,6 +790,13 @@
               },
               "required": ["at", "ruleName"]
             }
+          ]
+        },
+        "inside": {
+          "description": "history.list avec search : fichiers contenus (torrent, copie de site) qui répondent à la recherche, leur nombre et trois chemins relatifs au plus ; null sinon (SPEC 7.37, depuis le 2027-01-02).",
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "https://aurodownloader.org/protocol/common.json#/$defs/inside"}
           ]
         }
       },

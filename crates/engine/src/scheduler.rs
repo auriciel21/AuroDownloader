@@ -42,6 +42,7 @@ use crate::net::{self, Client, NetError};
 use crate::schedule::{EndAction, LocalNow, Rules, Schedule};
 use crate::secrets::{Vault, VaultError};
 use crate::segmenter::Segment;
+use crate::store::contents::{self, TermHits};
 use crate::store::headers::{self, Stored, StoredHeader};
 use crate::store::history::{self, HistoryChange, HistoryFilter, HistoryRow, Stats};
 use crate::store::segments::load_segments;
@@ -1272,6 +1273,7 @@ enum Command {
     List(TaskFilter, Reply<(Vec<TaskRow>, u64)>),
     History(HistoryFilter, Reply<Vec<HistoryRow>>),
     HistoryKnown(Vec<String>, Reply<Vec<Option<HistoryRow>>>),
+    FindFiles(Vec<crate::search::Term>, Reply<Vec<TermHits>>),
     HistoryStats(HistoryFilter, Reply<Stats>),
     ClearHistory(Option<i64>, Reply<u64>),
     RemoveHistory(String, Reply<u64>),
@@ -1744,6 +1746,13 @@ impl Engine {
     /// Historique (F-35) selon `filter`, les entrées les plus récentes d'abord.
     pub async fn history(&self, filter: HistoryFilter) -> Result<Vec<HistoryRow>, EngineError> {
         self.ask(|reply| Command::History(filter, reply)).await
+    }
+
+    /// Recherche de la liste dans les fichiers contenus (`task.findFiles`, SPEC §7.37) : pour
+    /// chaque terme de `search` qui y porte, les tâches qui y répondent.
+    pub async fn find_files(&self, search: &str) -> Result<Vec<TermHits>, EngineError> {
+        let terms = crate::search::parse(search);
+        self.ask(|reply| Command::FindFiles(terms, reply)).await
     }
 
     /// Adresses déjà dans la bibliothèque (`history.known`, SPEC §7.29) : pour chacune, la
@@ -4929,6 +4938,15 @@ impl Scheduler {
             }
             Command::History(filter, reply) => {
                 let _ = reply.send(history::list(&self.conn, &filter).map_err(Into::into));
+            }
+            Command::FindFiles(terms, reply) => {
+                // Des dizaines de milliers de noms au besoin, à chaque frappe : lus hors de la
+                // boucle, par une connexion à part.
+                let db = self.config.db_path.clone();
+                tokio::task::spawn_blocking(move || {
+                    let found = store::open(&db).and_then(|conn| contents::find(&conn, &terms));
+                    let _ = reply.send(found.map_err(Into::into));
+                });
             }
             Command::HistoryKnown(urls, reply) => {
                 let found = urls

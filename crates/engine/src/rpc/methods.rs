@@ -346,6 +346,29 @@ pub(super) async fn call(ctx: &mut Ctx, method: &str, params: Value) -> Result<V
             Ok(task_json(&task))
         }
         "history.list" => history_list(ctx, &p).await,
+        // Recherche dans les fichiers contenus (SPEC §7.37).
+        "task.findFiles" => {
+            let search = p
+                .str("search")?
+                .ok_or_else(|| RpcError::invalid_params("search : texte attendu"))?;
+            let terms: Vec<Value> = ctx
+                .engine
+                .find_files(&search)
+                .await?
+                .iter()
+                .map(|hits| {
+                    let tasks: Vec<Value> = hits
+                        .tasks
+                        .iter()
+                        .map(|(id, inside)| {
+                            json!({"taskId": id, "count": inside.count, "names": inside.names})
+                        })
+                        .collect();
+                    json!({"index": hits.index, "tasks": tasks})
+                })
+                .collect();
+            Ok(json!({ "terms": terms }))
+        }
         "history.stats" => history_stats(ctx, &p).await,
         "history.known" => history_known(ctx, &p).await,
         // Bibliothèque (SPEC §7.23, depuis le 2026-12-03) : fichier déplacé hors de
@@ -1370,6 +1393,7 @@ fn hello(ctx: &mut Ctx, p: &Params) -> Result<Value, RpcError> {
 /// Contenu des archives (§7.25) : depuis le 2026-12-15. Extraction (§7.28) : depuis le
 /// 2026-12-22. Lien neuf attendu du navigateur (§7.13 bis, `refresh.start`) : depuis le
 /// 2026-12-28. Liens envoyés par l'extension (§7.30, `linkscan.take`) : depuis le 2026-12-24.
+/// Recherche dans les fichiers contenus (§7.37, `task.findFiles`) : depuis le 2027-01-02.
 fn capabilities(documents: bool) -> Value {
     let mut all = vec!["torrent"];
     if crate::media::SUPPORTED {
@@ -1385,6 +1409,7 @@ fn capabilities(documents: bool) -> Value {
         "extract",
         "browserLinks",
         "browserRefresh",
+        "findFiles",
     ]);
     // Rangement selon l'âge (§7.33) : pas de règle sous Android.
     if !cfg!(target_os = "android") {
@@ -3228,6 +3253,11 @@ fn history_json(h: &HistoryRow) -> Value {
         "scan": h.scan.as_ref().map(crate::store::scan::ScanView::to_json),
         // Mis à la corbeille par une règle (SPEC §7.33, depuis le 2026-12-29).
         "trashed": h.trashed.as_ref().map(|(at, rule)| json!({"at": at, "ruleName": rule})),
+        // Fichiers contenus qui répondent à `search` (SPEC §7.37, depuis le 2027-01-02).
+        "inside": h
+            .inside
+            .as_ref()
+            .map(|i| json!({"count": i.count, "names": i.names})),
     })
 }
 

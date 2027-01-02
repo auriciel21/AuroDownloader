@@ -442,8 +442,9 @@ enum Command {
     History {
         #[command(subcommand)]
         action: Option<HistoryAction>,
-        /// Recherche dans le nom, le chemin, le site, l'adresse, la note ou les tags : mots tous
-        /// exigés, sans casse ni accents ; "phrase", -exclu, site:, tag:, type:, ext:, tailles
+        /// Recherche dans le nom, le chemin, le site, l'adresse, la note, les tags ou les
+        /// fichiers d'un torrent ou d'une copie de site (fichier:notice.pdf : là seulement) :
+        /// mots tous exigés, sans casse ni accents ; "phrase", -exclu, site:, tag:, type:, ext:, tailles
         /// (>4G, <100M), depuis:2026-01, avant:…, depuis:30j, état:échec, doublon. Entre
         /// guillemets pour une exclusion, une phrase ou une taille (le shell lirait > et <) :
         /// 'rapport -brouillon "mot à mot" >4G'
